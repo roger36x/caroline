@@ -116,3 +116,17 @@ class HeadRecent(unittest.TestCase):
         seg = fn(ASSETS, "renderHeadRecent")
         self.assertIn("_appIconHTML(", seg)
         self.assertIn(".ov-rc .ap-ic {", CSS)       # 尺寸在这里收,不改面板那份
+
+    def test_默认收起悬停向左展开与减弱动效(self):
+        seg = fn(ASSETS, "renderHeadRecent")
+        self.assertIn('host.addEventListener("mouseenter"', seg)
+        self.assertIn('host.addEventListener("mouseleave"', seg)
+        self.assertIn('host.addEventListener("focusin"', seg)
+        self.assertIn('host.addEventListener("focusout"', seg)
+        self.assertIn('host.classList.add("is-open")', seg)
+        self.assertIn('host.classList.remove("is-open")', seg)
+        self.assertIn("flex-direction: row-reverse", CSS)
+        collapsed = re.search(r"#ov-recent:not\(\.is-open\) \.ov-rc:nth-child\(n\+2\) \{([^}]+)\}", CSS).group(1)
+        self.assertIn("opacity: 0; pointer-events: none", collapsed)
+        self.assertIn("#ov-recent.is-open .ov-rc:nth-child(n+2)", CSS)
+        self.assertIn("@media (prefers-reduced-motion: reduce)", CSS)

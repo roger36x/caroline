@@ -288,16 +288,17 @@ function openStore(kind, target) {
   if (!fresh && body.dataset.target === String(target || "") && body._catalogVersion === _appCatalogVersion()) return;
   body.dataset.target = String(target || "");
   body.className = "md store-host";
-  _renderAppsPage(body, target);
+  _renderAppsPage(body);
+  if (fresh) body.querySelector('.ap-q')?.focus();
 }
 function _appCatalogVersion() {
   return JSON.stringify([desktopApps, domains.map((d) => [d.id, d.name, d.apps])]);
 }
 function refreshResourceApps() {
   const body = _resourceBody("apps");
-  if (body && _resourceIsOpen("apps")) _renderAppsPage(body, body.dataset.target || undefined);
+  if (body && _resourceIsOpen("apps")) _renderAppsPage(body);
 }
-// ---- 应用页:页头+创建下拉 / 搜索 / 已安装图标排 / 官方·本地 chips / 双列行式目录 ----
+// ---- 应用页：搜索与图标平铺，不带侧栏、标题、分组或「创建」 ----
 const _APP_COLORS = ["#d95550", "#4f7fd9", "#8b6cd9", "#46a878", "#d99a3d", "#4a9db8", "#3fa8a0", "#7fae4a", "#c95c7e", "#6f86a8"];
 function _appColor(key) {
   let h = 0;
@@ -323,8 +324,12 @@ function _appTilePlain(gid, glyph, k = 1) {
     : `<g transform="translate(12,12) scale(${k}) translate(-12,-12)">${glyph}</g>`;
   return `<svg viewBox="0 0 24 24"${gid === "shell" ? ' class="app-terminal-icon"' : gid === "ide" ? ' class="app-monaco-ide-icon"' : ""}>${g}</svg>`;
 }
-// 浏览器那枚整图。应用格与浏览器应用的新标签页共用同一份,不各存一遍。
-const BROWSER_ART = '<image href="/icons/app-browser-original-5d5d9b828321.png" width="24" height="24"/>';
+// 浏览器的圆角底板等大；白色地球放大，不改变应用图标的外框或点击区域。
+const BROWSER_ART = '<svg viewBox="1 1 30 30" aria-hidden="true">' +
+  '<rect x="1" y="1" width="30" height="30" rx="9" fill="#2d6cdb"/>' +
+  '<g fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round">' +
+  '<circle cx="16" cy="16" r="10.4"/><ellipse cx="16" cy="16" rx="4.6" ry="10.4"/>' +
+  '<path d="M6.25 12.4h19.5M6.25 19.6h19.5"/></g></svg>';
 // 原创正方形终端图标：应用列表、程序坞与终端标签共用同一份素材。
 const TERMINAL_ART = '<image href="/icons/app-terminal-3b65e9edf830.png" width="24" height="24"/>';
 // 原创极简代码图标：底板沿用应用超椭圆轮廓，代码符号不变，不叠窗口、外框或阴影。
@@ -340,11 +345,8 @@ const _NOTE_REVIEWED_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0
 <path d="M30 48Q32 48 32 46V38Q32 32 38 32H46Q48 32 48 30Q48 32 46.6 33.4L33.4 46.6Q32 48 30 48Z" fill="url(#fold)"/>
 </svg>`;
 const _APP_GLYPHS = [
-  // 浏览器：中央地球采用用户提供的单赤道与椭圆经线图稿，保持白色。
-  // 沿用当前主紫色 #5e59e2；PNG 外缘采用 _AP_SQUIRCLE 同款超椭圆，桌面与手机共用，不加底板。
-  // 素材可见轮廓为480/512，按16/15补偿透明留白，使外框与其他应用等大。
-  // 放在文件浏览关键词之前，应用列表、程序坞和最近应用共用同一份图。
-  [/浏览器|browser/i, _appTilePlain("browser", BROWSER_ART, 16 / 15)],
+  // 放在文件浏览关键词之前，应用列表与最近应用共用同一份图。
+  [/浏览器|browser/i, BROWSER_ART],
   // 素材自带正方形底板、柔光边缘与白色 >_，不再叠加瓷贴或染色。
   [/终端|terminal|shell/i, _appTilePlain("shell", TERMINAL_ART)],
   // 放在 IDE 与泛 note 匹配之前，保持 TaskNote 及旧名称的匹配优先级。
@@ -402,8 +404,34 @@ function _appRecentPush(key) {
 function renderHeadRecent() {
   const host = document.getElementById("ov-recent");
   if (!host) return;
+  const closeNow = () => {
+    if (host._recentCloseTimer) { clearTimeout(host._recentCloseTimer); host._recentCloseTimer = 0; }
+    host.classList.remove("is-open");
+  };
+  if (!host._recentHoverBound) {
+    host._recentHoverBound = true;
+    const openNow = () => {
+      if (host._recentCloseTimer) { clearTimeout(host._recentCloseTimer); host._recentCloseTimer = 0; }
+      if (!host.hidden && host.childElementCount > 0) host.classList.add("is-open");
+    };
+    const scheduleClose = () => {
+      if (host._recentCloseTimer) clearTimeout(host._recentCloseTimer);
+      host._recentCloseTimer = setTimeout(() => {
+        host._recentCloseTimer = 0;
+        if (!host.matches(":hover") && !host.contains(document.activeElement)) {
+          host.classList.remove("is-open");
+        }
+      }, 180);
+    };
+    host.addEventListener("mouseenter", openNow);
+    host.addEventListener("mouseleave", scheduleClose);
+    host.addEventListener("focusin", openNow);
+    host.addEventListener("focusout", (ev) => {
+      if (!host.contains(ev.relatedTarget) && !host.matches(":hover")) closeNow();
+    });
+  }
   const ov = document.getElementById("overlay");
-  if (!ov || !ov.classList.contains("hs-head")) { host.innerHTML = ""; host.hidden = true; return; }
+  if (!ov || !ov.classList.contains("hs-head")) { closeNow(); host.innerHTML = ""; host.hidden = true; return; }
   const byKey = new Map(_allApps().map((x) => [x.key, x]));
   const rows = _appRecent().map((k) => byKey.get(k)).filter(Boolean).slice(0, _APP_RECENT_SHOW);
   // 不足数就拿程序坞钉住的那几个补齐(默认即前几个应用)。刚用过的排在前面,后面是常用的。
@@ -417,6 +445,7 @@ function renderHeadRecent() {
   }
   host.innerHTML = "";
   host.hidden = !rows.length;
+  if (host.hidden) closeNow();
   for (const x of rows) {
     const b = document.createElement("button");
     b.type = "button";
@@ -424,6 +453,8 @@ function renderHeadRecent() {
     b.title = x.a.label;
     b.innerHTML = _appIconHTML(x.a.label, x.key, "", x.a.desc, x.a.icon);
     b.onclick = () => {
+      closeNow();
+      b.blur();
       const pg = _appRunningPage(x);
       if (pg) showAppSide(pg); else _openDomainApp(x.a, x.domainId, "side");
     };
@@ -465,83 +496,51 @@ function _openDomainApp(a, domainId, placement = "main") {
   }
   return opened;
 }
-async function _renderAppsPage(host, target) {
+async function _renderAppsPage(host) {
   host._catalogVersion = _appCatalogVersion();
   const scroll = _resourceScroll("apps"), top = scroll?.scrollTop || 0;
-  const installedApps = [], seen = new Set();
-  const push = (a, domainId) => {
-    if (a.page === "lark-events") return;
-    const key = a.uid || a.id || a.label;
-    if (seen.has(key)) return;
-    seen.add(key); installedApps.push({ a, domainId });
-  };
-  for (const a of desktopApps || []) push(a, DESKTOP);
-  for (const d of domains || []) for (const a of d.apps || []) push(a, d.id);
-  const st = host._appState || (host._appState = { q: "", pool: "all" });
-  const titles = { all: "全部应用", official: "官方应用", local: "本地应用" };
-  const actions = '<div class="resource-head-actions"><button class="ap-create" type="button"><span>创建</span>'
-    + '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>'
-    + '<div class="ap-create-menu" hidden><div class="ap-cm-row" data-act="vibe"><span><span class="ap-cm-l">用会话生成</span><div class="ap-cm-d">描述用途，由 Caroline 帮你创建</div></span></div>'
-    + '<div class="ap-cm-row" data-act="git"><span><span class="ap-cm-l">从 Git 安装</span><div class="ap-cm-d">通过仓库地址安装应用</div></span></div></div></div>';
-  host.innerHTML = '<div class="apps-page">'
-    + _resourceHeader(titles[st.pool], "打开已安装的应用，或创建自己的常用工具。", actions)
-    + '<label class="ap-search"><input class="ap-q" aria-label="搜索应用" placeholder="搜索应用" spellcheck="false" autocomplete="off"></label>'
-    + '<div class="ap-cats"></div></div>';
-  DeskI18n.bind(host.querySelector(".wf-h1"), "apps.title." + st.pool);
-  DeskI18n.bind(host.querySelector(".resource-view-head p"), "apps.description");
-  DeskI18n.bind(host.querySelector(".ap-create > span"), "apps.create");
-  for (const act of ["vibe", "git"]) {
-    DeskI18n.bind(host.querySelector(`[data-act="${act}"] .ap-cm-l`), "apps." + act);
-    DeskI18n.bind(host.querySelector(`[data-act="${act}"] .ap-cm-d`), "apps." + act + "Hint");
+  // 应用数据刷新时保留输入节点和输入状态，不打断焦点或输入法。
+  if (!host.querySelector(".ap-launcher-search")) {
+    host.innerHTML = '<div class="apps-page apps-launchpad"><label class="ap-launcher-search">'
+      + '<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="13.7" cy="13.7" r="8.7"/><path d="m20.1 20.1 6.7 6.7"/></svg>'
+      + '<input class="ap-q" type="search" autocomplete="off" spellcheck="false"></label>'
+      + '<div class="ap-empty ap-launcher-status" role="status" hidden></div><div class="ap-cats"></div></div>';
+    const input = host.querySelector(".ap-q");
+    DeskI18n.bind(input, "apps.search", {}, "placeholder");
+    DeskI18n.bind(input, "apps.search", {}, "aria-label");
+    input.addEventListener("compositionend", () => input.dispatchEvent(new Event("input", { bubbles: true })));
   }
-  DeskI18n.bind(host.querySelector(".ap-q"), "apps.search", {}, "placeholder");
-  DeskI18n.bind(host.querySelector(".ap-q"), "apps.search", {}, "aria-label");
-  const q = host.querySelector(".ap-q"); q.value = st.q;
+  const input = host.querySelector(".ap-q"), cats = host.querySelector(".ap-cats");
+  const status = host.querySelector(".ap-launcher-status");
+  // 官方在前、本地在后，合成一格。
+  const pool = ({ a }) => (a._source === "official" ? 0 : 1);
+  const installedApps = _allApps().sort((x, y) => pool(x) - pool(y));
   const render = () => {
-    const kw = q.value.trim().toLowerCase();
-    const cats = host.querySelector(".ap-cats"); cats.innerHTML = "";
-    for (const [pool, label] of [["official", "官方"], ["local", "本地"]]) {
-      if (st.pool !== "all" && st.pool !== pool) continue;
-      const rows = installedApps.filter(({ a }) => (a._source === "official" ? "official" : "local") === pool
-        && (!kw || (String(a.label || "") + " " + String(a.desc || "")).toLowerCase().includes(kw)));
-      if (!rows.length) continue;
-      const sec = document.createElement("section"); sec.className = "ap-cat";
-      const heading = document.createElement("div"); heading.className = "ap-cat-title";
-      const name = document.createElement("span"); DeskI18n.bind(name, "resource." + pool, {}, "text", label);
-      heading.append(name, " · " + rows.length);
-      const list = document.createElement("div"); list.className = "ap-rows";
-      sec.append(heading, list);
-      for (const { a, domainId } of rows) {
-        const row = document.createElement("div"); row.className = "ap-row";
-        row.innerHTML = _appIconHTML(a.label, a.uid || a.id || a.label, "sm", a.desc, a.icon)
-          + '<div class="ap-rinfo"><div class="ap-rname">' + escapeHtml(a.label)
-          + '</div><div class="ap-rdesc">' + escapeHtml(a.desc || "") + '</div></div>';
-        const act = document.createElement("button"); act.type = "button";
-        act.className = "ap-act"; DeskI18n.bind(act, "apps.open");
-        act.onclick = () => _openDomainApp(a, domainId);
-        row.appendChild(act); list.appendChild(row);
-      }
-      cats.appendChild(sec);
+    const query = input.value.trim().toLowerCase();
+    const rows = installedApps.filter(({ a }) => !query ||
+      [a.label, a.desc].some(text => String(text ?? "").toLowerCase().includes(query)));
+    cats.replaceChildren();
+    status.hidden = rows.length > 0;
+    if (!rows.length) {
+      DeskI18n.bind(status, query ? "apps.noMatch" : "apps.empty.all");
+      return;
     }
-    if (!cats.childElementCount) {
-      cats.innerHTML = '<div class="ap-empty"></div>';
-      DeskI18n.bind(cats.firstChild, kw ? "apps.noMatch" : "apps.empty." + st.pool);
+    const list = document.createElement("div"); list.className = "ap-grid";
+    for (const { a, domainId } of rows) {
+      const tile = document.createElement("button"); tile.type = "button"; tile.className = "ap-tile";
+      tile.title = a.desc ? a.label + "\n" + a.desc : a.label;
+      tile.innerHTML = _appIconHTML(a.label, a.uid || a.id || a.label, "lg", a.desc, a.icon)
+        + '<span class="ap-tname">' + escapeHtml(a.label) + '</span>';
+      tile.onclick = () => _openDomainApp(a, domainId);
+      list.appendChild(tile);
     }
-    _resourceSyncSearch();
+    cats.appendChild(list);
   };
-  host._selectPool = (pool) => {
-    if (!titles[pool] || st.pool === pool) return;
-    st.pool = pool; DeskI18n.bind(host.querySelector(".wf-h1"), "apps.title." + pool);
-    render(); if (scroll) scroll.scrollTop = 0; _resourcePaintNav();
+  const filter = () => {
+    render();
+    if (scroll) scroll.scrollTop = 0;
   };
-  q.oninput = () => { st.q = q.value; render(); };
-  const cm = host.querySelector(".ap-create-menu");
-  host.querySelector(".ap-create").onclick = (e) => { e.stopPropagation(); cm.hidden = !cm.hidden; };
-  if (host._closeAppMenu) document.removeEventListener("click", host._closeAppMenu);
-  host._closeAppMenu = () => { cm.hidden = true; };
-  document.addEventListener("click", host._closeAppMenu);
-  cm.querySelector('[data-act="vibe"]').onclick = () => { cm.hidden = true; openNewApp(target); };
-  cm.querySelector('[data-act="git"]').onclick = () => { cm.hidden = true; installPackage(); };
+  input.oninput = (event) => { if (!event.isComposing) filter(); };
   render(); _resourcePaintNav();
   if (scroll) scroll.scrollTop = top;
 }

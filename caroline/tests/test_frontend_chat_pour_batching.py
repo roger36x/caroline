@@ -128,3 +128,61 @@ class 重建锚点下钻到块(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+SNAP_HARNESS = r"""
+__FN__
+const out = [];
+for (const h of [3034.0, 5506.4375, 9060.53125, 13043.984375, 18221.015625]) {
+  const props = {};
+  const s = {
+    isConnected: true,
+    style: {
+      getPropertyValue: (k) => props[k] || "",
+      setProperty: (k, val) => { props[k] = val; },
+      removeProperty: (k) => { delete props[k]; },
+    },
+    // 补量是加在流顶部的内边距,元素高度随之变大
+    getBoundingClientRect: () => ({ height: h + (parseFloat(props["--hs-snap"]) || 0) }),
+  };
+  hsSnapStreamHeight({ stream: s });
+  hsSnapStreamHeight({ stream: s });   // 已凑整时再调一次不应改变结果
+  out.push(s.getBoundingClientRect().height);
+}
+console.log(JSON.stringify(out));
+"""
+
+
+class 首屏补批时正文不漂移(unittest.TestCase):
+    """正文行高带小数,首屏每补一批旧回合,整段高度的小数部分都会变;贴底时 scrollTop
+    只能取整数,底部正文因此在视口里上下漂 0.1–0.9px,WebKit 按新位置重画字形,刷新时
+    看起来是字在抖(2026-12-08 逐帧实测 209.09–209.94)。流顶部补透明内边距凑整。"""
+
+    def test_补量把整段高度凑成整数(self):
+        node = shutil.which("node")
+        if not node:
+            raise unittest.SkipTest("没有 node")
+        js = SNAP_HARNESS.replace("__FN__", fn("hsSnapStreamHeight"))
+        out = subprocess.run([node, "-e", js], capture_output=True, text=True, timeout=30, encoding="utf-8")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        for h in json.loads(out.stdout):
+            self.assertEqual(h, int(h), h)
+
+    def test_首批与每次插入都凑整(self):
+        self.assertIn("hsSnapStreamHeight(v)", fn("hsPourFast"))
+        seg = fn("hsPrepend")
+        # 必须在 prepend 事务里、补偿滚动位置之前完成
+        self.assertLess(seg.index("hsSnapStreamHeight(v)"), seg.index("if (v.historyLoading)"))
+
+    def test_铺完后继续长高也凑整(self):
+        # 原生窗口实测:首屏铺完后正文仍陆续长高约 1 秒(等宽字体换上、气泡折叠测量),
+        # 每次长高都由布局观察者贴底,小数余量同样会让底部正文漂移。
+        src = open(os.path.join(_srcmap.FRONTEND, "app-chat-overlays.js"), encoding="utf-8").read()
+        seg = src[src.index("v.layoutObserver = new ResizeObserver"):]
+        seg = seg[:seg.index("v.layoutObserver.observe")]
+        self.assertIn("entry.target === v.stream)) globalThis.hsSnapStreamHeight?.(v)", seg)
+        self.assertLess(seg.index("hsSnapStreamHeight"), seg.index("if (v.stick) hsScrollCommit(v)"))
+
+    def test_样式留出补量变量(self):
+        css = open(os.path.join(_srcmap.FRONTEND, "style.css"), encoding="utf-8").read()
+        self.assertIn("padding-top: calc(14px + var(--hs-snap, 0px))", css)

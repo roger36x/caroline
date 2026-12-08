@@ -66,13 +66,14 @@ class 横向那一版确已撤净(unittest.TestCase):
 
 
 class 页头样式(unittest.TestCase):
-    def test_应用复用设置式标题层级(self):
+    def test_应用页保留搜索和图标但不带页头(self):
         with open(os.path.join(ROOT, "frontend", "app-assets-apps.js"), encoding="utf-8") as source:
             apps = source.read()
-        self.assertIn('_resourceHeader(titles[st.pool]', apps)
-        self.assertIn('all: "全部应用", official: "官方应用", local: "本地应用"', apps)
-        self.assertIn('.settings-center-live .sm-view-head h1', CSS)
+        body = apps[apps.index("async function _renderAppsPage"):]
+        self.assertNotIn('_resourceHeader(', body)
+        self.assertIn('class="ap-launcher-search"', body)
         self.assertNotIn('class="ap-title"', apps)
+        self.assertIn('#resource-modal[data-page="apps"] .resource-nav { display: none; }', CSS)
 
     def test_页头创建按钮共用应用样式并保留手机点击区(self):
         self.assertIn('.ap-create, .arr-head .arr-primary, .arr-head .ws-import {', CSS)
@@ -81,9 +82,7 @@ class 页头样式(unittest.TestCase):
         self.assertNotIn('.arr-head .arr-primary span { display: none;', CSS)
         self.assertIn('.arr-primary { min-height: 38px;', CSS)
 
-    def test_新建入口保留向下箭头和同尺寸(self):
-        with open(os.path.join(ROOT, "frontend", 'app-assets-apps.js'), encoding="utf-8") as source:
-            self.assertIn('<polyline points="6 9 12 15 18 9"/>', source.read())
+    def test_安排新建入口保留向下箭头和同尺寸(self):
         with open(os.path.join(ROOT, "frontend", 'app-panel-arrangements.js'), encoding="utf-8") as source:
             arr = source.read()
         match = re.search(r'^  down: (".*"),$', arr, re.M)

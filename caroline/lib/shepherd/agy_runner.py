@@ -563,6 +563,9 @@ def run_agy(runner, prompt, rounds, checkpoint, dispatch, locate):
             'type': 'runtime', 'agy_terminal': {'stop_reason': reason, 'usage': usage}})
         if runner.on_event and usage:
             runner.on_event({'type': 'agy_usage', 'usage': usage})
+        if runner.on_event:
+            # Presentation: text after the last tool step becomes the answer.
+            runner.on_event({'type': 'agy_terminal'})
         terminal = 'interrupted_confirmed' if runner.cancelled.is_set() else STOP[reason]
         if terminal == 'completed' and state['open_tools'] and not compact:
             # agy may end its prompt while a command it moved to the background is

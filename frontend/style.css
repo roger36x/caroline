@@ -2944,6 +2944,8 @@ html.fullsize-shell #top-nav { top: 5px; left: 88px; }   /* 红绿灯右侧;绿�
 #top-nav button:disabled { color: var(--text-weaker); opacity: .45; cursor: default; background: none; }
 .side-brand { padding-top: 40px; }   /* 品牌行让位给顶部导航条(通顶壳同高,规则统一) */
 body.side-collapsed #panel { display: none; }
+/* 用户可以在窄桌面窗口主动打开，临时收窄而不改已保存宽度。 */
+body.side-compact-override #panel { max-width: max(200px, calc(100vw - 640px)); }
 /* 项目下空态文案:样式对齐「展开显示」(同缩进/字号/字重) */
 #panel-list .proj-sessions .group-empty { padding: 4px 10px 4px 30px; font-size: 12.5px; font-weight: 550; color: var(--text-weaker); }
 /* 字形的可见中线略低于品牌行盒，只移动搜索图标，保留按钮和搜索框的位置。 */
@@ -2951,14 +2953,12 @@ body.side-collapsed #panel { display: none; }
 /* 「展开显示/收起/还没有会话」左缘对齐会话行(含状态图标)的起点 */
 .sess-more { padding-left: 10px; }
 #panel-list .proj-sessions .group-empty { padding-left: 10px; }
-/* 侧栏收起时:主区顶条给红绿灯+顶部导航让位,避免被压住。全局标签条撤掉之后,主区第一行
-   就是各视图自己的顶栏——浮层页头(应用页与 HTML 会话页)、终端会话的标题行,两者一并让位。 */
-/* 浮层页头写足选择器(html + #overlay):HTML 会话页那条 #overlay.hs-head #overlay-head
-   自带两个 id,让位规则要压过它才生效。 */
-html.fullsize-shell body.side-collapsed #overlay #overlay-head,
-html.fullsize-shell body.side-collapsed #term-head { padding-left: 196px; }
-html body.side-collapsed #overlay #overlay-head { padding-left: 118px; }
-body.side-collapsed #term-head { padding-left: 118px; }
+/* 桌面侧栏收起后，同一组导航留在窗口顶栏；会话、终端和资产标题都为它让位。 */
+body.side-collapsed { --collapsed-nav-space: 118px; }
+html.fullsize-shell body.side-collapsed { --collapsed-nav-space: 196px; }
+html body.side-collapsed #overlay #overlay-head,
+body.side-collapsed #term-head,
+body.side-collapsed #conv-head { padding-left: var(--collapsed-nav-space); }
 /* 侧栏不可选中文本(右键/拖动不再误选);重命名等输入框豁免 */
 #panel { -webkit-user-select: none; user-select: none; }
 #panel input, #panel textarea { -webkit-user-select: auto; user-select: auto; }
@@ -3284,14 +3284,35 @@ details.pfold[open] > summary > .sidebar-fold-count { display: none; }
    背景设计的),浅色主题下白图标压白顶栏,边就没了——与程序坞当初取一档灰当托盘是同一件事。
    深浅两档不同:浅色要解决「看不清」,给到 .055 的黑;深色本来就分得开,托盘只负责把四枚
    归成一组,给到 .05 的白就够。 */
-#ov-recent { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px;
-  padding: 3px 5px; border-radius: 10px; background: var(--lift-05); }
-html[data-theme="light"] #ov-recent { background: var(--lift-08); }
+#ov-recent { display: inline-flex; flex-direction: row-reverse; align-items: center; gap: 0; margin-right: 6px;
+  padding: 3px 5px; border-radius: 10px; background: var(--lift-04);
+  transition: background .18s ease; }
+html[data-theme="light"] #ov-recent { background: var(--lift-06); }
+#ov-recent.is-open { background: var(--lift-06); }
+html[data-theme="light"] #ov-recent.is-open { background: var(--lift-08); }
 #ov-recent[hidden] { display: none; }
-.ov-rc { border: none; background: transparent; width: 23px; height: 23px; box-sizing: border-box;
+#ov-recent .ov-rc { position: relative; flex: 0 0 auto; border: none; background: transparent; width: 23px; height: 23px; box-sizing: border-box;
   padding: 0; border-radius: 6px; cursor: pointer; line-height: 1;
-  display: inline-grid; place-items: center; vertical-align: middle; }
-.ov-rc:hover { background: var(--lift-08); }
+  display: inline-grid; place-items: center; vertical-align: middle;
+  margin-right: 0; opacity: 1; transform: none;
+  transition: margin-right .2s cubic-bezier(.22, 1, .36, 1),
+    transform .2s cubic-bezier(.22, 1, .36, 1), opacity .18s ease, background .12s ease; }
+#ov-recent .ov-rc:nth-child(1) { z-index: 4; }
+#ov-recent .ov-rc:nth-child(2) { z-index: 3; }
+#ov-recent .ov-rc:nth-child(3) { z-index: 2; }
+#ov-recent .ov-rc:nth-child(4) { z-index: 1; }
+/* 收起时只显示最近的第一个应用；其余按钮不占宽度，展开时向左淡入。 */
+#ov-recent:not(.is-open) .ov-rc:nth-child(n+2) {
+  margin-right: -23px; transform: scale(.84); opacity: 0; pointer-events: none; }
+#ov-recent.is-open .ov-rc:nth-child(n+2) {
+  margin-right: 2px; transform: none; opacity: 1; pointer-events: auto; }
+#ov-recent.is-open .ov-rc:nth-child(2) { transition-delay: 0ms, 0ms, 0ms, 0ms; }
+#ov-recent.is-open .ov-rc:nth-child(3) { transition-delay: 25ms, 25ms, 25ms, 0ms; }
+#ov-recent.is-open .ov-rc:nth-child(4) { transition-delay: 45ms, 45ms, 45ms, 0ms; }
+@media (prefers-reduced-motion: reduce) {
+  #ov-recent, #ov-recent .ov-rc { transition: none !important; transition-delay: 0ms !important; }
+}
+#ov-recent .ov-rc:hover { background: var(--lift-08); }
 .ov-rc .ap-ic { width: 17px; height: 17px; flex: 0 0 auto; cursor: inherit;
   background-image: none; box-shadow: none; text-shadow: none; }
 /* 顶栏统一可见外框。带上插槽 id，避免后面的全局瓷贴规则重新加回下投影。 */
@@ -4282,7 +4303,6 @@ body:has(#asset-body.wf-page) #conv-head { display: none; }   /* 工作流页头
   .side-foot { padding-bottom: 4px; }
   /* 高度跟随可视视口(软键盘弹出时它会变矮),由 app-assets.js 的 mobileViewportFit 写入 */
   #app { height: var(--vvh, 100%); }
-  body.side-collapsed #panel { transform: translateX(-101%); }   /* 桌面态的收起类在手机上不另作数 */
   #top-nav { padding-left: 4px; }
   #main { width: 100%; min-width: 0; }
   /* 页面贴边:手机上左右留白是纯损失,内容自己的卡片已经把边界画出来。
@@ -4522,7 +4542,7 @@ html:not([data-theme="light"]) .overlay-content.hs-page { background: #131314; }
 .hs-page .hs-body.hs-restoring { overflow-anchor: none; }
 /* 正文保留 14.5px 字号以降低长文阅读压力；行高收至 1.6（23.2px），段落间距
    另行拉开，让行内紧凑、段落边界清楚。 */
-.hs-page .hs-stream { padding-top: 14px; padding-bottom: 20px; }
+.hs-page .hs-stream { padding-top: calc(14px + var(--hs-snap, 0px)); padding-bottom: 20px; }
 .hs-page .hs-stream, .wf-memory-view {
   font-size: 14.5px; line-height: 1.6; color: var(--ink-100); }
 /* 手机冷页在后台分帧重建，完成前隐藏正文中间态并保留稳定占位。最终内容在同一绘制帧揭示，
@@ -4837,7 +4857,7 @@ html[data-theme="light"] .hs-page .hs-find { background: var(--ink-7); }
 /* 字号与输入框一致(15px):排队的这几条就是等着发出去的消息,和正在写的那条同一件东西,
    压小一档反而像是别处来的注解。底色和字色仍压暗,那才是「还没发」的信号。 */
 .hs-page .hs-q { display: flex; align-items: center; gap: 8px; padding: 6px 9px;
-  border-radius: 8px; background: var(--lift-05); color: var(--ink-60); font-size: 15px;
+  border-radius: 12px; background: var(--lift-05); color: var(--ink-60); font-size: 15px;
   line-height: 1.6; }
 .hs-page .hs-q-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hs-page .hs-q-x { flex: 0 0 auto; border: none; background: none; cursor: pointer;
@@ -5627,11 +5647,11 @@ html[data-theme="light"] .hs-page .hs-box { --hs-box-bg: var(--ink-7); }
 .hs-page .hs-row .hs-send::after { left: auto; right: 0; transform: none; }
 .frw-send svg,
 .hs-page .hs-send svg { width: 14px; height: 14px; }
-.frw-send.ready,
-.hs-page .hs-send.on { background: var(--ink-60); color: var(--ink-12); }
+.frw-send.ready { background: var(--ink-60); color: var(--ink-12); }
+.hs-page:not(.hs-busy) .hs-send.on { background: #2d6cdb; color: #fff; }
 /* 悬停只在能发的时候提亮:空着的时候变亮等于说「可以按」,而按下去什么也不会发生。 */
-.frw-send.ready:hover,
-.hs-page .hs-send.on:hover { background: var(--ink-71); }
+.frw-send.ready:hover { background: var(--ink-71); }
+.hs-page:not(.hs-busy) .hs-send.on:hover { background: #3472e0; }
 /* 跑动中:发送钮压暗,表示这一回合还没收尾 */
 .hs-page.hs-busy .hs-send { background: var(--ink-29); color: var(--ink-55); cursor: default; }
 
@@ -6337,6 +6357,7 @@ html.os-windows .brand { font-weight: 600; }
      允许换行但压紧间距与内距,并把字号收半格——它们是状态显示,不是主操作 */
   .hs-page .hs-box { padding: 12px 13px 8px; }
   .frw-composer, .hs-page .hs-box { border-radius: 26px; }
+  .hs-page .hs-q { border-radius: 13px; }
   .hs-page .hs-context-rail { border-radius: 26px 26px 0 0; }
   /* 左右各 6px(桌面是 11):claude 三档全展开时正好卡在「装得下」的临界点上,收这 2px
      换来 12px 余量,它就稳在不滚动那一侧;档位多的那两家本来就要滚,少 2px 不影响。 */
@@ -7492,6 +7513,45 @@ html[data-theme="light"] .setup-score.ready strong::before{ background: rgba(21,
 .resource-center .ap-rdesc { color: var(--ink-52); font-size: 12px; }
 .resource-center .ap-cat-title { margin: 0 0 11px; padding: 0; border: 0; color: var(--text-strong); font-size: 14.5px; font-weight: 570; }
 .resource-center .ap-cat + .ap-cat { margin-top: 28px; }
+/* 应用页（macOS 启动台式）：弹窗收起侧栏，顶部是搜索，其余只平铺应用。 */
+#resource-modal[data-page="apps"] .resource-nav { display: none; }
+#resource-modal[data-page="apps"] .settings-center-live .sm-page { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
+#resource-modal[data-page="apps"] .settings-center-live .sm-settings-content { grid-column: 1; grid-row: 1; padding-top: 12px; }
+/* 应用页不放关闭叉号：点弹窗外的遮罩或按 Esc 关闭（用户 2026-12-08 要求）；顶部也就不必为叉号留空。 */
+#resource-modal[data-page="apps"] .resource-close { display: none; }
+/* 应用页保持正方形，应用超出时只滚动内容。面板沿用右键菜单的半透明毛玻璃材质，遮罩不模糊。 */
+#resource-modal[data-page="apps"] .sm-backdrop { background: var(--shade-22);
+  -webkit-backdrop-filter: none; backdrop-filter: none; }
+#resource-modal[data-page="apps"] .sm-panel {
+  --apps-panel-size: min(520px, calc(100vw - 72px), calc(100dvh - 72px));
+  box-sizing: border-box; width: var(--apps-panel-size); height: var(--apps-panel-size);
+  background: rgba(var(--raise-rgb), .55); border: var(--menu-hairline) solid var(--border-base); border-radius: 16px;
+  -webkit-backdrop-filter: blur(26px) saturate(1.1); backdrop-filter: blur(26px) saturate(1.1);
+  box-shadow: 0 12px 36px var(--shade-40); }
+#resource-modal[data-page="apps"] .resource-scroll { scrollbar-gutter: stable both-edges; }
+#resource-modal[data-page="apps"] .resource-scroll > .md { width: calc(100% - min(16px, 4%)); padding-bottom: 14px; }
+.ap-launcher-search { box-sizing: border-box; display: flex; align-items: center; gap: 8px;
+  width: min(280px, 100%); min-height: 34px; margin: 0 auto 12px; padding: 0 11px;
+  border: 1px solid var(--border-base); border-radius: 10px; background: var(--lift-05); }
+.ap-launcher-search:focus-within { border-color: var(--ink-44); }
+.ap-launcher-search svg { flex: none; width: 15px; height: 15px; color: var(--ink-56); }
+.ap-launcher-search .ap-q { flex: 1; min-width: 0; height: 32px; padding: 0; border: 0; outline: none;
+  background: transparent; font: inherit; color: var(--text-strong); }
+.ap-launcher-search .ap-q::placeholder { color: var(--ink-56); }
+.ap-launcher-status { text-align: center; }
+.ap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); row-gap: 8px; column-gap: 4px; }
+.ap-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0;
+  padding: 8px 4px 7px; border: 0; border-radius: 10px; background: none; color: var(--text-base);
+  font: inherit; cursor: pointer; }
+.ap-tile:hover { background: var(--lift-035); }
+.ap-tile:focus-visible { outline: 2px solid var(--ink-44); outline-offset: -2px; }
+.ap-tile:active .ap-ic { transform: scale(.96); }
+.ap-ic.lg { width: 38px; height: 38px; border-radius: 9px; font-size: 16px; flex: 0 0 auto; cursor: inherit; }
+.ap-ic.lg svg { width: 21px; height: 21px; }
+.ap-ic.tile.lg svg { width: 100%; height: 100%; }
+.ap-tname { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px; line-height: 15px; color: var(--text-strong); text-align: center; }
+.resource-center .ap-cat-title { margin-bottom: 8px; }
 .resource-center .arr-main { min-height: 72px; padding: 12px 14px; }
 .resource-center .arr-row { border-bottom-color: var(--lift-055); }
 .resource-center .arr-row:last-child { border-bottom: 0; }
@@ -8035,13 +8095,6 @@ html[data-theme="light"] .tu-host { --tu-a0: #eff2f5; --tu-a1: #aceebb; --tu-a2:
 .asst-item { gap: 8px; }
 .asst-children { margin-inline-start: 19px; border-inline-start: 1px solid var(--border-weak-base); padding-inline-start: 8px; }
 .asst-children[hidden] { display: none; }
-/* 名称行框居中时,拉丁字母主体(大写到 x 高度)比行框中心低约 1px;叉号随文字视觉中线下移。 */
-.asst-child-x { opacity: 0; transform: translateY(calc(-50% + 1px)); }
-/* 叉号四角占满 18/32 方框,同尺寸下比箭头(高度只有 10/32)显大;缩到 12px,线宽按比例加粗,渲染粗细与箭头一致。 */
-.asst-child-x > svg { width: 12px; height: 12px; }
-.asst-child-x > svg g { stroke-width: 2.625; }
-.asst-child-row:hover .asst-child-x, .asst-child-row:focus-within .asst-child-x { opacity: 1; }
-@media (hover: none) { .asst-child-x { opacity: 1; } }
 .asst-modal { --asst-focus: var(--ink-36);
   box-sizing: border-box; width: min(462px, calc(100% - 28px)); max-width: none;
   max-height: calc(100dvh - 28px); padding: 0; border: var(--menu-hairline) solid var(--border-base);

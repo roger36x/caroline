@@ -932,6 +932,9 @@ function hsObserveLayout(v) {
     v.layoutObserver = new ResizeObserver((entries) => {
       if (!v.el || !v.el.isConnected) return;
       globalThis.hsVpdRo?.(v, entries);   // 取证:哪个容器变了、变成多高。保持单行,回调段有测试按文本截取
+      // 首屏铺完后正文仍会陆续长高(等宽字体换上、气泡折叠测量等,原生窗口实测持续约 1 秒),
+      // 每次变高都把整段高度凑成整数,贴底时底部正文才不随小数余量来回漂移。
+      if (entries.some((entry) => entry.target === v.stream)) globalThis.hsSnapStreamHeight?.(v);
       if (v.stick) hsScrollCommit(v);
       else { hsViewportCommit(v); if (hsViewport(v).anchor) hsViewportSchedule(v); }
       // 主区宽度跨过信息栏容器断点时，同步页头按钮的启用态。只在整页尺寸变化时做，

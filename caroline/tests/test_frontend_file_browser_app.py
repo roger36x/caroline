@@ -78,8 +78,8 @@ for (const extra of ["", "sm"]) {
         css = read("frontend/style.css")
         self.assertNotIn("fit-tile", css)
         self.assertIn("object-fit: contain", css)
-        # 应用列表与最近应用共用清单的同一图片。
-        self.assertIn('_appIconHTML(a.label, a.uid || a.id || a.label, "sm", a.desc, a.icon)', src)
+        # 应用网格与最近应用共用清单的同一图片。
+        self.assertIn('_appIconHTML(a.label, a.uid || a.id || a.label, "lg", a.desc, a.icon)', src)
         self.assertEqual(src.count('_appIconHTML(x.a.label, x.key, "", x.a.desc, x.a.icon)'), 1)
 
     def test_file_browser_is_a_singleton_app(self):

@@ -13,7 +13,11 @@ from .store import InvalidState
 
 # Persisted format identity, not an executable admission policy.
 CODEC_VERSION = 'agy-acp-1-v1'
-PROJECTION_VERSION = 2
+# v2: every message chunk is an assistant message.
+# v3: message text followed by a tool step in the same prompt is commentary
+#     (reasoning); only text after the last tool step is the answer.
+PROJECTION_VERSION = 3
+PROJECTION_VERSIONS = (2, 3)
 
 # Reviewed `sessionUpdate` kinds. Content kinds reach the public projection;
 # status kinds are native evidence only. Anything else is recorded by name as a
@@ -161,23 +165,27 @@ def _tool_output(update):
 
 def agy_public(updates, *, version=PROJECTION_VERSION):
     """Archived ACP updates of one prompt → canonical public items."""
-    if version != PROJECTION_VERSION:
+    if version not in PROJECTION_VERSIONS:
         raise InvalidState('Antigravity projection version unsupported')
     out, calls, finished = [], {}, set()
-    buffer = {'kind': '', 'text': []}
-
+    buffer = {'kind': '', 'text': [], 'start': -1}
+    last_tool = -1
+    if version >= 3:
+        for index, update in enumerate(updates):
+            if isinstance(update, dict) and update.get('sessionUpdate') in ('tool_call', 'tool_call_update'):
+                last_tool = index
     def flush():
         text = ''.join(buffer['text'])
         if text.strip():
-            if buffer['kind'] == 'agent_message_chunk':
+            if buffer['kind'] == 'agent_message_chunk' and buffer['start'] > last_tool:
                 out.append({'type': 'message', 'role': 'assistant',
                             'content': [{'type': 'output_text', 'text': text}]})
             else:
                 out.append({'type': 'reasoning',
                             'summary': [{'type': 'summary_text', 'text': text}]})
-        buffer.update(kind='', text=[])
+        buffer.update(kind='', text=[], start=-1)
 
-    for update in updates:
+    for index, update in enumerate(updates):
         if not isinstance(update, dict):
             raise InvalidState('Antigravity source update 无效')
         kind = update.get('sessionUpdate')
@@ -188,7 +196,7 @@ def agy_public(updates, *, version=PROJECTION_VERSION):
         if kind in ('agent_message_chunk', 'agent_thought_chunk'):
             if buffer['kind'] != kind:
                 flush()
-                buffer['kind'] = kind
+                buffer.update(kind=kind, start=index)
             buffer['text'].append(_chunk_text(update))
             continue
         flush()

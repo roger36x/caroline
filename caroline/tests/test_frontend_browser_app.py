@@ -41,15 +41,15 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("cd_browser_appearance", CORE)
         self.assertNotIn('smSection("浏览器外观"', SETTINGS)
 
-    def test_browser_uses_original_v4_globe_with_purple_background(self):
+    def test_browser_uses_shared_blue_vector_and_preserves_the_original_asset(self):
         with open(os.path.join(FRONT, "workbench.json"), encoding="utf-8") as f:
             data = json.load(f)
         app = next(a for a in data["desktopApps"] if a["id"] == "browser")
         self.assertNotIn("icon", app)
         self.assertEqual(app["uid"], "caroline.browser.0001")
         self.assertIn('const BROWSER_ART =', ASSETS)
-        self.assertIn('[/浏览器|browser/i, _appTilePlain("browser", BROWSER_ART, 16 / 15)]', ASSETS)
-        self.assertIn('/icons/app-browser-original-5d5d9b828321.png', ASSETS)
+        self.assertIn('[/浏览器|browser/i, BROWSER_ART]', ASSETS)
+        self.assertNotIn('/icons/app-browser-original-5d5d9b828321.png', ASSETS)
         from pathlib import Path
         import hashlib
         manifest = json.loads(Path(FRONT, 'icons/supplemental-original-manifest.json').read_text(encoding='utf-8'))
@@ -79,17 +79,15 @@ class Wiring(unittest.TestCase):
         node = shutil.which("node")
         if not node:
             self.skipTest("node unavailable")
-        art = re.search(r"^const BROWSER_ART = .*?;$", ASSETS, re.M).group(0)
-        script = ("const escapeHtml = s => s;\n" + art + _fn(ASSETS, "_appTilePlain")
-                  + '\nconst _APP_GLYPHS = [[/浏览器|browser/i, _appTilePlain("browser", BROWSER_ART)]];\n'
-                  + _fn(ASSETS, "_appIconHTML") + '''
+        icon_code = ASSETS[ASSETS.index('const _APP_COLORS'):ASSETS.index('const _APP_RECENT_MAX')]
+        script = "const escapeHtml = s => s;\n" + icon_code + '''
 for (const extra of ["", "sm"]) {
   const html = _appIconHTML("浏览器", "caroline.browser.0001", extra, "", undefined);
-  if (!html.includes('<svg') || !html.includes('/icons/app-browser-original-5d5d9b828321.png')
-      || html.includes('scale(1.09)') || html.includes('<rect') || html.includes('<img'))
+  if (!html.includes('<svg') || !html.includes('fill="#2d6cdb"') || !html.includes('stroke="#fff"')
+      || html.includes('<image') || html.includes('<img') || (html.match(/<rect/g) || []).length !== 1)
     throw new Error(html);
 }
-''')
+'''
         subprocess.run([node, "-e", script], check=True, capture_output=True, text=True, encoding='utf-8')
 
     def test_script_is_loaded_after_pages(self):

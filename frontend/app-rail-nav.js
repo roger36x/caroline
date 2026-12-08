@@ -125,7 +125,7 @@ function openResourcePage(key, title) {
     };
     search.oninput = query; search.oncompositionend = query;
     document.addEventListener("keydown", (e) => {
-      if (modal.hidden) return;
+      if (modal.hidden || (modal.dataset.page === "apps" && e.isComposing)) return;
       // 子表单/菜单拥有本次 Escape；不能把底下管理页一起关掉。
       const menu = document.querySelector('.rp-ctx, .resume-pop');
       if (menu && e.key === "Escape") {
@@ -168,11 +168,16 @@ function openResourcePage(key, title) {
     modal.querySelector(".resource-content").replaceChildren(page.scroll);
     _resourceActive = key;
   }
+  // 应用页使用自己的搜索框和图标网格，由样式收起左侧目录。
+  modal.dataset.page = key;
   modal.hidden = false; document.body.classList.add("resource-dialog-open");
   _resourcePaintNav();
   if (page.top) page.scroll.scrollTop = page.top;
-  const close = modal.querySelector(".resource-close");
-  (close.getClientRects().length ? close : modal.querySelector(".resource-back")).focus();
+  // 焦点落在第一个可见的入口：叉号 → 返回 → 页内首个控件。
+  const visible = (el) => el && el.getClientRects().length;
+  const target = [modal.querySelector(".resource-close"), modal.querySelector(".resource-back")].find(visible)
+    || [...page.scroll.querySelectorAll("button, a[href], input")].find(visible);
+  (target || modal.querySelector(".resource-panel")).focus?.();
   return { ...page, fresh };
 }
 

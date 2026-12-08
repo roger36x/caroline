@@ -719,6 +719,24 @@ function hsRemount(v) {
   hsViewportChange(v, () => v.stream.insertBefore(frag, ref), false, "remount");
 }
 
+// 正文行高带小数（14.5px × 1.6），整段高度也就带小数；而贴底时 scrollTop 只能取整数。
+// 首屏每补一批旧回合，底部最新正文在视口里的位置就按新高度的小数部分漂移 0.1–0.9px，
+// WebKit 按新的亚像素位置重画字形，看上去像字在抖（2026-12-08 刷新逐帧实测）。
+// 在流顶部补一段透明内边距，把整段高度凑成整数，插入前后底部内容的位置保持不变。
+function hsSnapStreamHeight(v) {
+  const s = v && v.stream;
+  if (!s || !s.isConnected) return;
+  const old = parseFloat(s.style.getPropertyValue("--hs-snap")) || 0;
+  const h = s.getBoundingClientRect().height - old;
+  if (!(h > 0)) return;
+  // WebKit 布局单位是 1/64px，补量按同一粒度取，避免舍入后仍留一格余数。
+  let pad = Math.round((Math.ceil(h - 0.001) - h) * 64) / 64;
+  if (pad >= 1) pad = 0;
+  if (pad === old) return;
+  if (pad) s.style.setProperty("--hs-snap", `${pad}px`);
+  else s.style.removeProperty("--hs-snap");
+}
+
 function hsPrepend(v, msgs, index = true) {
   const prepend = () => {
     globalThis.hsVpdNote?.(v, "src", { why: "prepend", n: (msgs || []).length });
@@ -741,6 +759,7 @@ function hsPrepend(v, msgs, index = true) {
     // 手机打开长会话时无需等到下一轮新增才从 25 回合降到预算内。放在同一布局事务里，
     // 审批回执与裁剪后的最终高度只补偿一次。
     hsTrimDom(v);
+    hsSnapStreamHeight(v);
   };
   // 冷页正文不可见且最终一定贴底，无需每批读取 scrollHeight 再补偿滚动位置。
   if (v.historyLoading) { prepend(); return; }

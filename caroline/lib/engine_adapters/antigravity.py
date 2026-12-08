@@ -345,11 +345,21 @@ class AntigravityAdapter(CliAdapter):
             ctx['_agy_seq'] = ctx.get('_agy_seq', 0) + 1
         return ctx['msg_id'] + '_agy%d' % ctx['_agy_seq']
 
+    def _agy_commit_answer(self, ctx):
+        """Move message text after the last tool step from the process area to the answer."""
+        for pid in ctx.pop('_agy_text_parts', None) or []:
+            part = ctx.get('parts', {}).get(pid)
+            if part is None or part.get('type') != 'reasoning':
+                continue
+            part['type'] = 'text'
+            self._part_replaced(ctx, part)
+
     def _agy_tool(self, ctx, update):
         call_id = update.get('toolCallId')
         if not isinstance(call_id, str) or not call_id:
             return
         ctx['_agy_kind'] = 'tool'
+        ctx['_agy_text_parts'] = []  # Text before a tool step is commentary.
         pid = ctx['msg_id'] + '_tool_' + call_id[:120]
         part = ctx['parts'].get(pid)
         if part is None:
@@ -398,14 +408,22 @@ class AntigravityAdapter(CliAdapter):
                 text = content.get('text') if isinstance(content, dict) and content.get('type') == 'text' else None
                 if not isinstance(text, str) or not text:
                     return
+                # ACP has no commentary/final channel. Like Pi, message text starts
+                # in the process area; only text after the last tool step moves into
+                # the answer once the prompt reaches a native terminal state.
                 field = 'text' if native == 'agent_message_chunk' else 'reasoning'
-                part = self._ensure_part(ctx, self._agy_segment(ctx, field), field, text='')
+                pid = self._agy_segment(ctx, field)
+                part = self._ensure_part(ctx, pid, 'reasoning', text='')
+                if field == 'text' and pid not in ctx.setdefault('_agy_text_parts', []):
+                    ctx['_agy_text_parts'].append(pid)
                 part['text'] += text
-                self._delta(ctx, part['id'], field, text)
+                self._delta(ctx, part['id'], 'reasoning', text)
             elif native in ('tool_call', 'tool_call_update'):
                 self._agy_tool(ctx, update)
             elif native == 'usage_update':
                 self._remember_catalog(window=(ctx.get('actual_model'), update.get('size')))
+        elif kind == 'agy_terminal':
+            self._agy_commit_answer(ctx)
         elif kind == 'agy_config':
             self._remember_catalog(obj.get('options'))
         elif kind == 'agy_model':
@@ -522,6 +540,7 @@ class AntigravityAdapter(CliAdapter):
             if not isinstance(reason, str) or reason not in _STOP:
                 raise AcpError('Antigravity 未返回已知的回合终态；请求未重发')
             ctx['native_terminal'] = {'source': 'session/prompt', 'status': _STOP[reason]}
+            self._agy_commit_answer(ctx)
             return None
         except AcpRemoteError as exc:
             if exc.code == -32000:
