@@ -90,39 +90,41 @@ async function run() {
   if (Math.abs(parentName.left - childText.left) > .5) throw Error('child name must start in the parent name column');
   if (Math.abs(parentName.left - avatar.right - 8) > .5) throw Error('avatar-to-name gap should be 8px');
   if (Math.abs(line - (avatar.left + avatar.width / 2)) > 1) throw Error('tree line should sit under the avatar center');
-  function glyph(action, item) {
-    const button = $(action), shape = button.querySelector('svg path');
+  if ($('.asst-child-row').children.length !== 1 || $('.asst-child-row').firstElementChild !== $('.asst-child-item'))
+    throw Error('child row must not have a separate close button');
+  function checkFoldGlyph() {
+    const button = $('.asst-child-fold'), shape = button.querySelector('svg path');
     const box = button.getBoundingClientRect(), ink = shape.getBBox();
     const center = new DOMPoint(ink.x + ink.width / 2, ink.y + ink.height / 2).matrixTransform(shape.getScreenCTM());
     if (box.width !== 24 || box.height !== 24 || Math.abs(center.x - (box.left + box.width / 2)) > .25
-        || Math.abs(center.y - (box.top + box.height / 2)) > .25) throw Error(action + ' glyph off-center');
-    for (const part of (item === '.asst-item' ? ['.asst-av', '.asst-name'] : ['.asst-name'])) {
-      const r = $(item + ' ' + part).getBoundingClientRect();
-      const optical = item === '.asst-child-item' ? 1 : 0;  // 叉号对齐文字视觉中线,比行框中心低 1px
-      if (Math.abs(center.y - (r.top + r.height / 2) - optical) > .25) throw Error(action + ' does not align with ' + part);
+        || Math.abs(center.y - (box.top + box.height / 2)) > .25) throw Error('fold glyph off-center');
+    for (const part of ['.asst-av', '.asst-name']) {
+      const r = $('.asst-item ' + part).getBoundingClientRect();
+      if (Math.abs(center.y - (r.top + r.height / 2)) > .25) throw Error('fold glyph does not align with ' + part);
     }
-    const scale = Math.abs(shape.getScreenCTM().a);
-    return {x:center.x, width:scale * ink.width, stroke:scale * parseFloat(getComputedStyle(shape).strokeWidth)};
   }
-  const close = glyph('.asst-child-x', '.asst-child-item');
-  const fold = glyph('.asst-child-fold', '.asst-item');
-  // 叉号比箭头窄约 1px,视觉大小才相当;渲染线宽保持一致。
-  if (Math.abs(close.x - fold.x) > .25 || Math.abs(fold.width - close.width - 1.125) > .25 || Math.abs(close.stroke - fold.stroke) > .05)
-    throw Error('close glyph should be slightly narrower than fold, with the same stroke and column');
+  checkFoldGlyph();
   $('.asst-child-fold').click();
   if (!list.hidden || activeTermId !== 'adp_child') throw Error('fold changed session');
-  glyph('.asst-child-fold', '.asst-item');
+  checkFoldGlyph();
   $('.asst-child-fold').click();
   $('.asst-item').click();
   if (activeTermId !== 'adp_main') throw Error('main did not open');
   $('.asst-child-item').click();
   if (activeTermId !== 'adp_child') throw Error('child did not reopen');
-  await clearAssistantChild('adp_child');
+  const clearFromMenu = () => {
+    items = null;
+    const nativeMenu = $('.asst-child-item').dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, button:2}));
+    if (nativeMenu || items?.length !== 1 || items[0].label !== DeskI18n.t('assistant.clearChild'))
+      throw Error('child right-click menu must expose Close and clear');
+    return items[0].fn();
+  };
+  await clearFromMenu();
   if (clears || !$('.asst-child-row')) throw Error('cancel cleared the child');
   confirmed = true;
   localStorage.setItem(HS_DRAFT_KEY('adp_child'), 'temporary draft');
   localStorage.setItem(HS_DRAFT_KEY('adp_main'), 'main draft');
-  await clearAssistantChild('adp_child');
+  await clearFromMenu();
   if (clears !== 1 || $('.asst-child-row') || termById('adp_child')) throw Error('child was not cleared');
   if (localStorage.getItem(HS_DRAFT_KEY('adp_child')) !== null || localStorage.getItem(HS_DRAFT_KEY('adp_main')) !== 'main draft') throw Error('draft cleanup escaped child');
   if (activeTermId !== 'adp_main' || $('#overlay-title').textContent !== 'Caroline') throw Error('did not return to main');

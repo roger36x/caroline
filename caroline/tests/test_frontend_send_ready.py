@@ -102,28 +102,30 @@ class 两侧接上(unittest.TestCase):
 
 
 class 两档样式(unittest.TestCase):
-    def _rule(self, sel):
-        m = re.search(r"\n\.hs-page %s \{[^}]*\}" % re.escape(sel), CSS)
-        self.assertTrue(m, "找不到 %s" % sel)
+    def _rule(self, sel, scope=".hs-page"):
+        m = re.search(r"\n%s %s \{[^}]*\}" % (re.escape(scope), re.escape(sel)), CSS)
+        self.assertTrue(m, "找不到 %s %s" % (scope, sel))
         return m.group(0)
 
     def test_空态与可发态不同色(self):
-        off, on = self._rule(".hs-send"), self._rule(".hs-send.on")
+        """可发态用与浏览器图标相同的蓝色 #2d6cdb,空态保持中性灰。"""
+        off = self._rule(".hs-send")
+        on = self._rule(".hs-send.on", ".hs-page:not(.hs-busy)")
         self.assertIn("background: var(--ink-29)", off)
-        self.assertIn("background: var(--ink-60)", on)
+        self.assertIn("background: #2d6cdb", on)
         self.assertIn("color: var(--ink-55)", off)
-        self.assertIn("color: var(--ink-12)", on)
+        self.assertIn("color: #fff", on)
 
     def test_悬停只在可发时提亮(self):
         """空着的时候变亮等于说「可以按」,而按下去什么也不会发生。"""
-        self.assertIn(".hs-page .hs-send.on:hover", CSS)
+        self.assertIn(".hs-page:not(.hs-busy) .hs-send.on:hover", CSS)
         self.assertNotIn(".hs-page .hs-send:hover {", CSS)
 
-    def test_busy那条排在后面才压得住(self):
-        """两条特指度相同,谁在后谁生效;跑动中要盖过可发态。"""
-        self.assertLess(CSS.index(".hs-page .hs-send.on {"),
-                        CSS.index(".hs-page.hs-busy .hs-send"))
-
+    def test_busy时不显示可发态(self):
+        """可发态显式排除 busy,跑动中始终是中性灰,不依赖规则先后。"""
+        self.assertNotIn(".hs-page .hs-send.on {", CSS)
+        busy = self._rule(".hs-send", ".hs-page.hs-busy")
+        self.assertIn("background: var(--ink-29)", busy)
 
 if __name__ == "__main__":
     unittest.main()

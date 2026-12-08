@@ -325,13 +325,14 @@ init().catch((error) => {
 })();
 
 
-// 面板宽度可拖:拖右缘调 --panel-w(180–520px),存 localStorage,双击复位默认。
-// 终端侧不用管:term 宿主已挂 ResizeObserver,停手后 debounce 一次 fit+winsize。
+// 拖到最小宽度停住，再往左拉过收起阈值。双击复位默认宽度。
 (function panelResize() {
-  const KEY = "cd_panel_w", DEF = 248, MIN = 180, MAX = 520;
+  const { widthKey: KEY, normal: DEF, min: MIN, max: MAX, mainMin, snap } = DESKTOP_SIDEBAR;
   const setW = (w) => document.documentElement.style.setProperty("--panel-w", `${w}px`);
-  const saved = parseInt(localStorage.getItem(KEY), 10);
-  if (saved >= MIN && saved <= MAX) setW(saved);
+  const saveW = (w) => {
+    try { if (w === DEF) localStorage.removeItem(KEY); else localStorage.setItem(KEY, String(w)); } catch {}
+  };
+  setW(desktopSidebarWidth());
   const bar = $("#panel-resizer");
   if (!bar) return;
   // 改宽度只动 CSS 变量,不会自动惊动那些自己算几何的东西:xterm 按容器宽算列数、
@@ -361,30 +362,45 @@ init().catch((error) => {
     if (left <= 0) syncNow();
     else syncTimer = setTimeout(() => { syncTimer = 0; syncNow(); }, left);
   };
-  const finish = (e) => {
-    bar.onpointermove = bar.onpointerup = bar.onpointercancel = null;
+  const clamp = (w) => Math.min(MAX, Math.max(w0v, window.innerWidth - mainMin), Math.max(MIN, w));
+  const rawWidth = (e) => Math.round(w0v + e.clientX - x0v);
+  const finish = (e, cancelled = false) => {
+    if (e.pointerId !== pointer) return;
+    bar.onpointermove = bar.onpointerup = bar.onpointercancel = bar.onlostpointercapture = null;
+    pointer = null;
     document.body.classList.remove("panel-resizing");
-    const w = Math.min(MAX, Math.max(MIN, Math.round(w0v + (e ? e.clientX : lastX) - x0v)));
-    setW(w); syncGeom(true);   // 松手这一次要精确,不再延后
-    if (w === DEF) localStorage.removeItem(KEY); else localStorage.setItem(KEY, String(w));
+    const raw = cancelled ? w0v : rawWidth(e);
+    if (cancelled) {
+      setW(desktopSidebarWidth());
+    } else if (raw <= MIN - snap) {
+      // 收起是显式操作，但不能把收起手势写成新的打开宽度。
+      setW(desktopSidebarWidth());
+      window.dispatchEvent(new Event("cd-sidebar-drag-collapse"));
+      $("#tn-side")?.focus({ preventScroll: true });
+    } else {
+      const w = clamp(raw);
+      setW(w);
+      saveW(w);
+    }
+    syncGeom(true);
   };
-  let x0v = 0, w0v = 0, lastX = 0;
+  let x0v = 0, w0v = MIN, pointer = null;
   bar.onpointerdown = (ev) => {
+    if (ev.button !== 0 || pointer !== null) return;
     ev.preventDefault();
     bar.setPointerCapture(ev.pointerId);
-    x0v = ev.clientX; w0v = $("#panel").getBoundingClientRect().width; lastX = ev.clientX;
+    pointer = ev.pointerId;
+    x0v = ev.clientX; w0v = $("#panel").getBoundingClientRect().width;
     document.body.classList.add("panel-resizing");
     bar.onpointermove = (e) => {
-      lastX = e.clientX;
-      setW(Math.min(MAX, Math.max(MIN, Math.round(w0v + e.clientX - x0v))));
+      if (e.pointerId !== pointer) return;
+      setW(clamp(rawWidth(e)));
       syncGeom();
     };
-    bar.onpointerup = finish;
-    // 指针在窗口外松开、或被系统取消时 pointerup 不一定来。少了这一路,body 会卡在
-    // panel-resizing(整页 user-select 关着、iframe 不收事件),表现同样是「要刷新才好」。
-    bar.onpointercancel = finish;
+    bar.onpointerup = (e) => finish(e);
+    bar.onpointercancel = bar.onlostpointercapture = (e) => finish(e, true);
   };
-  bar.ondblclick = () => { setW(DEF); localStorage.removeItem(KEY); syncGeom(); };
+  bar.ondblclick = () => { setW(DEF); saveW(DEF); syncGeom(true); };
 })();
 
 // 注册表保鲜:轮询 /workbench/apps-rev(apps.json + domains.json mtime),变了就重拉。

@@ -135,8 +135,8 @@
       return true;
     }
     if (action === "toggle_panel" && typeof input.open === "boolean") {
-      const isOpen = !document.body.classList.contains("side-collapsed");
-      if (isOpen !== input.open) document.querySelector("#tn-side")?.click();
+      const side = document.querySelector("#tn-side");
+      if (side && (side.getAttribute("aria-expanded") === "true") !== input.open) side.click();
       return true;
     }
     return false;

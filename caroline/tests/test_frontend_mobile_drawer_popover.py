@@ -66,7 +66,7 @@ def test_resume_picker_closes_on_touch_outside_and_drawer_close():
 
 
 def test_top_nav_button_uses_the_same_drawer_close_broadcast():
-    side_click = RAIL[RAIL.index("side.onclick = () => {"):RAIL.index("const on =", RAIL.index("side.onclick = () => {"))]
+    side_click = RAIL[RAIL.index("side.onclick = () => {"):RAIL.index("\n  };", RAIL.index("side.onclick = () => {"))]
     assert "closeDrawer()" in side_click
     assert 'classList.toggle("mo-drawer")' not in side_click
 

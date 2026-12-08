@@ -26,20 +26,37 @@ def chunk(text, kind='agent_message_chunk'):
 
 
 class Codec(unittest.TestCase):
+    UPDATES = [
+        chunk('plan', 'agent_thought_chunk'), chunk('I will ', ), chunk('run it'),
+        {'sessionUpdate': 'usage_update', 'used': 1, 'size': 2},
+        {'sessionUpdate': 'tool_call', 'toolCallId': 'c1', 'name': 'run_command',
+         'status': 'pending', 'rawInput': {'command': 'ls'}},
+        {'sessionUpdate': 'tool_call_update', 'toolCallId': 'c1', 'status': 'completed',
+         'rawOutput': 'a.txt'},
+        chunk('done')]
+
     def test_updates_project_to_public_items_in_native_order(self):
-        public = agy_public([
-            chunk('plan', 'agent_thought_chunk'), chunk('I will ', ), chunk('run it'),
-            {'sessionUpdate': 'usage_update', 'used': 1, 'size': 2},
-            {'sessionUpdate': 'tool_call', 'toolCallId': 'c1', 'name': 'run_command',
-             'status': 'pending', 'rawInput': {'command': 'ls'}},
-            {'sessionUpdate': 'tool_call_update', 'toolCallId': 'c1', 'status': 'completed',
-             'rawOutput': 'a.txt'},
-            chunk('done')])
+        # Text before a tool step is commentary; only text after the last step answers.
+        public = agy_public(self.UPDATES)
+        self.assertEqual([item['type'] for item in public],
+                         ['reasoning', 'reasoning', 'function_call', 'function_call_output', 'message'])
+        self.assertEqual(public[1]['summary'][0]['text'], 'I will run it')
+        self.assertEqual(public[4]['content'][0]['text'], 'done')
+        self.assertEqual(json.loads(public[2]['arguments']), {'command': 'ls'})
+        self.assertEqual(public[3], {'type': 'function_call_output', 'call_id': 'c1', 'output': 'a.txt'})
+
+    def test_v2_receipts_keep_their_original_projection(self):
+        public = agy_public(self.UPDATES, version=2)
         self.assertEqual([item['type'] for item in public],
                          ['reasoning', 'message', 'function_call', 'function_call_output', 'message'])
         self.assertEqual(public[1]['content'][0]['text'], 'I will run it')
-        self.assertEqual(json.loads(public[2]['arguments']), {'command': 'ls'})
-        self.assertEqual(public[3], {'type': 'function_call_output', 'call_id': 'c1', 'output': 'a.txt'})
+
+    def test_text_and_thought_after_last_tool(self):
+        public = agy_public([
+            {'sessionUpdate': 'tool_call', 'toolCallId': 'c1', 'name': 'x', 'status': 'completed'},
+            chunk('a'), chunk('t', 'agent_thought_chunk'), chunk('b')])
+        self.assertEqual([item['type'] for item in public],
+                         ['function_call', 'function_call_output', 'message', 'reasoning', 'message'])
 
     def test_unreviewed_update_is_never_projected(self):
         with self.assertRaises(InvalidState):

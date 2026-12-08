@@ -65,13 +65,12 @@ function renderAssistants() {
   const children = assistantChildRows(typeof _termsList === "undefined" ? [] : _termsList);
   const registered = new Set((domains || []).filter((d) => d.kind === "assistant").map((d) => d.id));
   const label = (key) => escapeHtml(DeskI18n.t("assistant." + key));
-  const childMarkup = (row, a, i) => {
+  const childMarkup = (row, i) => {
     const name = escapeHtml(row.assistant_child_name || DeskI18n.t("assistant.childNumber", { n: i + 1 }));
     const sid = escapeHtml(row.id);
-    return `<div class="asst-child-row asst-row">`
+    return `<div class="asst-child-row">`
       + `<button class="side-fx asst-child-item" type="button" data-sid="${sid}" title="${name}">`
-      + `<span class="asst-name">${name}</span></button>`
-      + `<button class="asst-child-x asst-row-action" type="button" data-sid="${sid}" aria-label="${label("clearChild")} · ${name}" title="${label("clearChild")}">${ICONS.close}</button></div>`;
+      + `<span class="asst-name">${name}</span></button></div>`;
   };
   host.innerHTML = assistantList().map((a) => {
     const id = escapeHtml(a.id), name = escapeHtml(a.name || a.id);
@@ -82,9 +81,8 @@ function renderAssistants() {
       + assistantAvatarHtml(a) + `<span class="asst-name">${name}</span></button>`
       + (nested.length ? `<button class="asst-child-fold asst-row-action" type="button" data-id="${id}" aria-label="${label("childList")} · ${name}" aria-controls="asst-children-${id}" aria-expanded="${expanded}"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="m7 11 9 10 9-10"/></svg></button>` : "")
       + `</div>` + (nested.length ? `<div class="asst-children" id="asst-children-${id}" ${expanded ? "" : "hidden"}>`
-      + nested.map((row, i) => childMarkup(row, a, i)).join("") + `</div>` : "") + `</div>`;
-  }).join("") + children.filter((row) => !registered.has(row.assistant_parent))
-    .map((row, i) => childMarkup(row, { name: DeskI18n.t("assistant.childSession") }, i)).join("");
+      + nested.map(childMarkup).join("") + `</div>` : "") + `</div>`;
+  }).join("") + children.filter((row) => !registered.has(row.assistant_parent)).map(childMarkup).join("");
   host.querySelectorAll(".asst-item").forEach((b) => {
     b.onclick = () => openAssistantById(b.dataset.id);
     b.oncontextmenu = (e) => {
@@ -108,9 +106,6 @@ function renderAssistants() {
       openCtxMenu(e.clientX, e.clientY, [{ ico: ICONS.close, label: DeskI18n.t("assistant.clearChild"),
         fn: () => clearAssistantChild(b.dataset.sid) }]);
     };
-  });
-  host.querySelectorAll(".asst-child-x").forEach((b) => {
-    b.onclick = () => clearAssistantChild(b.dataset.sid);
   });
   paintAssistantSelection(typeof activeTermId === "undefined" ? "" : activeTermId);
 }

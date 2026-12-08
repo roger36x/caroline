@@ -3,22 +3,26 @@ from pathlib import Path
 import json
 import re
 import subprocess
-from PIL import Image
+from xml.etree import ElementTree as ET
 
 FRONT = Path(__file__).resolve().parents[2] / 'frontend'
 
 
-def test_browser_scale_compensates_only_transparent_padding():
+def test_browser_tile_fills_its_slot_and_globe_is_bigger_without_shifting_center():
     source = (FRONT / 'app-assets-apps.js').read_text(encoding='utf-8')
     snippet = source[source.index('const _APP_COLORS'):source.index('const _APP_RECENT_MAX')]
     code = 'const escapeHtml=s=>String(s);\n' + snippet + '\nconsole.log(_appIconHTML("浏览器","custom","sm","",""));'
     html = subprocess.check_output(['node', '-e', code], text=True, encoding='utf-8')
-    scale = float(re.search(r'scale\(([0-9.]+)\)', html).group(1))
-    with Image.open(FRONT / 'icons/app-browser-original-5d5d9b828321.png') as im:
-        left, top, right, bottom = im.getchannel('A').getbbox()
-        assert abs((right - left) * scale - im.width) < 1e-8
-        assert abs((bottom - top) * scale - im.height) < 1e-8
-        assert left + right == im.width and top + bottom == im.height
+    svg = ET.fromstring(html).find('svg')
+    x, y, width, height = map(float, svg.attrib['viewBox'].split())
+    tile = svg.find('rect')
+    assert [float(tile.attrib[k]) for k in ('x', 'y', 'width', 'height')] == [x, y, width, height]
+    assert tile.attrib['fill'] == '#2d6cdb'
+    globe = svg.find('g')
+    circle = globe.find('circle')
+    assert [float(circle.attrib[k]) for k in ('cx', 'cy')] == [x + width/2, y + height/2]
+    footprint = (2*float(circle.attrib['r']) + float(globe.attrib['stroke-width'])) / width
+    assert .73 <= footprint <= .76  # V4 为 (2*9.4 + 1.55) / 30，约 .68。
 
 
 def test_all_official_app_icon_wrappers_have_no_added_shadow():

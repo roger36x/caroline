@@ -218,3 +218,22 @@ def test_registration_and_badge_are_independent():
     svg = (frontend / 'icons/antigravity-engine.svg').read_text(encoding='utf-8')
     assert svg.count('<use href="#tick"') == 24
     assert '.brand-antigravity' in (frontend / 'style.css').read_text(encoding='utf-8')
+
+
+def test_message_text_before_a_tool_stays_in_the_process_area(adapter):
+    ad, sid = adapter
+    ctx = {'sid': sid, 'order': [], 'parts': {}, 'msg_id': 'm'}
+    say = lambda text, kind='agent_message_chunk': ad.handle_event({'type': 'agy_update', 'update': {
+        'sessionUpdate': kind, 'content': {'type': 'text', 'text': text}}}, ctx)
+    say('think', 'agent_thought_chunk')
+    say('reading the log.')
+    ad.handle_event({'type': 'agy_update', 'update': {'sessionUpdate': 'tool_call',
+                     'toolCallId': 'c1', 'name': 'read_file', 'status': 'completed'}}, ctx)
+    say('the ')
+    say('answer')
+    # Before the native terminal every message chunk is still process text.
+    assert [ctx['parts'][pid]['type'] for pid in ctx['order']] == ['reasoning', 'reasoning', 'tool', 'reasoning']
+    ad.handle_event({'type': 'agy_terminal'}, ctx)
+    parts = [(ctx['parts'][pid]['type'], ctx['parts'][pid].get('text')) for pid in ctx['order']]
+    assert parts[1] == ('reasoning', 'reading the log.')
+    assert parts[3] == ('text', 'the answer')

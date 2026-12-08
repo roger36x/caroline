@@ -138,7 +138,7 @@ def presentation_only(engine, args):
         return kind in ('assistant', 'user', 'stream_event') or (
             kind == 'system' and event.get('subtype') in ('status', 'compact_boundary'))
     if engine == 'antigravity':
-        return kind in ('agy_update', 'agy_config', 'agy_model', 'agy_usage')
+        return kind in ('agy_update', 'agy_config', 'agy_model', 'agy_usage', 'agy_terminal')
     return engine == 'pi' and kind in {
         'message_start', 'message_update', 'tool_execution_start',
         'tool_execution_update', 'tool_execution_end', 'turn_end',

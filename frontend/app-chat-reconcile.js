@@ -286,6 +286,8 @@ function hsPourFast(v, msgs) {
   }
   if (!cut) { hsPour(v, list); hsHistoryReveal(v); return; }   // 本来就没几回合,分批反而多一次重排
   hsPour(v, list.slice(cut));
+  // 第一批也凑整：否则第二批落地时仍会按第一批的小数部分挪动一次。
+  if (typeof hsSnapStreamHeight === "function") hsSnapStreamHeight(v);
   // 待补的那批挂在视图上,谁先到谁消费。用户在空闲帧到来之前就往上翻的话,翻页那一路
   // 会先把它插进去——两边都插等于同一批回合出现两次,而翻页取的 have 又按 turns 数算,
   // 一旦重复,后续翻页的起点也跟着错。

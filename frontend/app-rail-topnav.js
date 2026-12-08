@@ -223,13 +223,45 @@ function updateNavBtns() {
   if (b) b.disabled = _navHist.idx <= 0;
   if (f) f.disabled = _navHist.idx >= _navHist.stack.length - 1;
 }
+const DESKTOP_SIDEBAR = { widthKey: "cd_panel_w", min: 200, max: 520, normal: 248, mainMin: 640, snap: 20, reopenGap: 16 };
+function desktopSidebarWidth() {
+  const { widthKey, min, max, normal } = DESKTOP_SIDEBAR;
+  let saved;
+  try { saved = parseInt(localStorage.getItem(widthKey), 10); } catch {}
+  return saved > 0 && saved <= max ? Math.max(min, saved) : normal;
+}
+
 (function initTopNav() {
   const side = $("#tn-side");
   if (!side) return;
-  // 侧栏开合态持久化
-  if (localStorage.getItem("cd_side_collapsed") === "1") document.body.classList.add("side-collapsed");
-  // 手机宽度下侧栏是浮在内容之上的抽屉,同一个按钮改开抽屉;桌面仍是收起/展开。
-  const narrow = () => (typeof isMobileView === "function" ? isMobileView() : window.innerWidth <= 820);
+  const body = document.body;
+  const narrow = () => typeof isMobileView === "function" ? isMobileView()
+    : window.matchMedia("(max-width: 820px), (max-height: 520px) and (pointer: coarse)").matches;
+  // 持久化的是用户意图，不把窗口临时不足当成手动关闭。
+  const collapseKey = "cd_side_collapsed";
+  let manual = false, compact = false, explicitWidth = null;
+  try { manual = localStorage.getItem(collapseKey) === "1"; } catch {}
+  const sync = () => {
+    const mobile = narrow(), width = window.innerWidth;
+    if (explicitWidth !== width || mobile) explicitWidth = null;
+    if (mobile) compact = false;
+    else if (!body.classList.contains("panel-resizing")) {
+      const room = width - desktopSidebarWidth();
+      const { mainMin, reopenGap } = DESKTOP_SIDEBAR;
+      compact = room < mainMin + (compact ? reopenGap : 0);
+    }
+    const collapsed = !mobile && (manual || (compact && explicitWidth !== width));
+    body.classList.toggle("side-collapsed", collapsed);
+    body.classList.toggle("side-compact-override", !mobile && compact && !collapsed);
+    side.setAttribute("aria-expanded", String(mobile ? body.classList.contains("mo-drawer") : !collapsed));
+  };
+  const setManual = (collapsed, notify = true) => {
+    manual = collapsed;
+    explicitWidth = collapsed ? null : window.innerWidth;
+    try { localStorage.setItem(collapseKey, collapsed ? "1" : "0"); } catch {}
+    sync();
+    if (notify) window.dispatchEvent(new Event("resize"));
+  };
   // 手机抽屉原来只靠 body.mo-drawer 表示，整页刷新时 DOM 重建，这个状态便凭空丢了。
   // 只跨当前标签页的刷新保留，不写 localStorage：新开窗口仍从主区开始，不继承旧窗口
   // 偶然停留的抽屉。pagehide 比 beforeunload 更适合 iOS，也覆盖引擎切换触发的 reload。
@@ -249,19 +281,26 @@ function updateNavBtns() {
   // 收抽屉统一走这里,并广播一声:从抽屉里唤出来的浮层(工作流行的「…」菜单等)挂在 body 上,
   // 抽屉一收它们就没了依托,悬在半空还关不掉。让它们听这个事件自己退场。
   const closeDrawer = () => {
-    if (!document.body.classList.contains("mo-drawer")) return;
-    document.body.classList.remove("mo-drawer");
+    if (!body.classList.contains("mo-drawer")) return;
+    body.classList.remove("mo-drawer");
+    sync();
     try { window.dispatchEvent(new Event("cd-drawer-closed")); } catch {}
   };
+  const openDrawer = () => { body.classList.add("mo-drawer"); sync(); };
+  sync();
+  // 在 resize 的其他布局监听之前更新；窗口变宽时不要带着抽屉遮罩进入桌面态。
+  window.addEventListener("resize", () => {
+    if (!narrow() && body.classList.contains("mo-drawer")) closeDrawer();
+    else sync();
+  }, true);
+  window.addEventListener("cd-sidebar-drag-collapse", () => { if (!narrow()) setManual(true, false); });
   side.onclick = () => {
     if (narrow()) {
-      if (document.body.classList.contains("mo-drawer")) closeDrawer();
-      else document.body.classList.add("mo-drawer");
+      if (body.classList.contains("mo-drawer")) closeDrawer();
+      else openDrawer();
       return;
     }
-    const on = document.body.classList.toggle("side-collapsed");
-    try { localStorage.setItem("cd_side_collapsed", on ? "1" : "0"); } catch {}
-    window.dispatchEvent(new Event("resize"));   // 主区变宽:让 xterm/原生浏览面板重排
+    setManual(!body.classList.contains("side-collapsed"));
   };
   // 抽屉收起的两条路:点遮罩,或在抽屉里选中了什么(选完就该看主区)。
   document.addEventListener("click", (ev) => {
@@ -349,7 +388,8 @@ function updateNavBtns() {
     if (!t) return;
     const dx = t.clientX - gx;
     if (!gWasOpen && dx > OPEN_AT) {
-      document.body.classList.add("mo-drawer");
+      if (!narrow()) return;
+      openDrawer();
       if (gInp && document.activeElement && document.activeElement.blur) {
         document.activeElement.blur();   // 抽屉盖上来了,键盘还杵在下面挡着它
       }

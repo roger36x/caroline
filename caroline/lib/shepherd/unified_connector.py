@@ -10,7 +10,9 @@ from .source_codec import claude_public, pi_public, codex_public, seal_incomplet
 from .claude_codec import encode_rounds, CODEC_VERSION as CLAUDE_CODEC
 from .pi_codec import encode_round as pi_encode, CODEC_VERSION as PI_CODEC
 from .codex_codec import encode_round as codex_encode, CODEC_VERSIONS
-from .agy_codec import encode_round as agy_encode, agy_public, CODEC_VERSION as AGY_CODEC
+from .agy_codec import (encode_round as agy_encode, agy_public, CODEC_VERSION as AGY_CODEC,
+                        PROJECTION_VERSION as AGY_PROJECTION_VERSION,
+                        PROJECTION_VERSIONS as AGY_PROJECTION_VERSIONS)
 from .tool_call_ids import history_projection_version
 from .image_content import model_patch_limited
 
@@ -106,10 +108,11 @@ class UnifiedConnector:
         receipt=self.receipts.read(self.binding,round_id,required=False)
         if receipt is not None:
             return receipt['locator'].get('projection_version',2)
-        return PI_PROJECTION_VERSION if self.engine=='pi' else 2
+        if self.engine=='pi': return PI_PROJECTION_VERSION
+        return AGY_PROJECTION_VERSION if self.engine=='antigravity' else 2
 
     def _public(self, source, *, version=2):
-        if type(version) is not int or version not in ((2,3,4) if self.engine=='pi' else (2,)):
+        if type(version) is not int or version not in {'pi':(2,3,4),'antigravity':AGY_PROJECTION_VERSIONS}.get(self.engine,(2,)):
             raise SourceVerificationError('Shepherd unified projection version unsupported')
         events=source['events']
         native_kind={'claude':'claude_entry','pi':'pi_entry',

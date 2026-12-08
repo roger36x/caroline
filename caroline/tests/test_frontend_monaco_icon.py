@@ -62,7 +62,7 @@ console.log(JSON.stringify(['浏览器','终端','TaskNote'].map(name =>
  _appIconHTML(name,'custom','','',''))));
 '''
     browser, terminal, task = json.loads(subprocess.check_output(['node', '-e', code], text=True, encoding='utf-8'))
-    assert 'app-browser-original-5d5d9b828321.png' in browser
+    assert '<circle cx="16" cy="16"' in browser and 'fill="#2d6cdb"' in browser
     assert 'app-terminal-3b65e9edf830.png' in terminal
     assert 'apg-notepaper' in task
     assert all('app-monaco-ide' not in html for html in (browser, terminal, task))

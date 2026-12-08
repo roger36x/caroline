@@ -69,4 +69,7 @@ def test_existing_css_mask_consumers_and_welcome_are_preserved():
     for name in ('move', 'bell', 'shepherd'):
         assert '/' + ICONS[name]['png'] in css
     assert 'BRAND_ICONS.shepherd' in (FRONT / 'app-assets-apps.js').read_text(encoding='utf-8')
-    assert '/' + ICONS['browser']['png'] in (FRONT / 'app-assets-apps.js').read_text(encoding='utf-8')
+    # 浏览器图标已改为内联 SVG（蓝底 #2d6cdb，与发送按钮同色），不再引用 PNG。
+    apps = (FRONT / 'app-assets-apps.js').read_text(encoding='utf-8')
+    assert '/' + ICONS['browser']['png'] not in apps
+    assert "const BROWSER_ART = '<svg" in apps and '#2d6cdb' in apps
