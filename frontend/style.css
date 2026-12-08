@@ -1945,12 +1945,7 @@ body.app-side-double #main.app-side-full #app-side { visibility: hidden; pointer
 html[data-theme="light"] .brand-claude { color: #b9765c; }
 html[data-theme="light"] .brand-codex { color: #349c78; }
 /* Original G badge, using the same short slanted ring as the A/C identifiers. */
-.brand-antigravity {
-  display: inline-block; width: 1em; height: 1em; flex: none; color: #91b1fa;
-  background-color: currentColor;
-  -webkit-mask: url('/icons/antigravity-engine.svg') center / contain no-repeat;
-  mask: url('/icons/antigravity-engine.svg') center / contain no-repeat;
-}
+.brand-antigravity { color: #91b1fa; }
 html[data-theme="light"] .brand-antigravity { color: #466bad; }
 .fm-tag { flex: 0 0 auto; align-self: center; color: var(--text-weaker); font-size: 11px;
   border: 1px solid var(--border-weak-base); border-radius: 4px; padding: 0 5px; }
@@ -5412,6 +5407,7 @@ html[data-theme="light"] .hs-page .hs-context-status-popover { background: #fff;
 .hs-page .hs-note { margin: 14px 0; color: #e08585; font-size: 13.5px; }
 
 /* 输入区 */
+.frw-composer, .hs-page { --hs-box-radius: 28px; }
 .hs-page .hs-composer { flex: 0 0 auto;
   padding: 4px var(--hs-pad-r) 20px var(--hs-pad-l); }
 /* 问询提示放在上下文托盘上方，保留托盘与输入框的贴合。只展示来源和状态，
@@ -5430,7 +5426,9 @@ html[data-theme="light"] .hs-page .hs-context-status-popover { background: #fff;
 /* 上方提示与模型旁浮层共用一档灰底；状态由文案和操作区分。 */
 .hs-page .hs-composer { --hs-notice-bg: var(--ink-16); }
 html[data-theme="light"] .hs-page .hs-composer { --hs-notice-bg: var(--ink-7); }
-.hs-page .hs-env { box-sizing: border-box; width: 100%; max-width: var(--hs-col);
+/* 提示条仍跟随内容轨居中，两端各缩一个输入框圆角半径，对齐输入框顶边的直线段。 */
+.hs-page .hs-env { box-sizing: border-box; width: calc(100% - 2 * var(--hs-box-radius));
+  max-width: calc(var(--hs-col) - 2 * var(--hs-box-radius));
   margin: 0 var(--hs-col-mr) 5px var(--hs-col-ml); padding: 3px 9px;
   border: 1px solid var(--lift-10); border-radius: 10px; background: var(--hs-notice-bg);
   font-size: 13px; color: var(--ink-55);
@@ -5474,8 +5472,10 @@ html[data-theme="light"] .hs-page .hs-composer { --hs-notice-bg: var(--ink-7); }
    贴顶摆即中线对齐,不需要再补任何位移。line-height 必须先继承——写 1lh 而不继承的话,
    它按钮自己那份算,高度取错(同 .hs-env-chev 与 .hs-env-x 两处的坑)。 */
 .hs-page .hs-env-a { flex: 0 0 auto; margin-left: auto; align-self: flex-start;
+  /* 窄窗允许长动作换行，为类别、摘要和两枚图标留出宽度。 */
+  max-width: max(40%, calc(100% - 9em)); white-space: normal; overflow-wrap: anywhere;
   border: 0; padding: 0 9px; border-radius: 6px; font-size: 12.5px; line-height: inherit;
-  color: var(--ink-82); background: var(--lift-07); cursor: pointer; white-space: nowrap; }
+  color: var(--ink-82); background: var(--lift-07); cursor: pointer; }
 .hs-page .hs-env-a:hover { background: var(--lift-13); color: var(--ink-100); }
 .hs-page .hs-env-a:disabled { cursor: wait; opacity: .75; }
 .hs-page .hs-env-a[hidden] { display: none; }
@@ -5524,7 +5524,7 @@ html[data-theme="light"] .hs-page .hs-composer { --hs-notice-bg: var(--ink-7); }
 .hs-page .hs-box.drop { outline: 1px dashed var(--lift-35); outline-offset: -3px; }
 .frw-composer,
 .hs-page .hs-box { --hs-box-bg: var(--ink-16);
-  background: var(--hs-box-bg); border-radius: 28px; padding: 16px 18px 10px; }
+  background: var(--hs-box-bg); border-radius: var(--hs-box-radius); padding: 16px 18px 10px; }
 /* 浅色下再浅一档:--ink-16 在这套色阶里是 #f2f2f2,与白底差 13 阶,那一块灰得像禁用态。
    --ink-7(#f7f7f7)仍留 8 阶,框的边界看得出来,又不至于压过正文。深色那一侧 --ink-16 是
    #2a2a2a,比页面底 #191919 亮一档,关系是对的,不动。 */
@@ -6161,18 +6161,16 @@ html[data-theme="light"] .hs-page .hs-tk.on { background: var(--ink-60); }
 }
 
 /* ---- 终端应用(app-terminal.js)---- */
-/* iTerm 式两层结构：窗口标题归全局页头，会话标签在终端应用内部单列一层。
+/* 终端会话标签直接放入共用页头，不再另设当前目录标题与第二层标签栏。
    不复制 macOS 左上角交通灯；Caroline 自己的收起/关闭仍在右侧。 */
 /* 左内距交回通用规则——窄屏那条 116px 是给左上角三枚 fixed 钮让位的，
    这里若跟着写 padding-left，:has() 的高特指度会把让位吃掉，标题压到钮底下。 */
-/* 页头沿用右栏底色与 40px 紧凑高度；去掉标题与标签条之间的横线，标签条下沿保留。 */
+/* 页头沿用共用底色与 40px 紧凑高度，底边直接连接终端正文。 */
 #overlay.terminal-page #overlay-head,
 #app-side:has(.terminal-host) #app-side-head,
-#app-side-2:has(.terminal-host) #app-side-head-2 { height: 40px; border-bottom: 0; }
+#app-side-2:has(.terminal-host) #app-side-head-2 { box-sizing: border-box; height: 40px; border-bottom: 1px solid var(--terminal-divider); }
 #overlay-title:has(.tm-head) { flex: 1; min-width: 0; max-width: none; display: flex; align-items: center; }
-.tm-head { display: flex; align-items: center; justify-content: center; flex: 1; min-width: 0; align-self: stretch; }
-.tm-window-title { max-width: min(520px,65vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--terminal-label); font: 510 12.5px/1 var(--font-family-sans); }
+.tm-head { display: flex; align-items: center; flex: 1; min-width: 0; align-self: stretch; }
 #overlay.terminal-page .head-actions button,
 #app-side:has(.terminal-host) .head-actions button,
 #app-side-2:has(.terminal-host) .head-actions button { color: var(--terminal-label-muted); border-radius: 5px; }
@@ -6181,14 +6179,13 @@ html[data-theme="light"] .hs-page .hs-tk.on { background: var(--ink-60); }
 #app-side-2:has(.terminal-host) .head-actions button:hover { background: var(--lift-10); color: var(--terminal-label); }
 .overlay-content.terminal-host { padding: 0; overflow: hidden; }
 .terminal-app { height: 100%; display: flex; flex-direction: column; background: var(--terminal-background); }
-/* 标签条与浏览器应用同形：圆角胶囊标签、无竖分隔线，底色与正文连成一片。 */
-.tm-tabbar { flex: 0 0 38px; min-height: 38px; display: flex; align-items: center; padding: 0 6px;
-  background: var(--terminal-tabbar); border-bottom: 1px solid var(--terminal-divider); }
+/* 页头标签与浏览器应用同形：圆角胶囊、无竖分隔线，超宽时仅标签区横向滚动。 */
 .tm-tabs { flex: 1; min-width: 0; gap: 2px; padding: 0; display: flex; align-items: center;
   overflow-x: auto; scrollbar-width: none; }
 .tm-tabs::-webkit-scrollbar { display: none; }
 .tm-tab { flex: 0 1 220px; max-width: 220px; height: 28px; min-width: 72px; padding: 0 12px 0 30px;
   align-self: center; border-radius: 7px; color: var(--terminal-label-muted); }
+.tm-head[data-layout="compact"] .tm-tab { padding-left: 30px; padding-right: 12px; }
 .tm-tab::before, .tm-tab + .tm-tab::before { display: none; }
 .tm-tab:hover { background: var(--lift-06); color: var(--terminal-label); }
 .tm-tab.active { background: var(--lift-06); color: var(--terminal-label); box-shadow: none; }
@@ -6356,7 +6353,7 @@ html.os-windows .brand { font-weight: 600; }
   /* 档位行:桌面一行排得下模型、Effort、模式、沙箱,手机上会折成三行,把输入框顶到屏幕外。
      允许换行但压紧间距与内距,并把字号收半格——它们是状态显示,不是主操作 */
   .hs-page .hs-box { padding: 12px 13px 8px; }
-  .frw-composer, .hs-page .hs-box { border-radius: 26px; }
+  .frw-composer, .hs-page { --hs-box-radius: 26px; }
   .hs-page .hs-q { border-radius: 13px; }
   .hs-page .hs-context-rail { border-radius: 26px 26px 0 0; }
   /* 左右各 6px(桌面是 11):claude 三档全展开时正好卡在「装得下」的临界点上,收这 2px
@@ -6373,7 +6370,7 @@ html.os-windows .brand { font-weight: 600; }
   /* 输入框本身给足高度:手机上一屏就这么点,输入区再矮就只剩一行可见 */
   .hs-page .hs-inp { font-size: 16px; }   /* 16px 是 iOS 的门槛:小于它聚焦时整页会被放大 */
   /* 气泡与正文的最大宽度不再限:桌面靠 max-width 收住行长,手机上屏幕本身就是上限 */
-  .hs-page .hs-box { max-width: none; }
+  .hs-page .hs-box, .hs-page .hs-env { max-width: none; }
   /* 引擎状态条:摘要在窄屏上照样只占一行,靠省略号收尾,后半句点开箭头看。
      上一版在这里放开成三行并允许折行,想的是「切掉的那半截恰恰是为什么」;
      但三行同样装不下一句英文报错,末尾仍是硬切,而且切在字腰上。单行加省略号
@@ -7539,6 +7536,7 @@ html[data-theme="light"] .setup-score.ready strong::before{ background: rgba(21,
   background: transparent; font: inherit; color: var(--text-strong); }
 .ap-launcher-search .ap-q::placeholder { color: var(--ink-56); }
 .ap-launcher-status { text-align: center; }
+.apps-launchpad > .ap-cats:not(:empty) { padding-top: 6px; }
 .ap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); row-gap: 8px; column-gap: 4px; }
 .ap-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0;
   padding: 8px 4px 7px; border: 0; border-radius: 10px; background: none; color: var(--text-base);
@@ -8015,7 +8013,6 @@ html[data-theme="light"] .tu-host { --tu-a0: #eff2f5; --tu-a1: #aceebb; --tu-a2:
 :where(html.os-windows) .hs-lr-empty strong { font-weight: 500; }
 :where(html.os-windows) .hs-sit h2, :where(html.os-windows) .hs-sit-change-title { font-weight: 400; }
 :where(html.os-windows) .hs-sit-tooltip { font-weight: 400; }
-:where(html.os-windows) .tm-window-title { font-weight: 560; }
 :where(html.os-windows) .arr-primary { font-weight: 600; }
 :where(html.os-windows) .arr-list-head b { font-weight: 600; }
 :where(html.os-windows) .arr-copy b { font-weight: 580; }

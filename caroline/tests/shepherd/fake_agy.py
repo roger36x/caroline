@@ -133,6 +133,7 @@ def main():
             return
         method, params = frame.get('method'), frame.get('params') or {}
         if method == 'initialize':
+            note(event='initialize', pid=os.getpid())
             legacy = os.path.exists(os.path.join(ROOT, 'legacy'))  # Before resume/fork existed.
             out(id=frame['id'], result={'protocolVersion': 1, 'agentCapabilities': {
                 'loadSession': True, 'promptCapabilities': {
@@ -181,6 +182,8 @@ def main():
                 continue
             session['config'][params['configId']] = params['value']
             save(session)
+            note(event='set_config', session=session['id'], configId=params['configId'],
+                 value=params['value'])
             out(id=frame['id'], result={'configOptions': config(session)})
         elif method == 'session/prompt':
             prompt(frame, load(params['sessionId']))

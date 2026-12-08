@@ -56,6 +56,8 @@ async function run() {
   const order = tiles.map(t => t.querySelector('.ap-tname').textContent).join();
   if (order !== '备忘录,终端,浏览器,一个名字非常非常长的本地应用,本地一,本地二,本地三,本地四') throw Error('order ' + order);
   const ic = tiles[0].querySelector('.ap-ic').getBoundingClientRect();
+  const searchToIcon = ic.top - searchBox.bottom;
+  if (Math.abs(searchToIcon - 26) > .5) throw Error('search-to-first-icon gap ' + searchToIcon);
   if (Math.abs(ic.width - 38) > .5 || Math.abs(ic.height - 38) > .5) throw Error('icon size ' + ic.width);
   for (const t of tiles) {
     const r = t.getBoundingClientRect(), i = t.querySelector('.ap-ic').getBoundingClientRect(),

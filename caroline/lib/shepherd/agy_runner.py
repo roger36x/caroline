@@ -53,10 +53,10 @@ class AcpRemote(Conflict):
 class _Acp:
     """JSON-RPC over the runner's owned NativeProcess; one reader, one writer."""
 
-    def __init__(self, process):
+    def __init__(self, process, *, serial=0):
         self.process = process
         self.frames = process.events()
-        self.serial = 0
+        self.serial = int(serial or 0)
 
     def send(self, **frame):
         try:
@@ -114,6 +114,16 @@ def _option(result, name):
         if isinstance(row, dict) and row.get('id') == name:
             return row
     return {}
+
+
+def _current_config(options_list):
+    out = {}
+    for row in options_list if isinstance(options_list, list) else ():
+        if isinstance(row, dict) and isinstance(row.get('id'), str):
+            value = row.get('currentValue')
+            if isinstance(value, str):
+                out[row['id']] = value
+    return out
 
 
 def own_rounds(store_root, binding):
@@ -304,12 +314,70 @@ def run_agy(runner, prompt, rounds, checkpoint, dispatch, locate):
         raise InvalidState('Antigravity 登录目录未配置')
     from engines.antigravity import prepare_profile
     prepare_profile(profile)
+    from .coordinator import digest
+    from .execution_budget import runner_timeouts
+    from .resident_process import ResidentProcess, acquire, drop, enabled
+    from .unified_runners import _resident_writer_lock
+
     connector, options = runner.connector, runner.options
     cwd = os.path.realpath(connector.native_cwd)
     child_env = _child_env(runner.env)
     compact = runner.operation == 'compact'
-    process = runner._native_process([binary, 'acp', '--gemini-dir', profile], _NOOP, env=child_env)
-    acp = _Acp(process)
+    system_prompt = turn_system_prompt(runner.system_text)
+    command = [binary, 'acp', '--gemini-dir', profile]
+    resident = False
+    resident_created = False
+    if not compact and enabled() and hasattr(runner, 'execution') and hasattr(runner, 'expected_offset'):
+        budget = runner_timeouts(options, idle_timeout=runner.timeout)
+        host_key = digest({
+            'binary': os.path.abspath(binary),
+            'profile': os.path.realpath(profile),
+            'cwd': cwd,
+            'system': system_prompt,
+            'env': digest(child_env),
+        })
+
+        def create():
+            runner.execution.spawning()
+            return ResidentProcess(
+                command, cwd=cwd, env=child_env, cancel_frame=_NOOP,
+                lock_path=_resident_writer_lock(connector))
+
+        acquire_kwargs = ({'timing': runner.phase_timing}
+                          if getattr(runner, 'phase_timing', None) else {})
+        process, resident_created = acquire(
+            runner.binding['binding_id'], host_key, runner.expected_offset - 1, create,
+            **acquire_kwargs)
+        host = getattr(process, '_agy_host', None)
+        expected_session = _native_session(checkpoint)
+        if not resident_created and (not isinstance(host, dict) or not host.get('session')
+                or (expected_session and host.get('session') != expected_session)):
+            drop(runner.binding['binding_id'], process)
+            process, resident_created = acquire(
+                runner.binding['binding_id'], host_key, runner.expected_offset - 1, create,
+                **acquire_kwargs)
+        runner._resident_candidate = process
+        runner.execution.register(process.proc)
+        runner.process = process
+        if runner.on_process:
+            runner.on_process(process.proc)
+        process.begin(timeout=budget['idle_timeout'], hard_timeout=budget['hard_timeout'],
+                      on_stall=runner.on_stall)
+        resident = True
+    else:
+        drop(runner.binding['binding_id'])
+        process = runner._native_process(command, _NOOP, env=child_env)
+    timing = getattr(runner, 'phase_timing', None)
+    if timing is not None:
+        timing.resident(resident, resident and not resident_created)
+    if runner.on_runtime:
+        try:
+            runner.on_runtime({'resident': resident,
+                               'resident_reused': bool(resident and not resident_created)})
+        except Exception:
+            pass  # Diagnostic metadata cannot alter native dispatch.
+    reused_host = getattr(process, '_agy_host', None) if (resident and not resident_created) else None
+    acp = _Acp(process, serial=(reused_host.get('serial', 0) if isinstance(reused_host, dict) else 0))
     state = {'active': False, 'session': '', 'pending': None, 'pending_at': 0.0,
              'unreviewed': set(), 'open_tools': set()}
 
@@ -444,71 +512,106 @@ def run_agy(runner, prompt, rounds, checkpoint, dispatch, locate):
         return acp.call(method, params, on_frame)
 
     system = {'_meta': {'antigravity': {'systemPrompt': {
-        'append': turn_system_prompt(runner.system_text)}}}}
+        'append': system_prompt}}}}
     session_params = {'cwd': cwd, 'mcpServers': [], **system}
     terminal = ''
     setup_guard = threading.Timer(SETUP_TIMEOUT, process._kill)
     setup_guard.daemon = True
     setup_guard.start()
     try:
+        if runner.cancelled.is_set():
+            if resident:
+                process.cancel()
+            raise Conflict('Unified turn cancelled before dispatch')
         try:
-            hello = call('initialize', {'protocolVersion': 1, 'clientCapabilities': {
-                'fs': {'readTextFile': False, 'writeTextFile': False}, 'terminal': False}})
-            if type(hello.get('protocolVersion')) is not int or hello['protocolVersion'] != 1:
-                raise Conflict('Antigravity 未协商 ACP v1 协议')
-            caps = hello.get('agentCapabilities') if isinstance(hello.get('agentCapabilities'), dict) else {}
-            session = _native_session(checkpoint)
-            setup = None
-            if session:
-                try:
-                    setup = _open_session(call, caps, session, session_params)
-                except AcpRemote as error:
-                    if error.code == AUTH_REQUIRED:
-                        raise
-                    setup = None
-            history = _fallback_items(checkpoint)
-            if setup is None:
-                if session:
-                    # The cached native session is gone: rebuild from verified history.
-                    _key, checkpoint, rounds = connector.context(
-                        {**runner._context_options, '_skip_native_checkpoint': True})
-                    history = _fallback_items(checkpoint)
-                setup = call('session/new', session_params)
-                session = setup.get('sessionId')
-                if not _valid_session(session):
-                    raise Conflict('Antigravity 未返回有效会话标识')
-                remember_session(connector.store_root, runner.binding['binding_id'], profile, session)
-                own = set()
-            else:
+            if isinstance(reused_host, dict):
+                caps = reused_host['caps']
+                session = reused_host['session']
+                config_options = list(reused_host.get('config_options') or [])
+                config_dirty = False
+                history = _fallback_items(checkpoint)
                 own = _own_rounds(runner)
+            else:
+                hello = call('initialize', {'protocolVersion': 1, 'clientCapabilities': {
+                    'fs': {'readTextFile': False, 'writeTextFile': False}, 'terminal': False}})
+                if type(hello.get('protocolVersion')) is not int or hello['protocolVersion'] != 1:
+                    raise Conflict('Antigravity 未协商 ACP v1 协议')
+                caps = hello.get('agentCapabilities') if isinstance(hello.get('agentCapabilities'), dict) else {}
+                session = _native_session(checkpoint)
+                setup = None
+                if session:
+                    try:
+                        setup = _open_session(call, caps, session, session_params)
+                    except AcpRemote as error:
+                        if error.code == AUTH_REQUIRED:
+                            raise
+                        setup = None
+                history = _fallback_items(checkpoint)
+                if setup is None:
+                    if session:
+                        # The cached native session is gone: rebuild from verified history.
+                        _key, checkpoint, rounds = connector.context(
+                            {**runner._context_options, '_skip_native_checkpoint': True})
+                        history = _fallback_items(checkpoint)
+                    setup = call('session/new', session_params)
+                    session = setup.get('sessionId')
+                    if not _valid_session(session):
+                        raise Conflict('Antigravity 未返回有效会话标识')
+                    remember_session(connector.store_root, runner.binding['binding_id'], profile, session)
+                    own = set()
+                else:
+                    own = _own_rounds(runner)
+                config_options = (setup.get('configOptions')
+                                  if isinstance(setup.get('configOptions'), list) else [])
+                config_dirty = True
             state['session'] = session
             for row in rounds:
                 if row.get('seq') not in own:
                     history.extend(connector.encode(row))
+            current = _current_config(config_options)
             mode = str(options.get('mode') or 'default')
             mode = mode if mode in MODES else 'default'
-            confirmed = call('session/set_config_option',
-                             {'sessionId': session, 'configId': 'mode', 'value': mode})
-            if _option(confirmed, 'mode').get('currentValue') != mode:
-                raise Conflict('Antigravity 未确认审批模式，消息未发送')
+            if current.get('mode') != mode:
+                confirmed = call('session/set_config_option',
+                                 {'sessionId': session, 'configId': 'mode', 'value': mode})
+                if _option(confirmed, 'mode').get('currentValue') != mode:
+                    raise Conflict('Antigravity 未确认审批模式，消息未发送')
+                if isinstance(confirmed.get('configOptions'), list):
+                    config_options = confirmed['configOptions']
+                    current = _current_config(config_options)
+                else:
+                    current['mode'] = mode
+                config_dirty = True
             # One Binding keeps one native session across model changes, as agy's
             # own UI does; the selection is therefore not part of the context key.
             model = str(options.get('_agy_model') or '')
-            if model and model != 'default':
+            if model and model != 'default' and current.get('model') != model:
                 confirmed = call('session/set_config_option',
                                  {'sessionId': session, 'configId': 'model', 'value': model})
                 if _option(confirmed, 'model').get('currentValue') != model:
                     raise Conflict('Antigravity 未确认所选模型，消息未发送')
+                if isinstance(confirmed.get('configOptions'), list):
+                    config_options = confirmed['configOptions']
+                    current = _current_config(config_options)
+                else:
+                    current['model'] = model
+                config_dirty = True
             effort = str(options.get('effort') or '')
-            if effort:
+            if effort and current.get('thought_level') != effort:
                 confirmed = call('session/set_config_option',
                                  {'sessionId': session, 'configId': 'thought_level', 'value': effort})
                 if _option(confirmed, 'thought_level').get('currentValue') != effort:
                     raise Conflict('Antigravity 未确认推理强度，消息未发送')
-            actual = _option(confirmed, 'model').get('currentValue')
+                if isinstance(confirmed.get('configOptions'), list):
+                    config_options = confirmed['configOptions']
+                    current = _current_config(config_options)
+                else:
+                    current['thought_level'] = effort
+                config_dirty = True
+            actual = current.get('model', '')
             actual = actual[:120] if isinstance(actual, str) else ''
-            if runner.on_event and isinstance(confirmed.get('configOptions'), list):
-                runner.on_event({'type': 'agy_config', 'options': confirmed['configOptions']})
+            if runner.on_event and config_dirty and config_options:
+                runner.on_event({'type': 'agy_config', 'options': config_options})
             content = [history_resource(history)] if history else []
             frame = runner.user_frame if isinstance(runner.user_frame, list) else None
             blocks = frame if frame is not None else [{'type': 'text', 'text': prompt}]
@@ -551,7 +654,8 @@ def run_agy(runner, prompt, rounds, checkpoint, dispatch, locate):
             if runner.on_event:
                 runner.on_event({'type': 'agy_error', 'message': str(error),
                                  'auth': error.code == AUTH_REQUIRED})
-            return 'failed_recoverable'
+            terminal = 'failed_recoverable'
+            return terminal
         flush()
         reason = result.get('stopReason')
         if not isinstance(reason, str) or reason not in STOP:
@@ -588,7 +692,22 @@ def run_agy(runner, prompt, rounds, checkpoint, dispatch, locate):
                 'terminal_evidence': {'status': terminal, 'stop_reason': reason}})
         if terminal == 'completed':
             runner.checkpoint = [{'type': 'agy_session', 'session_id': session, 'model': actual}]
+            if resident:
+                process._agy_host = {
+                    'session': session,
+                    'caps': caps,
+                    'config_options': config_options,
+                    'serial': acp.serial,
+                }
         return terminal
     finally:
         setup_guard.cancel()
-        process.close()
+        process.cancel_frame = dict(_NOOP)
+        if resident:
+            process.finish()
+            if terminal != 'completed':
+                drop(runner.binding['binding_id'], process)
+                runner._resident_candidate = None
+                runner.process = None
+        else:
+            process.close()

@@ -442,7 +442,9 @@ class UnifiedRunner(ReceiptRunner):
                         # paths evict only a cache; the next turn cold-starts from the
                         # atomic Working Context saved above.
                         if rotate_after_commit(self.binding['binding_id'],process,
-                                engine=self.connector.engine,checkpoint=self.checkpoint is not None):
+                                engine=self.connector.engine,
+                                checkpoint=self.checkpoint is not None and (
+                                    self.connector.engine != 'antigravity' or self.operation == 'compact')):
                             self._resident_candidate=None
                     else:
                         # The source and working context are already sealed. A host

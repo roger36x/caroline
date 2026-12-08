@@ -23,27 +23,27 @@ class FileBrowserAppContractTest(unittest.TestCase):
         app = next(a for a in data["desktopApps"] if a["id"] == "file-browser")
         self.assertEqual(app["uid"], "caroline.file-browser.93a69f")
         self.assertEqual(app["page"], "file-browser")
-        self.assertEqual(app["icon"], "/icons/app-file-browser-original-7710531b884e.png")
+        self.assertEqual(app["icon"], "/icons/app-file-browser-original-9e9ed7073d57.png")
         self.assertEqual(app["agent_operability"], "none")
         self.assertTrue(os.path.isfile(os.path.join(ROOT, "frontend/pages/file-browser.html")))
 
     def test_file_browser_icon_matches_the_requested_original(self):
-        with open(os.path.join(ROOT, "frontend/icons/app-file-browser-original-7710531b884e.png"), "rb") as f:
+        with open(os.path.join(ROOT, "frontend/icons/app-file-browser-original-9e9ed7073d57.png"), "rb") as f:
             png = f.read()
         self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
         self.assertEqual(struct.unpack(">II", png[16:24]), (512, 512))
         self.assertEqual(hashlib.sha256(png).hexdigest(),
-                         "7710531b884eff6ff04a970f0ef51fd3dd36a6c0bcb386189e8834246e6b54fb")
+                         "9e9ed7073d57e8758adc7e158a14cd3c71649c68b207f65f408e45e341a9a758")
         license_text = read("frontend/vendor/ICONS-LICENSE.txt")
-        for text in ("Desktron 原创文件图标", "独立 SVG", "frontend/icons/app-file-browser-original-7710531b884e.png"):
+        for text in ("Desktron 原创文件图标", "独立 SVG", "frontend/icons/app-file-browser-original-9e9ed7073d57.png"):
             self.assertIn(text, license_text)
 
-    def test_file_browser_icon_keeps_lowered_front_and_rounds_papers(self):
+    def test_file_browser_icon_keeps_lowered_front_and_widens_rounded_papers(self):
         import xml.etree.ElementTree as ET
         from PIL import Image
 
         base = ET.fromstring(read("frontend/icons/app-file-browser-original-d8f988ab8b2b.svg"))
-        current = ET.fromstring(read("frontend/icons/app-file-browser-original-7710531b884e.svg"))
+        current = ET.fromstring(read("frontend/icons/app-file-browser-original-9e9ed7073d57.svg"))
         before, after = list(base.iter()), list(current.iter())
         self.assertEqual(len(before), len(after))
         for old, new in zip(before, after):
@@ -51,11 +51,11 @@ class FileBrowserAppContractTest(unittest.TestCase):
                 continue
             expected = dict(old.attrib)
             if old.tag.endswith("rect"):
-                expected["rx"] = "8"
+                expected.update(rx="8", x="13", width="102")
             self.assertEqual((old.tag, expected), (new.tag, new.attrib))
         self.assertEqual(after[-1].attrib, {
             "d": "M0 56Q0 44 12 44H116Q128 44 128 56V128H0Z", "fill": "#FDBA21"})
-        with Image.open(os.path.join(ROOT, "frontend/icons/app-file-browser-original-7710531b884e.png")) as image:
+        with Image.open(os.path.join(ROOT, "frontend/icons/app-file-browser-original-9e9ed7073d57.png")) as image:
             self.assertEqual(image.mode, "RGBA")
             self.assertEqual(image.getpixel((0, 0))[3], 0)
             self.assertEqual(image.getpixel((256, 175))[:3], (255, 255, 255))
@@ -69,8 +69,8 @@ class FileBrowserAppContractTest(unittest.TestCase):
         render = re.search(r"\nfunction _appIconHTML\(.*?\n}\n", src, re.S).group(0)
         script = "const escapeHtml = s => s;\n" + render + '''
 for (const extra of ["", "sm"]) {
-  const html = _appIconHTML("文件浏览器", "caroline.file-browser.93a69f", extra, "", "/icons/app-file-browser-original-7710531b884e.png");
-  if (!html.includes('<img src="/icons/app-file-browser-original-7710531b884e.png" alt="">') || html.includes('fit-tile'))
+  const html = _appIconHTML("文件浏览器", "caroline.file-browser.93a69f", extra, "", "/icons/app-file-browser-original-9e9ed7073d57.png");
+  if (!html.includes('<img src="/icons/app-file-browser-original-9e9ed7073d57.png" alt="">') || html.includes('fit-tile'))
     throw new Error(html);
 }
 '''

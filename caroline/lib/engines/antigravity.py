@@ -27,7 +27,8 @@ def open_login(data_dir):
     profile = profile_dir(data_dir)
     prepare_profile(profile)
     # Start outside the active project; this entry is for account login only.
-    cmd = 'cd ~ && ' + shlex.join([executable, '--gemini-dir', profile])
+    # agy >= 1.5 only accepts --gemini-dir after `acp`; `acp --login` signs in, then exits.
+    cmd = 'cd ~ && ' + shlex.join([executable, 'acp', '--login', '--gemini-dir', profile])
     escaped = cmd.replace('\\', '\\\\').replace('"', '\\"').replace('\r', '\\r').replace('\n', '\\n')
     import oscompat
     oscompat.open_system_terminal(escaped)

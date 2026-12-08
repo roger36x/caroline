@@ -142,7 +142,6 @@ def test_project_font_and_conditional_spacing_are_windows_scoped():
     ('.hs-page .hs-step-n', '600'),
     ('.hs-page .hs-peer-label', '450'),
     ('.resource-center .ap-create', '450'),
-    ('.tm-window-title', '560'),
     ('.hs-sit-project-add', '400'),
     ('.fb-edit-ta', '400'),
 ])
@@ -177,7 +176,7 @@ def test_windows_reading_in_edge_preserves_code_controls_and_other_platforms():
 <div id="headingRoot" class="hs-text md"></div><div id="liteRoot" class="hs-text md"></div>
 </div></div><div id="panel"><div class="side-fixed"><button id="sidebar" class="side-fx">导航</button></div><div class="side-foot"><button id="footer" class="side-fx">底部</button></div><div id="panel-list"><div class="term-item"><span id="session" class="ti-label">会话</span></div></div><div class="proj-fold"><span id="project" class="pf-name">工作流</span></div><div class="subarea-fold"><span id="folder" class="pf-name">文件夹</span></div></div>
 <div class="rp-ctx"><div class="rp-ctx-head"><span id="menuWeight" class="rp-value">菜单</span></div></div>
-<div id="term-head">终端标题</div><div id="terminalWeight" class="tm-window-title">终端窗口</div>
+<div id="term-head">终端标题</div>
 <div id="settingsWeight" class="sm-group-title">设置</div>
 <div class="settings-center-live"><section class="sm-section"><h2 id="settingsSectionWeight" class="sm-title">设置分组</h2></section></div>
 <div class="resource-center"><button id="actionWeight" class="ap-create">新建</button></div>
@@ -192,7 +191,7 @@ const snapshot=id=>{const s=style(id);return [s.fontSize,s.fontWeight,s.lineHeig
 const renderer=mdWithHanParagraphs(window.markdownit({html:false,linkify:true}));
 for(const [id,text] of Object.entries({hanRoot:'中文第一段\n\n第二段**中文**\n\n末段中文',latinRoot:'English first\n\nEnglish next\n\nEnglish last',mixedRoot:'中文 first\n\nEnglish next\n\n中文 last',execRoot:'代理报告中文\n\n第二段中文',listRoot:'- 第一段\n\n  列表第二段\n\n- 最后一项',quoteRoot:'> 引文中文\n>\n> 第二段',headingRoot:'# 中文标题\n\n标题后正文\n\n```text\ncode\n```\n\n代码后正文'})) $(id).innerHTML=renderer.render(text);
 $('liteRoot').innerHTML=hsLiteHtml('正在输出中文\n\n第二段中文');
-const sharedWeights={menuWeight:400,'term-head':600,terminalWeight:560,settingsWeight:700,settingsSectionWeight:620,actionWeight:450,authWeight:560,taskWeight:560,stepWeight:600,peerWeight:450,editWeight:400,plainButtonWeight:400};
+const sharedWeights={menuWeight:400,'term-head':600,settingsWeight:700,settingsSectionWeight:620,actionWeight:450,authWeight:560,taskWeight:560,stepWeight:600,peerWeight:450,editWeight:400,plainButtonWeight:400};
 const sharedBaseline=Object.fromEntries(Object.keys(sharedWeights).map(id=>[id,style(id).fontWeight]));
 const rootSnapshot=()=>Object.fromEntries(['hanRoot','latinRoot','mixedRoot','execRoot','listRoot','quoteRoot','headingRoot','liteRoot'].map(id=>[id,[...$(id).querySelectorAll('p')].map(p=>{const s=getComputedStyle(p);return [s.marginTop,s.marginBottom,s.fontSize,s.fontWeight];})]));
 try {

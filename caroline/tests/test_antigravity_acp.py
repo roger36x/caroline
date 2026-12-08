@@ -96,12 +96,14 @@ def run(adapter, tmp_path, case, *, seeded=False, saved=(), execute=None):
     if seeded:
         ad._set_engine_sid(sid, 'agy_session')
     log = tmp_path / 'acp-log'
-    ctx = {'sid': sid, 'text': 'message', 'saved': saved, 'order': [], 'parts': {}, 'msg_id': 'answer'}
+    ctx = {'sid': sid, 'text': 'message', 'saved': saved, 'order': [], 'parts': {}, 'msg_id': 'answer',
+           't0': int(time.time() * 1000) - 50}
     ad._live[sid] = ctx
     dispatches = []
 
     def spawn(_sid, args, **kwargs):
-        assert args[1:] == ['--gemini-dir', ad.build_cmd('', '', {})[2], 'acp']
+        assert args[1:] == ['acp', '--gemini-dir', ad.build_cmd('', '', {})[3]]
+        assert os.path.isdir(args[3])
         return subprocess.Popen([sys.executable, '-u', '-c', CHILD, case, str(log)], **kwargs)
 
     with patch.object(ad, '_spawn_process', spawn), patch.object(ad, '_delivery_dispatched',
@@ -115,12 +117,18 @@ def run(adapter, tmp_path, case, *, seeded=False, saved=(), execute=None):
 
 
 def test_first_turn_is_streamed_with_native_completion(adapter, tmp_path):
-    ctx, frames, error, dispatches = run(adapter, tmp_path, 'first')
+    ad, sid = adapter
+    events = []
+    with patch.object(ad.bus, 'publish', side_effect=events.append):
+        ctx, frames, error, dispatches = run(adapter, tmp_path, 'first')
     assert not error
     assert frames == ['clean-env', 'initialize', 'session/new', 'session/set_config_option', 'session/prompt']
     assert ctx['parts']['answer_pX']['text'] == 'hello'
     assert ctx['actual_model'] == 'gemini-test'
     assert ctx['native_terminal'] == {'source': 'session/prompt', 'status': 'completed'}
+    assert ctx['ms'] >= 50
+    stats = [ev['properties'] for ev in events if ev.get('type') == 'session.stats']
+    assert len(stats) == 1 and stats[0]['sessionID'] == sid and stats[0]['ms'] == ctx['ms']
     assert dispatches == [{'engine_session_id': 'agy_session'}]
 
 
@@ -237,3 +245,15 @@ def test_message_text_before_a_tool_stays_in_the_process_area(adapter):
     parts = [(ctx['parts'][pid]['type'], ctx['parts'][pid].get('text')) for pid in ctx['order']]
     assert parts[1] == ('reasoning', 'reading the log.')
     assert parts[3] == ('text', 'the answer')
+
+
+def test_login_uses_acp_login_with_flag_after_subcommand(tmp_path):
+    # agy >= 1.5 rejects a top-level --gemini-dir and exits immediately.
+    import engines.antigravity as agy_engine
+    opened = []
+    with patch.object(agy_engine.SPEC, 'available', return_value=True), \
+            patch('engines.antigravity.shutil.which', return_value='/opt/agy'), \
+            patch('oscompat.open_system_terminal', opened.append):
+        agy_engine.open_login(str(tmp_path))
+    profile = agy_engine.profile_dir(str(tmp_path))
+    assert opened == ['cd ~ && /opt/agy acp --login --gemini-dir ' + profile]

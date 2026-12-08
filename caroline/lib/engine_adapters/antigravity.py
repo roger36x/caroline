@@ -39,7 +39,7 @@ class AntigravityAdapter(CliAdapter):
     def build_cmd(self, text, engine_sid, opts):
         # Dedicated CLI home: don't read, copy or mutate another tool's credentials,
         # MCP server configuration or remembered approval policy.
-        return [self.binary, '--gemini-dir', profile_dir(os.path.dirname(os.path.dirname(self.dir))), 'acp']
+        return [self.binary, 'acp', '--gemini-dir', profile_dir(os.path.dirname(os.path.dirname(self.dir)))]
 
     def _trim_store(self, sid):
         # Caroline's transcript is the only source for GUI history and search.
@@ -354,6 +354,15 @@ class AntigravityAdapter(CliAdapter):
             part['type'] = 'text'
             self._part_replaced(ctx, part)
 
+    def _agy_stats(self, ctx):
+        started = ctx.get('t0') or 0
+        elapsed = max(0, int(time.time() * 1000) - int(started)) if started else 0
+        ctx['ms'] = elapsed
+        usage = ctx.get('_token_usage') if isinstance(ctx.get('_token_usage'), dict) else {}
+        self.bus.publish({'type': 'session.stats', 'properties': {
+            'sessionID': ctx['sid'], 'tokens': int(usage.get('total') or 0),
+            'ms': elapsed, 'cost': 0}})
+
     def _agy_tool(self, ctx, update):
         call_id = update.get('toolCallId')
         if not isinstance(call_id, str) or not call_id:
@@ -424,6 +433,7 @@ class AntigravityAdapter(CliAdapter):
                 self._remember_catalog(window=(ctx.get('actual_model'), update.get('size')))
         elif kind == 'agy_terminal':
             self._agy_commit_answer(ctx)
+            self._agy_stats(ctx)
         elif kind == 'agy_config':
             self._remember_catalog(obj.get('options'))
         elif kind == 'agy_model':
@@ -457,7 +467,7 @@ class AntigravityAdapter(CliAdapter):
         executable = shutil.which(self.binary)
         if not executable:
             return '未找到官方 agy CLI；请先安装 Google Antigravity CLI'
-        prepare_profile(cmd[2])
+        prepare_profile(cmd[3])
         proc = self._spawn_process(sid, [executable, *cmd[1:]], cwd=self.session_cwd(sid), env=child_env,
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         ctx['proc'] = proc
@@ -541,6 +551,7 @@ class AntigravityAdapter(CliAdapter):
                 raise AcpError('Antigravity 未返回已知的回合终态；请求未重发')
             ctx['native_terminal'] = {'source': 'session/prompt', 'status': _STOP[reason]}
             self._agy_commit_answer(ctx)
+            self._agy_stats(ctx)
             return None
         except AcpRemoteError as exc:
             if exc.code == -32000:
