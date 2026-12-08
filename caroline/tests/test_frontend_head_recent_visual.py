@@ -12,7 +12,7 @@ SOURCE = (FRONT / "app-assets-apps.js").read_text(encoding='utf-8')
 ICON_SOURCE = SOURCE[SOURCE.index("const _APP_COLORS"):SOURCE.index("// 最近打开过的应用。")]
 RENDER_SOURCE = re.search(r"\nfunction renderHeadRecent\(\)[\s\S]*?\n}\n", SOURCE).group()
 APPS = [
-    {"key": "file-browser", "a": {"label": "文件浏览器", "icon": "/icons/app-file-browser-original-7710531b884e.png"}},
+    {"key": "file-browser", "a": {"label": "文件浏览器", "icon": "/icons/app-file-browser-original-9e9ed7073d57.png"}},
     {"key": "files", "a": {"label": "Monaco IDE"}},
     {"key": "terminal", "a": {"label": "终端", "icon": "/icons/app-terminal.png"}},
     {"key": "browser", "a": {"label": "浏览器"}},

@@ -28,10 +28,12 @@ The 24 approved reuses and two new drawings (password visibility and save-as) ar
 
 ## Product branding
 
-The current white desk lamp with a warm yellow bulb on a charcoal background is
-user-approved, AI-assisted product artwork. `desktop/icons/icon.png` is the
-selected source. `desktop/icons/build_macos_icon.py` generates the macOS ICNS,
-Windows ICO/window RGBA, UI logos and home-screen PNGs from it.
+The current ring of 44 blue (#2C6CDB) slanted ticks on a white rounded plate is
+user-approved, AI-assisted product artwork, adopted on 2026-12-09. It replaces
+the earlier white desk lamp with a warm yellow bulb on a charcoal background.
+`desktop/icons/icon.png` is the selected source.
+`desktop/icons/build_macos_icon.py` generates the macOS ICNS, Windows
+ICO/window RGBA, UI logos and home-screen PNGs from it.
 
 The earlier circle/pencil trial, derived from **Pencil 564229** by
 **Magnific / Flaticon**, has been replaced in the current files. Its attribution

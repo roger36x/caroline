@@ -46,21 +46,22 @@ class Wiring(unittest.TestCase):
         self.assertIn("{ app: true, appid: terminalAppUid() }", body)
         self.assertIn("p.terminal = true", body)
 
-    def test_iterm式窗口标题与会话标签分层(self):
+    def test_会话标签直接放入共用页头(self):
         build = _fn(TERMINAL, "_terminalBuild")
-        self.assertIn("host._headNode = head", build)   # 页头插槽只承载窗口标题
-        self.assertIn("tm-window-title", build)
-        self.assertIn("tm-tabbar", build)
-        self.assertIn("tm-tabs", build)
-        self.assertLess(build.index("tm-tabbar"), build.index("tm-view"))
+        self.assertIn("host._headNode = head", build)
+        self.assertIn('head.innerHTML = \'<span class="tm-tabs"></span>\'', build)
+        self.assertNotIn("tm-window-title", build)
+        self.assertNotIn("tm-tabbar", build)
+        self.assertIn('<div class="terminal-app"><div class="tm-view"></div></div>', build)
         # 终端没有浏览器地址栏，也不复制 macOS 左上角交通灯。
         self.assertNotIn("tm-url", TERMINAL)
         self.assertNotIn("traffic-light", TERMINAL)
 
-    def test_window_title_follows_the_active_tab(self):
+    def test_标签从页头节点更新且保留目录标题(self):
         body = _fn(TERMINAL, "termAppRenderTabs")
-        self.assertIn('querySelector(".tm-window-title")', body)
-        self.assertIn('(active && active.title) || "终端"', body)
+        self.assertIn('(p.el._headNode || p.el).querySelector(".tm-tabs")', body)
+        self.assertIn('escapeHtml(t.title)', body)
+        self.assertNotIn('tm-window-title', body)
 
     @unittest.skipUnless(shutil.which("node"), "需要 node 加载前端脚本")
     def test_script_loads_before_the_assets_bundle(self):
@@ -128,8 +129,8 @@ if (vm.runInContext("_tmIconTabHtml()", ctx) !== first) throw new Error("not cac
         # FitAddon 按父元素的计算高度算行数:pane 必须有确定的盒子,否则开屏几何是错的
         self.assertIn(".tm-pane { position: absolute; inset: 0;", CSS)
         self.assertIn(".overlay-content.terminal-host { padding: 0; overflow: hidden; }", CSS)
-        self.assertIn(".tm-tabbar { flex: 0 0 38px;", CSS)
-        self.assertIn("background: var(--terminal-tabbar)", CSS)
+        self.assertNotIn(".tm-tabbar {", CSS)
+        self.assertIn(".tm-head { display: flex; align-items: center; flex: 1; min-width: 0;", CSS)
 
 
 class EntryPoints(unittest.TestCase):

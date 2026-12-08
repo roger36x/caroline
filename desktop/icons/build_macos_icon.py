@@ -1,4 +1,4 @@
-"""Build native, home-screen and UI icons from the approved desk-lamp artwork.
+"""Build native, home-screen and UI icons from the approved blue tick-ring artwork.
 
 Run with Python + Pillow. No installation, signing, activation or restart occurs.
 Use --home-screen-only to leave the native ICNS untouched.
@@ -10,6 +10,7 @@ import struct
 from PIL import Image, ImageChops, ImageDraw
 
 HERE = Path(__file__).resolve().parent
+BLUE = (0x2C, 0x6C, 0xDB)
 VARIANTS = {
     'ic04': 16, 'ic05': 32, 'ic11': 32, 'ic12': 64,
     'ic07': 128, 'ic08': 256, 'ic13': 256, 'ic09': 512,
@@ -26,7 +27,7 @@ def render(source):
         radius=190 * scale, fill=255,
     )
     mask = mask.resize((size, size), Image.Resampling.LANCZOS)
-    # The centred shade-and-bulb artwork already sits inside the plate; mask it as-is
+    # The centred tick ring already sits inside the plate; mask it as-is
     # so its proportions match every other export.
     plate = source.convert('RGBA').resize((size, size), Image.Resampling.LANCZOS)
     plate.putalpha(ImageChops.multiply(plate.getchannel('A'), mask))
@@ -34,38 +35,32 @@ def render(source):
 
 
 def render_home_screen(source):
-    """Keep the complete opaque charcoal canvas; mobile OS applies its own mask."""
-    image = Image.new('RGBA', (1024, 1024), (49, 49, 49, 255))
+    """Keep the complete opaque white canvas; mobile OS applies its own mask."""
+    image = Image.new('RGBA', (1024, 1024), (255, 255, 255, 255))
     image.alpha_composite(source.convert('RGBA').resize(image.size, Image.Resampling.LANCZOS))
     return image
 
 
 def render_sidebar_logo(source):
-    """Extract the shade and bulb for the brand row, without its charcoal plate or glow.
+    """Extract the blue tick ring on a transparent background, tightly cropped.
 
-    Keep the approved white/yellow artwork and its aspect ratio. Thresholds
-    isolate the solid illustration from the much darker background lighting.
+    The source is pure blue ticks on white, so coverage is recovered from the red
+    channel (white 255, blue 44) and every visible pixel keeps the exact blue.
     """
-    image = source.convert('RGBA')
-    r, g, b, _ = image.split()
-    # Ignore blue: the warm reflection at the shade's base is still part of the
-    # white shade and must stay opaque instead of turning into a grey band.
-    white = ImageChops.darker(r, g).point(
-        lambda value: round(255 * min(1, max(0, (value - 150) / 65))))
-    yellow = ImageChops.multiply(
-        r.point(lambda value: 255 if value > 220 else 0),
-        b.point(lambda value: 255 if value < 150 else 0))
-    # The approved H=40-degree bulb is warmer than the previous yellow.
-    # Keep its solid fill opaque while the red/blue gates still reject the glow.
-    yellow = ImageChops.multiply(yellow, g.point(
-        lambda value: round(255 * min(1, max(0, (value - 130) / 45)))))
-    alpha = ImageChops.lighter(white, yellow)
-    image.putalpha(alpha)
+    image = source.convert('RGB')
+    alpha = image.getchannel('R').point(
+        lambda value: round(255 * min(1, max(0, (255 - value) / (255 - BLUE[0])))))
+    logo = Image.new('RGBA', image.size, BLUE + (0,))
+    logo.putalpha(alpha)
     left, top, right, bottom = alpha.getbbox()
     # Four source pixels of transparent breathing room, not the app's canvas.
-    image = image.crop((left - 4, top - 4, right + 4, bottom + 4))
-    return image.resize((round(image.width * 256 / image.height), 256),
-                        Image.Resampling.LANCZOS)
+    logo = logo.crop((left - 4, top - 4, right + 4, bottom + 4))
+    alpha = logo.getchannel('A').resize((round(logo.width * 256 / logo.height), 256),
+                                        Image.Resampling.LANCZOS)
+    # Resize coverage only, so LANCZOS ringing cannot brighten the blue edges.
+    logo = Image.new('RGBA', alpha.size, BLUE + (0,))
+    logo.putalpha(alpha)
+    return logo
 
 
 def build_sidebar_logo(source=None):
@@ -77,16 +72,8 @@ def build_sidebar_logo(source=None):
 
 
 def render_welcome_logo(source, light=False):
-    """Use the cropped lamp; on light backgrounds darken only the neutral frame."""
-    image = render_sidebar_logo(source)
-    if light:
-        pixels = []
-        for r, g, b, a in image.getdata():
-            # Keep the warm bulb and its antialiased edge unchanged.
-            pixels.append((r, g, b, a) if r - b > 100 and g - b > 60
-                          else (65, 65, 65, a))
-        image.putdata(pixels)
-    return image
+    """The blue ring reads on both themes, so both welcome logos are identical."""
+    return render_sidebar_logo(source)
 
 
 def build_welcome_logos(source=None):
@@ -105,7 +92,7 @@ def build(home_screen_only=False):
     for size in (180, 192, 512):
         home.resize((size, size), Image.Resampling.LANCZOS).save(
             frontend / f'icon-{size}.png', format='PNG')
-    print('Generated frontend home-screen icons: approved artwork, opaque charcoal background')
+    print('Generated frontend home-screen icons: approved artwork, opaque white background')
     if home_screen_only:
         return
     build_sidebar_logo(source)
@@ -128,7 +115,7 @@ def build(home_screen_only=False):
         chunks.append(kind.encode('ascii') + struct.pack('>I', len(data) + 8) + data)
     body = b''.join(chunks)
     (HERE / 'icon.icns').write_bytes(b'icns' + struct.pack('>I', len(body) + 8) + body)
-    print('Generated desktop/icons/icon.icns: charcoal artwork, transparent exterior')
+    print('Generated desktop/icons/icon.icns: white artwork, transparent exterior')
 
 
 if __name__ == '__main__':

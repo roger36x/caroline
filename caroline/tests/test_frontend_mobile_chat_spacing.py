@@ -30,22 +30,46 @@ def test_mobile_gutter_and_touch_restore_share_wider_right_margin():
 def test_mobile_box_and_context_rail_share_rounder_corners():
     desktop, mobile = CSS.split('/* ---- 会话页的手机布局', 1)
     assert '.hs-page .hs-box { padding: 12px 13px 8px; }' in mobile
-    assert '.frw-composer, .hs-page .hs-box { border-radius: 26px; }' in mobile
+    assert '.frw-composer, .hs-page { --hs-box-radius: 26px; }' in mobile
     assert '.hs-page .hs-context-rail { border-radius: 26px 26px 0 0; }' in mobile
-    assert 'background: var(--hs-box-bg); border-radius: 28px;' in desktop
+    assert '.frw-composer, .hs-page { --hs-box-radius: 28px; }' in desktop
+    assert 'background: var(--hs-box-bg); border-radius: var(--hs-box-radius);' in desktop
     assert 'border-radius: 28px 28px 0 0;' in desktop
 
 
 @pytest.mark.desktop
 @_native_webkit
-@pytest.mark.parametrize('width, radius, padding', [(390, 26, 13), (1100, 28, 18)])
-def test_native_webkit_composer_corners(webkit, width, radius, padding):
-    webkit('<main class="hs-page"><div class="hs-box">草稿</div></main><div class="frw-composer">草稿</div>', f'''
+@pytest.mark.parametrize('width, radius, padding', [
+    (320, 26, 13), (390, 26, 13), (820, 26, 13), (900, 28, 18), (1100, 28, 18),
+])
+def test_native_webkit_composer_corners_and_notice_alignment(webkit, width, radius, padding):
+    webkit('''<main class="overlay-content hs-page"><div class="hs-composer">
+      <div class="hs-env hs-col warning has-detail on"><div class="hs-env-bar">
+        <span class="hs-env-k">警告</span><span class="hs-env-t">Shepherd 上轮原生终态未确认</span>
+        <button class="hs-env-chev"><svg></svg></button>
+        <button class="hs-env-a">隔离无法验证内容并继续</button><button class="hs-env-x">×</button>
+      </div></div>
+      <div class="hs-box hs-col"><div class="hs-inp">草稿</div><div class="hs-row"></div></div>
+    </div></main><div class="frw-composer">草稿</div>''', f'''
 function run() {{
-  const chat = getComputedStyle(document.querySelector('.hs-box'));
+  const box = document.querySelector('.hs-box');
+  const notice = document.querySelector('.hs-env');
+  const chat = getComputedStyle(box);
   const home = getComputedStyle(document.querySelector('.frw-composer'));
   if (chat.borderRadius !== '{radius}px' || home.borderRadius !== '{radius}px') throw Error('composer radius');
   if (chat.paddingInlineStart !== '{padding}px') throw Error('composer padding changed');
+  for (const open of [false, true]) {{
+    notice.classList.toggle('open', open);
+    const b = box.getBoundingClientRect(), n = notice.getBoundingClientRect();
+    const left = n.left - b.left, right = b.right - n.right;
+    if (Math.abs(left - {radius}) > .5 || Math.abs(right - {radius}) > .5)
+      throw Error(`notice inset ${{left}} / ${{right}}`);
+    if (Math.abs(b.top - n.bottom - 5) > .5) throw Error('notice vertical gap changed');
+    for (const button of notice.querySelectorAll('button')) {{
+      const r = button.getBoundingClientRect();
+      if (!r.width || r.left < n.left || r.right > n.right) throw Error('notice button outside: ' + button.className);
+    }}
+  }}
 }}
 ''', width, 800)
 

@@ -3,10 +3,8 @@
 2026-09-21 起两处终端不再各画一套壳：窗口标题条 40px，下面一条会话标签条；弹框用同一组
 色阶，保留右上角关闭与底部「完成」。不复制 macOS 左上角红黄绿。
 
-2026-09-23 撤回当时的 iTerm 石墨配色（#303033 页头、直角标签、活动标签与正文连成一体）：
-放进右栏后与浏览器、文件应用读成两套界面（用户实见）。现在页头不另涂色，标签条 38px、
-与正文同底，标签改为与浏览器应用同形的圆角胶囊。标题条 40px 与两层结构保留。
-这里先守 CSS 契约，再用真实 WebKit 在桌面与窄屏两种尺寸量几何。
+终端应用的会话标签直接放在 40px 共用页头中，不再重复当前目录标题，正文紧接页头。
+登录弹框保留自己的标题与底部动作。使用真实 WebKit 验证桌面与窄屏几何。
 """
 import json
 import os
@@ -17,6 +15,8 @@ import sys
 import unittest
 
 import pytest
+
+from frontend_context_webkit import pytestmark as native_webkit, webkit  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]
 CSS = (ROOT / "frontend/style.css").read_text(encoding="utf-8")
@@ -38,15 +38,13 @@ def _tab(title, active):
 
 TERMINAL_APP = (
     '<div id="overlay" class="terminal-page"><header id="overlay-head">'
-    '<span id="overlay-title"><span class="tm-head">'
-    '<span class="tm-window-title">alice@server — ~/work/caroline</span></span></span>'
+    '<span id="overlay-title"><span class="tm-head"><span class="tm-tabs">'
+    + _tab("~/work/caroline", True) + _tab("ssh server", False) + _tab("pytest", False)
+    + '<button class="tm-new" type="button">+</button></span></span></span>'
     '<span class="head-actions">'
     '<button id="ov-min" type="button">−</button>'
     '<button id="ov-close" type="button">×</button></span></header>'
     '<div class="overlay-content terminal-host"><div class="terminal-app">'
-    '<div class="tm-tabbar"><span class="tm-tabs">'
-    + _tab("~/work/caroline", True) + _tab("ssh server", False) + _tab("pytest", False)
-    + '<button class="tm-new" type="button">+</button></span></div>'
     '<div class="tm-view"><div class="tm-pane"><div class="xterm"></div></div></div>'
     '</div></div></div>'
 )
@@ -77,8 +75,7 @@ SCRIPT = r'''
       document.documentElement.dataset.theme = theme;
       await settle();
       const head = document.querySelector('#overlay-head');
-      const title = document.querySelector('.tm-window-title');
-      const tabbar = document.querySelector('.tm-tabbar');
+      const tabbar = document.querySelector('.tm-tabs');
       const tabs = [...document.querySelectorAll('.tm-tab')];
       const active = document.querySelector('.tm-tab.active');
       const view = document.querySelector('.tm-view');
@@ -111,15 +108,16 @@ SCRIPT = r'''
         terminalHeadBorder,
         collapsedHeadBg,
         collapsedHeadBorder,
-        tabbarBorder: parseFloat(getComputedStyle(tabbar).borderBottomWidth),
         normalHeadBg,
         theme,
         pageWidth: document.documentElement.scrollWidth,
         viewportWidth: window.innerWidth,
         headHeight: rect(head).height,
-        tabbarHeight: rect(tabbar).height,
-        titleLines: title.getClientRects().length,
-        titleInsideHead: rect(title).left >= rect(head).left && rect(title).right <= rect(head).right + 1,
+        noDuplicateTitle: !document.querySelector('.tm-window-title, .tm-tabbar'),
+        tabsInsideHead: tabs.every(t => rect(t).top >= rect(head).top && rect(t).bottom <= rect(head).bottom),
+        viewBelowHead: Math.abs(rect(view).top - rect(head).bottom) <= 1,
+        addButtonInHead: head.contains(document.querySelector('.tm-new')),
+        controlsSeparate: rect(tabbar).right <= rect(document.querySelector('.head-actions')).left + 1,
         headPadLeft: parseFloat(getComputedStyle(head).paddingLeft),
         visibleTabs: tabs.filter(t => rect(t).width > 0).length,
         activeVisible: rect(active).width > 0,
@@ -153,6 +151,66 @@ SCRIPT = r'''
 '''
 
 
+@pytest.mark.desktop
+@native_webkit
+@pytest.mark.parametrize('width', [390, 1280])
+def test_生产标签页头支持主区与两侧栏搬移(webkit, width):
+    terminal = (ROOT / 'frontend/app-terminal.js').read_text(encoding='utf-8')
+    body = ('<div id="overlay" class="terminal-page" style="display:flex;position:relative;width:100%;height:600px">'
+            '<header id="overlay-head"><span id="overlay-title"></span><span class="head-actions"><button>×</button></span></header>'
+            '<div id="terminal-fixture" class="overlay-content"></div></div>'
+            '<div id="app-side" style="position:relative;width:320px;max-width:none;height:600px" hidden>'
+            '<header id="app-side-head"><span id="app-side-title"></span></header></div>'
+            '<div id="app-side-2" style="position:relative;width:320px;max-width:none;height:600px" hidden>'
+            '<header id="app-side-head-2"><span id="app-side-title-2"></span></header></div>')
+    script = '''
+const pages = [{url:'terminal', el:document.getElementById('terminal-fixture')}];
+const ICONS = {close:'×'};
+const escapeHtml = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;');
+const events = [];
+function psTabsBindDrag(strip, reorder) { strip._reorder = reorder; }
+''' + terminal + '''
+function _tmIconTabHtml() { return ''; }
+function termAppActivateTab(id) { events.push(['activate', id]); }
+function termAppCloseTab(id) { events.push(['close', id]); }
+function openShellTerminal() { events.push(['new']); }
+function persistTerminalTabs() {}
+function run() {
+  const host = pages[0].el;
+  termAppTabs = [{id:'one',title:'workspace'}, {id:'two',title:'server'}];
+  termAppActiveId = 'one';
+  _terminalBuild(host);
+  const head = host._headNode;
+  if (head.querySelectorAll('.tm-tab').length !== 2) throw Error('tabs missing before head mount');
+  for (const [rootID, titleID] of [['overlay','overlay-title'], ['app-side','app-side-title'], ['app-side-2','app-side-title-2']]) {
+    const root = document.getElementById(rootID);
+    root.hidden = false;
+    document.getElementById(titleID).appendChild(head);
+    if (rootID !== 'overlay') { root.appendChild(host); head.dataset.layout = 'compact'; }
+    const title = document.getElementById(titleID).getBoundingClientRect();
+    const active = head.querySelector('.tm-tab.active').getBoundingClientRect();
+    if (!active.width || active.left < title.left || active.right > title.right + 1)
+      throw Error('tab outside ' + rootID + ' ' + JSON.stringify({title:title.toJSON(), active:active.toJSON()}));
+    const close = head.querySelector('.tm-tab.active .ps-x').getBoundingClientRect();
+    const label = head.querySelector('.tm-tab.active .ps-title').getBoundingClientRect();
+    if (close.right > label.left) throw Error('close overlaps title in ' + rootID);
+    termAppTabs[0].title = 'updated directory';
+    termAppRenderTabs();
+    if (head.querySelector('.ps-title').textContent !== 'updated directory') throw Error('header not updated');
+    head.querySelector('[data-id="two"]').click();
+    head.querySelector('[data-id="one"] .ps-x').click();
+    head.querySelector('.tm-new').click();
+    const got = JSON.stringify(events.splice(0));
+    if (got !== JSON.stringify([['activate','two'], ['close','one'], ['new']])) throw Error('header controls ' + got);
+  }
+  head.querySelector('.tm-tabs')._reorder(['two','one']);
+  if (head.querySelector('.tm-tab').dataset.id !== 'two') throw Error('reorder failed');
+  if (host.querySelector('.tm-tabs, .tm-tabbar') || head.querySelector('.tm-window-title')) throw Error('duplicate chrome');
+}
+'''
+    webkit(body, script, width, 800)
+
+
 class 样式契约(unittest.TestCase):
     def test_共用一组terminal_chrome色阶(self):
         for token in ("--terminal-chrome:", "--terminal-chrome-raised:", "--terminal-tabbar:",
@@ -172,7 +230,7 @@ class 样式契约(unittest.TestCase):
     def test_弹框去掉了任务卡片式眉标(self):
         self.assertNotIn("auth-tui-kicker", SETTINGS)
 
-    def test_窗口标题条与标签条高度固定(self):
+    def test_标签直接占用共用页头(self):
         self.assertIn("#overlay.terminal-page #overlay-head,\n", CSS)
         # 终端页收起后节点仍缓存于 overlay-body；不能以 :has 后代判断当前页，否则污染会话顶栏。
         self.assertNotIn("#overlay:has(.terminal-host)", CSS)
@@ -180,12 +238,12 @@ class 样式契约(unittest.TestCase):
         self.assertIn('ov.classList.remove("app-page", "terminal-page");', PAGES)
         # 左内距不写进这条：窄屏 116px 让位与侧栏收起时的 118px 都要继续生效。
         self.assertNotIn("#overlay.terminal-page #overlay-head { height: 40px; padding-left", CSS)
-        self.assertIn(".tm-tabbar { flex: 0 0 38px; min-height: 38px;", CSS)
+        self.assertNotIn(".tm-tabbar {", CSS)
+        self.assertIn(".tm-head { display: flex; align-items: center; flex: 1; min-width: 0;", CSS)
         self.assertIn(".auth-tui-terminal .auth-tui-head { position: relative; min-height: 40px; height: 40px;", CSS)
 
-    def test_仅去掉终端标题与标签之间的分隔线(self):
-        self.assertIn('#app-side-2:has(.terminal-host) #app-side-head-2 { height: 40px; border-bottom: 0; }', CSS)
-        self.assertIn('background: var(--terminal-tabbar); border-bottom: 1px solid var(--terminal-divider);', CSS)
+    def test_终端页头直接与正文分隔(self):
+        self.assertIn('#app-side-2:has(.terminal-host) #app-side-head-2 { box-sizing: border-box; height: 40px; border-bottom: 1px solid var(--terminal-divider); }', CSS)
         # 普通应用页头仍保留分隔线；终端规则不修改共用选择器。
         head = CSS[CSS.index('#overlay-head {'):CSS.index('#overlay-body {')]
         self.assertIn('border-bottom: 1px solid var(--border-weak-base);', head)
@@ -232,18 +290,15 @@ def test_原生webkit终端外壳几何(tmp_path, width, height):
     narrow = width <= 820
     for layout in data["results"]:
         assert layout["pageWidth"] <= width + 1, layout
-        # 两层壳：窗口标题条 40、会话标签条 38，谁也不吃掉终端的行数。
-        # 标题与标签之间不再有边框，窄屏 content-box 也保持 40px。
+        # 只保留一层 40px 页头，标签与新建钮都在其中，正文直接跟在页头下。
         assert layout["headHeight"] == 40, layout
-        assert layout["terminalHeadBorder"] == 0, layout
+        assert layout["terminalHeadBorder"] == 1, layout
         assert layout["collapsedHeadBorder"] == 1, layout
-        assert layout["tabbarBorder"] == 1, layout
-        assert layout["tabbarHeight"] == 38, layout
-        assert layout["titleLines"] == 1 and layout["titleInsideHead"], layout
+        for key in ('noDuplicateTitle', 'tabsInsideHead', 'viewBelowHead', 'addButtonInHead', 'controlsSeparate'):
+            assert layout[key], (key, layout)
         # 窄屏左上角三枚 fixed 钮的让位不能被终端配色规则吃掉。
         assert layout["headPadLeft"] == (116 if narrow else 14), layout
-        # 标签条与正文同底连成一片，活动标签靠胶囊高亮区分。
-        assert layout["tabbarBg"] == layout["viewBg"], layout
+        # 活动标签保留胶囊高亮，页头仍沿用通用底色。
         assert layout["activeBg"] != layout["tabbarBg"], layout
         # 页头不再另涂终端色：与普通顶栏同色，收起后也不残留。
         assert layout["terminalHeadBg"] == layout["headBg"], layout

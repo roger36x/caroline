@@ -1453,7 +1453,7 @@
       "id": "file-browser",
       "label": "文件浏览器",
       "desc": "极简只读文件浏览：目录树、Markdown、文本、图片与网页预览",
-      "icon": "/icons/app-file-browser-original-7710531b884e.png",
+      "icon": "/icons/app-file-browser-original-9e9ed7073d57.png",
       "agentic": false,
       "page": "file-browser",
       "agent_operability": "none",

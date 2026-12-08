@@ -216,7 +216,7 @@ Desktron 原创文件图标（V16 本机试用稿）
   由 Codex 直接编写独立 SVG，PNG 由 SVG 导出；未提取第三方图标的像素或路径。
   主辅色沿用现有界面的配色；浏览器图标不在本次替换范围内。
   每枚图标在 frontend/icons/ 下保留同名可编辑 SVG 和 512px 透明 PNG。
-  files → frontend/icons/app-file-browser-original-7710531b884e.png
+  files → frontend/icons/app-file-browser-original-9e9ed7073d57.png
   folder → frontend/icons/file-browser-folder-closed-original-34d18b546b71.png
   folder-open → frontend/icons/file-browser-folder-open-original-615e0fce22fa.png
   ide-folder → frontend/icons/ide-folder-closed-original-905d2778fcb2.png

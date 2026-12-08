@@ -112,35 +112,35 @@
     },
     {
       "path": "desktop/icons/icon.icns",
-      "sha256": "af435c4329f11073bd53bca8f60ad394565a0b232e0d0ba4ae49a0429e6911c8",
+      "sha256": "5cf8537d82d0fdf1d8bcb42d2b241b75828a6282e619fcc02d82093b91da9df3",
       "rules": [
         "binary-file-review"
       ],
-      "reason": "Decoded product branding asset visually reviewed: white desk lamp with warm yellow bulb on charcoal background; no personal data or credentials. Security review only."
+      "reason": "Decoded product branding asset visually reviewed: blue tick ring on white rounded background; no personal data or credentials. Security review only."
     },
     {
       "path": "desktop/icons/icon.png",
-      "sha256": "87d299a1686cdb6e8a382e76e7e4aa79c7551db62b288e0e8b15367d8ab587c9",
+      "sha256": "2b6bb6b092fb236f549c37a863c4b0dad377f7e99c827fd93923802e555cbd4a",
       "rules": [
         "binary-file-review"
       ],
-      "reason": "Decoded product branding asset visually reviewed: white desk lamp with warm yellow bulb on charcoal background; no personal data or credentials. Security review only."
+      "reason": "Decoded product branding asset visually reviewed: blue tick ring on white rounded background; no personal data or credentials. Security review only."
     },
     {
       "path": "desktop/windows/icons/caroline-64.rgba",
-      "sha256": "9be60c8273a286a672b9f44ecaf1478f65eba012362123fa1c6bfa0786917977",
+      "sha256": "f81a87ca561dd38b476cf95ccfd4d2fa650456432c7b2dfa95ee7029233c3b19",
       "rules": [
         "non-utf8-file-review"
       ],
-      "reason": "Decoded 64x64 raw RGBA Windows lamp icon matches the ICO image; opaque pixels contain no NUL byte and are not UTF-8 text. No personal data or credentials. Security review only."
+      "reason": "Decoded 64x64 raw RGBA Windows tick-ring icon matches the ICO image; opaque pixels contain no NUL byte and are not UTF-8 text. No personal data or credentials. Security review only."
     },
     {
       "path": "desktop/windows/icons/caroline.ico",
-      "sha256": "77da3df48ad40a3b57aba0cc88ca7feeb55b368c4c2603b9b10e99e08ad43450",
+      "sha256": "26fb7ee46b6b4ece9d3cf79e33ff0f657af6c77dd826bf27075311785debae12",
       "rules": [
         "binary-file-review"
       ],
-      "reason": "Decoded product branding asset visually reviewed: white desk lamp with warm yellow bulb on charcoal background; no personal data or credentials. Security review only."
+      "reason": "Decoded product branding asset visually reviewed: blue tick ring on white rounded background; no personal data or credentials. Security review only."
     },
     {
       "path": "caroline/lib/remote_auth.py",
@@ -524,43 +524,43 @@
     },
     {
       "path": "frontend/brand-logo-light.png",
-      "sha256": "438421846631c14e9c73071eff5e170b936389af899ced51b6f0d1bc3f2e4492",
+      "sha256": "d32631a210ac1bb0cd1d3e058075e94cfcaf58d200bf29b7f9bbeb7bcf6b97a0",
       "rules": [
         "binary-file-review"
       ],
-      "reason": "Decoded product branding asset visually reviewed: white desk lamp with warm yellow bulb on charcoal background; no personal data or credentials. Security review only."
+      "reason": "Decoded product branding asset visually reviewed: blue tick ring on white rounded background; no personal data or credentials. Security review only."
     },
     {
       "path": "frontend/brand-logo.png",
-      "sha256": "438421846631c14e9c73071eff5e170b936389af899ced51b6f0d1bc3f2e4492",
+      "sha256": "d32631a210ac1bb0cd1d3e058075e94cfcaf58d200bf29b7f9bbeb7bcf6b97a0",
       "rules": [
         "binary-file-review"
       ],
-      "reason": "Decoded product branding asset visually reviewed: white desk lamp with warm yellow bulb on charcoal background; no personal data or credentials. Security review only."
+      "reason": "Decoded product branding asset visually reviewed: blue tick ring on white rounded background; no personal data or credentials. Security review only."
     },
     {
       "path": "frontend/icon-180.png",
-      "sha256": "c8e3c0aac8fae8066eac89fd75b76ad00959408d4093f86ad616886f07376d21",
+      "sha256": "176470d8055885b236c9c40daeba240b9785d1306f5433fd2da19733b9d72221",
       "rules": [
         "binary-file-review"
       ],
-      "reason": "Decoded product branding asset visually reviewed: white desk lamp with warm yellow bulb on charcoal background; no personal data or credentials. Security review only."
+      "reason": "Decoded product branding asset visually reviewed: blue tick ring on white rounded background; no personal data or credentials. Security review only."
     },
     {
       "path": "frontend/icon-192.png",
-      "sha256": "42af828a1e00691c67d3b8abf7095ed01a914bccaced77c6f91744cb929f86d7",
+      "sha256": "d3ef03c7dac5075aacc7889f0a202558f88d82a80318418bfbaec56a60844adb",
       "rules": [
         "binary-file-review"
       ],
-      "reason": "Decoded product branding asset visually reviewed: white desk lamp with warm yellow bulb on charcoal background; no personal data or credentials. Security review only."
+      "reason": "Decoded product branding asset visually reviewed: blue tick ring on white rounded background; no personal data or credentials. Security review only."
     },
     {
       "path": "frontend/icon-512.png",
-      "sha256": "eff5e0f528c6c04cb02b79600d5039248597bf5c94466cb210924ea0762a125a",
+      "sha256": "f2e342fe5773b327814c1d01146ad1e095fa6100838aa6631c5a249104516f63",
       "rules": [
         "binary-file-review"
       ],
-      "reason": "Decoded product branding asset visually reviewed: white desk lamp with warm yellow bulb on charcoal background; no personal data or credentials. Security review only."
+      "reason": "Decoded product branding asset visually reviewed: blue tick ring on white rounded background; no personal data or credentials. Security review only."
     },
     {
       "path": "frontend/icon-folder.png",
@@ -747,8 +747,8 @@
       "reason": "Decoded 512px RGBA PNG visually reviewed: project-authored branch outline, matches rounded-original-manifest.json and editable SVG; EXIF only numeric color-space and dimensions, no personal content. Apache-2.0 recorded in ICONS-LICENSE.txt; compatibility filename does not denote original Flaticon bytes."
     },
     {
-      "path": "frontend/icons/app-file-browser-original-7710531b884e.png",
-      "sha256": "7710531b884eff6ff04a970f0ef51fd3dd36a6c0bcb386189e8834246e6b54fb",
+      "path": "frontend/icons/app-file-browser-original-9e9ed7073d57.png",
+      "sha256": "9e9ed7073d57e8758adc7e158a14cd3c71649c68b207f65f408e45e341a9a758",
       "rules": [
         "binary-file-review"
       ],
@@ -804,21 +804,21 @@
     },
     {
       "path": "frontend/sidebar-brand-logo.png",
-      "sha256": "22f1f6a7b7f5748ea29e2fb7f6f980413e9afe4d9f643cb498c6a11e9106a14c",
+      "sha256": "03226b40f35f6fb1c6986149b627cf35bbf0b8e9ea6b2342c20cddd81fc84efd",
       "rules": ["binary-file-review"],
-      "reason": "Transparent lamp with warm bulb; decoded pixels match the approved source rendered by build_macos_icon.py; no PNG metadata."
+      "reason": "Transparent blue tick ring; decoded pixels match the approved source rendered by build_macos_icon.py; no PNG metadata."
     },
     {
       "path": "frontend/welcome-logo-light.png",
-      "sha256": "37a99027969b243920ce5c3df7d2375a26ccc49bac4f544caaceb3c183967568",
+      "sha256": "03226b40f35f6fb1c6986149b627cf35bbf0b8e9ea6b2342c20cddd81fc84efd",
       "rules": ["binary-file-review"],
-      "reason": "Transparent dark lamp with warm bulb; decoded pixels match the approved source rendered by build_macos_icon.py; no PNG metadata."
+      "reason": "Transparent blue tick ring, identical to welcome-logo.png; decoded pixels match the approved source rendered by build_macos_icon.py; no PNG metadata."
     },
     {
       "path": "frontend/welcome-logo.png",
-      "sha256": "22f1f6a7b7f5748ea29e2fb7f6f980413e9afe4d9f643cb498c6a11e9106a14c",
+      "sha256": "03226b40f35f6fb1c6986149b627cf35bbf0b8e9ea6b2342c20cddd81fc84efd",
       "rules": ["binary-file-review"],
-      "reason": "Transparent lamp PNG, byte-identical to the reviewed sidebar-brand-logo.png; no PNG metadata."
+      "reason": "Transparent blue tick-ring PNG, byte-identical to the reviewed sidebar-brand-logo.png; no PNG metadata."
     },
     {
       "path": "scripts/dev/shepherd-storage-bench.py",

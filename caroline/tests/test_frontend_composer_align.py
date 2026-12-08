@@ -29,11 +29,12 @@ class 同一内容轨(unittest.TestCase):
         self.assertIn('el.className = "hs-env hs-col"', CHAT)
         self.assertIn('el.className = "hs-env hs-col " + state', CHAT)
 
-    def test_系统提示自身也消费内容轨(self):
-        block = re.search(r"\.hs-page \.hs-env \{[\s\S]*?\n\}", CSS)
+    def test_系统提示沿内容轨内收一个圆角半径(self):
+        block = re.search(r"\.hs-page \.hs-env \{[^}]*\}", CSS)
         self.assertIsNotNone(block)
         for declaration in (
-            "max-width: var(--hs-col)",
+            "width: calc(100% - 2 * var(--hs-box-radius))",
+            "max-width: calc(var(--hs-col) - 2 * var(--hs-box-radius))",
             "margin: 0 var(--hs-col-mr) 5px var(--hs-col-ml)",
         ):
             self.assertIn(declaration, block.group(0))

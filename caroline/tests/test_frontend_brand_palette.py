@@ -1,4 +1,4 @@
-"""Caroline shade-and-bulb branding exports and theme/size contracts."""
+"""Caroline blue tick-ring branding exports and theme/size contracts."""
 import hashlib
 from io import BytesIO
 from pathlib import Path
@@ -9,6 +9,19 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 CSS = (ROOT / 'frontend/style.css').read_text(encoding='utf-8')
+BLUE = (0x2C, 0x6C, 0xDB)
+
+
+def _is_blue(pixel):
+    r, g, b = pixel[:3]
+    return b > 180 and b > r + 100 and b > g + 60
+
+
+def _blue_bbox(image):
+    rgb = image.convert('RGB')
+    mask = Image.new('L', rgb.size, 0)
+    mask.putdata([255 if _is_blue(p) else 0 for p in rgb.getdata()])
+    return mask.getbbox()
 
 
 def _png(data):
@@ -20,14 +33,14 @@ def _png(data):
     return w, h, [pixels[y*w:(y+1)*w] for y in range(h)]
 
 
-def test_both_theme_logos_use_identical_approved_lamp_palette():
+def test_both_theme_logos_use_identical_approved_ring_palette():
     dark = (ROOT / 'frontend/brand-logo.png').read_bytes()
     light = (ROOT / 'frontend/brand-logo-light.png').read_bytes()
     assert dark == light
     assert Image.open(BytesIO(dark)).size == (256, 256)
 
 
-def test_welcome_logos_are_transparent_with_theme_appropriate_frame_and_same_bulb():
+def test_welcome_logos_are_transparent_identical_blue_rings():
     import runpy
     builder = runpy.run_path(str(ROOT / 'desktop/icons/build_macos_icon.py'))
     source = Image.open(ROOT / 'desktop/icons/icon.png')
@@ -35,16 +48,13 @@ def test_welcome_logos_are_transparent_with_theme_appropriate_frame_and_same_bul
     light = Image.open(ROOT / 'frontend/welcome-logo-light.png').convert('RGBA')
     assert dark.tobytes() == builder['render_welcome_logo'](source).tobytes()
     assert light.tobytes() == builder['render_welcome_logo'](source, light=True).tobytes()
-    assert dark.size == light.size == (293, 256)
-    assert dark.getchannel('A').tobytes() == light.getchannel('A').tobytes()
+    assert dark.tobytes() == light.tobytes()
+    assert dark.size == (256, 256)
     assert dark.getchannel('A').getextrema() == (0, 255)
     assert dark.getpixel((0, 0))[3] == 0
-    shade = (round(dark.width * .50), round(dark.height * .30))
-    bulb = (round(dark.width * .50), round(dark.height * .90))
-    assert min(dark.getpixel(shade)[:3]) > 220
-    assert light.getpixel(shade) == (65, 65, 65, 255)
-    assert dark.getpixel(bulb) == light.getpixel(bulb)
-    assert dark.getpixel(bulb)[2] < 140
+    # The ring is hollow: the centre stays transparent on both themes.
+    assert dark.getpixel((128, 128))[3] == 0
+    assert all(p[:3] == BLUE for p in dark.getdata() if p[3])
     assert '/welcome-logo.png' not in (ROOT / 'frontend/app-assets-apps.js').read_text(encoding='utf-8')
     assert 'content: url("/welcome-logo-light.png")' in CSS
 
@@ -52,28 +62,22 @@ def test_welcome_logos_are_transparent_with_theme_appropriate_frame_and_same_bul
 def test_source_matches_approved_icon_preview():
     source = (ROOT / 'desktop/icons/icon.png').read_bytes()
     assert hashlib.sha256(source).hexdigest() == (
-        '87d299a1686cdb6e8a382e76e7e4aa79c7551db62b288e0e8b15367d8ab587c9')
+        '2b6bb6b092fb236f549c37a863c4b0dad377f7e99c827fd93923802e555cbd4a')
 
 
 def test_native_icon_matches_approved_running_artifact():
     data = (ROOT / 'desktop/icons/icon.icns').read_bytes()
     assert hashlib.sha256(data).hexdigest() == (
-        'af435c4329f11073bd53bca8f60ad394565a0b232e0d0ba4ae49a0429e6911c8')
+        '5cf8537d82d0fdf1d8bcb42d2b241b75828a6282e619fcc02d82093b91da9df3')
 
 
-def test_cap_shade_and_bulb_are_centred_in_the_icon():
+def test_tick_ring_is_centred_in_the_icon():
     image = Image.open(ROOT / 'desktop/icons/icon.png').convert('RGB')
-
-    def midpoint(y, match):
-        xs = [x for x in range(image.width) if match(image.getpixel((x, y)))]
-        assert xs
-        return (min(xs) + max(xs)) / 2
-
-    white = lambda p: min(p) > 210
-    yellow = lambda p: p[0] > 220 and p[1] > 160 and p[2] < 140
-    # Cap, shade and bulb share the icon's vertical axis (one-pixel tolerance).
-    for y, match in ((275, white), (350, white), (600, white), (725, yellow)):
-        assert abs(midpoint(y, match) - image.width / 2) <= 1.0
+    assert image.getpixel((0, 0)) == image.getpixel((512, 512)) == (255, 255, 255)
+    left, top, right, bottom = _blue_bbox(image)
+    # The ring shares the icon's centre (two-pixel tolerance) and spans about 60%.
+    assert abs((left + right) / 2 - 512) <= 2 and abs((top + bottom) / 2 - 512) <= 2
+    assert 560 <= right - left <= 680 and 560 <= bottom - top <= 680
 
 
 def test_sidebar_logo_asset_is_preserved_but_not_shown_in_brand_row():
@@ -82,15 +86,12 @@ def test_sidebar_logo_asset_is_preserved_but_not_shown_in_brand_row():
     source = Image.open(ROOT / 'desktop/icons/icon.png').convert('RGBA')
     image = Image.open(ROOT / 'frontend/sidebar-brand-logo.png').convert('RGBA')
     assert image.tobytes() == builder['render_sidebar_logo'](source).tobytes()
-    assert image.height == 256 and 285 <= image.width <= 300
+    assert image.size == (256, 256)
     assert image.getchannel('A').getextrema() == (0, 255)
     assert image.getpixel((0, 0))[3] == 0
-    # The cap, shade and bulb retain their original relative proportions.
-    for x, y, yellow in ((.50, .30, False), (.15, .75, False), (.50, .90, True)):
-        r, g, b, a = image.getpixel((round(image.width*x), round(image.height*y)))
-        assert a == 255
-        assert r > 220 and g > 160
-        assert b < 140 if yellow else b > 220
+    # The ring keeps its hollow centre and exact blue.
+    assert image.getpixel((image.width // 2, image.height // 2))[3] == 0
+    assert all(p[:3] == BLUE for p in image.getdata() if p[3])
     assert '.side-brand .brand-logo { height: 18px; width: auto;' in CSS
     index = (ROOT / 'frontend/index.html').read_text(encoding='utf-8')
     assert '/sidebar-brand-logo.png' not in index
@@ -106,22 +107,20 @@ def test_sidebar_logo_asset_is_preserved_but_not_shown_in_brand_row():
     ('frontend/icon-192.png', 192),
     ('frontend/icon-512.png', 512),
 ])
-def test_brand_assets_have_charcoal_background_white_shade_and_yellow_bulb(path, size):
+def test_brand_assets_have_white_background_and_centred_blue_ring(path, size):
     image = Image.open(ROOT / path).convert('RGBA')
     assert image.size == (size, size)
     assert image.getchannel('A').getextrema() == (255, 255)
-    background = image.getpixel((size // 20, size // 2))
-    assert 30 <= min(background[:3]) <= max(background[:3]) <= 80
-    assert max(background[:3]) - min(background[:3]) <= 8
-    shade = image.getpixel((round(size * .50), round(size * .50)))
-    assert min(shade[:3]) > 220
-    bulb = image.getpixel((round(size * .50), round(size * .72)))
-    assert bulb[0] > 220 and bulb[1] > 160 and bulb[2] < 140
-    assert bulb[0] > bulb[1] + 10
+    for point in ((size // 20, size // 2), (size // 2, size // 2)):
+        assert min(image.getpixel(point)[:3]) > 245
+    left, top, right, bottom = _blue_bbox(image)
+    assert abs((left + right) / 2 - size / 2) <= max(2, size / 100)
+    assert abs((top + bottom) / 2 - size / 2) <= max(2, size / 100)
+    assert .55 * size <= right - left <= .67 * size
 
 
 @pytest.mark.parametrize('size', [180, 192, 512])
-def test_home_screen_assets_keep_approved_artwork_without_white_plate(size):
+def test_home_screen_assets_keep_approved_artwork_on_full_canvas(size):
     source = Image.open(ROOT / 'desktop/icons/icon.png').convert('RGBA')
     actual = Image.open(ROOT / f'frontend/icon-{size}.png').convert('RGBA')
     assert actual.tobytes() == source.resize((size, size), Image.Resampling.LANCZOS).tobytes()
@@ -162,8 +161,7 @@ def test_native_icns_preserves_artwork_and_contains_small_and_retina_variants():
         assert variant.size == (size, size)
         assert variant.tobytes() == approved.resize((size, size), Image.Resampling.LANCZOS).tobytes()
         if size <= 32:
-            assert any(r > 150 and g > 110 and r > b + 50 and g > b + 40
-                       for r, g, b, _ in variant.getdata())
+            assert any(b > r + 60 and b > g + 30 for r, g, b, _ in variant.getdata())
 
 
 def test_full_build_reproduces_all_platform_assets_and_preserves_home_only(tmp_path):
@@ -229,7 +227,7 @@ def test_webkit_theme_switch_replaces_pixels_without_changing_logo_geometry(widt
                     assert content in ('normal','none')
                 bounds = logo.bounding_box()
                 assert bounds['height'] == size
-                assert abs(bounds['width'] - size * 211 / 256) < .1
+                assert abs(bounds['width'] - size) < .1
                 page.locator('#reference').evaluate(
                     '(img,args)=>{img.src=args.src;img.style.width=args.width+"px";img.style.height=args.height+"px"}',
                     {'src':'/'+asset, 'width':bounds['width'], 'height':size})

@@ -68,13 +68,12 @@ function openTerminalApp(opts = {}) {
 }
 function _terminalBuild(host) {
   host.classList.add("terminal-host");
-  // iTerm 式两层壳:全局页头只承担窗口标题与 Caroline 的收起/关闭动作；会话标签另起一条
-  // 紧凑标签栏并与终端正文相连。此前把浏览器式标签直接塞进页头，两套语义挤在一行。
+  // 会话标签直接住进共用页头，不再重复显示当前目录标题；主区与应用侧栏搬动同一节点。
   const head = document.createElement("span");
   head.className = "tm-head";
-  head.innerHTML = '<span class="tm-window-title">终端</span>';
+  head.innerHTML = '<span class="tm-tabs"></span>';
   host._headNode = head;
-  host.innerHTML = '<div class="terminal-app"><div class="tm-tabbar"><span class="tm-tabs"></span></div><div class="tm-view"></div></div>';
+  host.innerHTML = '<div class="terminal-app"><div class="tm-view"></div></div>';
   _termAppKeys(host.querySelector(".terminal-app"));
   termAppRenderTabs();
 }
@@ -435,11 +434,8 @@ function terminalPageClosed() {
 function termAppRenderTabs() {
   const p = terminalPage();
   if (!p || !p.el) return;
-  const strip = p.el.querySelector(".tm-tabs");
+  const strip = (p.el._headNode || p.el).querySelector(".tm-tabs");
   if (!strip) return;
-  const active = termAppActiveTab();
-  const windowTitle = p.el._headNode && p.el._headNode.querySelector(".tm-window-title");
-  if (windowTitle) windowTitle.textContent = (active && active.title) || "终端";
   strip.innerHTML = "";
   for (const t of termAppTabs) {
     const d = document.createElement("div");

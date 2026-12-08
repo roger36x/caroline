@@ -139,6 +139,13 @@ class Execution(unittest.TestCase):
         patcher.start(); self.addCleanup(patcher.stop)
         self.service = Service(self.root / 'state', storage='unified')
         self.service.create('conversation', 'antigravity', self.work)
+        self.addCleanup(self._drop_resident)
+
+    def _drop_resident(self):
+        from shepherd.resident_process import drop
+        state = self.service.coordinator.state('conversation') or {}
+        for bid in list((state.get('bindings') or {}).keys()):
+            drop(bid)
 
     def log(self, event=None):
         path = self.profile / 'fake-log.jsonl'
@@ -186,19 +193,51 @@ class Execution(unittest.TestCase):
         self.assertEqual((second['session'], second['prior'], second['history']),
                          (first['session'], 1, []))
         self.assertEqual(second['config']['thought_level'], 'low')
+        # Consecutive turns reuse the resident agy process without re-initializing or resuming.
+        self.assertEqual(len(self.log('initialize')), 1)
+        self.assertEqual([row['event'] for row in self.log() if row['event'].startswith('session/')],
+                         ['session/new'])
+        # Only changed config options are sent; unchanged mode/model are skipped.
+        self.assertEqual([(row['configId'], row['value']) for row in self.log('set_config')],
+                         [('mode', 'default'), ('thought_level', 'low')])
+        # Dropping the resident (e.g. restart/eviction) falls back to cold session/resume without replay.
+        self._drop_resident()
+        result, _ = self.turn('third', options={'model': 'default', 'effort': 'low'})
+        self.assertEqual(result['terminal_state'], 'completed')
+        self.assertEqual(len(self.log('initialize')), 2)
         self.assertEqual([row['event'] for row in self.log() if row['event'].startswith('session/')],
                          ['session/new', 'session/resume'])  # No replay when agy can resume.
         rounds = self.public()
-        self.assertEqual(len(rounds), 2)
+        self.assertEqual(len(rounds), 3)
         texts = [item['content'][0]['text'] for item in rounds[1]['public'] if item['type'] == 'message']
         self.assertEqual(texts, ['second', 'answer to: second'])  # Load-time replay is not this turn.
         archive = (self.root / 'state').rglob('*')
         self.assertFalse(any('must-not-be-archived' in path.read_text(errors='ignore')
                              for path in archive if path.is_file()))
 
+    def test_system_change_rotates_resident_and_unchanged_turn_skips_config_rpcs(self):
+        from shepherd.resident_process import roster
+        self.turn('first')
+        bid = self.service.active('conversation')['binding']['binding_id']
+        pid1 = next(pid for item, pid, _, _ in roster() if item == bid)
+        before_cfg = len(self.log('set_config'))
+        self.turn('second')
+        pid2 = next(pid for item, pid, _, _ in roster() if item == bid)
+        self.assertEqual(pid1, pid2)
+        self.assertEqual(len(self.log('initialize')), 1)
+        self.assertEqual(len(self.log('set_config')), before_cfg)  # No redundant config RPCs.
+        # Changing the system prompt must rotate to a fresh process and resume with new rules.
+        self.turn('third', system='UPDATED RULES')
+        pid3 = next(pid for item, pid, _, _ in roster() if item == bid)
+        self.assertNotEqual(pid2, pid3)
+        self.assertEqual(len(self.log('initialize')), 2)
+        self.assertEqual(self.log('prompt')[-1]['system'].split('\n')[0], 'UPDATED RULES')
+
     def test_older_agy_without_resume_loads_the_session(self):
         self.profile.mkdir(mode=0o700); (self.profile / 'legacy').write_text('')
-        self.turn('first'); self.turn('second')
+        self.turn('first')
+        self._drop_resident()
+        self.turn('second')
         self.assertEqual([row['event'] for row in self.log() if row['event'].startswith('session/')],
                          ['session/new', 'session/load'])
         self.assertEqual(self.log('prompt')[1]['prior'], 1)
@@ -278,12 +317,12 @@ class Execution(unittest.TestCase):
 
     def test_child_environment_is_allowlisted(self):
         captured = {}
-        import shepherd.unified_runners as module
-        original = module.NativeProcess
+        import shepherd.resident_process as module
+        original = module.ResidentProcess
         def spy(command, **kwargs):
             captured.update(kwargs['env'])
             return original(command, **kwargs)
-        with mock.patch.object(module, 'NativeProcess', spy):
+        with mock.patch.object(module, 'ResidentProcess', spy):
             self.turn('env')
         self.assertNotIn('SECRET_TOKEN', captured)
         self.assertNotIn(PROFILE_ENV, captured)
@@ -333,9 +372,12 @@ class Execution(unittest.TestCase):
         self.assertEqual((last['prior'], last['history']), (2, []))
 
     def test_turn_ending_with_a_backgrounded_command_fails_visibly_and_keeps_content(self):
+        from shepherd.resident_process import roster
+        bid = self.service.active('conversation')['binding']['binding_id']
         result, events = self.turn('background job')
         # Not sealed as completed (which the source check rejects, isolating the turn).
         self.assertEqual(result['terminal_state'], 'failed_recoverable')
+        self.assertFalse(any(item == bid for item, *_ in roster()))  # Resident dropped to kill background jobs.
         errors = [event['message'] for event in events if event.get('type') == 'agy_error']
         self.assertEqual(len(errors), 1)
         self.assertIn('后台命令不会继续运行', errors[0])
@@ -343,8 +385,11 @@ class Execution(unittest.TestCase):
         self.assertEqual(again['terminal_state'], 'completed')
 
     def test_native_rejection_is_recoverable_failure(self):
+        from shepherd.resident_process import roster
+        bid = self.service.active('conversation')['binding']['binding_id']
         result, events = self.turn('reject this')
         self.assertEqual(result['terminal_state'], 'failed_recoverable')
+        self.assertFalse(any(item == bid for item, *_ in roster()))
         self.assertTrue(any(event['type'] == 'agy_error' and not event['auth'] for event in events))
         result, _ = self.turn('next')
         self.assertEqual(result['terminal_state'], 'completed')
@@ -359,6 +404,7 @@ class Execution(unittest.TestCase):
 
     def test_lost_native_session_rebuilds_from_archive(self):
         self.turn('first'); self.turn('second')
+        self._drop_resident()
         for path in self.profile.glob('session-*.json'):
             path.unlink()
         result, _ = self.turn('third')
@@ -370,6 +416,7 @@ class Execution(unittest.TestCase):
 
     def test_unknown_window_sends_bounded_summary_not_full_history(self):
         self.turn('first')
+        self._drop_resident()
         for path in self.profile.glob('session-*.json'):
             path.unlink()
         result, _ = self.turn('second', options={'_context_window': 0})
@@ -414,6 +461,13 @@ class Product(unittest.TestCase):
         self.sid = self.adapter.create_session(opts={'active_engine': 'antigravity'})['id']
         self.profile = self.root / 'data/adapter/antigravity/agy'
         self.seq = 0
+        self.addCleanup(self._drop_resident)
+
+    def _drop_resident(self):
+        from shepherd.resident_process import drop
+        state = self.adapter.service.coordinator.state(self.sid) or {}
+        for bid in list((state.get('bindings') or {}).keys()):
+            drop(bid)
 
     def turn(self, prompt, opts=None):
         self.seq += 1
@@ -441,6 +495,11 @@ class Product(unittest.TestCase):
                          [('reasoning', 'thinking hard'), ('text', 'answer to: hello')])
         self.assertEqual(ctx['actual_model'], 'gemini-4-neon')
         self.assertEqual(ctx['_token_usage']['total'], 125)
+        self.assertGreater(ctx['ms'], 0)
+        stats = self.bus.of('session.stats')
+        self.assertEqual(len(stats), 1)
+        self.assertEqual((stats[0]['sessionID'], stats[0]['tokens'], stats[0]['ms']),
+                         (self.sid, 125, ctx['ms']))
         self.assertIn('shared conversation', self.log('prompt')[0]['system'])
         models = worker.options_catalog()['models']
         self.assertEqual([row['id'] for row in models], ['gemini-4-neon', 'claude-opus-5-5'])

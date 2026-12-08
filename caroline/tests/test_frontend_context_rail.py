@@ -23,7 +23,8 @@ def test_rail_is_attached_without_changing_composer_box():
     assert ".hs-page .hs-context-rail { height: 31px; border-radius: 17px 17px 0 0; }" in desktop
     assert ".hs-page .hs-context-item { height: 25px; }" in desktop
     assert ".hs-page .hs-box { --hs-box-bg: var(--ink-16);" in CSS
-    assert "border-radius: 28px; padding: 16px 18px 10px" in CSS
+    assert ".frw-composer, .hs-page { --hs-box-radius: 28px; }" in CSS
+    assert "border-radius: var(--hs-box-radius); padding: 16px 18px 10px" in CSS
 
 
 def test_rail_typography_is_quiet_and_only_error_status_keeps_its_red_glyph():
