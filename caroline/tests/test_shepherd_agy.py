@@ -1,0 +1,502 @@
+"""Antigravity as a Shepherd engine, against a scripted `agy acp` stand-in."""
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'caroline/lib'))
+from shepherd.agy_codec import agy_public, encode_round, history_resource
+from shepherd.agy_runner import PROFILE_ENV
+from shepherd.harness import ExecutionHarness
+from shepherd.service import Service
+from shepherd.store import InvalidState
+from shepherd.unified_runners import UnifiedRunner
+
+FAKE = ROOT / 'caroline/tests/shepherd/fake_agy.py'
+
+
+def chunk(text, kind='agent_message_chunk'):
+    return {'sessionUpdate': kind, 'content': {'type': 'text', 'text': text}}
+
+
+class Codec(unittest.TestCase):
+    def test_updates_project_to_public_items_in_native_order(self):
+        public = agy_public([
+            chunk('plan', 'agent_thought_chunk'), chunk('I will ', ), chunk('run it'),
+            {'sessionUpdate': 'usage_update', 'used': 1, 'size': 2},
+            {'sessionUpdate': 'tool_call', 'toolCallId': 'c1', 'name': 'run_command',
+             'status': 'pending', 'rawInput': {'command': 'ls'}},
+            {'sessionUpdate': 'tool_call_update', 'toolCallId': 'c1', 'status': 'completed',
+             'rawOutput': 'a.txt'},
+            chunk('done')])
+        self.assertEqual([item['type'] for item in public],
+                         ['reasoning', 'message', 'function_call', 'function_call_output', 'message'])
+        self.assertEqual(public[1]['content'][0]['text'], 'I will run it')
+        self.assertEqual(json.loads(public[2]['arguments']), {'command': 'ls'})
+        self.assertEqual(public[3], {'type': 'function_call_output', 'call_id': 'c1', 'output': 'a.txt'})
+
+    def test_unreviewed_update_is_never_projected(self):
+        with self.assertRaises(InvalidState):
+            agy_public([{'sessionUpdate': 'brand_new_kind'}])
+
+    def test_other_engine_round_becomes_inert_history(self):
+        rows = encode_round({'offset': 3, 'public': [
+            {'type': 'message', 'role': 'user', 'content': [
+                {'type': 'input_text', 'text': 'look'}, {'type': 'input_image', 'image_url': 'x'}]},
+            {'type': 'reasoning', 'summary': []},
+            {'type': 'function_call', 'call_id': 'k', 'name': 'Bash', 'arguments': '{"command":"ls"}'},
+            {'type': 'function_call_output', 'call_id': 'k', 'output': 'x' * 30000},
+            {'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': 'ok'}]}]})
+        self.assertEqual([row['role'] for row in rows], ['user', 'tool_call', 'tool_output', 'assistant'])
+        self.assertEqual(rows[0]['omitted_images'], 1)
+        self.assertLess(len(rows[2]['output']), 21000)
+        self.assertTrue(all(row['seq'] == 3 for row in rows))
+        block = history_resource(rows)
+        self.assertEqual(block['type'], 'resource')
+        self.assertEqual(json.loads(block['resource']['text'])['rounds'], rows)
+
+
+class ToolView(unittest.TestCase):
+    """Native agy tool calls → the tool cards every engine shares (display only)."""
+
+    def setUp(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            'agy_tool_view', ROOT / 'caroline/lib/engine_adapters/agy_tool_view.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.view = module.tool_view
+
+    def test_file_and_command_tools_use_the_shared_names_and_keys(self):
+        self.assertEqual(self.view('read_file', 'read', {'Path': '/a/note.txt', 'StartLine': 1}),
+                         ('read', {'file_path': '/a/note.txt'}, True))
+        self.assertEqual(self.view('write_file', 'edit', {'Path': '/a/o.txt', 'Content': 'x', 'Overwrite': True}),
+                         ('write', {'file_path': '/a/o.txt', 'content': 'x'}, True))
+        # The one-line summary is agy's own, never the command line with its paths.
+        self.assertEqual(
+            self.view('run_command', 'execute', {'CommandLine': '# why\n/bin/tool --root /x',
+                                                 'WaitMsBeforeAsync': 10000, 'toolSummary': '读取历史'}),
+            ('bash', {'command': '# why\n/bin/tool --root /x', 'description': '读取历史'}, True))
+        self.assertEqual(self.view('grep_search', 'search', {'Query': 'foo', 'SearchPath': '/a'}),
+                         ('grep', {'pattern': 'foo', 'path': '/a'}, True))
+
+    def test_plan_steps_become_the_todo_card(self):
+        tool, view, described = self.view('update_steps', 'other', {'steps': [
+            {'status': 'done', 'title': '盘点'}, {'status': 'in_progress', 'title': '同步'}, 'bad']})
+        self.assertEqual((tool, described), ('todowrite', True))
+        self.assertEqual(view['todos'], [{'content': '盘点', 'status': 'completed'},
+                                         {'content': '同步', 'status': 'in_progress'}])
+
+    def test_unshaped_tools_keep_arguments_and_gain_a_summary(self):
+        tool, view, described = self.view('schedule', 'other', {
+            'DurationSeconds': 240, 'Prompt': '检查部署', 'TimerCondition': 'a/task-78'})
+        self.assertEqual((tool, described, view['description'], view['DurationSeconds']),
+                         ('schedule', True, '检查部署', 240))
+        self.assertEqual(self.view('manage_task', 'other', {'Action': 'status', 'TaskId': 'a/task-78'})[1]['description'],
+                         'status task-78')
+        # Nothing recognisable: the caller falls back to agy's own title.
+        self.assertEqual(self.view('mystery', 'other', {}), ('mystery', {}, False))
+        self.assertEqual(self.view('read_file', 'read', None), ('read', {}, False))
+
+
+class Execution(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(os.path.realpath(folder.name))
+        bin_dir = self.root / 'bin'; bin_dir.mkdir()
+        launcher = bin_dir / 'agy'
+        launcher.write_text('#!/bin/sh\nexec "%s" "%s" "$@"\n' % (sys.executable, FAKE))
+        launcher.chmod(launcher.stat().st_mode | stat.S_IXUSR)
+        self.profile = self.root / 'profile'
+        self.work = self.root / 'work'; self.work.mkdir()
+        self.env = {**os.environ, 'PATH': str(bin_dir) + os.pathsep + os.environ.get('PATH', ''),
+                    PROFILE_ENV: str(self.profile), 'SECRET_TOKEN': 'must-not-reach-agy'}
+        patcher = mock.patch.dict(os.environ, {'PATH': self.env['PATH']})
+        patcher.start(); self.addCleanup(patcher.stop)
+        self.service = Service(self.root / 'state', storage='unified')
+        self.service.create('conversation', 'antigravity', self.work)
+
+    def log(self, event=None):
+        path = self.profile / 'fake-log.jsonl'
+        rows = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+        return [row for row in rows if event is None or row['event'] == event]
+
+    def turn(self, prompt, *, options=None, permission=None, on_event=None, system='SYSTEM RULES',
+             before=None):
+        active = self.service.active('conversation'); lease = active['lease']
+        connector = self.service.connector(active['binding'])
+        events = []
+        def observe(event):
+            events.append(event)
+            if on_event: on_event(event, runner)
+        runner = UnifiedRunner(connector, on_event=observe, on_permission=permission,
+                               options={'model': 'default', '_context_window': 1000000, **(options or {})},
+                               system_text=system, env=self.env, timeout=20)
+        if before: before(runner)
+        result = ExecutionHarness(self.service.coordinator, connector, runner).run(
+            'conversation', lease_id=lease['lease_id'], generation=lease['generation'],
+            prompt=prompt, input_public=[{'type': 'message', 'role': 'user', 'content': [
+                {'type': 'input_text', 'text': prompt}]}])
+        return result, events
+
+    def public(self):
+        from shepherd.projector import ReadProjector
+        from shepherd.source_resolver import SourceResolver
+        state = self.service.coordinator.state('conversation')
+        resolver = SourceResolver([self.service.connector(b) for b in state['bindings'].values()])
+        return ReadProjector(self.service.store, resolver).project('conversation', 1)
+
+    def test_turns_continue_one_native_session(self):
+        result, events = self.turn('first')
+        self.assertEqual(result['terminal_state'], 'completed')
+        first = self.log('prompt')[0]
+        self.assertEqual(first['system'].split('\n')[0], 'SYSTEM RULES')
+        self.assertIn('不要把命令转入后台', first['system'])  # One-turn process: no background work.
+        self.assertEqual(first['config']['mode'], 'default')  # Never inherits an auto-approve mode.
+        self.assertEqual(first['history'], [])
+        kinds = [event['type'] for event in events]
+        self.assertIn('agy_model', kinds); self.assertIn('agy_usage', kinds)
+        result, _ = self.turn('second', options={'model': 'default', 'effort': 'low'})
+        self.assertEqual(result['terminal_state'], 'completed')
+        second = self.log('prompt')[1]
+        self.assertEqual((second['session'], second['prior'], second['history']),
+                         (first['session'], 1, []))
+        self.assertEqual(second['config']['thought_level'], 'low')
+        self.assertEqual([row['event'] for row in self.log() if row['event'].startswith('session/')],
+                         ['session/new', 'session/resume'])  # No replay when agy can resume.
+        rounds = self.public()
+        self.assertEqual(len(rounds), 2)
+        texts = [item['content'][0]['text'] for item in rounds[1]['public'] if item['type'] == 'message']
+        self.assertEqual(texts, ['second', 'answer to: second'])  # Load-time replay is not this turn.
+        archive = (self.root / 'state').rglob('*')
+        self.assertFalse(any('must-not-be-archived' in path.read_text(errors='ignore')
+                             for path in archive if path.is_file()))
+
+    def test_older_agy_without_resume_loads_the_session(self):
+        self.profile.mkdir(mode=0o700); (self.profile / 'legacy').write_text('')
+        self.turn('first'); self.turn('second')
+        self.assertEqual([row['event'] for row in self.log() if row['event'].startswith('session/')],
+                         ['session/new', 'session/load'])
+        self.assertEqual(self.log('prompt')[1]['prior'], 1)
+
+    def test_selected_mode_reaches_agy_and_unknown_falls_back(self):
+        self.turn('tool one', options={'mode': 'auto'})  # Nothing answers; auto must not ask.
+        self.turn('two', options={'mode': 'bogus'})
+        self.turn('three', options={'mode': 'accept-edits'})
+        self.assertEqual([row['config']['mode'] for row in self.log('prompt')],
+                         ['auto', 'default', 'accept-edits'])
+        self.assertEqual(self.log('permission'), [])
+
+    def compact(self):
+        active = self.service.active('conversation'); lease = active['lease']
+        connector = self.service.connector(active['binding'])
+        runner = UnifiedRunner(connector, options={'model': 'default', '_context_window': 1000000},
+                               system_text='SYSTEM RULES', env=self.env, timeout=20)
+        return ExecutionHarness(self.service.coordinator, connector, runner).run(
+            'conversation', lease_id=lease['lease_id'], generation=lease['generation'],
+            prompt='/compact', input_public=[{'type': 'message', 'role': 'user',
+                'content': [{'type': 'input_text', 'text': '/compact'}]}])
+
+    def test_manual_compact_uses_the_native_command_and_keeps_the_session(self):
+        self.turn('first')
+        self.assertEqual(self.compact()['terminal_state'], 'completed')
+        result, _ = self.turn('after')
+        self.assertEqual(result['terminal_state'], 'completed')
+        prompts = self.log('prompt')
+        self.assertEqual([row['text'] for row in prompts], ['first', '/compact', 'after'])
+        self.assertEqual(len({row['session'] for row in prompts}), 1)
+        self.assertEqual(prompts[2]['history'], [])
+        text = json.dumps(self.public(), ensure_ascii=False)
+        self.assertNotIn('native summary must stay private', text)
+        self.assertIn('answer to: after', text)
+
+    def side(self, session, history=()):
+        from engine_adapters.recap import _RecapRun
+        from shepherd.agy_runner import run_sidecar
+        return run_sidecar(binary=str(self.root / 'bin/agy'), profile=str(self.profile),
+                           cwd=str(self.work), env=self.env, system='SIDE RULES', session=session,
+                           history=list(history), prompt='side question', timeout=20,
+                           run=_RecapRun('conversation', 1))
+
+    def test_side_question_forks_read_only_and_removes_its_session(self):
+        self.turn('first')
+        main = self.log('prompt')[0]['session']
+        self.assertEqual(self.side(main), 'answer to: side question')
+        asked = self.log('prompt')[1]
+        self.assertNotEqual(asked['session'], main)
+        self.assertEqual((asked['prior'], asked['config']['mode'], asked['system']),
+                         (1, 'plan', 'SIDE RULES'))
+        self.assertFalse((self.profile / 'antigravity-cli/conversations' / (asked['session'] + '.db')).exists())
+        self.assertIsNone(self.side('sess-missing'))  # Caller rebuilds from verified history.
+        rows = [{'type': 'message', 'role': 'user', 'content': [{'type': 'input_text', 'text': 'q'}]}]
+        self.assertEqual(self.side('', rows), 'answer to: side question')
+        self.assertEqual(len(self.log('prompt')[-1]['history']), 1)
+        result, _ = self.turn('second')  # The Binding's own session was never touched.
+        self.assertEqual((self.log('prompt')[-1]['session'], self.log('prompt')[-1]['prior']), (main, 1))
+
+    def test_physical_delete_removes_the_native_sessions_it_created(self):
+        from shepherd.agy_runner import forget_binding
+        self.turn('first')
+        session = self.log('prompt')[0]['session']
+        binding = self.service.active('conversation')['binding']['binding_id']
+        store = self.root / 'antigravity-cli'
+        for name in ('conversations/%s.db', 'conversations/%s.db-wal', 'annotations/%s.pbtxt',
+                     'brain/%s/plan.md', 'conversations/keep-%s.db'):
+            target = self.profile / 'antigravity-cli' / (name % session)
+            target.parent.mkdir(parents=True, exist_ok=True); target.write_text('x')
+        index = self.root / 'state/native/antigravity' / (binding + '.json')
+        self.assertEqual(json.loads(index.read_text())['sessions'], [session])
+        forget_binding(self.root / 'state', binding)
+        left = sorted(str(path.relative_to(self.profile / 'antigravity-cli'))
+                      for path in (self.profile / 'antigravity-cli').rglob('*') if path.is_file())
+        self.assertEqual(left, ['conversations/keep-%s.db' % session])
+        self.assertFalse(index.exists())
+
+    def test_child_environment_is_allowlisted(self):
+        captured = {}
+        import shepherd.unified_runners as module
+        original = module.NativeProcess
+        def spy(command, **kwargs):
+            captured.update(kwargs['env'])
+            return original(command, **kwargs)
+        with mock.patch.object(module, 'NativeProcess', spy):
+            self.turn('env')
+        self.assertNotIn('SECRET_TOKEN', captured)
+        self.assertNotIn(PROFILE_ENV, captured)
+        self.assertIn('HOME', captured)
+
+    def test_permission_allow_and_deny(self):
+        for allow in (True, False):
+            with self.subTest(allow=allow):
+                asked = []
+                def permission(request):
+                    asked.append(request)
+                    return {'allow': allow}
+                result, events = self.turn('tool please', permission=permission)
+                self.assertEqual(result['terminal_state'], 'completed')
+                self.assertEqual(asked[0]['title'], 'echo hi')
+                self.assertEqual(asked[0]['input']['command'], 'echo hi')
+                outcome = self.log('permission')[-1]['outcome']
+                self.assertEqual(outcome, {'outcome': 'selected', 'optionId': 'yes' if allow else 'no'})
+                items = self.public()[-1]['public']
+                output = next(item for item in items if item['type'] == 'function_call_output')
+                self.assertEqual(output['output'], 'hi\n' if allow else '[工具执行失败] denied by user')
+
+    def test_cancel_is_confirmed_and_session_continues(self):
+        def on_event(event, runner):
+            if event['type'] == 'agy_update' and event['update'].get('sessionUpdate') == 'agent_message_chunk':
+                threading.Thread(target=runner.cancel).start()
+        result, _ = self.turn('wait here', on_event=on_event)
+        self.assertEqual(result['terminal_state'], 'interrupted_confirmed')
+        self.assertEqual(len(self.log('cancel')), 1)
+        result, _ = self.turn('after cancel')
+        self.assertEqual(result['terminal_state'], 'completed')
+        last = self.log('prompt')[-1]
+        # An interrupted first turn saved no Working Context: the next turn starts
+        # a clean native session and carries the interrupted round as history.
+        self.assertEqual(last['prior'], 0)
+        self.assertEqual([row['text'] for row in json.loads(last['history'][0])['rounds']],
+                         ['wait here', 'started'])
+
+    def test_interrupted_round_is_not_resent_to_the_session_that_holds_it(self):
+        self.turn('first')
+        def on_event(event, runner):
+            if event['type'] == 'agy_update' and event['update'].get('sessionUpdate') == 'agent_message_chunk':
+                threading.Thread(target=runner.cancel).start()
+        self.turn('wait here', on_event=on_event)
+        self.turn('third')
+        last = self.log('prompt')[-1]
+        self.assertEqual((last['prior'], last['history']), (2, []))
+
+    def test_turn_ending_with_a_backgrounded_command_fails_visibly_and_keeps_content(self):
+        result, events = self.turn('background job')
+        # Not sealed as completed (which the source check rejects, isolating the turn).
+        self.assertEqual(result['terminal_state'], 'failed_recoverable')
+        errors = [event['message'] for event in events if event.get('type') == 'agy_error']
+        self.assertEqual(len(errors), 1)
+        self.assertIn('后台命令不会继续运行', errors[0])
+        again, _ = self.turn('after')
+        self.assertEqual(again['terminal_state'], 'completed')
+
+    def test_native_rejection_is_recoverable_failure(self):
+        result, events = self.turn('reject this')
+        self.assertEqual(result['terminal_state'], 'failed_recoverable')
+        self.assertTrue(any(event['type'] == 'agy_error' and not event['auth'] for event in events))
+        result, _ = self.turn('next')
+        self.assertEqual(result['terminal_state'], 'completed')
+
+    def test_login_required_before_dispatch_sends_nothing(self):
+        self.profile.mkdir(mode=0o700)
+        (self.profile / 'logged-out').write_text('')
+        with self.assertRaises(Exception) as caught:
+            self.turn('hello')
+        self.assertIn('登录', str(caught.exception))
+        self.assertEqual(self.log('prompt'), [])
+
+    def test_lost_native_session_rebuilds_from_archive(self):
+        self.turn('first'); self.turn('second')
+        for path in self.profile.glob('session-*.json'):
+            path.unlink()
+        result, _ = self.turn('third')
+        self.assertEqual(result['terminal_state'], 'completed')
+        last = self.log('prompt')[-1]
+        self.assertEqual(last['prior'], 0)
+        texts = [row['text'] for row in json.loads(last['history'][0])['rounds']]
+        self.assertEqual(texts, ['first', 'answer to: first', 'second', 'answer to: second'])
+
+    def test_unknown_window_sends_bounded_summary_not_full_history(self):
+        self.turn('first')
+        for path in self.profile.glob('session-*.json'):
+            path.unlink()
+        result, _ = self.turn('second', options={'_context_window': 0})
+        self.assertEqual(result['terminal_state'], 'completed')
+        rows = json.loads(self.log('prompt')[-1]['history'][0])['rounds']
+        self.assertEqual(len(rows), 1)
+        self.assertIn('answer to: first', rows[0]['text'])
+
+    def test_switch_in_carries_other_engine_history(self):
+        self.turn('first')
+        state = self.service.coordinator.state('conversation')
+        binding = next(iter(state['bindings'].values()))
+        connector = self.service.connector(binding)
+        rows = connector.encode({'offset': 1, 'public': [
+            {'type': 'message', 'role': 'user', 'content': [{'type': 'input_text', 'text': 'q'}]},
+            {'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': 'a'}]}]})
+        self.assertEqual([row['role'] for row in rows], ['user', 'assistant'])
+
+
+class Product(unittest.TestCase):
+    """Production facade: runner selection, event boundary, approval bridge."""
+
+    def setUp(self):
+        from engine_adapters.shepherd import ShepherdAdapter
+        from test_engine_adapters_gui import Recorder
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(os.path.realpath(folder.name))
+        bin_dir = self.root / 'bin'; bin_dir.mkdir()
+        launcher = bin_dir / 'agy'
+        launcher.write_text('#!/bin/sh\nexec "%s" "%s" "$@"\n' % (sys.executable, FAKE))
+        launcher.chmod(launcher.stat().st_mode | stat.S_IXUSR)
+        path = str(bin_dir) + os.pathsep + os.environ.get('PATH', '')
+        patcher = mock.patch.dict(os.environ, {'PATH': path})
+        patcher.start(); self.addCleanup(patcher.stop)
+        work = self.root / 'work'; (work / 'prompts').mkdir(parents=True)
+        (work / 'prompts/style.md').write_text('')
+        self.bus = Recorder()
+        self.adapter = ShepherdAdapter(str(self.root / 'data'), str(work), self.bus)
+        self.adapter._recovery.stop()
+        self.addCleanup(self.adapter.shutdown)
+        self.sid = self.adapter.create_session(opts={'active_engine': 'antigravity'})['id']
+        self.profile = self.root / 'data/adapter/antigravity/agy'
+        self.seq = 0
+
+    def turn(self, prompt, opts=None):
+        self.seq += 1
+        ctx = {'sid': self.sid, 'msg_id': 'msg_%d' % self.seq, 'seq': self.seq, 'parts': {},
+               'order': [], 'last_tool': None, 't0': 1, 'text': prompt, '_user_text': prompt,
+               'opts': dict(opts or {}), 'saved': []}
+        self.adapter._live[self.sid] = ctx
+        self.adapter._turn_seq[self.sid] = self.seq
+        try:
+            return self.adapter._turn_dispatch(ctx, None, dict(os.environ), None), ctx
+        finally:
+            self.adapter._live.pop(self.sid, None)
+
+    def log(self, event):
+        rows = [json.loads(line) for line in (self.profile / 'fake-log.jsonl').read_text().splitlines()]
+        return [row for row in rows if row['event'] == event]
+
+    def test_turn_projects_parts_and_learns_the_catalog(self):
+        worker = self.adapter._worker('antigravity')
+        self.assertEqual([row['id'] for row in worker.options_catalog()['models']], ['default'])
+        error, ctx = self.turn('hello')
+        self.assertIsNone(error)
+        parts = [ctx['parts'][key] for key in ctx['order']]
+        self.assertEqual([(part['type'], part['text']) for part in parts],
+                         [('reasoning', 'thinking hard'), ('text', 'answer to: hello')])
+        self.assertEqual(ctx['actual_model'], 'gemini-4-neon')
+        self.assertEqual(ctx['_token_usage']['total'], 125)
+        self.assertIn('shared conversation', self.log('prompt')[0]['system'])
+        models = worker.options_catalog()['models']
+        self.assertEqual([row['id'] for row in models], ['gemini-4-neon', 'claude-opus-5-5'])
+        self.assertEqual(models[0]['contextWindow'], 1048576)  # From agy's own usage report.
+        error, _ = self.turn('again', {'model': 'claude-opus-5-5', 'effort': 'low'})
+        self.assertIsNone(error)
+        first, second = self.log('prompt')
+        self.assertEqual(second['session'], first['session'])  # Model change keeps the session.
+        self.assertEqual(second['config'], {'model': 'claude-opus-5-5', 'thought_level': 'low',
+                                            'mode': 'default'})
+
+    def test_tool_card_and_approval_bridge(self):
+        import time
+        def approve():
+            for _ in range(200):
+                asks = self.adapter._pending_ask(self.sid)
+                if asks:
+                    return self.adapter.respond_permission(asks[0]['id'], True)
+                time.sleep(.05)
+        thread = threading.Thread(target=approve); thread.start()
+        error, ctx = self.turn('tool please')
+        thread.join()
+        self.assertIsNone(error)
+        asked = self.bus.of('permission.asked')
+        self.assertEqual((asked[0]['tool'], asked[0]['reason']), ('Antigravity', 'echo hi'))
+        tool = next(part for part in ctx['parts'].values() if part['type'] == 'tool')
+        self.assertEqual((tool['tool'], tool['state']['status'], tool['state']['input'],
+                          tool['state']['output']),
+                         ('bash', 'done', {'command': 'echo hi'}, 'hi\n'))
+        self.assertNotIn('title', tool['state'])  # The command already says it.
+        kinds = [ctx['parts'][key]['type'] for key in ctx['order']]
+        self.assertEqual(kinds, ['reasoning', 'tool', 'text'])
+
+    def test_native_failure_surfaces_as_engine_error(self):
+        error, ctx = self.turn('reject this')
+        self.assertIn('Antigravity', error)
+        self.assertEqual(ctx['engine_failure']['code'], 'ENGINE')
+        error, ctx = self.turn('auth please')
+        self.assertEqual(ctx['engine_failure']['code'], 'AUTH')
+
+    def test_modes_are_offered_and_applied(self):
+        worker = self.adapter._worker('antigravity')
+        self.assertEqual([row['id'] for row in worker.options_catalog()['modes']],
+                         ['default', 'accept-edits', 'plan', 'auto'])
+        self.assertEqual(worker.normalize_options({'mode': 'plan'}).get('mode'), 'plan')
+        self.assertNotIn('mode', worker.normalize_options({'mode': 'bypassPermissions'}))
+        error, _ = self.turn('hello', {'mode': 'plan'})
+        self.assertIsNone(error)
+        self.assertEqual(self.log('prompt')[0]['config']['mode'], 'plan')
+
+    def test_compact_runs_as_a_serialized_turn(self):
+        self.assertTrue(self.adapter.compact_available(self.sid))
+        error, _ = self.turn('hello')
+        self.assertIsNone(error)
+        result = self.adapter.compact_session(self.sid)
+        self.assertEqual((result.get('ok'), result.get('result')), (True, 'success'), result)
+        main, compact = self.log('prompt')
+        self.assertEqual((compact['text'], compact['session']), ('/compact', main['session']))
+
+    def test_recap_asks_a_disposable_fork(self):
+        from engine_adapters.recap import _RecapRun
+        error, _ = self.turn('hello')
+        self.assertIsNone(error)
+        before = self.adapter.service.active(self.sid)
+        snap = self.adapter._recap_snapshot(self.sid, {'seq': 1, 'opts': {}})
+        snap['_prompt'] = 'recap now'
+        answer = self.adapter.recap_generate(self.sid, _RecapRun(self.sid, 1), snap)
+        self.assertEqual(answer, 'answer to: recap now')
+        main, side = self.log('prompt')
+        self.assertNotEqual(side['session'], main['session'])
+        self.assertEqual((side['prior'], side['config']['mode'], side['history']), (1, 'plan', []))
+        self.assertEqual(self.adapter.service.active(self.sid), before)
+
+
+if __name__ == '__main__':
+    unittest.main()

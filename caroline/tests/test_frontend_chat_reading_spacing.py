@@ -1,0 +1,142 @@
+"""Conversation reading styles preserve type sizes, other UI and Windows typography."""
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+FRONT = ROOT / 'frontend'
+SPACING = (FRONT / 'chat-reading-spacing.css').read_text(encoding='utf-8')
+MARKUP = '''<div class="hs-page"><div class="hs-stream">
+<div class="hs-text md" id="answer"><p id="paragraph">这正好回到你的第一个问题。界面布局不仅需要清晰，也需要让连续几行文字成为一个完整的段落。行内更紧凑，段落之间留出明确的停顿。</p>
+<p id="following"><span id="line-first">同一段的第一行。</span><br><span id="line-second">第二行含<a id="link" href="#example">链接</a>与<code id="inline-code">inline</code>。</span></p>
+<ul id="list"><li id="item">收口4项，归并3项。</li><li><p id="loose">更新8项过时状态，保留44项真实待办。</p><p id="second">多段列表项保留内部层次。</p><ul id="nested"><li>嵌套项目保持独立缩进。</li></ul></li></ul>
+<h2 id="heading">离“大部分入口”还很远</h2><p>这一段延续讨论，不改字号或字重。<strong id="bold">重点仍保留原来的强调</strong>，调整的只是阅读节奏。</p>
+<h5 id="small-heading">次级标题保留基准行高</h5><pre class="cd-code" id="code"><code id="code-text">print("spacing")</code></pre><p id="last">最后一段不额外推远底部操作栏。</p></div>
+<div class="hs-bubble"><div class="hs-u-body md"><p id="user">用户气泡保持原样。</p></div></div>
+<div class="hs-proc-body"><div class="hs-think-body md"><p id="process">工具过程保持原样。</p></div></div>
+<div class="hs-text hs-lead md"><p id="lead">过程引子保持原样。</p></div>
+<div class="hs-text" id="streaming">流式正文 Streaming text。</div>
+</div><div class="hs-agv-result"><div class="hs-text md" id="agent"><p>子代理结果使用相同阅读节奏。</p></div></div></div>
+<div class="wf-memory-view"><div class="hs-text md" id="memory"><p>项目记忆第一段。</p><p>第二段。</p></div></div>
+<div class="md"><p id="outside">其他Markdown不受影响。</p></div>'''
+
+
+def test_reading_tuning_is_scoped_and_preserves_font_size_and_weight():
+    declarations = re.sub(r'/\*.*?\*/', '', SPACING, flags=re.S)
+    for forbidden in ('font-size:', 'font-weight:', 'font-family:', 'width:', 'opacity:'):
+        assert forbidden not in declarations
+    assert re.findall(r'\bcolor:\s*([^;]+);', declarations) == ['var(--ink-96)']
+    assert '--hs-read-leading: 1.5;' in declarations
+    assert '--hs-read-leading: 1.6;' in declarations
+    assert '--hs-leading-trim: .05;' in declarations
+    assert 'grid-template-columns: minmax(0, 1fr);' in declarations
+    assert 'gap: .75rem;' in declarations
+    assert 'gap: .625rem;' in declarations
+    assert 'li > ul' in declarations
+    html = (FRONT / 'index.html').read_text(encoding='utf-8')
+    assert html.index('href="/chat-reading-spacing.css"') > html.index('href="/vendor/github-dark.min.css"')
+    selectors = re.findall(r'([^{}]+)\{', declarations)
+    for group in selectors:
+        assert all(s.strip().startswith(':where(html:not(.os-windows))') for s in re.split(r',\s*(?=:where)', group))
+
+
+def test_windows_platform_marker_is_set_before_spacing_load():
+    html = (FRONT / 'index.html').read_text(encoding='utf-8')
+    script = next(s for s in re.findall(r'<script>(.*?)</script>', html, re.S) if 'os-windows' in s)
+    assert html.index(script) < html.index('href="/chat-reading-spacing.css"')
+    cases = [({'userAgent': 'Windows NT 10.0'}, True),
+             ({'userAgentData': {'platform': 'Windows'}, 'userAgent': 'other'}, True),
+             ({'userAgent': 'Macintosh'}, False), ({'userAgent': 'iPhone'}, False)]
+    for navigator, expected in cases:
+        code = ('const navigator=' + json.dumps(navigator) + ';const window={};'
+                'const classes=new Set();const document={documentElement:{className:"",classList:{add:s=>classes.add(s)}}};'
+                + script + ';console.log(JSON.stringify(classes.has("os-windows")));')
+        result = subprocess.run(['node', '-e', code], capture_output=True, text=True, check=True)
+        assert json.loads(result.stdout) == expected
+
+
+@pytest.mark.desktop
+@pytest.mark.skipif(sys.platform != 'darwin' or not shutil.which('swiftc'), reason='Requires native WebKit')
+def test_native_webkit_desktop_mobile_and_both_themes(tmp_path):
+    base = (FRONT / 'style.css').read_text(encoding='utf-8')
+    script = '''
+window.onload=()=>{
+ const results=[];
+ for(const platform of ['', 'os-windows']) for(const theme of ['cyan','light']) for(const width of [390,1280]) for(const language of ['zh','en','ja','ko']) {
+  const f=document.createElement('iframe'); f.style.width=width+'px'; f.style.height='800px'; document.body.appendChild(f);
+  const d=f.contentDocument; d.open(); d.write('<!doctype html><html lang="'+language+'" class="'+platform+'" data-theme="'+theme+'"><style>'+BASE+'</style>'+MARKUP+'</html>');d.close();
+  const ids=['answer','paragraph','following','line-first','line-second','link','inline-code','list','item','loose','second','nested','heading','small-heading','bold','code','code-text','last','user','process','lead','streaming','agent','memory','outside'];
+  const metric=()=>Object.fromEntries(ids.map(id=>{const el=d.getElementById(id),s=f.contentWindow.getComputedStyle(el),r=el.getBoundingClientRect();
+    const text=d.createRange();text.selectNodeContents(el);
+    return [id,{size:s.fontSize,weight:s.fontWeight,family:s.fontFamily,line:s.lineHeight,color:s.color,tracking:s.letterSpacing,textWidth:text.getBoundingClientRect().width,top:s.marginTop,bottom:s.marginBottom,padding:s.paddingLeft,width:s.width,display:s.display,gap:s.rowGap,y:r.y,end:r.bottom}]}));
+  const before=metric();const style=d.createElement('style'); style.textContent=SPACING;d.head.appendChild(style);
+  const after=metric(), streaming=d.getElementById('streaming');
+  streaming.style.letterSpacing='normal';
+  const range=d.createRange();range.selectNodeContents(streaming);
+  const naturalWidth=range.getBoundingClientRect().width;
+  results.push({platform,theme,language,width:f.contentWindow.innerWidth,before,after,naturalWidth});f.remove();
+ }
+ window.webkit.messageHandlers.result.postMessage(results);
+};'''.replace('BASE', json.dumps(base)).replace('MARKUP', json.dumps(MARKUP)).replace('SPACING', json.dumps(SPACING))
+    page = tmp_path / 'spacing.html'
+    page.write_text('<!doctype html><meta charset="utf-8"><script>'+script+'</script>', encoding='utf-8')
+    binary = tmp_path / 'spacing'
+    subprocess.run(['swiftc', str(ROOT / 'caroline/tests/fixtures/chat_latency_webkit.swift'), '-o', str(binary)], capture_output=True, text=True, check=True, timeout=90)
+    result = subprocess.run([str(binary), str(page)], capture_output=True, text=True, timeout=55)
+    assert result.returncode == 0, result.stderr
+    metrics = json.loads(result.stdout)
+    assert len(metrics) == 32
+    for case in metrics:
+        before, after = case['before'], case['after']
+        if case['platform'] == 'os-windows':
+            assert after == before, (case['theme'], case['language'], case['width'])
+            continue
+        softened = {'answer', 'paragraph', 'following', 'line-first', 'line-second', 'small-heading',
+                    'list', 'item', 'loose', 'second', 'nested', 'last', 'streaming', 'agent'}
+        expected = 'rgb(20, 20, 20)' if case['theme'] == 'light' else 'rgb(247, 247, 247)'
+        tightened = (softened - {'small-heading'}) | {'link', 'bold'}
+        for id in before:
+            for key in ('size', 'weight', 'family'):
+                assert after[id][key] == before[id][key], (case['theme'], case['width'], id, key)
+            assert after[id]['color'] == (expected if id in softened else before[id]['color']), id
+            assert after[id]['tracking'] == ('-0.1px' if id in tightened else before[id]['tracking']), id
+        assert after['paragraph']['weight'] == after['streaming']['weight'] == '450'
+        assert after['streaming']['textWidth'] < case['naturalWidth']
+        for id in ('user','process','lead','outside','code','code-text'):
+            props = ('size','weight','family','line','color','padding')
+            if id not in ('code','code-text'):
+                props += ('top','bottom')
+            for prop in props:
+                assert after[id][prop] == before[id][prop], (id,prop,before[id],after[id])
+        baseline = 1.5 if case['language'] == 'en' else 1.6
+        for id in ('answer','paragraph','agent','streaming','memory','small-heading'):
+            ratio = baseline if id in ('memory','small-heading') else baseline - .05
+            assert float(after[id]['line'][:-2]) == pytest.approx(float(after[id]['size'][:-2])*ratio, abs=.01)
+        line_advance = after['line-second']['y'] - after['line-first']['y']
+        assert line_advance == pytest.approx(float(after['following']['line'][:-2]), abs=1)
+        assert after['answer']['width'] == before['answer']['width']
+        assert after['answer']['display'] == 'grid'
+        assert after['answer']['gap'] == after['agent']['gap'] == '10px'
+        assert after['memory']['gap'] == '12px'
+        assert after['following']['y'] - after['paragraph']['end'] == pytest.approx(10, abs=.02)
+        assert after['list']['y'] - after['following']['end'] == pytest.approx(10, abs=.02)
+        assert after['list']['display'] == 'flex'
+        assert after['list']['gap'] == '4px'
+        assert after['list']['bottom'] == '12px'
+        assert after['list']['padding'] == '32px'
+        assert after['item']['padding'] == '8px'
+        assert after['item']['top'] == '0px'
+        assert after['loose']['bottom'] == '0px'
+        assert after['second']['top'] == '0px'
+        assert after['nested']['top'] == '4px'
+        assert after['nested']['bottom'] == '0px'
+        assert after['nested']['padding'] == '32px'
+        assert after['heading']['top'] == '12px'
+        assert after['heading']['bottom'] == '-4px'
+        assert float(after['heading']['line'][:-2]) == pytest.approx(float(after['heading']['size'][:-2])*1.5, abs=.01)
+        assert after['last']['bottom'] == '0px'
