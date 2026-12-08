@@ -1,0 +1,446 @@
+// 助理拥有独立工作目录，外部目录通过右键菜单关联。
+// Prompt 落 .workbench/workspaces/<id>.role.md，由后端注入系统约定(grounding/builder.py)。
+// 每个助理固定一段长期会话(条目的 session 字段):点侧栏里的助理就接着这段聊;
+// 会话不在了(被删或首次打开)才新建,并写回 session。记忆按工作流隔离,助理之间不共享。
+
+const ASSISTANT_ENGINE_LABELS = { claude: "Claude Code", codex: "Codex", pi: "Pi", antigravity: "Antigravity" };
+let _asstActive = "";
+let _asstOpening = "";
+const _asstChildFolded = new Set();
+const _asstChildCreating = new Set();
+const _asstChildClearing = new Set();
+
+function assistantList() {
+  const hidden = (typeof hiddenDomains !== "undefined" && hiddenDomains) || [];
+  return (typeof domains !== "undefined" && domains || [])
+    .filter((d) => d.kind === "assistant" && !hidden.includes(d.id));
+}
+
+// 助理的长期会话在页头显示助理名，而不是引擎按首句自动起的会话标题（如「Hi caroline」）。
+function assistantNameForSession(sid) {
+  if (!sid) return "";
+  const a = assistantList().find((d) => d.session === sid);
+  return a ? (a.name || a.id) : "";
+}
+
+function assistantTemporaryHeader(sid) {
+  const row = typeof termById === "function" && termById(sid);
+  if (!row?.assistant_parent) return "";
+  const a = assistantList().find((d) => d.id === row.assistant_parent);
+  const parentName = a ? (a.name || a.id) : "";
+  return [parentName, row.assistant_child_name].filter(Boolean).join(" · ") || DeskI18n.t("assistant.childSession");
+}
+
+function refreshAssistantSessionTitle(sid) {
+  if (!sid) return;
+  if (typeof pActive !== "undefined" && pActive?.url === "chat:" + sid) setOverlayTitle(pActive);
+  if (typeof _termHeadSid !== "undefined" && _termHeadSid === sid) {
+    const s = termById(sid);
+    if (s) setTermHead(s);
+  }
+}
+
+function assistantAvatarHtml(a) {
+  const text = String(a.avatar || (a.name || "?").trim().slice(0, 1) || "?");
+  return `<span class="asst-av" aria-hidden="true">${escapeHtml(text)}</span>`;
+}
+
+function assistantChildRows(rows) {
+  return (rows || []).filter((row) => row.assistant_parent)
+    .sort((a, b) => (a.created || 0) - (b.created || 0) || a.id.localeCompare(b.id));
+}
+
+function paintAssistantSelection(sid) {
+  document.querySelectorAll("#asst-list .asst-item, #asst-list .asst-child-item").forEach((b) => {
+    const active = sid ? b.dataset.sid === sid : b.classList.contains("asst-item") && b.dataset.id === _asstActive;
+    b.classList.toggle("active", active);
+    if (active) b.setAttribute("aria-current", "true");
+    else b.removeAttribute("aria-current");
+  });
+}
+
+function renderAssistants() {
+  const host = document.getElementById("asst-list");
+  if (!host) return;
+  const children = assistantChildRows(typeof _termsList === "undefined" ? [] : _termsList);
+  const registered = new Set((domains || []).filter((d) => d.kind === "assistant").map((d) => d.id));
+  const label = (key) => escapeHtml(DeskI18n.t("assistant." + key));
+  const childMarkup = (row, a, i) => {
+    const name = escapeHtml(row.assistant_child_name || DeskI18n.t("assistant.childNumber", { n: i + 1 }));
+    const sid = escapeHtml(row.id);
+    return `<div class="asst-child-row asst-row">`
+      + `<button class="side-fx asst-child-item" type="button" data-sid="${sid}" title="${name}">`
+      + `<span class="asst-name">${name}</span></button>`
+      + `<button class="asst-child-x asst-row-action" type="button" data-sid="${sid}" aria-label="${label("clearChild")} · ${name}" title="${label("clearChild")}">${ICONS.close}</button></div>`;
+  };
+  host.innerHTML = assistantList().map((a) => {
+    const id = escapeHtml(a.id), name = escapeHtml(a.name || a.id);
+    const nested = children.filter((row) => row.assistant_parent === a.id);
+    const expanded = !_asstChildFolded.has(a.id);
+    return `<div class="asst-group"><div class="asst-row">`
+      + `<button class="side-fx asst-item" type="button" data-id="${id}" data-sid="${escapeHtml(a.session || "")}" title="${name}">`
+      + assistantAvatarHtml(a) + `<span class="asst-name">${name}</span></button>`
+      + (nested.length ? `<button class="asst-child-fold asst-row-action" type="button" data-id="${id}" aria-label="${label("childList")} · ${name}" aria-controls="asst-children-${id}" aria-expanded="${expanded}"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="m7 11 9 10 9-10"/></svg></button>` : "")
+      + `</div>` + (nested.length ? `<div class="asst-children" id="asst-children-${id}" ${expanded ? "" : "hidden"}>`
+      + nested.map((row, i) => childMarkup(row, a, i)).join("") + `</div>` : "") + `</div>`;
+  }).join("") + children.filter((row) => !registered.has(row.assistant_parent))
+    .map((row, i) => childMarkup(row, { name: DeskI18n.t("assistant.childSession") }, i)).join("");
+  host.querySelectorAll(".asst-item").forEach((b) => {
+    b.onclick = () => openAssistantById(b.dataset.id);
+    b.oncontextmenu = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      return openAssistantMenu(b.dataset.id, e.clientX, e.clientY);
+    };
+  });
+  host.querySelectorAll(".asst-child-fold").forEach((b) => {
+    b.onclick = () => {
+      const expanded = b.getAttribute("aria-expanded") === "true";
+      if (expanded) _asstChildFolded.add(b.dataset.id);
+      else _asstChildFolded.delete(b.dataset.id);
+      b.setAttribute("aria-expanded", String(!expanded));
+      document.getElementById(b.getAttribute("aria-controls")).hidden = expanded;
+    };
+  });
+  host.querySelectorAll(".asst-child-item").forEach((b) => {
+    b.onclick = () => openAssistantChild(termById(b.dataset.sid));
+    b.oncontextmenu = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      openCtxMenu(e.clientX, e.clientY, [{ ico: ICONS.close, label: DeskI18n.t("assistant.clearChild"),
+        fn: () => clearAssistantChild(b.dataset.sid) }]);
+    };
+  });
+  host.querySelectorAll(".asst-child-x").forEach((b) => {
+    b.onclick = () => clearAssistantChild(b.dataset.sid);
+  });
+  paintAssistantSelection(typeof activeTermId === "undefined" ? "" : activeTermId);
+}
+
+function assistantChildrenPath(id) {
+  return `/workbench/domains/${encodeURIComponent(id)}/assistant-children`;
+}
+
+function openAssistantChild(row) {
+  if (!row?.assistant_parent || _asstChildClearing.has(row.id)) return;
+  _asstActive = row.assistant_parent;
+  const title = row.assistant_child_name || DeskI18n.t("assistant.childSession");
+  attachTerminal(row.id, row.engine, { title, domain: row.domain });
+  navPush({ kind: "sess", id: row.id, domain: row.domain });
+}
+
+function openAssistantChildDialog(a) {
+  if (_asstChildCreating.has(a.id) || document.querySelector(".asst-modal[open]")) return;
+  const t = (key) => DeskI18n.t("assistant." + key);
+  const html = (key) => escapeHtml(t(key));
+  const dialog = document.createElement("dialog");
+  dialog.className = "asst-modal asst-child-modal";
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-labelledby", "asst-child-dialog-title");
+  dialog.innerHTML = `<form class="asst-form" autocomplete="off">
+    <header class="asst-head"><h2 id="asst-child-dialog-title">${html("newChild")}</h2></header>
+    <div class="asst-fields">
+      <label class="arr-field asst-field"><span>${html("name")}</span>
+        <input name="name" required maxlength="40" autofocus placeholder="${html("childNamePlaceholder")}"></label>
+      <p class="asst-err" role="alert" hidden></p>
+    </div>
+    <footer class="asst-foot"><div class="asst-actions">
+      <button type="button" class="asst-cancel">${html("cancel")}</button>
+      <button type="submit" class="arr-primary">${html("createAction")}</button>
+    </div></footer>
+  </form>`;
+  const form = dialog.querySelector("form");
+  const input = form.elements.name, error = form.querySelector("[role=alert]");
+  const cancel = form.querySelector(".asst-cancel"), submit = form.querySelector(".arr-primary");
+  const showError = (message) => { error.textContent = message; error.hidden = !message; };
+  cancel.onclick = () => dialog.close();
+  dialog.addEventListener("cancel", (e) => { if (_asstChildCreating.has(a.id)) e.preventDefault(); });
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (_asstChildCreating.has(a.id)) return;
+    const name = input.value.trim();
+    if (!name) { showError(t("nameRequired")); input.focus(); return; }
+    _asstChildCreating.add(a.id);
+    input.readOnly = cancel.disabled = submit.disabled = true;
+    showError("");
+    let child;
+    try {
+      child = await api(assistantChildrenPath(a.id), {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name }), timeout: 90000,
+      });
+      if (!child?.id || child.assistant_parent !== a.id || child.assistant_child_name !== name) throw new Error();
+    } catch (error) {
+      if ([400, 404, 409, 422].includes(error.status)) {
+        showError(error.detail || t("saveFailed"));
+        input.readOnly = cancel.disabled = submit.disabled = false;
+        input.focus();
+      } else {
+        dialog.close();
+        _deskNotice(t("createChildFailed"));
+        // Check the sidebar after a lost reply rather than retry the write automatically.
+        refreshTerms({ maxAge: 0 });
+      }
+      return;
+    } finally {
+      _asstChildCreating.delete(a.id);
+    }
+    dialog.close();
+    const row = { ...child, created: child.time?.created, time: child.time?.updated, session_id: child.id };
+    _asstChildFolded.delete(a.id);
+    _applyTermsList([row, ...(_termsList || []).filter((t) => t.id !== row.id)]);
+    openAssistantChild(row);
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+  input.focus();
+}
+
+async function clearAssistantChild(sid) {
+  const row = termById(sid);
+  if (!row?.assistant_parent || _asstChildClearing.has(sid)
+      || !window.confirm(DeskI18n.t("assistant.clearChildConfirm"))) return;
+  _asstChildClearing.add(sid);
+  const view = _hsViews.get(sid);
+  if (view) { view.clearingTemporary = true; view.el.inert = true; }
+  try {
+    const r = await api(`${assistantChildrenPath(row.assistant_parent)}/${encodeURIComponent(sid)}?stop=1`,
+      { method: "DELETE", timeout: 15000 });
+    if (!r?.ok) throw new Error();
+    const page = pages.find((p) => p.url === HS_PAGE(sid));
+    const wasActive = overlayOpen && pActive === page;
+    hsClearTemporaryView(sid);
+    if (page) closePage(page, { remember: false });
+    if (page && lastChatPage === page) lastChatPage = null;
+    _applyTermsList((_termsList || []).filter((t) => t.id !== sid));
+    const parent = assistantList().find((a) => a.id === row.assistant_parent);
+    if (wasActive && parent?.session && termById(parent.session)) openAssistantById(parent.id);
+  } catch (e) {
+    _deskNotice(DeskI18n.t("assistant.clearChildFailed") + (e.detail ? "：" + e.detail : ""));
+    refreshTerms({ maxAge: 0 });
+  } finally {
+    if (view) { view.clearingTemporary = false; view.el.inert = false; }
+    _asstChildClearing.delete(sid);
+  }
+}
+
+async function openAssistantMenu(id, x, y) {
+  const a = assistantList().find((d) => d.id === id);
+  if (!a) return;
+  const show = (folders, loading) => openCtxMenu(x, y, [
+    { ico: ICONS.plus, label: DeskI18n.t("assistant.newChild"), disabled: _asstChildCreating.has(id), fn: () => openAssistantChildDialog(a) },
+    { ico: ICONS.clipboard, label: DeskI18n.t("assistant.edit"), fn: () => openAssistantDialog(id) },
+    { header: DeskI18n.t("assistant.folders"), sep: true, value: loading ? "…" : folders
+      ? DeskI18n.t("wf.projectCount", { count: folders.length }) : DeskI18n.t("wf.readFailed") },
+    ...(folders || []).map((folder) => ({ ico: WF_MENU_ICONS.project, label: assistantFolderName(folder),
+      chev: true, fn: () => openAssistantFolderMenu(id, folder, x, y) })),
+    { ico: WF_MENU_ICONS.addProject, label: DeskI18n.t("assistant.addFolder"), disabled: !folders, fn: async () => {
+      const path = await pickFolder(DeskI18n.t("ide.folderPathPrompt"));
+      if (path) await updateAssistantFolder(id, "add", path);
+    } },
+    { ico: WF_MENU_ICONS.memory, label: DeskI18n.t("wf.memory"), sep: true, fn: () => openWorkflowMemory(a) },
+    { ico: WF_MENU_ICONS.rename, label: DeskI18n.t("assistant.rename"), fn: async () => {
+      await renameDomain(a);
+      refreshAssistantSessionTitle(a.session);
+    } },
+    { ico: WF_MENU_ICONS.project, label: DeskI18n.t("assistant.openFiles"), fn: () => openFilesPage({ id, name: a.name }) },
+    { ico: WF_MENU_ICONS.remove, label: DeskI18n.t("assistant.delete"), danger: true, sep: true,
+      fn: () => deleteAssistant(a) },
+  ]);
+  const menu = show(null, true);
+  let folders = null;
+  try {
+    const result = await api(assistantFoldersPath(id));
+    if (Array.isArray(result?.repos)) folders = result.repos.filter((item) => typeof item?.path === "string" && item.path);
+  } catch { /* 其余菜单操作不依赖目录接口。 */ }
+  if (menu.isOpen()) show(folders, false);
+}
+
+function assistantFoldersPath(id) {
+  return `/workbench/domains/${encodeURIComponent(id)}/repos`;
+}
+
+function assistantFolderName(folder) {
+  return folder.path.split(/[\\/]/).filter(Boolean).pop() || folder.path;
+}
+
+function openAssistantFolderMenu(id, folder, x, y) {
+  openCtxMenu(x, y, [
+    { header: folder.path },
+    { ico: WF_MENU_ICONS.project, label: DeskI18n.t("assistant.openFolder"),
+      fn: () => openFilesPage({ id: "abs:" + folder.path, name: assistantFolderName(folder) }) },
+    { ico: WF_MENU_ICONS.removeProject, label: DeskI18n.t("assistant.removeFolder"), danger: true, sep: true, fn: async () => {
+      if (!window.confirm(DeskI18n.t("assistant.removeFolderConfirm", { path: folder.path }))) return;
+      await updateAssistantFolder(id, "remove", folder.path);
+    } },
+  ]);
+}
+
+async function updateAssistantFolder(id, op, path) {
+  try {
+    const result = await api(assistantFoldersPath(id), {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op, path }),
+    });
+    if (!result?.ok) throw new Error(result?.error || "");
+    _deskNotice(DeskI18n.t(op === "add" ? "assistant.folderAdded" : "assistant.folderRemoved"));
+  } catch (e) {
+    _deskNotice(DeskI18n.t(op === "add" ? "assistant.addFolderFailed" : "assistant.removeFolderFailed")
+      + (e?.message ? ": " + e.message : ""));
+  }
+}
+
+async function deleteAssistant(a) {
+  if (!window.confirm(DeskI18n.t("assistant.deleteConfirm", { name: a.name || a.id }))) return;
+  try {
+    const result = await api(`/workbench/domains/${encodeURIComponent(a.id)}`, { method: "DELETE" });
+    if (!result?.ok) throw new Error(result?.error || "");
+  } catch (e) {
+    _deskNotice(DeskI18n.t("assistant.deleteFailed") + (e?.message ? ": " + e.message : ""));
+    return;
+  }
+  // 仅注销助理，不关闭正在显示的会话，也不删除磁盘内容。
+  if (_asstActive === a.id) _asstActive = "";
+  await reloadDomains();
+  refreshAssistantSessionTitle(a.session);
+}
+
+async function assistantPatch(id, patch) {
+  const r = await api(`/workbench/domains/${encodeURIComponent(id)}/assistant`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
+  if (!(r && r.ok)) throw new Error((r && r.error) || "保存失败");
+}
+
+async function openAssistantById(id) {
+  const a = assistantList().find((d) => d.id === id);
+  if (!a) return;
+  _asstActive = id;
+  renderAssistants();
+  if (typeof _termsList !== "undefined" && _termsList === null && typeof refreshTerms === "function") {
+    try { await refreshTerms(); } catch {}
+  }
+  const s = a.session ? termById(a.session) : null;
+  if (s) {
+    attachTerminal(s.id, s.engine, { domain: id, cwd: s.cwd || "" });
+    setTermHead(s);
+    navPush({ kind: "sess", id: s.id, domain: id });
+    return;
+  }
+  if (_asstOpening === id) return;   // 连点不重复建会话
+  _asstOpening = id;
+  try {
+    const engine = a.engine || "";
+    const made = await newHtmlSession(engine ? { domain: id, engine } : { domain: id });
+    const sid = made && (made.id || made.sessionID);
+    if (!sid) return;
+    if (a.model) {
+      const eng = (made && made.engine) || engine
+        || hsNewSessionEngine(typeof shepherdMode !== "undefined" && !!shepherdMode);
+      try {
+        await api(`/session/${encodeURIComponent(sid)}/settings`, {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ opts: { model: a.model }, engine: eng }) });
+      } catch (e) {
+        _deskNotice("助理的默认模型没有设置成功：" + ((e && e.message) || e));
+      }
+    }
+    try {
+      await assistantPatch(id, { session: sid });
+      a.session = sid;
+      renderAssistants();
+      refreshAssistantSessionTitle(sid);
+    } catch (e) {
+      _deskNotice("助理会话没有记录成功，下次打开会另建一段：" + ((e && e.message) || e));
+    }
+  } finally {
+    _asstOpening = "";
+  }
+}
+
+function assistantEngineOptions(selected) {
+  const avail = (typeof engineInfo !== "undefined" && engineInfo && engineInfo.available) || null;
+  return Object.keys(ASSISTANT_ENGINE_LABELS)
+    .filter((id) => !avail || avail[id] || id === "claude" || id === selected)
+    .map((id) => ({ id, label: ASSISTANT_ENGINE_LABELS[id] }));
+}
+
+async function openAssistantDialog(editId) {
+  if (document.querySelector(".asst-modal[open]")) return;
+  let cur = null;
+  const t = (key) => DeskI18n.t(key);
+  if (editId) {
+    try { cur = await api(`/workbench/domains/${encodeURIComponent(editId)}/assistant`); }
+    catch (e) { _deskNotice(`${t("assistant.loadFailed")}: ${e.message || e}`); return; }
+  }
+  if (document.querySelector(".asst-modal[open]")) return;
+  const html = (key) => escapeHtml(t(key));
+  const engines = assistantEngineOptions(cur?.engine);
+  const m = document.createElement("dialog");
+  m.className = "asst-modal";
+  m.setAttribute("role", "dialog"); // 会话的全局 Escape 监听用它识别弹窗。
+  m.setAttribute("aria-labelledby", "asst-dialog-title");
+  m.innerHTML = `<form class="asst-form" autocomplete="off">
+    <header class="asst-head">
+      <h2 id="asst-dialog-title">${html(editId ? "assistant.edit" : "assistant.create")}</h2>
+      <button class="asst-close" type="button" aria-label="${html("common.close")}">${ICONS.close}</button>
+    </header>
+    <div class="asst-fields">
+      <label class="arr-field asst-field"><span>${html("assistant.name")}</span>
+        <input name="name" placeholder="${html("assistant.namePlaceholder")}" autofocus required></label>
+      <label class="arr-field asst-field"><span>Prompt</span>
+        <textarea name="role" rows="5" placeholder="${html("assistant.promptPlaceholder")}"></textarea></label>
+      <p class="asst-err" role="alert" hidden></p>
+    </div>
+    <footer class="asst-foot">
+      <label class="arr-field asst-engine"><span>${html("assistant.engine")}</span>
+        <select name="engine"${cur?.session ? ' aria-describedby="asst-engine-hint"' : ""}>${
+          engines.map((e) => `<option value="${escapeHtml(e.id)}">${escapeHtml(e.label)}</option>`).join("")}</select>
+      </label>
+      <div class="asst-actions">
+        <button type="button" class="asst-cancel">${html("assistant.cancel")}</button>
+        <button type="submit" class="arr-primary">${html(editId ? "assistant.save" : "assistant.createAction")}</button>
+      </div>
+      ${cur?.session ? `<p class="asst-hint" id="asst-engine-hint">${html("assistant.engineHint")}</p>` : ""}
+    </footer>
+  </form>`;
+  const form = m.querySelector("form"), el = form.elements;
+  el.name.value = cur?.name || "";
+  el.role.value = cur?.role || "";
+  el.engine.value = cur?.engine || engines[0]?.id || "claude";
+  const err = form.querySelector(".asst-err");
+  const showErr = (msg) => { err.textContent = msg; err.hidden = !msg; };
+  let busy = false;
+  const close = () => { if (!busy) m.close(); };
+  form.querySelector(".asst-close").onclick = form.querySelector(".asst-cancel").onclick = close;
+  m.addEventListener("cancel", (e) => { if (busy) e.preventDefault(); });
+  m.addEventListener("close", () => m.remove(), { once: true });
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    const name = el.name.value.trim();
+    if (!name) { showErr(t("assistant.nameRequired")); el.name.focus(); return; }
+    const payload = { name, role: el.role.value.trim(), engine: el.engine.value };
+    busy = true; showErr("");
+    const btn = form.querySelector(".arr-primary"); btn.disabled = true;
+    let id = editId;
+    try {
+      if (editId) {
+        await assistantPatch(editId, payload);
+      } else {
+        id = "as-" + Date.now().toString(36);
+        while ((domains || []).some((d) => d.id === id)) id += "-2";
+        const r = await api("/workbench/domains", { method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id, kind: "assistant", icon: "user", ...payload }) });
+        if (!r?.ok) throw new Error(r?.error || t("assistant.saveFailed"));
+      }
+    } catch (ex) {
+      showErr((ex.message || String(ex)).replace(/^HTTP \d+:?\s*/, ""));
+      busy = false; btn.disabled = false;
+      return;
+    }
+    m.close();
+    await reloadDomains();
+    if (!editId) await openAssistantById(id);
+    else refreshAssistantSessionTitle(cur?.session);
+  };
+  document.body.appendChild(m);
+  m.showModal();
+}

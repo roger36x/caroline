@@ -1,0 +1,82 @@
+/* Claude Desktop 5.11492.5 安装包聊天 response 分支的间距。
+ * 依据：grid gap-3；列表 flex/gap-1/ps-8/mb-3；列表项 ps-2。
+ * 中文、日文、韩文的基准行高为 1.6，其余 1.5；会话正文在基准上微收 0.05。
+ * 仅用于macOS及非Windows浏览器；Windows阅读排版待单独讨论，不受此文件影响。
+ * :where 平台条件不增加选择器特异性。字号、字重、字体和内容列宽不变。
+ */
+:where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text:not(.hs-lead),
+:where(html:not(.os-windows)) .hs-page .hs-agv-result .hs-text.md {
+  --hs-read-leading: 1.5;
+  line-height: calc(var(--hs-read-leading) - var(--hs-leading-trim, 0));
+}
+:where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text:not(.hs-lead):is(:lang(zh), :lang(ja), :lang(ko)),
+:where(html:not(.os-windows)) .hs-page .hs-agv-result .hs-text.md:is(:lang(zh), :lang(ja), :lang(ko)) {
+  --hs-read-leading: 1.6;
+}
+/* 仅微调会话的普通正文，不改变项目记忆阅读面。 */
+:where(html:not(.os-windows)) .hs-page .hs-text:not(.hs-lead) {
+  --hs-leading-trim: .05;
+  color: var(--ink-96);
+  letter-spacing: -.1px;
+}
+/* 标题与代码保留原来的字距。 */
+:where(html:not(.os-windows)) .hs-page .hs-text:not(.hs-lead) :is(h1, h2, h3, h4, h5, h6, code, pre, .cd-code) {
+  letter-spacing: normal;
+}
+/* 用独立块之间的gap代替段落外边距，避免margin折叠造成不一致。 */
+:where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+}
+:where(html:not(.os-windows)) .hs-page .hs-text.md:not(.hs-lead) {
+  gap: .625rem;
+}
+:where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) > * {
+  min-inline-size: 0;
+  margin-block: 0;
+}
+:where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) p {
+  margin-block: 0;
+}
+:where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) ul,
+:where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) ol {
+  display: flex;
+  flex-direction: column;
+  gap: .25rem;
+  margin-block: 0 .75rem;
+  padding-inline-start: 2rem;
+}
+:where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) li {
+  margin-block: 0;
+  padding-inline-start: .5rem;
+}
+:where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) li.task-list-item {
+  padding-inline-start: 0;
+}
+:where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) li > ul,
+:where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) li > ol {
+  margin-block: .25rem 0;
+}
+/* Claude的标题留白是块gap叠加小量上边距，并在下方抵回一档。 */
+:where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) :is(h1, h2) {
+  line-height: 1.5;
+  margin-block: .75rem -.25rem;
+}
+:where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) :is(h3, h4, h5, h6) {
+  margin-block: .5rem -.25rem;
+}
+/* H5/H6 原先继承正文基准；与已有独立行高的 H1–H4 一样不随本次微调。 */
+:where(html:not(.os-windows)) .hs-page .hs-text.md:not(.hs-lead) :is(h5, h6) {
+  line-height: var(--hs-read-leading);
+}
+:where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) > :first-child {
+  margin-block-start: 0;
+}
+:where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) > :last-child {
+  margin-block-end: 0;
+}
+/* 代码块保留Caroline原有内部行距和横向滚动，不套用散文行距。 */
+:where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text:not(.hs-lead) .cd-code {
+  line-height: 1.6;
+}
