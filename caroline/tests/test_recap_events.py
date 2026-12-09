@@ -92,6 +92,22 @@ class RecapEntries(unittest.TestCase):
         self.assertIn("定了流水结果词。", journal)
         self.assertNotIn("entries", journal)
 
+    def test_停写后只写流水且会话仍有最新_recap(self):
+        import task_ledger
+        event_store.set_legacy_writes(self.tmp.name, enabled=False)
+        self.assertFalse(event_store.legacy_writes_enabled(self.tmp.name))
+        self._run(2, _reply([{"kind": "决定", "topic": "event-log", "text": "停止写旧链路"}]), want=1)
+        self.assertEqual(len(self._rows()), 1)
+        with self.assertRaises(FileNotFoundError):
+            self._journal()
+        self.assertFalse(task_ledger.read(self.tmp.name).get("memory_candidates"))
+        self.assertIn("recap", self.ad.index[self.sid])
+        # 标记文件不被当成流水文件读取；恢复后继续双写。
+        event_store.set_legacy_writes(self.tmp.name, enabled=True)
+        self._run(3, _reply([{"kind": "完成", "topic": "event-log", "text": "恢复双写"}]), want=2)
+        self.assertEqual(len(self._rows()), 2)
+        self.assertTrue(self._journal())
+
     def test_下一次_recap_带上已记录条目且只接受给出过的_replaces(self):
         self._run(2, _reply([{"kind": "决定", "topic": "board", "text": "总表读全部工作流"}]), want=1)
         first = self._rows()[0]

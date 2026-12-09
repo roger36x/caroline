@@ -1269,8 +1269,11 @@ class RecapMixin:
                     # Journal success stays independent, but a rejected task projection must be
                     # observable instead of looking like an accepted automatic close.
                     deskcfg.log("recap", f"{self.name} {sid[:12]} 任务 {binding['task_id']} 未投影:{err[:120]}")
-            task_ledger.store_memory_candidates(
-                deskcfg.DATA_HOME, event.get("memory_candidates") or [], f"recap-{base}", ws, session)
+            import event_store
+            # 候选池只在双写期间写入；停写后底图只读流水（规划第二阶段）。
+            if event_store.legacy_writes_enabled(deskcfg.DATA_HOME):
+                task_ledger.store_memory_candidates(
+                    deskcfg.DATA_HOME, event.get("memory_candidates") or [], f"recap-{base}", ws, session)
         except Exception as exc:
             try:
                 import deskcfg
@@ -1355,6 +1358,15 @@ class RecapMixin:
                 pass
             return 0
 
+    def _recap_legacy_writes(self):
+        """是否仍写 journal.md；判断不了时照旧写，不因流水目录故障丢掉旧链路。"""
+        try:
+            import deskcfg
+            import event_store
+            return event_store.legacy_writes_enabled(deskcfg.DATA_HOME)
+        except Exception:
+            return True
+
     def _recap_journal(self, sid, seq, text):
         ws = (self.grounding_domain(sid) or "_desktop").split(":", 1)[0] or "_desktop"
         from memory_engine import journal
@@ -1367,8 +1379,9 @@ class RecapMixin:
         head = f"{tag}「{title}」" if title else tag
         receipt = hashlib.sha256(
             f"{self.name}\0{sid}\0{seq}".encode("utf-8")).hexdigest()[:24]
-        journal.append(os.path.join(self.workspace, ".memory"), ws, f"{head} {text}",
-                       dedupe=f"recap-{receipt}")
+        if self._recap_legacy_writes():
+            journal.append(os.path.join(self.workspace, ".memory"), ws, f"{head} {text}",
+                           dedupe=f"recap-{receipt}")
         # journal 是工作流流水，无法反查一条 Recap 属于哪段同名会话。界面要求严格按
         # 当前会话展示，因此同时在会话索引保存最新一条；不从 journal 标题猜归属。
         with self._lock:

@@ -12,7 +12,7 @@ def model(path, ws="demo", legacy=False, capsule=None):
     body = "\n\n".join(f"## {h}\n\n第{i}段内容，保留已排除做法和原因。" for i, h in enumerate(heads)) + "\n"
     write_note(str(path), {"id": pm.model_id(ws), "type": "project", "tier": "notes",
         "kind": "judgment", "confidence": "reported", "role": "rollup",
-        "summary": "测试项目",
+        "summary": "测试项目", "status": "正常",
         "created": "2020-01-01", "updated": "2020-01-01"}, body)
     if capsule is not None:
         fm, _ = read_note(str(path))
@@ -27,14 +27,13 @@ def test_both_channels_receive_full_authoritative_style(tmp_path, mem_root):
     style = pm._style_text()
     for prompt in (pm.build_prompt(host, [("demo", item)]), pm.build_inline_prompt(host, "demo", item)):
         assert style in prompt
-        assert "不沿用它的标题、句式或冗长段落" in prompt
+        assert "上一版底图是本次改写的起点" in prompt
         assert " → ".join(pm.HEADINGS) in prompt
         assert "不要输出英文分类标题" in prompt
         assert "覆盖扫描只用于调度，不写入正文" in prompt
-        assert "不把多层条件用分号串成一段" in prompt
+        assert "只说明一件事" in prompt
         assert str(tmp_path / "prompts/style.md") not in prompt
-        assert "不生成 capsule 字段或独立摘要" in prompt
-        assert "会话直接注入完整项目正文与检索 id" in prompt
+        assert "会话直接注入完整正文" in prompt
         assert "存在则优先作为骨架" not in prompt
 
 
@@ -57,7 +56,7 @@ def test_old_english_body_is_readable_but_only_staging_is_normalized(tmp_path):
     before = old.read_bytes()
     assert pm._validate(str(old), "demo") == (True, "")
     assert [h for h, _ in pm._section_bodies(body)] == list(pm.HEADINGS)
-    pm._stamp_dates(str(new), str(old))
+    pm._stamp(str(new), str(old))
     _, rewritten = read_note(str(new))
     assert pm._validate(str(new), "demo") == (True, "")
     for old_head, new_head in zip(pm.LEGACY_HEADINGS, pm.HEADINGS):
@@ -112,8 +111,7 @@ def test_contract_change_queues_unchanged_model_for_regeneration(tmp_path, mem_r
     state = {"fingerprints": {"demo": fingerprint}}
     due = pm.candidates(host, state=state, workspaces=["demo"])
     assert [ws for ws, _ in due] == ["demo"]
-    assert due[0][1]["fingerprint"] != fingerprint
-    state["fingerprints"]["demo"] = due[0][1]["fingerprint"]
+    state["fingerprints"]["demo"] = pm.source_fingerprint(mem_root, "demo")
     assert pm.candidates(host, state=state, workspaces=["demo"]) == []
     assert open(path, "rb").read() == before
 
@@ -183,10 +181,10 @@ def test_style_change_during_generation_remains_due(tmp_path, mem_root, monkeypa
 
 
 @pytest.mark.parametrize("inline", [False, True])
-@pytest.mark.parametrize("change", ["journal", "pinned", "candidate"])
-def test_material_arriving_during_generation_remains_due(tmp_path, mem_root, monkeypatch, inline, change):
-    pending = []
-    host = Host(repo_root=str(tmp_path), mem_root=mem_root, memory_candidates=lambda _ws: pending)
+def test_event_arriving_during_generation_remains_due(tmp_path, mem_root, monkeypatch, inline):
+    rows = [{"id": "ev_0000000000100000001", "type": "entry", "workflow": "demo", "kind": "完成",
+             "text": "提示中已有的一行", "ts": "2026-12-09T10:00:00+08:00"}]
+    host = Host(repo_root=str(tmp_path), mem_root=mem_root, events=lambda _ws: list(rows))
     path = pm.model_path(mem_root, "demo")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     model(path)
@@ -195,21 +193,14 @@ def test_material_arriving_during_generation_remains_due(tmp_path, mem_root, mon
         pm.build_inline_prompt(host, "demo", item)
     else:
         pm.build_prompt(host, [("demo", item)])
-    if change == "journal":
-        journal = pm.journal.path_of(mem_root, "demo")
-        os.makedirs(os.path.dirname(journal), exist_ok=True)
-        with open(journal, "a", encoding="utf-8") as f:
-            f.write("\n12:00 生成期间的新材料，尚未进入提示。\n")
-    elif change == "pinned":
-        pinned = os.path.join(pm.layout.workspace_layout(mem_root, "demo")["sot"], "late.md")
-        os.makedirs(os.path.dirname(pinned), exist_ok=True)
-        write_note(pinned, {"kind": "judgment", "user_confirmed": True}, "生成期间的新约束。")
-    else:
-        pending.append({"kind": "decision", "statement": "迟到的候选", "receipts": ["receipt-test"]})
+    rows.append({"id": "ev_0000000000200000001", "type": "entry", "workflow": "demo", "kind": "决定",
+                 "text": "生成期间的新流水，尚未进入提示", "ts": "2026-12-09T10:05:00+08:00"})
     monkeypatch.setattr(pm, "_reindex", lambda *_: True)
     state = {}
     pm._record_success(host, state, [("demo", item)])
-    assert [ws for ws, _ in pm.candidates(host, state=state, workspaces=["demo"])] == ["demo"]
+    assert state["event_cursors"]["demo"] == "ev_0000000000100000001"
+    [(ws, late)] = pm.candidates(host, state=state, workspaces=["demo"])
+    assert [row["id"] for row in late["batch"]] == ["ev_0000000000200000001"]
 
 
 def test_success_accounts_only_output_change_and_consumed_memos(tmp_path, mem_root, monkeypatch):

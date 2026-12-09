@@ -1,4 +1,4 @@
-"""scheduler 端到端：项目记忆状态、候选分析、SOT 提名与通知指纹去重。"""
+"""scheduler 端到端：项目记忆状态与运行状态；不再调用 curator。"""
 import os
 from datetime import date, timedelta
 
@@ -47,39 +47,26 @@ def _fixture(tmp_path):
     return str(root)
 
 
-def test_tick_report_and_dedup(tmp_path, monkeypatch):
+def test_tick_reports_without_any_curator_call(tmp_path, monkeypatch):
+    """调度器只刷新项目记忆并写运行状态；不做 GC 分析，不经 journal 发通知。"""
+    import curator.cli
     monkeypatch.setenv("MEMORY_ENGINE_PROJECT_MEMORY", "off")
     mem_root = _fixture(tmp_path)
     host = Host(repo_root=str(tmp_path), mem_root=mem_root)
-    total = scheduler.tick(host)
+    calls = []
+    monkeypatch.setattr(curator.cli, "main", lambda argv=None: calls.append(argv) or 0)
+    assert scheduler.tick(host) == 0
+    assert calls == []
     rep = open(os.path.join(mem_root, ".curator", "dream", "latest.md"), encoding="utf-8").read()
-    assert total >= 3
-    assert "SOT 合入提名" in rep and "aged-note" in rep and "tenuring" in rep
-    assert "gc --yes" not in rep.split("知识轴")[0]          # 记忆轴不再给执行指令
-    assert "junk.md" in rep and "不可逆" in rep
     assert "## 项目记忆" in rep and "risk" in rep
-    assert "自动采集(recap)" in rep and "直接写 journal" in rep
-    assert "机械指针" not in rep and "本轮新指针" not in rep
-    assert "旧流水" not in rep
-    # 未自动执行
+    assert "自动采集(recap)" in rep and "写入流水" in rep
+    assert "SOT 合入提名" not in rep and "gc --yes" not in rep
+    # 未自动执行任何清理
     assert os.path.exists(os.path.join(mem_root, "incident", "journal", "aged.md"))
-    assert not os.path.exists(os.path.join(mem_root, "incident", "sot", "aged-note.md"))
     assert os.path.exists(os.path.join(mem_root, "incident", "journal", "junk.md"))
-    # 通知与指纹去重
-    jp = journal.path_of(mem_root, "_desktop")
-    noti = open(jp, encoding="utf-8").read()
-    assert "dreaming" in noti and "候选待审" in noti and "SOT 提名" in noti
-    scheduler.tick(host)
-    assert open(jp, encoding="utf-8").read().count("dreaming:") == noti.count("dreaming:")
-    # 项目记忆输入变化由引擎自行消费，不产生人审通知，也不会自触发 _desktop 流水。
-    journal.append(mem_root, "coding", "x")
-    days = [(date.today() - timedelta(days=20 + i)).isoformat() for i in range(3)]
-    open(journal.path_of(mem_root, "coding"), "w", encoding="utf-8").write(
-        journal.TPL.format(ws="coding") + "".join(f"## d-{d}\nx\n\n" for d in days))
-    scheduler.tick(host)
-    assert open(jp, encoding="utf-8").read().count("dreaming:") == noti.count("dreaming:")
-    # last-run/可观测
-    assert os.path.exists(os.path.join(mem_root, ".curator", "dream", "last-run"))
+    assert not os.path.exists(journal.path_of(mem_root, "_desktop"))
+    last_run = open(os.path.join(mem_root, ".curator", "dream", "last-run"), encoding="utf-8").read()
+    assert " candidates=0" in last_run
     lines = "\n".join(scheduler.status_lines(host))
     assert "上次 tick" in lines and "最近失败:无" in lines.replace("：", ":")
 

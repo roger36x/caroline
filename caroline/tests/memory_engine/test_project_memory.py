@@ -17,7 +17,7 @@ def _write(path, ws):
     write_note(path, {
         "id": project_memory.model_id(ws), "type": "project", "tier": "notes",
         "kind": "judgment", "confidence": "reported", "role": "rollup",
-        "summary": f"{ws} 项目记忆",
+        "summary": f"{ws} 项目记忆", "status": "正常",
         "created": "2026-08-31", "updated": "2026-08-31",
     }, _body())
 
@@ -34,55 +34,40 @@ def test_prompt_is_one_current_model_not_note_fanout(tmp_path, mem_root):
     prompt = project_memory.build_prompt(host, [("risk", item)])
     assert "Caroline 记忆引擎" in prompt
     assert "只写每个工作区指定的 staging 文件" in prompt
-    assert "不生成 capsule 字段或独立摘要" in prompt
-    assert "临时版本/PID" in prompt
-    assert "未提交文件" in prompt
+    assert "临时版本号、PID" in prompt
     assert " → ".join(project_memory.HEADINGS) in prompt
     assert "越来越多的历史" in prompt
     assert "蒸馏管家" not in prompt
-    assert "/work/ws" in prompt and "/work/repo" in prompt
-    assert "user_confirmed: true 的 judgment 才是 pinned" in prompt
-    assert "会话直接注入完整项目正文与检索 id" in prompt
-    assert "旧未确认 judgment 是只读兼容输入" in prompt
+    assert "/work/repo" in prompt
+    assert "会话直接注入完整正文" in prompt
+    assert "journal" not in prompt and "pinned" not in prompt
     assert f"硬上限 {project_memory.BODY_CHAR_LIMIT:,} 字符" in prompt
     assert "严禁机械截断" in prompt
-    assert "活动任务、负责人、下一步" in prompt
-    assert "pinned_candidate 未经用户明确确认不得视为约束" in prompt
+    assert "任务当前状态以任务账本为准" in prompt
+    assert "逐字保留" in prompt and "（来源：旧底图）" in prompt
     assert "已有 rollup：done" in prompt
     assert "尚无 rollup：risk" in prompt
     assert "覆盖扫描只用于调度，不写入正文" in prompt
     assert project_memory._style_text() in prompt
 
 
-def test_source_files_exclude_facts_and_classify_legacy_judgments(mem_root):
-    lay = project_memory.layout.workspace_layout(mem_root, "mixed")
-    os.makedirs(lay["sot"], exist_ok=True)
-    for nid, kind, confirmed in (("pinned-one", "judgment", True),
-                                  ("legacy-one", "judgment", None),
-                                  ("fact-one", "fact", None)):
-        fm = {"id": nid, "tier": "sot", "kind": kind, "summary": nid}
-        if confirmed is not None:
-            fm["user_confirmed"] = confirmed
-        write_note(os.path.join(lay["sot"], nid + ".md"), fm, nid)
-    open(os.path.join(lay["sot"], "plain-legacy.md"), "w", encoding='utf-8').write("无 frontmatter 的旧约束\n")
-    confirmed, legacy = project_memory._sot_judgments(mem_root, "mixed")
-    assert [os.path.basename(p) for p in confirmed] == ["pinned-one.md"]
-    assert [os.path.basename(p) for p in legacy] == ["legacy-one.md", "plain-legacy.md"]
-    sources = project_memory._source_files(mem_root, "mixed")
-    assert not any(p.endswith("fact-one.md") for p in sources)
-
-
-def test_work_event_candidates_enter_prompt_without_becoming_pinned(tmp_path, mem_root):
+def test_retired_inputs_do_not_reach_the_prompt(tmp_path, mem_root):
+    """journal.md、认知候选池和 SOT 不再是底图的输入。"""
     candidate = {"kind": "pinned_candidate", "statement": "禁止自动重启",
                  "receipts": ["recap-1"], "confirmed": False}
     host = Host(repo_root=str(tmp_path), mem_root=mem_root,
                 memory_candidates=lambda ws: [candidate] if ws == "risk" else [])
+    journal.append(mem_root, "risk", "旧流水里的一句话")
+    sot = project_memory.layout.workspace_layout(mem_root, "risk")["sot"]
+    os.makedirs(sot, exist_ok=True)
+    write_note(os.path.join(sot, "pinned-one.md"), {"id": "pinned-one", "kind": "judgment",
+                                                    "user_confirmed": True}, "旧的已确认约束")
     due = project_memory.candidates(host, force=True, workspaces=["risk"])
-    prompt = project_memory.build_prompt(host, due)
-    assert "禁止自动重启" in prompt
-    assert "receipt:recap-1" in prompt
-    assert "confirmed:False" in prompt
-    assert "pinned_candidate 未确认只能忽略" in prompt
+    for prompt in (project_memory.build_prompt(host, due),
+                   project_memory.build_inline_prompt(host, "risk", due[0][1])):
+        assert "禁止自动重启" not in prompt
+        assert "旧流水里的一句话" not in prompt
+        assert "旧的已确认约束" not in prompt and "pinned-one" not in prompt
 
 
 def test_legacy_distill_switch_no_longer_disables_project_memory(monkeypatch):
@@ -92,14 +77,14 @@ def test_legacy_distill_switch_no_longer_disables_project_memory(monkeypatch):
     assert project_memory.enabled() is True
 
 
-def test_model_contract_requires_exact_four_sections_without_capsule(tmp_path):
+def test_model_contract_requires_exact_six_sections_without_capsule(tmp_path):
     path = str(tmp_path / "model.md")
     _write(path, "risk")
     assert project_memory._validate(path, "risk") == (True, "")
-    text = open(path, encoding="utf-8").read().replace("## 待确认问题", "## Extra")
+    text = open(path, encoding="utf-8").read().replace("## 风险与问题", "## Extra")
     open(path, "w", encoding="utf-8").write(text)
     ok, why = project_memory._validate(path, "risk")
-    assert ok is False and "四段标题" in why
+    assert ok is False and "六节标题" in why
 
 
 def test_legacy_capsule_is_ignored_and_removed_only_from_new_output(tmp_path):
@@ -111,7 +96,7 @@ def test_legacy_capsule_is_ignored_and_removed_only_from_new_output(tmp_path):
     before = open(old, "rb").read()
     write_note(staging, fm, body)
     assert project_memory._validate(staging, "risk") == (True, "")
-    project_memory._stamp_dates(staging, old)
+    project_memory._stamp(staging, old)
     new_fm, new_body = read_note(staging)
     assert "capsule" not in new_fm
     assert new_body == body
@@ -142,13 +127,13 @@ def test_overlong_body_is_rejected_without_mechanical_truncation(tmp_path):
     fm, _ = read_note(path)
     body = []
     for heading in project_memory.HEADINGS:
-        content = ("重要内容。" * 600) if heading == "已定方案" else f"{heading} 内容"
+        content = ("重要内容。" * 1000) if heading == "项目概况" else f"{heading} 内容"
         body.append(f"## {heading}\n\n{content}")
     original = "\n\n".join(body) + "\n"
     write_note(path, fm, original)
 
     ok, why = project_memory._validate(path, "risk")
-    assert ok is False and "超过 2500 字符" in why
+    assert ok is False and f"超过 {project_memory.BODY_CHAR_LIMIT} 字符" in why
     _fm, unchanged = read_note(path)
     assert unchanged == original
 
@@ -176,7 +161,8 @@ def test_refresh_replaces_legacy_only_after_success(tmp_path, mem_root, monkeypa
     assert os.listdir(lay["notes"]) == [project_memory.MODEL_FILE]
     assert os.listdir(lay["sot"]) == ["old-sot.md"]
     assert open(os.path.join(lay["sot"], "old-sot.md"), encoding='utf-8').read() == "旧 SOT\n"
-    assert "旧流水" not in open(journal.path_of(mem_root, "risk"), encoding="utf-8").read()
+    # journal.md 留在原处，不再清空。
+    assert "旧流水" in open(journal.path_of(mem_root, "risk"), encoding="utf-8").read()
     state = json.load(open(project_memory.state_path(mem_root), encoding="utf-8"))
     assert state["fails"] == 0 and "risk" in state["fingerprints"]
     assert project_memory.candidates(host, state=state, workspaces=["risk"]) == []
@@ -296,10 +282,11 @@ assert "--mode" in sys.argv and sys.argv[sys.argv.index("--mode") + 1] == "json"
 if behaviour == "bad":
     emit("这里没有 frontmatter")
 assert "--no-tools" in sys.argv and "--no-context-files" in sys.argv
-heads = ["Project context", "Decisions & rejections", "Constraints & principles", "Open questions"]
+heads = ["Project context", "Awaiting your decision", "Awaiting your action", "Progress and next steps",
+         "Risks and issues", "Decisions and constraints"]
 body = "\n\n".join(f"## {h}\n\n内容" for h in heads)
 text = ("```markdown\n---\nid: project-memory-risk\ntype: project\ntier: notes\nkind: judgment\n"
-        "confidence: reported\nrole: rollup\nsummary: risk\ncapsule: " + "当前项目摘要。" * 40 +
+        "confidence: reported\nrole: rollup\nsummary: risk\nstatus: ok\ncapsule: " + "当前项目摘要。" * 40 +
         "\ncreated: 2026-10-02\nupdated: 2026-10-02\n---\n\n" + body + "\n```")
 emit(text)
 '''
@@ -327,14 +314,17 @@ def _fake_pi(tmp_path, monkeypatch, **behaviour):
 
 
 def test_inline_prompt_carries_materials_but_never_sealed(tmp_path, mem_root):
-    host = Host(repo_root=str(tmp_path), mem_root=mem_root)
-    journal.append(mem_root, "risk", "本周决定改用便宜模型")
+    row = {"id": "ev_0000000000100000001", "type": "entry", "workflow": "risk", "kind": "决定",
+           "topic": "model", "text": "本周决定改用便宜模型", "ts": "2026-12-09T10:00:00+08:00"}
+    host = Host(repo_root=str(tmp_path), mem_root=mem_root, events=lambda _ws: [row])
     sealed = os.path.join(mem_root, "_sealed")
     os.makedirs(sealed, exist_ok=True)
     open(os.path.join(sealed, "secret.md"), "w", encoding='utf-8').write("SEALED-SECRET")
-    item = {"memos": [{"nid": "n1", "task": "任务", "content": "备忘结论"}], "staging": str(tmp_path / "s.md")}
+    [(_ws, item)] = project_memory.candidates(host, force=True, workspaces=["risk"])
+    item["memos"] = [{"nid": "n1", "task": "任务", "content": "备忘结论"}]
     prompt = project_memory.build_inline_prompt(host, "risk", item)
     assert "本周决定改用便宜模型" in prompt and "备忘结论" in prompt
+    assert "ev_0000000000100000001 | 12-09 10:00 | 决定 | model" in prompt
     assert "SEALED-SECRET" not in prompt
     assert "不提供文件读取或命令工具" in prompt
     assert "第一行是 ---" in prompt
@@ -425,38 +415,6 @@ def test_clean_inline_output_restores_missing_frontmatter_close():
     assert project_memory._clean_inline_output(fenced) == "---\nid: x\n---\n\n## Project context\n"
 
 
-def test_inline_rebuild_sends_only_new_journal_after_success(tmp_path, mem_root, monkeypatch):
-    _fake_pi(tmp_path, monkeypatch)
-    monkeypatch.setenv("MEMORY_ENGINE_PI_MODELS", "deepseek/deepseek-flash")
-    host = Host(repo_root=str(tmp_path), mem_root=mem_root)
-    journal.append(mem_root, "risk", "第一批流水-旧")
-    assert "已更新 1 个工作区" in project_memory.refresh(host, workspaces=["risk"], force=True)
-    journal.append(mem_root, "risk", "第二批流水-新")
-    [(ws, item)] = project_memory.candidates(host, workspaces=["risk"])
-    prompt = project_memory.build_inline_prompt(host, ws, item)
-    assert "第二批流水-新" in prompt
-    assert "第一批流水-旧" not in prompt
-    assert "上次重建后新增的 journal" in prompt
-    assert item["journal_incremental"] is True
-
-
-def test_inline_rebuild_without_marks_sends_full_journal(tmp_path, mem_root, monkeypatch):
-    _fake_pi(tmp_path, monkeypatch)
-    monkeypatch.setenv("MEMORY_ENGINE_PI_MODELS", "deepseek/deepseek-flash")
-    host = Host(repo_root=str(tmp_path), mem_root=mem_root)
-    journal.append(mem_root, "risk", "旧流水甲")
-    project_memory.refresh(host, workspaces=["risk"], force=True)
-    state = project_memory.load_state(project_memory.state_path(mem_root))
-    state.pop("journal_marks")
-    project_memory.save_state(project_memory.state_path(mem_root), state)
-    journal.append(mem_root, "risk", "新流水乙")
-    [(ws, item)] = project_memory.candidates(host, workspaces=["risk"])
-    prompt = project_memory.build_inline_prompt(host, ws, item)
-    assert "旧流水甲" in prompt and "新流水乙" in prompt
-    assert item["journal_incremental"] is False
-    assert "上次重建后新增的 journal" not in prompt
-
-
 def test_reindex_seeds_missing_instance_files(tmp_path):
     root = tmp_path / "fresh-memory"
     (root / "ws-a" / "notes").mkdir(parents=True)
@@ -495,6 +453,6 @@ def test_host_stamp_rejects_future_creation_date(tmp_path):
     fm, body = read_note(target)
     fm["created"] = (date.today() + timedelta(days=30)).isoformat()
     write_note(target, fm, body)
-    project_memory._stamp_dates(staging, target)
+    project_memory._stamp(staging, target)
     new, _ = read_note(staging)
     assert new["created"] == new["updated"] == date.today().isoformat()

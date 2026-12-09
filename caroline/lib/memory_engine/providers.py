@@ -16,13 +16,17 @@ class Host:
     log: object = None                  # (mod, msg) -> None
     # 备忘提供者:() -> {ws: [{nid, task, content, hash}]}。人在面板手写的备忘,
     # 信噪比远高于会话记录,是项目模型的高优先级输入。格式归宿主(引擎不认识 notepad),
-    # 未注入时生成器退回上一版模型与 journal。
+    # 未注入时生成器只依据上一版模型与流水。
     memos: object = None
     # 备忘被项目模型吸收后回调:(ws, [{nid, hash}]) -> None,宿主记账下次不重复送入。
     memos_done: object = None
-    # recap Work Event 的长期认知候选：ws -> [{kind, statement, receipts, confirmed}]。
-    # 候选是生成输入，不等于 pinned；是否提升由项目模型契约判定。
+    # 已停用：认知候选池不再是底图的输入（存量候选已迁入流水）。字段保留到宿主清理完成。
     memory_candidates: object = None
+    # 流水提供者：ws -> 该工作流的全部流水行（event_store 的记录，含 entry、task、fix）。
+    # 底图按游标分批读入其中未读过的行；未注入时底图只依据上一版与备忘。
+    events: object = None
+    # 任务账本当前状态：ws -> [{t, title, state, done, next, blocker, steps}]。
+    tasks: object = None
     # 当前事实来源：ws -> {workspace_dir, repos, description}。生成项目模型时，代码、任务与
     # 工作区说明优先于历史记忆，避免把旧 notes 里的“待重启/尚未实现”继续带到下一版。
     workspace_context: object = None
