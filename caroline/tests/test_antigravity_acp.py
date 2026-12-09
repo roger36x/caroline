@@ -265,3 +265,90 @@ def test_build_cmd_adds_skip_permissions_only_in_auto_mode(adapter):
         assert '--dangerously-skip-permissions' not in ad.build_cmd('', '', {'mode': mode})
     cmd = ad.build_cmd('', '', {'mode': 'auto'})
     assert cmd[-1] == '--dangerously-skip-permissions'
+
+
+def test_credentials_probes_acp_login_models_and_cleans_temp_session(tmp_path):
+    if os.name == 'nt':
+        pytest.skip('Antigravity preview uses a private POSIX CLI profile')
+    import engines.antigravity as agy_engine
+    agy_engine.invalidate_auth_cache()
+    probe_child = r'''
+import json, os, sys
+case, profile = sys.argv[1:]
+def emit(**frame):
+    print(json.dumps(dict(jsonrpc='2.0', **frame)), flush=True)
+for line in sys.stdin:
+    frame = json.loads(line)
+    method = frame.get('method')
+    if method == 'initialize':
+        emit(id=frame['id'], result={'protocolVersion': 1})
+    elif method == 'session/new':
+        if case == 'unauth':
+            emit(id=frame['id'], error={'code': -32000, 'message': 'Authentication required'})
+        elif case == 'error':
+            emit(id=frame['id'], error={'code': -32603, 'message': 'internal'})
+        else:
+            conv_dir = os.path.join(profile, 'antigravity-cli', 'conversations')
+            os.makedirs(conv_dir, exist_ok=True)
+            open(os.path.join(conv_dir, 'probe_sess_1.db'), 'w').close()
+            emit(id=frame['id'], result={'sessionId': 'probe_sess_1', 'configOptions': [
+                {'id': 'model', 'options': [{'value': 'gemini-3-pro'}, {'value': 'gemini-3-flash'}]}]})
+'''
+    profile = agy_engine.profile_dir(str(tmp_path))
+    calls = []
+    real_popen = subprocess.Popen
+
+    def fake_popen(case):
+        def _popen(args, **kwargs):
+            calls.append(args)
+            assert args[1:] == ['acp', '--gemini-dir', profile]
+            return real_popen([sys.executable, '-u', '-c', probe_child, case, profile], **kwargs)
+        return _popen
+
+    with patch('engines.antigravity.sys.platform', 'darwin'), \
+            patch('engines.antigravity.shutil.which', return_value='/opt/agy'):
+        with patch('engines.antigravity.subprocess.Popen', side_effect=fake_popen('ok')):
+            got = agy_engine.probe_credentials(str(tmp_path), force=True)
+        assert got == {'installed': True, 'logged_in': True, 'unknown': False,
+                       'supported': True, 'models': ['gemini-3-pro', 'gemini-3-flash']}
+        assert not os.path.exists(os.path.join(profile, 'antigravity-cli', 'conversations', 'probe_sess_1.db'))
+        # Second call within TTL hits memory cache without spawning again.
+        with patch('engines.antigravity.subprocess.Popen', side_effect=AssertionError('should use cache')):
+            cached = agy_engine.probe_credentials(str(tmp_path))
+        assert cached['logged_in'] is True and cached['models'] == ['gemini-3-pro', 'gemini-3-flash']
+
+        # Invalidate and verify -32000 reports explicitly signed out (not unknown).
+        agy_engine.invalidate_auth_cache()
+        with patch('engines.antigravity.subprocess.Popen', side_effect=fake_popen('unauth')):
+            signed_out = agy_engine.probe_credentials(str(tmp_path))
+        assert signed_out == {'installed': True, 'logged_in': False, 'unknown': False,
+                              'supported': True, 'models': []}
+
+        # Non-auth error reports unknown rather than falsely saying signed out.
+        agy_engine.invalidate_auth_cache()
+        with patch('engines.antigravity.subprocess.Popen', side_effect=fake_popen('error')):
+            unknown = agy_engine.probe_credentials(str(tmp_path))
+        assert unknown == {'installed': True, 'logged_in': False, 'unknown': True,
+                           'supported': True, 'models': []}
+
+    agy_engine.invalidate_auth_cache()
+
+
+def test_open_login_and_note_auth_state_update_cache(tmp_path):
+    if os.name == 'nt':
+        pytest.skip('Antigravity preview uses a private POSIX CLI profile')
+    import engines.antigravity as agy_engine
+    agy_engine.invalidate_auth_cache()
+    with patch('engines.antigravity.sys.platform', 'darwin'), \
+            patch('engines.antigravity.shutil.which', return_value='/opt/agy'), \
+            patch('oscompat.open_system_terminal'):
+        agy_engine.note_auth_state(True, ['m1', 'm2'])
+        got = agy_engine.probe_credentials(str(tmp_path))
+        assert got['logged_in'] is True and got['models'] == ['m1', 'm2']
+        agy_engine.note_auth_state(False)
+        got2 = agy_engine.probe_credentials(str(tmp_path))
+        assert got2['logged_in'] is False and got2['unknown'] is False
+        agy_engine.note_auth_state(True, ['m1'])
+        agy_engine.open_login(str(tmp_path))
+        assert agy_engine._AUTH_CACHE['value'] is None
+    agy_engine.invalidate_auth_cache()

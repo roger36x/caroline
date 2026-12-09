@@ -422,13 +422,18 @@ async function renderSettings() {
     const t = (key, fallback) => DeskI18n.t('antigravity.' + key, {}, fallback);
     const agy = smSection('Antigravity', t('description', '预览：使用 Google 官方 CLI 登录。订阅权益以 Google 账号为准。'), BRAND_ICONS.antigravity);
     const installed = !!s.antigravity.installed;
-    const state = installed ? t('unknown', '已安装 · Google 登录状态未核实') : t('missing', '尚未安装官方 agy CLI');
-    _routeSettingsSection(agy, 'engines', { engine: 'antigravity', summary: 'Google Antigravity', state, ready: false });
+    const agyReady = installed && !!s.antigravity.logged_in;
+    const state = !installed
+      ? t('missing', '尚未安装官方 agy CLI')
+      : (agyReady
+        ? t('loggedIn', '已登录')
+        : (s.antigravity.unknown ? t('unknown', '已安装 · Google 登录状态未核实') : t('signedOut', '未登录')));
+    _routeSettingsSection(agy, 'engines', { engine: 'antigravity', summary: 'Google Antigravity', state, ready: agyReady });
     const row = document.createElement('div'); row.className = 'sm-prov-head';
-    row.innerHTML = _pvState(false, state);
+    row.innerHTML = _pvState(agyReady, state);
     if (installed) {
       const login = document.createElement('button'); login.className = 'sm-link-btn';
-      login.textContent = t('signIn', '用 Google 账号登录');
+      login.textContent = agyReady ? t('reSignIn', '重新登录') : t('signIn', '用 Google 账号登录');
       login.onclick = () => openAntigravityLogin();
       row.appendChild(login);
     } else {
@@ -437,7 +442,13 @@ async function renderSettings() {
       install.textContent = t('install', '查看 Google 官方安装说明');
       row.appendChild(install);
     }
-    agy.appendChild(row); gEngine.appendChild(agy);
+    agy.appendChild(row);
+    if (agyReady && Array.isArray(s.antigravity.models) && s.antigravity.models.length) {
+      const detail = document.createElement('div'); detail.className = 'sm-prov-head';
+      detail.innerHTML = '<span class="sm-prov-line">' + escapeHtml(DeskI18n.tx('{count} 个可用模型', { count: s.antigravity.models.length })) + '</span>';
+      agy.appendChild(detail);
+    }
+    gEngine.appendChild(agy);
   }
 
   const network = smSection("网络与代理", "保存本机配置，不修改系统代理。", ICONS.browser);

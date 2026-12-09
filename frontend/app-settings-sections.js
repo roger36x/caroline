@@ -229,6 +229,7 @@ async function openAntigravityLogin() {
     const r = await api('/workbench/settings', { method: 'PUT', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ login: 'antigravity' }) });
     if (!r?.ok) throw new Error('Antigravity');
+    if (typeof _smCache !== 'undefined') _smCache = null;
   } catch {
     alert(DeskI18n.t('antigravity.loginFailed', {}, '请在 Caroline 本机确认已安装官方 agy CLI，再打开 Google 登录。'));
   }

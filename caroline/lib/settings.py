@@ -127,6 +127,11 @@ def invalidate_auth_probe_caches():
         _PI_MODEL_REFRESH.update(attempt_at=0.0, success_at=0.0)
         # 与内存清空保持原子，避免其他线程在删除前把旧磁盘目录重新装回内存。
         _pi_catalog_forget()
+    try:
+        from engines.antigravity import invalidate_auth_cache
+        invalidate_auth_cache()
+    except Exception:
+        pass
 
 
 def _pi_env():
