@@ -22,7 +22,7 @@ const HS_ICONS = {
   fork: '<span class="hs-fork-icon" aria-hidden="true"></span>',
 };
 const HS_TOOL_LABELS = { read: "Read", write: "Write", edit: "Edit", bash: "Bash", grep: "Grep",
-  glob: "Glob", list: "List", webfetch: "Fetch", task: "Subagent", agent: "Subagent",
+  glob: "Glob", list: "List", webfetch: "Fetch", websearch: "Search", task: "Subagent", agent: "Subagent",
   subagent: "Subagent", todowrite: "Todo", patch: "Patch" };
 // 过程行的说法照 Codex:动作 + 对象(「编辑 engine_adapters.py」),而不是工具名 + 命令原文。
 // 原文太长,一行截断的等宽灰字占掉半屏还读不出发生了什么;要看细节点开这一行即可。
@@ -549,7 +549,10 @@ function hsToolGist(part) {
 
 function hsToolLabel(t) {
   const k = String(t || "tool").toLowerCase();
-  return HS_TOOL_LABELS[k] || (k.charAt(0).toUpperCase() + k.slice(1));
+  // Pi 的工具名带下划线（web_search、web_fetch），去掉分隔符后再查表；
+  // 查不到时仍按原名显示，不改动其他工具的名称。
+  return HS_TOOL_LABELS[k] || HS_TOOL_LABELS[k.replace(/[_-]/g, "")]
+    || (k.charAt(0).toUpperCase() + k.slice(1));
 }
 
 function hsEsc(s) {
