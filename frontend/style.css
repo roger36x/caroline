@@ -3183,7 +3183,7 @@ details.pfold[open] > summary > .sidebar-fold-count { display: none; }
 .pv-id-sub, .sm-prov-models { font-size: 12.5px; }   /* 辅助文本不变阶 */
 /* 登录/重新登录类动作链接靠最右 */
 .sm-prov-head .sm-link-btn { margin-left: auto; }
-/* 卡内末行不留残余下边距:单行状态卡(如 Cursor 未登录)垂直居中 */
+/* 卡内末行不留残余下边距:单行状态卡(如引擎未登录)垂直居中 */
 .sm-card > :last-child { margin-bottom: 0; }
 .sm-card .sm-prov-head:last-child { margin-bottom: 0; }
 /* 内置浏览器操控:状态页而非配置表。能力路径两列对齐，站点授权单独成组；

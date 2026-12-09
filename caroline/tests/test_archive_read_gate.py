@@ -23,7 +23,6 @@ SCRIPTS = ROOT / ".claude" / "skills"
 KN_READ = SCRIPTS / "memory" / "scripts" / "archive_read_hook.py"
 BASH_GATE = SCRIPTS / "memory" / "scripts" / "claude_bash_gate.py"
 CODEX_GATE = SCRIPTS / "memory" / "scripts" / "codex_gate.py"
-CURSOR_GATE = SCRIPTS / "memory" / "scripts" / "cursor_gate.py"
 
 
 def run_gate(script, payload):
@@ -43,12 +42,6 @@ def claude_denied(p):
 def codex_denied(p):
     """codex 闸:deny 走 stderr,exit 2。"""
     return p.returncode == 2
-
-
-def cursor_denied(p):
-    if not p.stdout.strip():
-        return False
-    return json.loads(p.stdout.splitlines()[0]).get("permission") == "deny"
 
 
 class ArchiveReadGate(unittest.TestCase):
@@ -148,30 +141,6 @@ class ArchiveReadGate(unittest.TestCase):
         p = run_gate(CODEX_GATE, {"tool_name": "Bash", "cwd": self.base,
                                   "tool_input": {"command": "rg -n 'request-contexts' src"}})
         self.assertFalse(codex_denied(p))
-
-    # ── cursor ───────────────────────────────────────────────────────────
-    def test_cursor_read_拒绝快照(self):
-        p = run_gate(CURSOR_GATE, {"hook_event_name": "beforeReadFile",
-                                   "file_path": str(self.snapshot),
-                                   "workspace_roots": [self.base]})
-        self.assertTrue(cursor_denied(p))
-
-    def test_cursor_shell_拒绝整份读回大归档(self):
-        p = run_gate(CURSOR_GATE, {"hook_event_name": "beforeShellExecution",
-                                   "command": f"cat {self.big.as_posix()}", "cwd": self.base})
-        self.assertTrue(cursor_denied(p))
-
-    def test_cursor_shell_命令落在tool_input时同样拦截(self):
-        p = run_gate(CURSOR_GATE, {"hook_event_name": "beforeShellExecution",
-                                   "tool_input": {"command": f"cat {self.snapshot}",
-                                                  "cwd": self.base}})
-        self.assertTrue(cursor_denied(p))
-
-    def test_cursor_shell_放行源码搜索(self):
-        p = run_gate(CURSOR_GATE, {"hook_event_name": "beforeShellExecution",
-                                   "command": "rg -n 'request-contexts' src",
-                                   "cwd": self.base})
-        self.assertFalse(cursor_denied(p))
 
 
 class 判定单一源(unittest.TestCase):

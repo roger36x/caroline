@@ -1,6 +1,6 @@
 """resume 的 cwd 必须跟着 transcript 落盘位置走(不是跟着归属域)。
 
-回归的是「导入会话」引入的缺陷:claude / cursor 的 transcript 目录名是 cwd 的编码,
+回归的是「导入会话」引入的缺陷:claude 的 transcript 目录名是 cwd 的编码,
 会话导入工作流后归属变了、落盘没动,若按域目录 resume 就报
 「No conversation found with session ID」。
 """

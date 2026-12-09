@@ -87,7 +87,7 @@ def test_bash_and_codex_gates_deny_in_english():
 
 def test_hook_scripts_have_no_inline_chinese_denials():
     for rel in ('memory/scripts/claude_bash_gate.py', 'memory/scripts/codex_gate.py',
-                'memory/scripts/cursor_gate.py', 'memory/scripts/archive_read_hook.py'):
+                'memory/scripts/archive_read_hook.py'):
         text = (ROOT / '.claude/skills' / rel).read_text(encoding='utf-8')
         assert not re.search(r'deny\(f"[^"]*[一-鿿]', text), rel
 

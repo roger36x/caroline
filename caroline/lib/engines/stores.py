@@ -1,10 +1,10 @@
 """会话落盘后端两族(第 2 步:list_by_cwd 内联自 _dir_sessions;list_all 委托标准 helper)。
 
 各引擎的持久化只有两种形态:
-- JsonlDirStore:编码 cwd 为目录名,目录下一个 jsonl 一会话。claude 与 cursor 共用(variant 区分)。
+- JsonlDirStore:编码 cwd 为目录名,目录下一个 jsonl 一会话。claude 使用。
 - RolloutGlobStore:rollout-*-<uuid>.jsonl 递归 glob,首行 session_meta 读 cwd。codex 使用。
 
-低层解析 helper(_claude_jsonl_title / _claude_named / _claude_proj_enc / _cursor_* / _codex_sessions)留在
+低层解析 helper(_claude_jsonl_title / _claude_named / _claude_proj_enc / _codex_sessions)留在
 term.py,本模块经 lazy import 调用,避免 import 期循环。list_by_cwd 的实现搬自原 term._dir_sessions 的对应分支。
 """
 import glob
@@ -18,45 +18,34 @@ from engines.base import SessionStore
 
 
 class JsonlDirStore(SessionStore):
-    """编码 cwd → 目录,目录下每个 jsonl 一会话。claude / cursor 共用,variant 区分解析器/编码。"""
-    def __init__(self, variant):
-        self.variant = variant   # "claude" | "cursor-agent"
+    """编码 cwd → 目录,目录下每个 jsonl 一会话。claude 使用。"""
+    def __init__(self, variant="claude"):
+        self.variant = variant   # 目前只有 "claude"
 
     def _by_id(self, sid):
         import term
-        return (term._claude_session_by_id if self.variant == "claude"
-                else term._cursor_session_by_id)(sid)
+        return term._claude_session_by_id(sid)
 
     def list_all(self):
         import term
-        return term._claude_sessions() if self.variant == "claude" else term._cursor_sessions()
+        return term._claude_sessions()
 
     def list_by_cwd(self, wd):
         import term
         out = []
-        if self.variant == "claude":
-            d = os.path.expanduser(f"~/.claude/projects/{term._claude_proj_enc(wd)}")
-            if os.path.isdir(d):
-                for fn in os.listdir(d):
-                    if not fn.endswith(".jsonl"):
-                        continue
-                    sid = fn[:-6]
-                    title, mt = term._claude_jsonl_title(os.path.join(d, fn))
-                    reg = term._claude_named().get(sid) or ""
-                    if term._claude_auto_named(reg, wd):
-                        reg = ""      # 引擎自动名(workspace-9c 这种)不算标题,退回内容派生
-                    out.append({"id": sid, "title": (reg or title or sid[:8])[:80],
-                                "time": int(mt * 1000)})
-            out += self._claude_relocated(wd, {x["id"] for x in out})
-        else:
-            base = term._cursor_transcripts_dir(wd)
-            if os.path.isdir(base):
-                for sid in os.listdir(base):
-                    path = term._cursor_path(sid, wd)
-                    if not os.path.isfile(path):
-                        continue
-                    title, mt = term._cursor_jsonl_title(path)
-                    out.append({"id": sid, "title": (title or sid[:8])[:80], "time": int(mt * 1000)})
+        d = os.path.expanduser(f"~/.claude/projects/{term._claude_proj_enc(wd)}")
+        if os.path.isdir(d):
+            for fn in os.listdir(d):
+                if not fn.endswith(".jsonl"):
+                    continue
+                sid = fn[:-6]
+                title, mt = term._claude_jsonl_title(os.path.join(d, fn))
+                reg = term._claude_named().get(sid) or ""
+                if term._claude_auto_named(reg, wd):
+                    reg = ""      # 引擎自动名(workspace-9c 这种)不算标题,退回内容派生
+                out.append({"id": sid, "title": (reg or title or sid[:8])[:80],
+                            "time": int(mt * 1000)})
+        out += self._claude_relocated(wd, {x["id"] for x in out})
         out.sort(key=lambda s: -s["time"])
         return out
 
@@ -93,16 +82,13 @@ class JsonlDirStore(SessionStore):
 
     def cwd_of(self, sid):
         s = self._by_id(sid)
-        return s.get("cwd") if s else None   # claude 记录无 cwd → None;cursor 有
+        return s.get("cwd") if s else None   # claude 记录无 cwd → None
 
     def owns(self, sid):
         return self._by_id(sid) is not None
 
     def delete(self, sid):
         import term
-        if self.variant == "cursor-agent":
-            term._cursor_del_transcript(sid)
-            return
         for wd in term._workspace_dirs():
             try:
                 os.remove(term._claude_path(sid, wd))

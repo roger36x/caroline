@@ -59,12 +59,12 @@ except Exception:
         return []
 
 try:   # 拒绝文案同源于 memory_engine/gate.py，按会话语言输出
-    from memory_engine.gate import (PATCH_EXEMPT_CODEX, PATCH_EXEMPT_CURSOR,
+    from memory_engine.gate import (PATCH_EXEMPT_CODEX,
                                     PATCH_WRITE_MSG, SHELL_WRITE_MSG, gate_guide, gate_text)
 except Exception:
     PATCH_WRITE_MSG = "准入闸拦截:{action} 改 {where} 受管路径 {path},不要直接改文件。{guide}{exempt}"
     SHELL_WRITE_MSG = "准入闸拦截:命令试图写 {where} 受管路径 {path},不要 shell 直写。{guide}"
-    PATCH_EXEMPT_CODEX = PATCH_EXEMPT_CURSOR = ""
+    PATCH_EXEMPT_CODEX = ""
 
     def gate_guide(where):
         return ("_sealed 条目用 mem_add.py --tier sealed 或 mem_update.py。" if where == "memory"
@@ -77,12 +77,9 @@ except Exception:
 _SH_STDIN = re.compile(r"<\s*([\"']?)([^\s\"';|&<>()]+)\1")
 
 
-def _check_archive_read(value, cwd, bulk=True, deny=None):
-    """读操作数的归档闸:快照硬拒;bulk=True 时另拦整份读回超阈值归档。
-
-    deny 可替换,好让 cursor 用自己的 JSON 输出格式复用同一份判定。
-    """
-    deny = deny or _deny
+def _check_archive_read(value, cwd, bulk=True):
+    """读操作数的归档闸:快照硬拒;bulk=True 时另拦整份读回超阈值归档。"""
+    deny = _deny
     if not value or _skip(_abs(value, cwd)):
         return
     if snapshot_blocked_target(value, cwd):

@@ -141,111 +141,18 @@ def _claude_session_by_id(sid):
 
 
 def _transcript_cwd(engine, sid):
-    """claude / cursor 的 transcript 目录名是 cwd 的编码,--resume 只在当前 cwd 对应的目录里找。
+    """claude 的 transcript 目录名是 cwd 的编码,--resume 只在当前 cwd 对应的目录里找。
     会话被导入工作流后归属变了,但落盘位置没动——resume 必须回到落盘所在目录,否则报
     「No conversation found with session ID」。返回该目录;找不到给 ''(调用方回落域目录)。"""
-    if engine == "claude":
-        pather = _claude_path
-    elif engine == "cursor-agent":
-        pather = _cursor_path
-    else:
+    if engine != "claude":
         return ""   # codex 的 rollout 是全局 glob,与 cwd 无关
     for wd in _workspace_dirs():
         try:
-            if os.path.isfile(pather(sid, wd)):
+            if os.path.isfile(_claude_path(sid, wd)):
                 return wd
         except Exception:
             continue
     return ""
-
-
-def _cursor_proj_enc(wd):
-    """cursor transcript 目录名编码:连续非字母数字→单个 -,去首尾连字符。
-    实测对拍 ~/.cursor/projects 真实目录名:`/.local`(/ + .)折叠成单个 -
-    (/Users/alice/.local/share/caroline/workspace → Users-alice-local-share-caroline-workspace)。
-    注意:必须用 `+` 折叠连续分隔符;每字符一个 - 会在含 `/.`(隐藏目录)等路径上错位、扫不到 transcript。"""
-    return re.sub(r"[^A-Za-z0-9]+", "-", wd).strip("-")
-
-
-_CURSOR_CACHE = {"t": 0.0, "v": []}
-
-
-def _cursor_transcripts_dir(wd):
-    return os.path.expanduser(f"~/.cursor/projects/{_cursor_proj_enc(wd)}/agent-transcripts")
-
-
-def _cursor_jsonl_title(path):
-    """cursor transcript 标题:优先取 <user_query> 内层,避免把 cursor 注入上下文当标题。带 mtime 缓存。"""
-    try:
-        mt = os.path.getmtime(path)
-    except Exception:
-        return "", 0
-    cached = _TITLE_CACHE.get(path)
-    if cached and cached[0] == mt:
-        return cached[1], mt
-    title = ""
-    try:
-        with open(path, encoding="utf-8") as f:
-            for i, ln in enumerate(f):
-                if i > 80:
-                    break
-                try:
-                    o = json.loads(ln)
-                except Exception:
-                    continue
-                if o.get("role") != "user":
-                    continue
-                c = (o.get("message") or {}).get("content")
-                t = ""
-                if isinstance(c, str):
-                    t = c
-                elif isinstance(c, list):
-                    for x in c:
-                        if isinstance(x, dict) and x.get("type") == "text":
-                            t = x.get("text", ""); break
-                m = re.search(r"<user_query>(.*?)</user_query>", t, re.S)
-                t = m.group(1) if m else re.sub(r"</?user_query>", "", t)
-                t = re.sub(r"<[^>]+>", "", t).strip()
-                if t:
-                    title = t; break
-    except Exception:
-        pass
-    _TITLE_CACHE[path] = (mt, title)
-    return title, mt
-
-
-def _cursor_path(sid, wd):
-    return os.path.join(_cursor_transcripts_dir(wd), sid, f"{sid}.jsonl")
-
-
-def _cursor_sessions():
-    """cursor-agent 会话:扫各工作区目录的 agent-transcripts/<sid>/<sid>.jsonl,归本工作台。带 5s 缓存(同 _codex_sessions)。"""
-    now = time.time()
-    if now - _CURSOR_CACHE["t"] < 5:
-        return _CURSOR_CACHE["v"]
-    out = []
-    for wd in _workspace_dirs():
-        base = _cursor_transcripts_dir(wd)
-        if not os.path.isdir(base):
-            continue
-        for sid in os.listdir(base):
-            path = _cursor_path(sid, wd)
-            if not os.path.isfile(path):
-                continue
-            title, mt = _cursor_jsonl_title(path)
-            out.append({"id": sid, "title": (title or sid[:8])[:80], "time": int(mt * 1000), "cwd": wd})
-    out.sort(key=lambda s: -s["time"])
-    _CURSOR_CACHE["t"] = now; _CURSOR_CACHE["v"] = out
-    return out
-
-
-def _cursor_session_by_id(sid):
-    for wd in _workspace_dirs():
-        path = _cursor_path(sid, wd)
-        if os.path.isfile(path):
-            title, mt = _cursor_jsonl_title(path)
-            return {"id": sid, "title": (title or sid[:8])[:80], "time": int(mt * 1000), "cwd": wd}
-    return None
 
 
 def _handoff_content_text(content):
@@ -273,10 +180,7 @@ def _handoff_clean_text(text, role):
     text = (text or "").strip()
     if not text:
         return ""
-    m = re.search(r"<user_query>\s*(.*?)\s*</user_query>", text, flags=re.S)
-    if m:
-        text = m.group(1).strip()
-    elif role == "user" and (text.startswith("# AGENTS.md") or text.lstrip().startswith("<system-reminder")):
+    if role == "user" and (text.startswith("# AGENTS.md") or text.lstrip().startswith("<system-reminder")):
         return ""
     text = re.sub(r"<(system-reminder|local-command-[^>]*|command-[^>]*)>.*?</\1>", "", text, flags=re.S)
     text = re.sub(r"[ \t]+", " ", text)
@@ -302,43 +206,6 @@ def _claude_handoff_messages(sid):
                 except Exception:
                     continue
                 role = o.get("type")
-                if role not in ("user", "assistant"):
-                    continue
-                msg = o.get("message") or {}
-                text = _handoff_clean_text(_handoff_content_text(msg.get("content")), role)
-                if text:
-                    out.append((role, text))
-    except Exception:
-        return []
-    return out
-
-
-def _cursor_handoff_messages(sid):
-    path = ""
-    for wd in _workspace_dirs():
-        p = _cursor_path(sid, wd)
-        if os.path.isfile(p):
-            path = p
-            break
-    if not path:
-        # Tests and recovery utilities may patch _cursor_path without a real workspace list.
-        try:
-            p = _cursor_path(sid, "")
-            if os.path.isfile(p):
-                path = p
-        except Exception:
-            path = ""
-    if not path:
-        return []
-    out = []
-    try:
-        with open(path, encoding="utf-8") as f:
-            for ln in f:
-                try:
-                    o = json.loads(ln)
-                except Exception:
-                    continue
-                role = o.get("role")
                 if role not in ("user", "assistant"):
                     continue
                 msg = o.get("message") or {}
@@ -392,8 +259,6 @@ def _session_handoff_prompt(source_engine, sid, target_engine):
     target_engine = target_engine or ""
     if source_engine == "claude":
         msgs = _claude_handoff_messages(sid)
-    elif source_engine == "cursor-agent":
-        msgs = _cursor_handoff_messages(sid)
     elif source_engine == "codex":
         msgs = _codex_handoff_messages(sid, source_engine)
     else:

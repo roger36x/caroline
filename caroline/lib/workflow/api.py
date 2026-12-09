@@ -188,7 +188,7 @@ def _import_repo_sessions(wd, did, ids=None, engine=""):
 
     引用不是归属(与任务↔会话同一形状):会话的家仍在它自己的目录,transcript、resume
     的 cwd、原有分组都不变,工作流只是多一条指向它的链接。改写 domain 那种「搬家」做法
-    会让 claude/cursor 从域目录 resume 找不到 transcript(见 term._transcript_cwd)。
+    会让 claude 从域目录 resume 找不到 transcript(见 term._transcript_cwd)。
     返回 (新增关联数, 已关联跳过数)。"""
     from term import _term_meta_mutate
     want = set(ids) if ids is not None else None

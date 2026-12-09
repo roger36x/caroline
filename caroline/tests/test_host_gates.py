@@ -1,10 +1,10 @@
-"""规划第四阶段验收第 2 条：写入拦截与归档回读拦截在 Claude、Codex、Cursor、Pi 四个宿主下一致。
+"""规划第四阶段验收第 2 条：写入拦截与归档回读拦截在 Claude、Codex、Pi 三个宿主下一致。
 
 写入拦截：直接改 `_sealed`；受管会话（带 CAROLINE_RECAP_REQUEST_PATH）直接写 journal。
 归档回读拦截：`live-request-context-*.txt`；超过 32,768 字节的适配器归档整份读回。
-另核对：笔记直接读取拦截已删除，读 notes 下的笔记四个宿主都放行。
+另核对：笔记直接读取拦截已删除，读 notes 下的笔记三个宿主都放行。
 
-Claude、Codex、Cursor 的钩子是独立脚本，按各自的输入输出约定起子进程；Pi 的规则写在
+Claude、Codex 的钩子是独立脚本，按各自的输入输出约定起子进程；Pi 的规则写在
 `pi_gate.ts`，用 node 加载后调用其中的 `protectedReason`。
 
 Run: python3 -m pytest caroline/tests/test_host_gates.py
@@ -22,7 +22,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / ".claude" / "skills" / "memory" / "scripts"
 PI_GATE = ROOT / "caroline" / "lib" / "engine_adapters" / "pi_gate.ts"
-HOSTS = ("claude", "codex", "cursor", "pi")
+HOSTS = ("claude", "codex", "pi")
 
 _PI_STUB = """export const getDocsPath = () => "docs";
 export const getExamplesPath = () => "examples";
@@ -132,24 +132,6 @@ def _codex(box, kind, target, managed, **extra):
     return _script("codex_gate.py", payload, managed)[1].strip()
 
 
-def _cursor(box, kind, target, managed, **extra):
-    cwd = str(box["work"])
-    if kind == "write":
-        payload = {"tool_name": "Write", "cwd": cwd, "tool_input": {"file_path": str(target)}}
-    elif kind == "read":
-        payload = {"tool_name": "Read", "cwd": cwd,
-                   "tool_input": dict(file_path=str(target), **extra)}
-        if extra:
-            # Cursor 的读文件事件不带区间参数；带区间的读法同样用 head 表示。
-            payload = {"hook_event_name": "beforeShellExecution", "cwd": cwd,
-                       "command": "head -20 " + str(target)}
-    else:
-        payload = {"hook_event_name": "beforeShellExecution", "cwd": cwd, "command": target}
-    out, _ = _script("cursor_gate.py", payload, managed)
-    got = json.loads(out)
-    return got.get("agent_message", "deny") if got["permission"] == "deny" else ""
-
-
 def _pi(box, kind, target, managed, **extra):
     node = _node()
     if not node:
@@ -168,7 +150,7 @@ def _pi(box, kind, target, managed, **extra):
     return json.loads(r.stdout)[0]
 
 
-_CALL = {"claude": _claude, "codex": _codex, "cursor": _cursor, "pi": _pi}
+_CALL = {"claude": _claude, "codex": _codex, "pi": _pi}
 
 
 @pytest.mark.parametrize("host", HOSTS)
