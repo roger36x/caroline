@@ -960,7 +960,7 @@ async function hsBusyVerify(v, opts) {
     return;   // 确实还在跑,不动它
   }
   hsFlush(v);
-  hsFinalize(v);
+  hsFinalize(v, !!interrupted);
   if (interrupted) { v.interrupted = false; v.interruptDrop = false; hsStatus(v, "done", "已中断"); }
   else hsStatus(v, "done", "已结束");
   hsBusy(v, false);

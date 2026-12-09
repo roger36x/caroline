@@ -177,7 +177,7 @@ function history(type){return [
 '''
         for file, names in {
             "app-chat-model.js": ["hsTurnFor", "hsPart", "hsCompactAnchor", "hsCompactRow", "hsPaintCompact", "hsCmpTok"],
-            "app-chat-tools.js": ["hsProcBox", "hsProcRepaint"],
+            "app-chat-tools.js": ["hsProcBox", "hsProcRepaint", "hsCloseToolStep"],
             "app-chat-detail.js": ["hsProcHost"],
             "app-chat-reconcile.js": ["hsPour", "hsProcessShape", "hsMessageShape", "hsViewShape", "hsShapeSame"],
             "app-chat-core.js": ["hsApply"],

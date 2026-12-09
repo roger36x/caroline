@@ -241,7 +241,7 @@ assert.equal(el.hidden,false);
         src = open(os.path.join(ROOT, "frontend", "app-chat-core.js"), encoding="utf-8").read()
         body = src[src.index("function hsTurnSettled"):]
         body = body[:body.index("\n}\n")]
-        fin = body.index("hsFinalize(v);")
+        fin = body.index("hsFinalize(v, wasInterrupted);")
         self.assertLess(fin, body.index("tail.at = p.at"))
         self.assertIn('querySelector(".hs-time")', body)
         self.assertIn("hsGenPaint(v, tail)", body)

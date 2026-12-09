@@ -459,6 +459,8 @@ DeskI18n.register("en", {
     "tool.created": "Created",
     "tool.invalid": "Validation failed",
     "tool.failed": "Failed",
+    "tool.stepInterrupted": "Interrupted",
+    "tool.stepUnconfirmed": "Result unknown",
     "tool.notApproved": "Command not approved",
     "tool.interrupted": "Command interrupted",
     "tool.timedOut": "Command timed out",

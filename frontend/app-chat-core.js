@@ -796,7 +796,7 @@ function hsTurnSettled(v, p) {
   v.awaitAsk = false;
   hsAskClose(v);
   hsFlush(v);
-  hsFinalize(v);
+  hsFinalize(v, wasInterrupted);
   // 收尾帧带着成文时刻与生成引擎。实时回合的消息 id 里只有起点时间,不补上的话回复底下
   // 显示的就是提问那一刻。操作行可能已经建好(报错、打断会先于收尾帧定稿),所以就地改写。
   // 此刻持有回合锁的只有正在收尾的这一轮,下一轮要等 ready 才开始,末轮就是它。
@@ -1238,6 +1238,9 @@ function hsApply(v, type, p) {
     // tool 的完成帧不重复触发：它可能晚到下一段 reasoning 之后，不能反向把新段定稿。
     const part = hsPart(v, q.messageID, q.id, q.type || "text");
     const priorToolStatus = q.type === "tool" ? String((part.state || {}).status || "") : "";
+    // 迟到的起跑帧不能让已经收口的工具再次闪烁；真正的结果仍可以补回。
+    const closedTool = priorToolStatus === "interrupted" || priorToolStatus === "unconfirmed";
+    if (closedTool && q.state?.status === "running") return;
     if (["text", "reasoning"].includes(q.type)
         || (q.type === "tool" && (q.state || {}).status === "running")) {
       hsSettleNarrative(v, part.turn, q.messageID, q.id);
@@ -1257,8 +1260,8 @@ function hsApply(v, type, p) {
       // 而展开区里本来就逐条列着,要看细节去那儿看。
       // 有具体动作就报具体动作(「执行 python3」),没有才回到「处理中」——
       // 「处理中 Bash」是两句话叠在一起,前半句什么也没说。
-      if (hsIsAside(v, q.messageID)) {
-        // 自续轮的步骤不写进消息流那盏灯:它有自己那盏(在宿主回合上)。见 hsIsAside。
+      if (closedTool || hsIsAside(v, q.messageID)) {
+        // 迟到的结果和自续轮的步骤不改写当前回合的状态行。
       } else if (st.status === "running") {
         // 有明确任务名(模型自己写的那句 description)就直接用它:「执行中」讲的是动作类别,
         // 任务名已经把这一步在干什么说清楚了,两者并排是同一件事说两遍。
@@ -1488,7 +1491,7 @@ function hsApply(v, type, p) {
     v.providerQueue = null;
     v.interruptDrop = false;
     hsFlush(v);            // 已流出的内容先定型保留,引擎崩了也不丢可见内容
-    hsFinalize(v);
+    hsFinalize(v, false);
     // 过程区只说这一轮停了；完整错误统一留在输入框上方，可展开查看。
     hsTurnErrorNotice(v, p);
     hsStatus(v, "error", "已停止");

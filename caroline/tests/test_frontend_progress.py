@@ -191,6 +191,60 @@ p.state.failure.kind='tool_error';assert.equal(hsToolOutcome(p,false),'执行失
 p.state={status:'done'};assert.equal(hsToolOutcome(p,false),'已执行');
 ''')
 
+    def test_interrupted_tool_stops_shimmer_on_replay_and_live_settlement(self):
+        self.js([('app-chat-tools.js','hsCloseToolStep'), ('app-chat-tools.js','hsToolOutcome'),
+                 ('app-chat-detail.js','hsRet'), ('app-chat-detail.js','hsToolSig'),
+                 ('app-chat-detail.js','hsPaintTool'), ('app-chat-reconcile.js','hsPour'),
+                 ('app-chat-model.js','hsFinalize')], r'''
+const assert=require('node:assert/strict');
+function row(){
+  const classes=new Set(), fields={'.hs-step-h':{},'.hs-step-n':{},'.hs-step-a':{}};
+  return {classList:{contains:k=>classes.has(k), toggle:(k,on)=>on?classes.add(k):classes.delete(k)},
+    querySelector:k=>fields[k]||null};
+}
+const document={createElement:row};
+const host={appendChild(){},contains(){return true}};
+function hsToolObj(){return {t:'probe'}}
+function hsToolTargetPaint(el,obj,run){el.textContent=obj.t+(run?'…':'')}
+function hsToolVerb(t,run){return run?'执行中':'已执行'}
+function hsSetText(el,text){el.textContent=text}
+function hsToolFailureExit(){return ''} function hsToolFailureView(){return {summary:''}}
+function hsDiffStat(){return null}
+function hsViewportChange(v,fn){fn()}
+function hsPaint(v,p){hsPaintTool(v,p,host)}
+function hsBusy(v,b){v.busy=b}
+function hsStatus(v,state,label){v.statusLabel=label}
+function hsProcInterrupted(t){t.interrupted=true}
+function hsPart(v,mid,id,type){const t=v.turns.at(-1);const p={id,type,turn:t};t.parts.set(id,p);return p}
+for(const n of ['hsSkipPart','hsFoot','hsProcDone','hsTrimDom','hsRetrySync','hsLogStep','deskLog'])globalThis[n]=()=>{};
+function view(){return {turns:[{parts:new Map()}],roles:new Map(),stream:{querySelectorAll:()=>[]}}}
+const preview=Object.freeze({status:'running',input:{task:'probe'},output:'partial result'});
+const step={id:'exec',type:'tool',tool:'bash',state:preview};
+const done={...step,id:'done',state:{status:'done'}};
+function labels(v,id){
+  const p=v.turns.at(-1).parts.get(id);
+  return [p.el.querySelector('.hs-step-n').textContent,p.el.classList.contains('run')];
+}
+function replay(v,info){hsPour(v,[{info:{id:'a',role:'assistant',...info},parts:[done,step]}]);}
+const historical=view();
+replay(historical,{interrupted:true});
+assert.deepEqual(labels(historical,'exec'),['已中断',false]);
+assert.deepEqual(labels(historical,'done'),['已执行',false]);
+assert.equal(historical.turns[0].parts.get('exec').state.output,'partial result');
+assert.equal(historical.turns[0].interrupted,true);
+assert.equal(preview.status,'running','do not rewrite the original snapshot');
+const unknown=view(); replay(unknown,{});
+assert.deepEqual(labels(unknown,'exec'),['结果未知',false]);
+const live=view(); replay(live,{running:true,beat:Date.now()});
+assert.deepEqual(labels(live,'exec'),['执行中',true]);
+assert.equal(live.busy,true);
+hsFinalize(live);
+assert.deepEqual(labels(live,'exec'),['执行中',true],'an unconfirmed abort is not a terminal');
+hsFinalize(live,true);
+assert.deepEqual(labels(live,'exec'),['已中断',false]);
+assert.deepEqual(labels(live,'done'),['已执行',false]);
+''')
+
     def test_chat_text_cannot_approve_permission(self):
         self.js([('app-chat-overlays.js','hsAskSend')],r'''
 let calls=0;function api(){calls++;throw Error('must not approve')}

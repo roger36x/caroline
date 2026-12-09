@@ -459,6 +459,8 @@ DeskI18n.register("zh", {
     "tool.created": "已新建",
     "tool.invalid": "校验失败",
     "tool.failed": "执行失败",
+    "tool.stepInterrupted": "已中断",
+    "tool.stepUnconfirmed": "结果未知",
     "tool.notApproved": "未批准的命令",
     "tool.interrupted": "被中断的命令",
     "tool.timedOut": "超时的命令",

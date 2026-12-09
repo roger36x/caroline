@@ -971,6 +971,6 @@ class SettledWaitsForUser(unittest.TestCase):
         m = _re.search(r"\nfunction hsTurnSettled\(v, p\) \{(.*?)\n\}", src, _re.S)
         assert m, "hsTurnSettled 不见了"
         body = m.group(1)
-        guard = body[:body.index("hsFinalize(v)")]
+        guard = body[:body.index("hsFinalize(v, wasInterrupted)")]
         self.assertIn("if (v.awaitAsk)", guard)      # 守卫必须在收尾之前
         self.assertIn("settledGeneration = gen", guard)   # 同一代不重复处理
