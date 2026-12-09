@@ -9,7 +9,7 @@ import uuid
 from .agy_acp import AcpConnection, AcpError, AcpRemoteError
 from .cli import CliAdapter
 from .response_timing import mark
-from engines.antigravity import profile_dir, prepare_profile
+from engines.antigravity import note_auth_state, profile_dir, prepare_profile
 
 
 _ENV_KEYS = frozenset('HOME PATH TMPDIR TMP TEMP USER LOGNAME LANG LC_ALL LC_CTYPE '
@@ -247,6 +247,7 @@ class AntigravityAdapter(CliAdapter):
             if not models:
                 return
             value.update(models=models, efforts=self._catalog_rows(options, 'thought_level'))
+            note_auth_state(True, [row['id'] for row in models])
         if window is not None:
             model, size = window
             if not model or type(size) is not int or not 0 < size < 10 ** 9:
@@ -334,8 +335,12 @@ class AntigravityAdapter(CliAdapter):
                                               timeout=60)
                         session = setup.get('sessionId') if isinstance(setup.get('sessionId'), str) else ''
                         self._remember_catalog(setup.get('configOptions'))
+                        note_auth_state(True)
                     finally:
                         conn.close()
+            except AcpRemoteError as exc:
+                if exc.code == -32000:
+                    note_auth_state(False)
             except (AcpError, OSError, ValueError):
                 pass
             finally:
@@ -456,6 +461,8 @@ class AntigravityAdapter(CliAdapter):
         elif kind == 'agy_error':
             message = str(obj.get('message') or 'Antigravity 回合失败')[:300]
             ctx['engine_error'] = message
+            if obj.get('auth'):
+                note_auth_state(False)
             ctx['engine_failure'] = {'source': 'provider' if obj.get('auth') else 'engine',
                                      'code': 'AUTH' if obj.get('auth') else 'ENGINE',
                                      'message': message}
@@ -529,6 +536,8 @@ class AntigravityAdapter(CliAdapter):
                        and row.get('currentValue') == wanted for row in options):
                 raise AcpError('Antigravity 未确认审批模式，消息未发送')
             startup = setup.get('configOptions')
+            self._remember_catalog(startup)
+            note_auth_state(True)
             for option in startup if isinstance(startup, list) else ():
                 if isinstance(option, dict) and option.get('id') == 'model' and isinstance(option.get('currentValue'), str):
                     ctx['actual_model'] = option['currentValue'][:120]
@@ -561,6 +570,7 @@ class AntigravityAdapter(CliAdapter):
             return None
         except AcpRemoteError as exc:
             if exc.code == -32000:
+                note_auth_state(False)
                 ctx['engine_failure'] = {'source': 'provider', 'code': 'AUTH', 'message': str(exc)}
             return str(exc)
         except AcpError as exc:
