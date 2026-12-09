@@ -174,11 +174,14 @@ def test_home_screen_metadata_sends_manifest_credentials():
         def __init__(self):
             super().__init__()
             self.links = {}
+            self.metas = {}
 
         def handle_starttag(self, tag, attrs):
             values = dict(attrs)
             if tag == "link":
                 self.links[values.get("rel")] = values
+            elif tag == "meta" and values.get("name"):
+                self.metas[values["name"]] = values.get("content", "")
 
     frontend = Path(__file__).parents[2] / "frontend"
     links = Links()
@@ -186,7 +189,10 @@ def test_home_screen_metadata_sends_manifest_credentials():
     assert links.links["manifest"]["crossorigin"] == "use-credentials"
     assert links.links["apple-touch-icon"]["href"] == "/icon-180.png"
     assert links.links["apple-touch-icon"]["sizes"] == "180x180"
+    assert links.metas["apple-mobile-web-app-title"] == "Caroline"
     manifest = json.loads((frontend / "manifest.json").read_text(encoding='utf-8'))
+    assert manifest["name"] == "Caroline"
+    assert manifest["short_name"] == "Caroline"
     assert {icon["src"] for icon in manifest["icons"]} == {"/icon-192.png", "/icon-512.png"}
 
 
