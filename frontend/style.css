@@ -4727,7 +4727,6 @@ html:not([data-theme="light"]) .overlay-content.hs-page {
   /* 手机阅读距离更远，用户侧气泡单独提半像素；桌面端继续沿用正文基础字号。 */
   .hs-page .hs-u-body { font-size: 15px; }
   .hs-page .hs-u-body code, .hs-page .hs-u-body pre { font-size: 13px; }
-  .hs-page .hs-u-peer-head, .hs-page .hs-execution-head,
 }
 
 /* 助手正文:无头像无标记,靠留白分段;标识符与路径渲染成行内码。
@@ -6054,6 +6053,26 @@ html:not([data-theme="light"]) .hs-page .hs-text.md code:not(pre code, .hs-path)
 :is(.hs-page, .wf-memory-view) .hs-text.md p { margin: 0 0 14px; }
 :is(.hs-page, .wf-memory-view) .hs-text.md ul, :is(.hs-page, .wf-memory-view) .hs-text.md ol { margin: 0 0 14px; }
 .hs-page .hs-think-body.md code { background: var(--ink-16); border: none; border-radius: 5px; padding: 1px 6px; }
+/* Markdown 表格统一不继承外层 overflow-wrap:anywhere：避免桌面窄窗、开侧栏或手机各处
+   把右侧短列压成单字符宽并拆碎表头与短数值（如 350 折成 35/0）；超宽时整表横向滚动，
+   不动桌面端现有字号、行高与内边距。 */
+:is(.hs-page .hs-turn, body) .md table {
+  display: block; width: 100%; max-width: 100%; overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+:is(.hs-page .hs-turn, body) .md :is(th, td) {
+  overflow-wrap: normal; word-break: normal;
+}
+:is(.hs-page .hs-turn, body) .md th {
+  white-space: nowrap;
+}
+:is(.hs-page .hs-turn, body) .md td {
+  min-width: 4.5em;
+}
+:is(.hs-page .hs-turn, .hs-page, .wf-memory-view, body) .md :is(th, td) code,
+:is(.hs-page, .wf-memory-view) .hs-text.md :is(th, td) code {
+  white-space: nowrap; overflow-wrap: normal; word-break: normal;
+}
 /* 文件引用是正文的一部分，走普通 inline，基线与前后文字对齐。 */
 .hs-page .hs-file { text-decoration: none; white-space: nowrap; }
 .hs-page :is(.hs-text, .hs-think-body, .hs-execution-body).md :is(a, code.hs-path),
@@ -6506,6 +6525,143 @@ html.os-windows .brand { font-weight: 600; }
   #top-nav button svg,
   #overlay.hs-head #overlay-head .head-actions > button > svg { transform: translateY(-1px); }
   #overlay-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
+/* 手机触屏排版统一：iOS 苹方在 350 字重下会落到 Light 300，与 400 正文混排发虚。
+   统一把基础字重提回 400，让侧边栏、用户气泡、输入框与 16.5px 正文保持一致节奏；
+   仅作用于粗指针手机视口且排除 Windows，不影响桌面端（含窄窗与短窗 Mac）。 */
+@media (pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px) {
+  html:not(.os-windows) {
+    --font-weight-regular: 400;
+  }
+  /* 资产与设置页顶栏对齐会话顶栏 17px；会话顶栏本身已是 17px / 44px，不再放大。 */
+  html:not(.os-windows) #conv-head { font-size: 17px; }
+  /* 侧边栏抽屉：对齐 16.5px 手机正文体量，同步放大文字、图标、助理头像与触控行高。
+     三列文字左缘仍对齐 46px：固定入口 12+22+12，助理 12+24+10，子助理竖线 23+1+10+12。 */
+  html:not(.os-windows) #panel .side-brand { padding: 16px 14px 12px; }
+  html:not(.os-windows) #panel .side-brand .brand { font-size: 21px; }
+  html:not(.os-windows) #panel #side-search-btn { width: 34px; height: 34px; }
+  html:not(.os-windows) #panel #side-search-btn svg { width: 20px; height: 20px; }
+  html:not(.os-windows) #panel .side-search input { font-size: 16px; }
+  html:not(.os-windows) #panel .side-fixed .side-fx {
+    font-size: 16.5px; padding: 10px 12px; gap: 12px;
+  }
+  html:not(.os-windows) #panel .side-fixed .fx-ic { width: 22px; }
+  html:not(.os-windows) #panel .side-fixed .fx-ic::before,
+  html:not(.os-windows) #panel .side-fixed .fx-ic svg { width: 20px; height: 20px; }
+  html:not(.os-windows) #panel #asst-list .asst-item {
+    font-size: 16.5px; padding: 10px 12px; gap: 10px;
+  }
+  html:not(.os-windows) #panel #asst-list .asst-child-item {
+    font-size: 16px; padding: 9px 12px;
+  }
+  html:not(.os-windows) #panel #asst-list .asst-av {
+    width: 24px; height: 24px; flex: 0 0 24px; font-size: 13.5px;
+  }
+  html:not(.os-windows) #panel #asst-list .asst-children {
+    margin-inline-start: 23px; padding-inline-start: 10px;
+  }
+  html:not(.os-windows) #panel #asst-list .asst-row:has(.asst-row-action) > .side-fx {
+    padding-inline-end: 40px;
+  }
+  html:not(.os-windows) #panel #asst-list .asst-row-action { width: 30px; height: 30px; }
+  html:not(.os-windows) #panel #asst-list .asst-row-action > svg { width: 16px; height: 16px; }
+  html:not(.os-windows) #panel .proj-fold .pf-name { font-size: 16.5px; }
+  html:not(.os-windows) #panel #panel-list .term-item,
+  html:not(.os-windows) #panel #side-search-results .term-item {
+    font-size: 16px; padding-top: 7px; padding-bottom: 7px;
+  }
+  html:not(.os-windows) #panel > .side-foot .foot-row { min-height: 38px; }
+  html:not(.os-windows) #panel .side-foot .side-fx,
+  html:not(.os-windows) #panel .side-foot #engine-pick {
+    font-size: 16px; padding: 9px 12px; gap: 11px;
+  }
+  html:not(.os-windows) #panel .side-foot #engine-pick .fx-ic { width: 22px; }
+  html:not(.os-windows) #panel .side-foot #engine-pick .fx-ic svg { height: 17px; }
+  html:not(.os-windows) #panel .side-foot #engine-pick .fx-ic .brand-shepherd {
+    width: 22px; height: 22px;
+  }
+  html:not(.os-windows) #panel #settings-btn { width: 36px; height: 36px; }
+  html:not(.os-windows) #panel #settings-btn .settings-icon { width: 20px; height: 20px; }
+  /* 会话用户气泡、输入框、标题与行内代码对齐 16.5px 正文节奏。 */
+  html:not(.os-windows) .hs-page .hs-u:not(.hs-u-peer) > .hs-bubble {
+    padding: 8px 14px; border-radius: 18px;
+  }
+  html:not(.os-windows) .hs-page .hs-u:not(.hs-u-peer) > .hs-bubble:has(> .hs-u-body:not(.md)) {
+    padding-block: 7.5px 8.5px;
+  }
+  html:not(.os-windows) .hs-page .hs-u-body,
+  html:not(.os-windows) .hs-page .hs-execution-body { font-size: 16.5px; line-height: 24px; }
+  html:not(.os-windows) .hs-page .hs-u-body > code,
+  html:not(.os-windows) .hs-page .hs-u-body :not(pre) > code { font-size: 14px; }
+  html:not(.os-windows) .hs-page .hs-u-body pre { font-size: 13.5px; }
+  html:not(.os-windows) .hs-page .hs-u-more { font-size: 14px; }
+  html:not(.os-windows) .hs-page .hs-u-file { font-size: 13.5px; }
+  html:not(.os-windows) .hs-page .hs-u-peer-head,
+  html:not(.os-windows) .hs-page .hs-execution-head { font-size: 13px; font-weight: 400; }
+  /* 过程信息与底部元信息同步提 0.5–1px，仍比 16.5px 正文轻一档。 */
+  html:not(.os-windows) .hs-page .hs-proc-bar,
+  html:not(.os-windows) .hs-page .hs-status { font-size: 15.5px; }
+  html:not(.os-windows) .hs-page .hs-foot .hs-status { font-size: inherit; }
+  html:not(.os-windows) .hs-page .hs-status .hs-st-d { font-weight: 400; }
+  html:not(.os-windows) .hs-page .hs-st-next,
+  html:not(.os-windows) .hs-page .hs-think-bar,
+  html:not(.os-windows) .hs-page .hs-think-body { font-size: 15px; }
+  html:not(.os-windows) .hs-page .hs-step-h { --hs-step-font-size: 15px; }
+  html:not(.os-windows) .hs-page .hs-step-a,
+  html:not(.os-windows) .hs-page .hs-step-a.txt .hs-step-path,
+  html:not(.os-windows) .hs-page .hs-step-a.txt.webq .hs-step-locator,
+  html:not(.os-windows) .hs-page .hs-text.hs-lead { font-size: 14px; }
+  html:not(.os-windows) .hs-page .hs-text.hs-lead code,
+  html:not(.os-windows) .hs-page .hs-think-more,
+  html:not(.os-windows) .hs-page .hs-step-failure { font-size: 13.5px; }
+  html:not(.os-windows) .hs-page .hs-activity { font-size: 13.5px; font-weight: 400; }
+  html:not(.os-windows) .hs-page .hs-time,
+  html:not(.os-windows) .hs-page .hs-gen { font-size: 13px; }
+  html:not(.os-windows) .hs-page .hs-text > code,
+  html:not(.os-windows) .hs-page .hs-text :not(pre) > code { font-size: 14px; }
+  /* 手机端各处 Markdown 表格同步上调字号并收紧列间距（防拆字与横向滚动已由公共规则统一兜底）。 */
+  html:not(.os-windows) .md table { font-size: 14.5px; }
+  html:not(.os-windows) .md :is(th, td) { padding: 9px 14px 9px 0; line-height: 1.5; }
+  html:not(.os-windows) .md :is(th, td):last-child { padding-right: 0; }
+  html:not(.os-windows) .md th { font-size: 13.5px; }
+  html:not(.os-windows) :is(.hs-page .hs-text.md, .md) :is(th, td) code {
+    font-size: 13.5px; padding: 1px 5px;
+  }
+  html:not(.os-windows) .hs-page .hs-text.md h1 { font-size: 22.5px; }
+  html:not(.os-windows) .hs-page .hs-text.md h2 { font-size: 19.5px; }
+  html:not(.os-windows) .hs-page .hs-text.md h3 { font-size: 17.5px; }
+  html:not(.os-windows) .hs-page .hs-text.md h4 { font-size: 16.5px; }
+  html:not(.os-windows) .hs-page .hs-composer {
+    padding-bottom: calc(32px + env(safe-area-inset-bottom));
+  }
+  /* 软键盘弹出时底部 Home 条已被键盘遮住，收回 32px 与安全区留白，贴紧键盘上方。 */
+  html.kb-open:not(.os-windows) .hs-page .hs-composer {
+    padding-bottom: 8px;
+  }
+  html:not(.os-windows) .hs-page .hs-box { padding: 13px 14px 9px; }
+  html:not(.os-windows) .hs-page .hs-box:has(> .hs-queue:not([hidden])) { padding-top: 9px; }
+  html:not(.os-windows) .hs-page .hs-inp,
+  html:not(.os-windows) .frw-input { font-size: 16.5px !important; line-height: 24px; }
+  /* 手机端聊天框底行控件温和放大半档，匹配 16.5px 输入字号又不显臃肿。 */
+  html:not(.os-windows) .frw-composer-row,
+  html:not(.os-windows) .hs-page .hs-row { gap: 8px; margin-top: 12px; font-size: 14px; }
+  html:not(.os-windows) .frw-attach,
+  html:not(.os-windows) .hs-page .hs-clip { padding: 5px; border-radius: 9px; }
+  html:not(.os-windows) .frw-attach svg,
+  html:not(.os-windows) .hs-page .hs-clip svg { width: 18px; height: 18px; }
+  html:not(.os-windows) .hs-page .hs-mode,
+  html:not(.os-windows) .hs-page .hs-sandbox { padding: 4.5px 9px; gap: 5px; font-size: 13.5px; }
+  html:not(.os-windows) .hs-composer-icon { width: 14px; height: 14px; }
+  html:not(.os-windows) .hs-page .hs-model { padding: 4.5px 7px; gap: 5px; }
+  html:not(.os-windows) .hs-page .hs-model .hs-m1 { font-size: 14px; }
+  html:not(.os-windows) .hs-page .hs-model .hs-m2 { font-size: 13.5px; }
+  html:not(.os-windows) .hs-page .hs-model-status { min-width: 28px; min-height: 28px; }
+  html:not(.os-windows) .hs-page .hs-model-status svg { width: 16px; height: 16px; }
+  html:not(.os-windows) .frw-send,
+  html:not(.os-windows) .hs-page .hs-send { width: 32px; height: 32px; }
+  html:not(.os-windows) .frw-send svg,
+  html:not(.os-windows) .hs-page .hs-send svg { width: 16px; height: 16px; }
 }
 
 /* ---- 终端应用的手机布局 ----------------------------------------------------

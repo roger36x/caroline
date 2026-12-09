@@ -19,11 +19,12 @@
   color: #e4e4e4;
   font-size: 15px;
 }
-/* 手机正文放大但不按比例拉长行距。要求粗指针，避免窄窗和短窗的 Mac 也变大。 */
+/* 手机正文放大但不按比例拉长行距，并拉开段距。要求粗指针，避免窄窗和短窗的 Mac 也变大。 */
 @media (pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px) {
   :where(html:not(.os-windows)) .hs-page .hs-text:not(.hs-lead) {
-    font-size: 17px;
-    --hs-mobile-read-line-height: 24.5px;
+    font-size: 16.5px;
+    --hs-mobile-read-line-height: 24px;
+    --hs-mobile-read-gap: 14.5px;
   }
 }
 :where(html:not(.os-windows)):where([data-theme="light"]) .hs-page .hs-text:not(.hs-lead) {
@@ -40,7 +41,7 @@
   gap: .75rem;
 }
 :where(html:not(.os-windows)) .hs-page .hs-text.md:not(.hs-lead) {
-  gap: 11.25px;
+  gap: var(--hs-mobile-read-gap, 11.25px);
 }
 :where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) > * {
   min-inline-size: 0;
