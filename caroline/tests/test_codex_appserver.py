@@ -1487,6 +1487,73 @@ class NoOrphans(unittest.TestCase):
         self.assertEqual(alive, [], "close 之后还有活口:%s" % alive)
 
 
+class MacosSystemProxyTests(unittest.TestCase):
+    def tearDown(self):
+        app._drop_all_sessions()
+
+    def test_inherits_macos_http_and_https_proxies_and_exceptions(self):
+        base = {"PATH": "/usr/bin", "NO_PROXY": "corp.local,localhost"}
+        with mock.patch.object(app.sys, "platform", "darwin"), \
+             mock.patch.object(app, "_macos_system_proxies", return_value=(
+                 {"http": "http://127.0.0.1:1082", "https": "http://127.0.0.1:1082"},
+                 ("*.local", "10.0.0.0/8", "localhost", "*"),
+             )):
+            got = app._with_macos_system_proxy(base)
+        self.assertNotIn("HTTPS_PROXY", base)
+        self.assertEqual(got["HTTP_PROXY"], "http://127.0.0.1:1082")
+        self.assertEqual(got["http_proxy"], "http://127.0.0.1:1082")
+        self.assertEqual(got["HTTPS_PROXY"], "http://127.0.0.1:1082")
+        self.assertEqual(got["https_proxy"], "http://127.0.0.1:1082")
+        self.assertEqual(got["NO_PROXY"], "localhost,127.0.0.1,::1,corp.local,.local,10.0.0.0/8")
+        self.assertEqual(got["no_proxy"], got["NO_PROXY"])
+
+    def test_preserves_explicit_proxy_direct_no_proxy_and_managed_policy(self):
+        cases = [
+            {"https_proxy": "http://127.0.0.1:9999"},
+            {"ALL_PROXY": "socks5h://127.0.0.1:1080"},
+            {"NO_PROXY": "*"},
+            {"CAROLINE_NETWORK_MODE": "direct"},
+            {"CAROLINE_NETWORK_MODE": "manual"},
+        ]
+        with mock.patch.object(app.sys, "platform", "darwin"), \
+             mock.patch.object(app, "_macos_system_proxies", return_value=(
+                 {"http": "http://127.0.0.1:1082", "https": "http://127.0.0.1:1082"},
+                 ("localhost",),
+             )) as reader:
+            for env in cases:
+                got = app._with_macos_system_proxy(env)
+                self.assertIs(got, env)
+        reader.assert_not_called()
+
+    def test_non_darwin_keeps_env_untouched(self):
+        env = {"PATH": "/usr/bin"}
+        with mock.patch.object(app.sys, "platform", "linux"), \
+             mock.patch.object(app, "_macos_system_proxies") as reader:
+            self.assertIs(app._with_macos_system_proxy(env), env)
+        reader.assert_not_called()
+
+    def test_session_rebuilds_when_macos_system_proxy_changes(self):
+        spawned_envs = []
+
+        class RecordingConnection(FakeConnection):
+            def __init__(self, cwd=None, env=None, binary="codex", opts=None, **_):
+                super().__init__(cwd=cwd, env=env, binary=binary, opts=opts)
+                spawned_envs.append(dict(env or {}))
+
+        with mock.patch.object(app.sys, "platform", "darwin"), \
+             mock.patch.object(app, "_Connection", RecordingConnection), \
+             mock.patch.object(app, "catalog", return_value=CATALOG):
+            with mock.patch.object(app, "_macos_system_proxies", return_value=(
+                    {"http": "http://127.0.0.1:1082", "https": "http://127.0.0.1:1082"}, ())):
+                app.run_turn("/work", {}, "", "first", {}, session_id="sid_proxy_1")
+            with mock.patch.object(app, "_macos_system_proxies", return_value=(
+                    {"http": "http://127.0.0.1:7890", "https": "http://127.0.0.1:7890"}, ())):
+                app.run_turn("/work", {}, "thread-1", "second", {}, session_id="sid_proxy_1")
+        self.assertEqual(len(spawned_envs), 2)
+        self.assertEqual(spawned_envs[0].get("HTTPS_PROXY"), "http://127.0.0.1:1082")
+        self.assertEqual(spawned_envs[1].get("HTTPS_PROXY"), "http://127.0.0.1:7890")
+
+
 if __name__ == "__main__":
     unittest.main()
 
