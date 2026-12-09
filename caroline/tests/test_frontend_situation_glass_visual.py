@@ -131,7 +131,9 @@ async function run(){
  const body=box.querySelector('.hs-sit-tasks-body'), add=box.querySelector('.hs-sit-task-add');
  const list=box.querySelector('.hs-sit-task-list');
  const rows=()=>Array.from(list.querySelectorAll('.hs-task-t'),e=>e.textContent);
- assert(!box.hidden&&box.querySelector('.hs-sit-tasks-count').textContent==='4','open count excludes done');
+ assert(!box.hidden&&box.querySelector('.hs-sit-tasks-count').textContent===DeskI18n.t('sit.tasksOpen',{count:4}),'summary counts open items, not just in-progress tasks');
+ assert(head.getAttribute('aria-expanded')==='false'&&getComputedStyle(body).display==='none','tasks start collapsed');
+ head.click();assert(head.getAttribute('aria-expanded')==='true'&&getComputedStyle(body).display!=='none','can expand');
  assert(rows().join()==='Other task,Current todo,Unlinked task,Current doing','all open tasks share the same list in ledger order');
  assert(!list.hidden&&!box.querySelector('h3')&&getComputedStyle(list).overflowY==='visible','no group headers or nested scrolling');
  assert(box.scrollWidth<=box.clientWidth,'task section does not overflow');
@@ -187,6 +189,9 @@ async function run(){
  domain='empty-fixture'; items.splice(0,items.length,{title:'Completed',state:'done'});
  await hsTasksSync(v);
  assert(!box.hidden&&list.hidden&&!add.disabled&&!box.querySelector('.hs-sit-task-status').hidden,'empty workstream keeps add and empty state');
+ items.push({title:'Only in progress',state:'doing'});
+ await hsTasksSync(v);
+ assert(box.querySelector('.hs-sit-tasks-count').textContent===DeskI18n.t('sit.tasksDoing',{count:1}),'summarizes running tasks when all open items are in progress');
 }
 '''
     webkit('<main class="hs-page overlay-content" style="width:100%;height:700px"></main>',

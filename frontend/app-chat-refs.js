@@ -128,9 +128,14 @@ function hsIsFileLineHref(href) {
 }
 
 function hsOpenFileHref(href, source) {
-  let path = String(href || "").trim().replace(/^\.\//, "");
+  let path = String(href || "").trim();
+  if (/^file:\/\/(?:localhost)?\//i.test(path)) {
+    path = path.replace(/^file:\/\/(?:localhost)?/i, "").replace(/^\/([A-Za-z]:\/)/, "$1");
+  } else {
+    path = path.replace(/^\.\//, "");
+  }
   let line = "";
-  const hash = path.match(/#L(\d+)$/i);
+  const hash = path.match(/#L(\d+)(?:-L?\d+)?$/i);
   if (hash) {
     line = hash[1];
     path = path.slice(0, hash.index);

@@ -29,6 +29,16 @@ function mdWithHanParagraphs(renderer) {
 }
 const md = window.markdownit({ html: false, linkify: true, breaks: false });
 mdWithHanParagraphs(md);
+// Antigravity 等引擎按 Markdown 习惯输出 [名称](file:///绝对路径#L起-L止)；
+// markdown-it 默认的 validateLink 会拦截 file: 协议，导致链接退化成纯文本并被 hsLinkify 二次拆散。
+// 仅放行本机路径（file:///... 与 file://localhost/...），仍拒绝远程主机 file://host/... 与危险协议。
+const LOCAL_FILE_URL_RE = /^file:\/\/(?:localhost)?\//i;
+function mdWithLocalFileLinks(renderer) {
+  const original = renderer.validateLink;
+  renderer.validateLink = (url) => LOCAL_FILE_URL_RE.test(String(url || "").trim()) || original.call(renderer, url);
+  return renderer;
+}
+mdWithLocalFileLinks(md);
 // 中日韩友好的强调判定。CommonMark 规定:收尾标记前面若是标点,后面就必须是空白或标点,
 // 否则不算收尾。中文里「」《》这类全角标点紧贴汉字是常态,于是 **「已完成」**来自 整串
 // 按原文输出,不加粗——英文几乎碰不到,中文写作里每天都撞。markdown-it 是照规范实现的,
@@ -203,7 +213,8 @@ document.addEventListener("click", (ev) => {
   // 一屏文件引用全部点不动(2026-08-16 实见)。所以这类只 preventDefault 挡掉导航,
   // 不动传播,让页面自己那份处理照常跑。
   const fileLine = typeof hsIsFileLineHref === "function" && hsIsFileLineHref(href);
-  if (!fileLine && !/^(https?|mailto|tel):/i.test(href) && /^[a-z][\w+.-]*:/i.test(href)) {
+  const fileUrl = /^file:\/\/(?:localhost)?\//i.test(href);
+  if (!fileLine && !fileUrl && !/^(https?|mailto|tel):/i.test(href) && /^[a-z][\w+.-]*:/i.test(href)) {
     ev.preventDefault();
     return;
   }

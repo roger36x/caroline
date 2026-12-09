@@ -943,7 +943,7 @@ def probe(expect_rev=None, timeout=BOOT_WAIT_S, *, expect_host_rev=None,
         process_running = (None if expected_process is None else
             (expected_process.poll() is None and expect_native_pid > 1 and alive(expect_native_pid)))
         owner = port_owner()
-        try: raw["desk"] = endpoint("/desk-probe")
+        try: raw["desk"] = endpoint("/caroline-probe")
         except Exception as exc: raw["desk_error"] = str(exc)[:160]
         if expect_host_rev:
             try: raw["update"] = endpoint("/workbench/update-check")

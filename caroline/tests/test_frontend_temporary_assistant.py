@@ -100,7 +100,8 @@ async function run() {
         || Math.abs(center.y - (box.top + box.height / 2)) > .25) throw Error('fold glyph off-center');
     for (const part of ['.asst-av', '.asst-name']) {
       const r = $('.asst-item ' + part).getBoundingClientRect();
-      if (Math.abs(center.y - (r.top + r.height / 2)) > .25) throw Error('fold glyph does not align with ' + part);
+      const opticalOffset = part === '.asst-name' ? -.5 : 0;
+      if (Math.abs(r.top + r.height / 2 - center.y - opticalOffset) > .25) throw Error('fold glyph does not align with ' + part);
     }
   }
   checkFoldGlyph();
@@ -144,7 +145,7 @@ def test_assistant_fields_keep_one_rounded_stroke_on_focus(webkit, theme):
         <label class="arr-field asst-field"><span>名称</span><input type="text" name="child"></label>
       </section>
       <label class="arr-field"><input name="unrelated"></label>''', r'''
-function run() {
+async function run() {
   // 隔离 WKWebView 不取得窗口键盘焦点；在夹具中显式套用原 :focus 规则测量呈现。
   const focusRule=[...document.styleSheets[0].cssRules]
     .find(rule=>rule.selectorText==='.asst-field :is(input, textarea):focus');
@@ -155,7 +156,7 @@ function run() {
     const s=getComputedStyle(field);
     if(s.borderTopWidth!=='0px'||s.borderBottomLeftRadius!=='11px'||s.outlineStyle!=='none'||s.appearance!=='none')
       throw Error(field.name+' must use CSS rounded corners without a native outline');
-    if(!/0px 0px 0px 1px inset$/.test(s.boxShadow)) throw Error(field.name+' must have a single inset stroke: '+s.boxShadow);
+    if(!/0px 0px 0px 1px$/.test(s.boxShadow)) throw Error(field.name+' must have a single outset 1px stroke: '+s.boxShadow);
     return s.boxShadow;
   }
   const fields=[...document.querySelectorAll('.asst-field :is(input, textarea)')];
@@ -176,3 +177,152 @@ function run() {
   if(unrelated.borderRadius!=='9px'||unrelated.boxShadow!=='none') throw Error('non-assistant field changed');
 }
 ''', 900, 796, theme)
+
+
+@pytest.mark.desktop
+@native_webkit
+@pytest.mark.parametrize('theme', ['dark', 'light'])
+def test_assistant_avatar_glow_and_child_drag_reorder(webkit, theme):
+    webkit('<aside id="asst-list" style="width:245px"></aside>',
+           '\n'.join([
+               (ROOT / 'frontend/app-assistants.js').read_text(),
+               function('app-rail-nav.js', 'applyOrder'),
+               function('app-rail-nav.js', 'mergeOrderedSubset'),
+               function('app-rail-nav.js', 'makeReorderable'),
+               r'''
+const domains = [
+  {id:'as-a', kind:'assistant', name:'Caroline', avatar:'C', session:'adp_a'},
+  {id:'as-b', kind:'assistant', name:'GlaDos', avatar:'G', session:'adp_b'},
+];
+let _termsList = [
+  {id:'adp_a', engine:'pi', domain:'as-a'},
+  {id:'adp_c1', engine:'pi', domain:'as-a', assistant_parent:'as-a', assistant_child_name:'UI', created:1},
+  {id:'adp_c2', engine:'pi', domain:'as-a', assistant_parent:'as-a', assistant_child_name:'Assistance Icon', created:2},
+  {id:'adp_c3', engine:'pi', domain:'as-a', assistant_parent:'as-a', assistant_child_name:'Search', created:3},
+  {id:'adp_b', engine:'pi', domain:'as-b'},
+  {id:'adp_b1', engine:'pi', domain:'as-b', assistant_parent:'as-b', assistant_child_name:'AI Gateway', created:4},
+];
+const wbState = {};
+const savedPatches = [];
+function saveState(patch) { savedPatches.push(patch); }
+let activeTermId = 'adp_c1';
+const opened = [];
+const escapeHtml = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
+const termById = sid => _termsList.find(r => r.id === sid);
+const attachTerminal = id => { activeTermId = id; opened.push(id); paintAssistantSelection(id); };
+const navPush = () => {};
+async function run() {
+  renderAssistants();
+  const av = document.querySelector('.asst-av');
+  const avStyle = getComputedStyle(av);
+  if (!avStyle.backgroundImage.includes('radial-gradient')) throw Error('avatar missing radial glow: ' + avStyle.backgroundImage);
+  if (!avStyle.boxShadow || avStyle.boxShadow === 'none') throw Error('avatar missing box-shadow glow');
+  const avRect = av.getBoundingClientRect();
+  if (Math.abs(avRect.width - 20) > .5 || Math.abs(avRect.height - 20) > .5) throw Error('avatar size changed');
+
+  const idsOf = parentId => [...document.querySelectorAll(`#asst-children-${parentId} .asst-child-row`)].map(el => el.dataset.sid);
+  if (idsOf('as-a').join() !== 'adp_c1,adp_c2,adp_c3') throw Error('initial order ' + idsOf('as-a'));
+
+  // Drag third child above first child inside as-a; dragging past bottom should stay within as-a.
+  const firstBtn = document.querySelector('#asst-children-as-a .asst-child-item[data-sid="adp_c1"]');
+  const thirdBtn = document.querySelector('#asst-children-as-a .asst-child-item[data-sid="adp_c3"]');
+  const firstRect = firstBtn.getBoundingClientRect();
+  const thirdRect = thirdBtn.getBoundingClientRect();
+  thirdBtn.dispatchEvent(new MouseEvent('mousedown', {bubbles:true, cancelable:true, button:0, buttons:1,
+    clientX: thirdRect.left + 20, clientY: thirdRect.top + thirdRect.height / 2}));
+  document.dispatchEvent(new MouseEvent('mousemove', {bubbles:true, cancelable:true, buttons:1,
+    clientX: thirdRect.left + 20, clientY: thirdRect.top - 10}));
+  if (!document.body.classList.contains('reorder-active')) throw Error('drag did not activate on mouse move');
+  document.dispatchEvent(new MouseEvent('mousemove', {bubbles:true, cancelable:true, buttons:1,
+    clientX: firstRect.left + 20, clientY: firstRect.top + 2}));
+  document.dispatchEvent(new MouseEvent('mouseup', {bubbles:true, cancelable:true, button:0, buttons:0}));
+  thirdBtn.click(); // Trailing click after drag must be suppressed.
+  if (opened.length) throw Error('drag drop triggered click: ' + opened);
+  if (idsOf('as-a').join() !== 'adp_c3,adp_c1,adp_c2') throw Error('reordered dom ' + idsOf('as-a'));
+  if (idsOf('as-b').join() !== 'adp_b1') throw Error('other parent affected');
+  const lastPatch = savedPatches[savedPatches.length - 1];
+  if (lastPatch?.sessionOrder?.['asst-children:as-a']?.join() !== 'adp_c3,adp_c1,adp_c2')
+    throw Error('saved order mismatch: ' + JSON.stringify(lastPatch));
+
+  // Re-rendering preserves the saved order.
+  renderAssistants();
+  if (idsOf('as-a').join() !== 'adp_c3,adp_c1,adp_c2') throw Error('order lost after rerender: ' + idsOf('as-a'));
+
+  // Regular click without drag still opens the sub-assistant.
+  document.querySelector('#asst-children-as-a .asst-child-item[data-sid="adp_c2"]').click();
+  if (opened.join() !== 'adp_c2') throw Error('normal click broken: ' + opened);
+}
+'''
+           ]), 900, 760, theme)
+
+
+@pytest.mark.parametrize('theme', ['dark', 'light'])
+def test_assistant_and_child_names_shimmer_when_session_active(webkit, theme):
+    webkit('<aside id="panel" style="width:240px"><div id="asst-list"></div></aside>',
+           '\n'.join([
+               'let _asstActive = ""; let activeTermId = "adp_c1";',
+               'const hiddenDomains = []; const _asstChildFolded = new Set();',
+               'const domains = ['
+               '{id:"as-a", kind:"assistant", name:"Caroline", session:"adp_main_a"},'
+               '{id:"as-b", kind:"assistant", name:"GLaDos", session:"adp_main_b"}];',
+               'let _termsList = ['
+               '{id:"adp_main_a", busy:true, alive:true},'
+               '{id:"adp_main_b", busy:false, alive:true, agents:1},'
+               '{id:"adp_c1", assistant_parent:"as-a", assistant_child_name:"Assistance Icon", created:1, busy:false, alive:true},'
+               '{id:"adp_c2", assistant_parent:"as-a", assistant_child_name:"UI", created:2, busy:false, alive:false}];',
+               'const _hsViews = new Map();',
+               'const wbState = {sessionOrder:{}};',
+               function('app-assistants.js', 'assistantList'),
+               function('app-assistants.js', 'assistantAvatarHtml'),
+               function('app-assistants.js', 'assistantChildOrderKey'),
+               function('app-assistants.js', 'orderAssistantChildren'),
+               function('app-assistants.js', 'bindAssistantChildReorder'),
+               function('app-assistants.js', 'assistantChildRows'),
+               function('app-assistants.js', 'assistantSessionWorking'),
+               function('app-assistants.js', 'paintAssistantActivity'),
+               function('app-assistants.js', 'paintAssistantSelection'),
+               function('app-assistants.js', 'renderAssistants'),
+               r'''
+const escapeHtml = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
+const termById = sid => _termsList.find(r => r.id === sid);
+const termState = s => (s.busy ? 'working' : s.agents ? 'agents' : s.alive ? 'idle' : 'dormant');
+async function run() {
+  renderAssistants();
+  const mainA = document.querySelector('#asst-list .asst-item[data-id="as-a"]');
+  const mainB = document.querySelector('#asst-list .asst-item[data-id="as-b"]');
+  const child1 = document.querySelector('#asst-list .asst-child-item[data-sid="adp_c1"]');
+  const child2 = document.querySelector('#asst-list .asst-child-item[data-sid="adp_c2"]');
+  if (!mainA.classList.contains('is-working')) throw Error('busy main assistant should shimmer');
+  if (!mainB.classList.contains('is-working')) throw Error('assistant with active subagents should shimmer');
+  if (child1.classList.contains('is-working') || child2.classList.contains('is-working')) {
+    throw Error('idle children should not shimmer');
+  }
+  const nameA = mainA.querySelector('.asst-name');
+  const csA = getComputedStyle(nameA);
+  if (csA.animationName !== 'hs-shimmer-text') throw Error('expected hs-shimmer-text, got ' + csA.animationName);
+  const clipA = csA.webkitBackgroundClip || csA.backgroundClip;
+  if (clipA !== 'text') throw Error('expected background-clip:text, got ' + clipA);
+  const period = parseFloat(csA.backgroundSize);
+  const x0 = parseFloat(getComputedStyle(nameA).backgroundPositionX);
+  await new Promise(r => setTimeout(r, 140));
+  const x1 = parseFloat(getComputedStyle(nameA).backgroundPositionX);
+  let delta = x1 - x0;
+  if (delta < -period / 2) delta += period;
+  if (!(delta > 0.5)) throw Error(`expected left-to-right shimmer on assistant name: x0=${x0}, x1=${x1}`);
+
+  // Live view turning busy activates shimmer on selected child immediately; turning idle stops mainA immediately.
+  _hsViews.set('adp_c1', {busy: true});
+  _hsViews.set('adp_main_a', {busy: false});
+  paintAssistantActivity();
+  if (!child1.classList.contains('is-working')) throw Error('live busy child should shimmer immediately');
+  if (mainA.classList.contains('is-working')) throw Error('live idle main assistant should stop shimmer immediately');
+  const nameC1 = child1.querySelector('.asst-name');
+  if (getComputedStyle(nameC1).animationName !== 'hs-shimmer-text') {
+    throw Error('selected active child should shimmer over .active style');
+  }
+  if (getComputedStyle(nameA).animationName !== 'none') {
+    throw Error('stopped assistant should stop shimmer animation');
+  }
+}
+'''
+           ]), 900, 760, theme)

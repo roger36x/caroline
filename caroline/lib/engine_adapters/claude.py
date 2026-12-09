@@ -438,6 +438,7 @@ class ClaudeAdapter(ClaudeTranscriptMixin, CliAdapter):
             if not meta:
                 return
             sid = meta['sessionID']
+            self._record_approval_resolved(sid, request_id, reason)
             provider = asks_provider or getattr(self, '_asks_provider', None)
             try:
                 asks = provider(sid) if provider else self._pending_ask(sid)
@@ -747,15 +748,15 @@ class ClaudeAdapter(ClaudeTranscriptMixin, CliAdapter):
             if req.get("subtype") == "can_use_tool" and rid:
                 # 连 sid 与 tool 一起留:permission.asked 只推一次,断线就丢。
                 # 注册、回答与 /state 恢复必须在同一把锁下观察一致快照。
+                props = self._record_approval_asked(ctx["sid"], {
+                    "id": rid, "sessionID": ctx["sid"],
+                    "tool": req.get("tool_name", "tool"),
+                    "input": req.get("input") or {}}, ctx)
                 with self._plock:
                     self._pending[rid] = ctx.get("proc")
                     self._pending_input[rid] = req.get("input") or {}
-                    self._pending_ask_meta[rid] = {"id": rid, "sessionID": ctx["sid"],
-                                                   "tool": req.get("tool_name", "tool"),
-                                                   "input": req.get("input") or {}}
-                self.bus.publish({"type": "permission.asked", "properties": {
-                    "sessionID": ctx["sid"], "id": rid,
-                    "tool": req.get("tool_name", "tool"), "input": req.get("input") or {}}})
+                    self._pending_ask_meta[rid] = copy.deepcopy(props)
+                self.bus.publish({"type": "permission.asked", "properties": props})
                 _t = threading.Timer(self.PERMISSION_TIMEOUT,
                                      lambda: self.respond_permission(rid, False, resolution="timeout"))
                 _t.daemon = True   # 兜底定时器不该拖住进程退出:它一等就是五分钟

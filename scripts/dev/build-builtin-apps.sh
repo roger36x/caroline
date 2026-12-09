@@ -34,6 +34,7 @@ for rel in \
   files/vendor/app.bundle.js \
   files/vendor/app.bundle.css \
   files/vendor/codicon.ttf \
+  files/vendor/seti.woff \
   files/vendor/editor.worker.js \
   files/vendor/json.worker.js \
   files/vendor/css.worker.js \

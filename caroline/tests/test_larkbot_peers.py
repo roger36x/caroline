@@ -93,7 +93,7 @@ class Call(unittest.TestCase):
     def test_只转_larkbot_那几个端点(self):
         """通用代理意味着拿到本机的票就能借道打另一台,而那张票本来只保证
         「你能用这一台」。"""
-        for bad in ("/workbench/terminals", "/workbench/shell", "/", "/desk-probe",
+        for bad in ("/workbench/terminals", "/workbench/shell", "/", "/caroline-probe", "/desk-probe",
                     "/workbench/lark-sync"):
             d, err = peers.call(self.PEER, bad)
             self.assertIsNone(d, bad)

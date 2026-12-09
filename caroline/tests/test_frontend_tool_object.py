@@ -218,9 +218,9 @@ class ToolObject(unittest.TestCase):
 
     def test_展开区不重复已经显示的_shell_意图(self):
         got = self._detail_input({"description": "检查运行服务与会话接口",
-                                  "command": "# 检查运行服务与会话接口\ncurl /desk-probe"})
+                                  "command": "# 检查运行服务与会话接口\ncurl /caroline-probe"})
         self.assertEqual(got, {"description": "检查运行服务与会话接口",
-                               "command": "curl /desk-probe"})
+                               "command": "curl /caroline-probe"})
 
     def test_引号残片不让整段命令冒充标题(self):
         inp = {"description": "", "command": "'# 统计最近六轮实际渲染负载\nfor sid in a b; do\n  echo $sid\ndone\""}

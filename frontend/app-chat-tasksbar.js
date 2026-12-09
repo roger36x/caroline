@@ -175,8 +175,9 @@ async function hsTasksSync(v) {
   box.hidden = false;
   v.taskDom = dom;
   const count = box.querySelector(".hs-sit-tasks-count");
-  count.textContent = String(items.length);
   count.hidden = !items.length;
+  const allDoing = items.length > 0 && items.every((task) => task.state === 'doing');
+  if (items.length) DeskI18n.bind(count, allDoing ? 'sit.tasksDoing' : 'sit.tasksOpen', { count: items.length });
   box.querySelector(".hs-sit-task-add").disabled = false;
   hsTasksStatus(box, items.length ? "" : "sit.noTasks");
   const list = box.querySelector(".hs-sit-task-list");

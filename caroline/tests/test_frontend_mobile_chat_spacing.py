@@ -44,10 +44,10 @@ def test_mobile_box_and_context_rail_share_rounder_corners():
 ])
 def test_native_webkit_composer_corners_and_notice_alignment(webkit, width, radius, padding):
     webkit('''<main class="overlay-content hs-page"><div class="hs-composer">
-      <div class="hs-env hs-col warning has-detail on"><div class="hs-env-bar">
-        <span class="hs-env-k">警告</span><span class="hs-env-t">Shepherd 上轮原生终态未确认</span>
-        <button class="hs-env-chev"><svg></svg></button>
-        <button class="hs-env-a">隔离无法验证内容并继续</button><button class="hs-env-x">×</button>
+      <div class="hs-env hs-col warning has-detail blocking review on"><div class="hs-env-bar">
+        <span class="hs-env-t">上一轮内容无法验证。</span>
+        <button class="hs-env-chev"><span class="hs-env-review-label">查看处理方式</span></button>
+        <button class="hs-env-a">隔离并继续</button>
       </div></div>
       <div class="hs-box hs-col"><div class="hs-inp">草稿</div><div class="hs-row"></div></div>
     </div></main><div class="frw-composer">草稿</div>''', f'''
@@ -67,7 +67,11 @@ function run() {{
     if (Math.abs(b.top - n.bottom - 5) > .5) throw Error('notice vertical gap changed');
     for (const button of notice.querySelectorAll('button')) {{
       const r = button.getBoundingClientRect();
-      if (!r.width || r.left < n.left || r.right > n.right) throw Error('notice button outside: ' + button.className);
+      if (button.matches('.hs-env-a') && !open) {{
+        if (r.width) throw Error('confirmation action visible before review');
+      }} else if (!r.width || r.left < n.left || r.right > n.right) {{
+        throw Error('notice button outside: ' + button.className);
+      }}
     }}
   }}
 }}

@@ -361,7 +361,7 @@ function appPageVisible(p) {
     return !!(side && !side.hidden && p.el.isConnected && getComputedStyle(side).visibility !== "hidden");
   }
   const ov = $("#overlay");
-  return !!(!(sideAppPage && _appSideNarrow()) && !document.body.classList.contains("app-side-double")
+  return !!(!(sideAppPage && $("#main")?.classList.contains("app-side-full")) && !document.body.classList.contains("app-side-double")
     && overlayOpen && pActive === p && ov && !ov.hidden && ov.classList.contains("open"));
 }
 
@@ -405,6 +405,7 @@ function appPageShown(p) {
 function _sideTitle(p, slot = _appSideSlot(p) || 1) {
   const title = _appSideParts(slot).title;
   if (!title) return;
+  renderSideFullActions(_appSideParts(slot).side, p);
   title.replaceChildren();
   if (p && p.el && p.el._headNode) title.appendChild(p.el._headNode);
   else title.textContent = (p && p.title) || "应用";
@@ -423,6 +424,7 @@ function _syncAppSideShell() {
 function _clearAppSideSlot(slot) {
   const parts = _appSideParts(slot);
   if (parts.title) parts.title.replaceChildren();
+  renderSideFullActions(parts.side, null);
   if (parts.side) parts.side.classList.remove("glass", "chromeless");
 }
 
@@ -452,6 +454,7 @@ function persistAppSide() {
   const list = appSidePages().map((p) => ({ url: String(p.url || ""), appid: p.appid || "" }));
   try { localStorage.setItem(_SIDE_APPS_KEY, JSON.stringify(list)); } catch {}
 }
+let manuallyDockedApp = null; // 仅本次窄桌面显式选择并排；恢复宽屏后重新自动布局。
 // 空间不足时只显示最右侧应用，收起它后仍能看到前一个应用或会话；不重建节点。
 function _appSideNarrow() {
   return typeof hsSituationCompact === "function" && hsSituationCompact($("#main"));
@@ -459,7 +462,9 @@ function _appSideNarrow() {
 function _syncAppSideLayout() {
   const main = $("#main");
   if (!main) return false;
-  const full = _appSideNarrow();
+  const narrow = _appSideNarrow();
+  if (!narrow || !appPageInSide(manuallyDockedApp) || isMobileView()) manuallyDockedApp = null;
+  const full = narrow && !manuallyDockedApp;
   const changed = main.classList.contains("app-side-full") !== full;
   main.classList.toggle("app-side-full", full);
   return changed;
@@ -1163,7 +1168,36 @@ setInterval(closeInvisibleNativeEmbeds, 1000);
 { const m = $("#ov-min"); if (m) m.onclick = () => minimizeMainApp(); }
 { const x = $("#ov-info"); if (x) x.onclick = () => hsSituationToggleActive(); }
 { const x = $("#ov-toside"); if (x) x.onclick = () => collapseMainAppToSide(); }
-// 侧栏页只收起、不销毁。关闭应用仍在主区页头完成，避免把“暂时让出空间”画成会丢状态的 ×。
+// 沿用主区图标与顺序，动作绑定实际显示的应用，而不是抽屉后面的 pActive。
+function renderSideFullActions(side, p) {
+  const group = side?.querySelector('.app-side-full-actions');
+  if (!group) return;
+  group.replaceChildren();
+  if (!p) return;
+  const add = (action, label, run) => {
+    const btn = $("#ov-" + action).cloneNode(true);
+    btn.removeAttribute('id');
+    btn.querySelector('.ov-side-icon')?.remove();
+    btn.hidden = false;
+    btn.dataset.action = action;
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    btn.onclick = run;
+    group.appendChild(btn);
+    return btn;
+  };
+  if (p.browser) add('external', '在浏览器打开', () => {
+    const url = browserExternalUrl();
+    if (url) openExternal(url);
+  }).hidden = !browserExternalUrl();
+  add('toside', '收回侧边栏', () => {
+    manuallyDockedApp = p;
+    _syncAppSideLayout();
+    window.dispatchEvent(new Event('resize'));
+  });
+  add('min', '收起', () => hideAppSide(p));
+  add('close', '关闭', () => closePage(p));
+}
 { const x = $("#app-side-collapse"); if (x) x.onclick = () => hideAppSide(sideAppPage); }
 { const x = $("#app-side-expand"); if (x) x.onclick = () => expandSideApp(sideAppPage); }
 { const x = $("#app-side-collapse-2"); if (x) x.onclick = () => hideAppSide(sideAppPage2); }

@@ -257,3 +257,11 @@ def test_login_uses_acp_login_with_flag_after_subcommand(tmp_path):
         agy_engine.open_login(str(tmp_path))
     profile = agy_engine.profile_dir(str(tmp_path))
     assert opened == ['cd ~ && /opt/agy acp --login --gemini-dir ' + profile]
+
+
+def test_build_cmd_adds_skip_permissions_only_in_auto_mode(adapter):
+    ad, _sid = adapter
+    for mode in ('', 'default', 'accept-edits', 'plan'):
+        assert '--dangerously-skip-permissions' not in ad.build_cmd('', '', {'mode': mode})
+    cmd = ad.build_cmd('', '', {'mode': 'auto'})
+    assert cmd[-1] == '--dangerously-skip-permissions'

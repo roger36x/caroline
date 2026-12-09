@@ -2082,6 +2082,7 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
                  'input':request.get('input') or {},
                  'reason':str(request.get('title') or request.get('description')
                               or '是否允许执行该操作？')}
+        props = self._record_approval_asked(sid, props)
         slot['props'] = props
         with self._shepherd_approval_lock:
             self._shepherd_approvals[request_id] = slot
@@ -2116,10 +2117,12 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
                 pending['done'].set()
                 native_sid = pending['sid']
         if native_sid:
+            final_res = resolution or ('approved' if allow else 'denied')
+            self._record_approval_resolved(native_sid, request_id, final_res)
             try:
                 self.bus.publish({'type':'permission.resolved','properties':{
                     'sessionID':native_sid,'id':request_id,
-                    'resolution':resolution or ('approved' if allow else 'denied'),
+                    'resolution':final_res,
                     'asks':self._pending_ask(native_sid)}})
             except Exception:
                 pass

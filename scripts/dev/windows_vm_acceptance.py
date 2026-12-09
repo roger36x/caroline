@@ -153,7 +153,7 @@ class Desktop:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             try:
-                probe, runtime = request("/desk-probe"), request("/workbench/runtime")
+                probe, runtime = request("/caroline-probe"), request("/workbench/runtime")
                 validate_runtime(probe, runtime, self.owner, self.revision)
                 data = ps(OWNER_CHECK +
                     '$b=Get-Process -Id ([int]$env:DESK_ACCEPT_BACKEND); '

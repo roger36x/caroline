@@ -6,16 +6,16 @@ from frontend_context_webkit import ROOT, pytestmark as native_webkit, webkit  #
 
 @pytest.mark.desktop
 @native_webkit
-@pytest.mark.parametrize('width,height,theme,side', [
-    (390, 900, 'light', 318), (900, 795, 'dark', 520), (1100, 300, 'dark', 228),
-    (290, 760, 'light', 218),
+@pytest.mark.parametrize('width,height,theme,panel_w,panel_h', [
+    (390, 900, 'light', 318, 300), (900, 795, 'dark', 520, 300), (1100, 300, 'dark', 520, 228),
+    (290, 760, 'light', 218, 300),
 ])
-def test_apps_page_renders_icon_grid(webkit, width, height, theme, side):
+def test_apps_page_renders_icon_grid(webkit, width, height, theme, panel_w, panel_h):
     webkit('<button id="apps-entry" type="button">应用</button>',
            '\n'.join([
                'const escapeHtml = s => String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(\'"\',"&quot;");',
                'const DESKTOP = "_desktop";',
-               f'const expectedSide = {side};',
+               f'const expectedWidth = {panel_w}, expectedHeight = {panel_h};',
                _slice(),
                r'''
 const opened = [];
@@ -57,7 +57,7 @@ async function run() {
   if (order !== '备忘录,终端,浏览器,一个名字非常非常长的本地应用,本地一,本地二,本地三,本地四') throw Error('order ' + order);
   const ic = tiles[0].querySelector('.ap-ic').getBoundingClientRect();
   const searchToIcon = ic.top - searchBox.bottom;
-  if (Math.abs(searchToIcon - 26) > .5) throw Error('search-to-first-icon gap ' + searchToIcon);
+  if (Math.abs(searchToIcon - 34) > .5) throw Error('search-to-first-icon gap ' + searchToIcon);
   if (Math.abs(ic.width - 38) > .5 || Math.abs(ic.height - 38) > .5) throw Error('icon size ' + ic.width);
   for (const t of tiles) {
     const r = t.getBoundingClientRect(), i = t.querySelector('.ap-ic').getBoundingClientRect(),
@@ -74,12 +74,13 @@ async function run() {
   const alpha = (ps.backgroundColor.match(/rgba\([^)]*,\s*([\d.]+)\)/) || [])[1];
   if (!(Number(alpha) < 1)) throw Error('panel not translucent ' + ps.backgroundColor);
   if (!/blur\(26px\)/.test(ps.webkitBackdropFilter || ps.backdropFilter)) throw Error('panel no blur');
-  if (Math.abs(panel.width - expectedSide) > .5 || Math.abs(panel.height - expectedSide) > .5)
-    throw Error('unexpected square size ' + panel.width + 'x' + panel.height);
+  if (Math.abs(panel.width - expectedWidth) > .5 || Math.abs(panel.height - expectedHeight) > .5)
+    throw Error('unexpected panel size ' + panel.width + 'x' + panel.height);
   const scroll = document.querySelector('.resource-scroll'), lastTile = tiles[tiles.length - 1];
-  if (expectedSide === 520 && scroll.scrollHeight > scroll.clientHeight + 1)
+  if (expectedWidth === 520 && expectedHeight === 300 && scroll.scrollHeight > scroll.clientHeight + 1)
     throw Error('eight apps should fit at desktop size');
-  if (expectedSide < 318 && scroll.scrollHeight <= scroll.clientHeight) throw Error('short grid should scroll');
+  if ((expectedWidth < 520 || expectedHeight < 300) && scroll.scrollHeight <= scroll.clientHeight)
+    throw Error('compact grid should scroll');
   if (scroll.scrollHeight > scroll.clientHeight) scroll.scrollTop = scroll.scrollHeight;
   if (lastTile.getBoundingClientRect().bottom > scroll.getBoundingClientRect().bottom + 1)
     throw Error('last tile cannot be scrolled into view');

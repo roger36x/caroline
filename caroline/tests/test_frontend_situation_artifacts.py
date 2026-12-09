@@ -31,7 +31,7 @@ INIT = open(os.path.join(ROOT, "frontend", "app-init.js"), encoding="utf-8").rea
 
 class 卡片(unittest.TestCase):
     def test_这一栏叫制品(self):
-        self.assertIn('<h2>制品</h2>', CHAT)
+        self.assertIn('<h2>最近制品</h2>', CHAT)
         self.assertIn('hs-sit-sec hs-sit-artifacts', CHAT)
 
     def test_默认四条且可展开收起(self):
@@ -59,7 +59,7 @@ class 卡片(unittest.TestCase):
         self.assertIn("if (item.external) {", CHAT)
         self.assertIn("openExternal(item.ref)", CHAT)
         self.assertIn("openFileBrowser('_desktop', 'domains/' + domain + '/' + path, '', true, !item.entry && item.kind === 'dir')", CHAT)
-        self.assertIn("case 'dir': return HS_SIT_FOLDER_ICON;", CHAT)
+        self.assertIn("if (item.entry || item.kind === 'dir') return HS_SIT_FOLDER_ICON;", CHAT)
 
     def test_空态说清楚往哪写(self):
         """空清单只说「还没有」等于没说:人下一步要知道东西该放哪。"""
@@ -168,7 +168,7 @@ class 折叠(unittest.TestCase):
     def test_数量与审批那枚同一枚胶囊(self):
         """同一张卡上同一种「有几件」,一处胶囊一处裸字会读成两种东西(2026-09-10 用户指)。
         共用一条规则而不是复制一份取值:复制迟早只改一边。"""
-        self.assertIn(".hs-sit-approval-count, .hs-sit-artifact-count, .hs-sit-tasks-count {", CSS)
+        self.assertIn(".hs-sit-approval-count, .hs-sit-artifact-count {", CSS)
         self.assertIn('html[data-theme="light"] .hs-sit-artifact-count', CSS)
 
     def test_数不出来时不留空胶囊(self):

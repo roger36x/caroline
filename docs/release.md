@@ -8,7 +8,7 @@
 
 构建器依据 [payload-excludes.txt](../scripts/payload-excludes.txt)排除工作区数据、测试和开发文档，保留 `desk-docs/`。用户通过发行安装入口准备环境。
 
-安装在打开 `.app` 前执行 `caroline install-check`，失败返回非零，不宣称安装完成。结果原子保存至产品数据根下的 `install-check.json`。验收在空白临时 HOME、数据和工作区内启动真实后端，使用随机环回端口请求 `/desk-probe` 并核对 PID 与 `boot_id`，再检查前端入口和 `shepherd status --offline`。该状态命令只读取连接器声明，不启动真实引擎协议探测。环境不继承凭证或引擎覆盖项，停用预热、Bot、安排、记忆调度及自更新；只清理本次启动的子进程。
+安装在打开 `.app` 前执行 `caroline install-check`，失败返回非零，不宣称安装完成。结果原子保存至产品数据根下的 `install-check.json`。验收在空白临时 HOME、数据和工作区内启动真实后端，使用随机环回端口请求 `/caroline-probe` 并核对 PID 与 `boot_id`，再检查前端入口和 `shepherd status --offline`。该状态命令只读取连接器声明，不启动真实引擎协议探测。环境不继承凭证或引擎覆盖项，停用预热、Bot、安排、记忆调度及自更新；只清理本次启动的子进程。
 
 这项离线验收不证明正式原生 Supervisor、现有登录、模型调用或浏览器交互可用。报告明确保留 `model_requests=not_run`；真实引擎请求需另获授权，不随安装或离线门禁偷偷执行。
 
@@ -69,7 +69,7 @@ CI 在 Windows 的 Python UTF-8 模式开/关两种配置下运行此入口。�
 
 源码 checkout 的 `sync-home` 把产品内容同步到规范家目录；发行态运行 `sync-home` 会被拒绝。执行开发态同步前必须盘点全部共享改动并核对版本；它不等于同步凭证、Bot 声明和用户资料。
 
-先读取 `/desk-probe`。Mac 若没有 `supervised=true`，须从 Caroline 外安装新版原生壳、重新打开并验收 `supervisor=native`，不能调用旧重启器。
+先读取 `/caroline-probe`。Mac 若没有 `supervised=true`，须从 Caroline 外安装新版原生壳、重新打开并验收 `supervisor=native`，不能调用旧重启器。
 
 经用户明确同意重启后，先在源码仓根运行：
 

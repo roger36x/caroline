@@ -27,7 +27,8 @@ class AntigravityAdapter(CliAdapter):
     asks_permission = True
     compact_supported = True  # Shepherd only; the standalone preview has no compact entry.
     UI_MODE_DEFAULT = 'default'
-    # agy's own approval modes, passed through by id. `auto` asks for nothing.
+    # agy's own approval modes, passed through by id. `auto` also passes
+    # `--dangerously-skip-permissions` so edits outside the single cwd do not prompt.
     MODES = (('default', '逐次确认'), ('accept-edits', '自动接受编辑'),
              ('plan', '计划模式（不改动）'), ('auto', '全部自动放行'))
 
@@ -39,7 +40,10 @@ class AntigravityAdapter(CliAdapter):
     def build_cmd(self, text, engine_sid, opts):
         # Dedicated CLI home: don't read, copy or mutate another tool's credentials,
         # MCP server configuration or remembered approval policy.
-        return [self.binary, 'acp', '--gemini-dir', profile_dir(os.path.dirname(os.path.dirname(self.dir)))]
+        cmd = [self.binary, 'acp', '--gemini-dir', profile_dir(os.path.dirname(os.path.dirname(self.dir)))]
+        if str((opts or {}).get('mode') or 'default') == 'auto':
+            cmd.append('--dangerously-skip-permissions')
+        return cmd
 
     def _trim_store(self, sid):
         # Caroline's transcript is the only source for GUI history and search.
@@ -125,6 +129,7 @@ class AntigravityAdapter(CliAdapter):
         rid = 'agy_' + uuid.uuid4().hex
         props = {'id': rid, 'sessionID': ctx['sid'], 'tool': 'Antigravity', 'reason': title,
                  'input': details}
+        props = self._record_approval_asked(ctx['sid'], props, ctx)
         item = {'props': props, 'rpc_id': rpc_id, 'once': once, 'deny': deny,
                 'allowed': None, 'deadline': time.monotonic() + self.PERMISSION_TIMEOUT}
         with self._lock:
@@ -158,6 +163,7 @@ class AntigravityAdapter(CliAdapter):
                     self._answer(conn, rpc_id, None if ctx.get('aborted') else option)
         finally:
             for rid, _rpc_id, _option, reason in ready:
+                self._record_approval_resolved(ctx['sid'], rid, reason, ctx)
                 self._permission_resolved(ctx['sid'], rid, reason)
 
     def _frame(self, ctx, conn, frame, active):

@@ -34,7 +34,7 @@ class 气泡底色收成一个token(unittest.TestCase):
         r = rule(".hs-page .hs-bubble {")
         self.assertIn("--bubble-bg: var(--user-bubble)", r)
         self.assertIn("background: var(--bubble-bg)", r)
-        self.assertIn("--user-bubble: #3b3b3b", CSS)
+        self.assertIn("--user-bubble: #28282b", CSS)
         self.assertIn("--user-bubble: var(--ink-23)", CSS)
 
     def test_变体只改token不直接写background(self):

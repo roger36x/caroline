@@ -18,9 +18,9 @@ SIT = open(os.path.join(ROOT, "frontend", "app-chat-situation.js"), encoding="ut
 CSS = open(os.path.join(ROOT, "frontend", "style.css"), encoding="utf-8").read()
 
 
-def fn(name):
-    i = JS.index("function " + name + "(")
-    return JS[i:JS.index("\n}\n", i) + 3]
+def fn(name, source=JS):
+    i = source.index("function " + name + "(")
+    return source[i:source.index("\n}\n", i) + 3]
 
 
 class 宿主选择(unittest.TestCase):
@@ -115,9 +115,9 @@ class 迁移与互斥(unittest.TestCase):
         self.assertIn("if (!op.approval_cleared_at) _apprNode(op)", sync)
         host = fn("_apprRehostNow")
         self.assertIn("const hostedIds = card ? ids : []", host)
-        self.assertIn('pendingIds.length === ids.length ? "sit.approvals.pending" : "sit.approvals.recent"', host)
-        self.assertIn("count.textContent = String(ids.length)", host)
-        self.assertIn("count.title = `待处理 ${pendingIds.length}，已结束 ${ids.length - pendingIds.length}`", host)
+        self.assertIn('pendingIds.length ? "sit.approvals.pending" : "sit.approvals.recent"', host)
+        self.assertIn("const total = pendingIds.length || ids.length", host)
+        self.assertIn("_apprPlaceSection(sec, pendingIds.length > 0)", host)
         self.assertIn("host.insertBefore(el, host.children[index] || null)", host)
 
     @unittest.skipUnless(shutil.which("node"), "需要 node 跑前端函数")
@@ -396,20 +396,18 @@ class 信息卡分区(unittest.TestCase):
         reject = re.search(r"\.appr-actions button \{([^}]*)\}", CSS).group(1)
         self.assertIn("background: transparent", reject)
 
-    def test_分区在首位且空态也保留(self):
-        seg = SIT[SIT.index("<aside class=\"hs-sit\""):]
-        self.assertLess(seg.index("hs-sit-approvals"), seg.index("hs-sit-projects"))
-        self.assertIn('hs-sit-approvals collapsed">', seg)
-        self.assertNotIn('hs-sit-approvals" hidden', seg)
-        self.assertIn('hs-sit-approval-count" aria-live="polite"', seg)
-        approval = seg[:seg.index("hs-sit-projects")]
+    def test_审批记录折叠在项目与记录组(self):
+        seg = fn("hsSituationMarkup", SIT)
+        self.assertLess(seg.index('hs-sit-records'), seg.index('hs-sit-approvals'))
+        approval = seg[seg.index('hs-sit-approvals'):]
+        self.assertIn('hs-sit-approvals collapsed" hidden>', approval)
+        self.assertIn('hs-sit-approval-count" aria-live="polite"', approval)
         self.assertIn("appr-chev", approval)
         self.assertIn('aria-expanded="false"', approval)
-        self.assertIn('hs-sit-approvals collapsed', approval)
 
-    def test_审批与项目同级且标题不带图标(self):
-        seg = SIT[SIT.index("<aside class=\"hs-sit\""):]
-        approval = seg[:seg.index("hs-sit-projects")]
+    def test_审批标题不带图标(self):
+        seg = fn("hsSituationMarkup", SIT)
+        approval = seg[seg.index('hs-sit-approvals'):]
         self.assertNotIn("HS_ICONS.lock", approval)
         self.assertNotIn("hs-sit-context-label", seg)
         # 锁只属于具体审批条目和审批卡，不再给信息卡分区标题增加视觉权重。
@@ -438,13 +436,13 @@ class 信息卡分区(unittest.TestCase):
         seg = fn("_apprRehostNow")
         self.assertIn("const mine = !!card && sec.contains(card);", seg)
         self.assertNotIn("sec.contains(card) && ids.length > 0", seg)
-        self.assertIn("count.textContent = String(ids.length)", seg)
-        self.assertIn("count.hidden = !ids.length", seg)
+        self.assertIn("count.textContent = String(total)", seg)
+        self.assertIn("count.hidden = !total", seg)
         self.assertIn('sec.classList.toggle("collapsed")', seg)
         # 收起要挡住标题行以下的全部内容:列表容器,以及 app-approval.js 补挂的状态行
         # (「暂无审批记录」/「正在加载审批…」)。两者是兄弟节点,规则里必须都在。
         self.assertIn(".hs-sit-approvals.collapsed .hs-sit-approval-host,\n"
-                      ".hs-sit-approvals.collapsed .appr-load-state { display: none; }", CSS)
+                      ".hs-sit-approvals.collapsed .appr-load-state:disabled { display: none; }", CSS)
 
     def test_大量审批限制在信息卡内部滚动_通知逐项轮换(self):
         host = re.search(r"\.hs-sit-approval-host:not\(:empty\) \{([^}]*)\}", CSS).group(1)
@@ -463,7 +461,8 @@ class 信息卡分区(unittest.TestCase):
         self.assertIn("appr-notice-next", fn("_apprNoticeHost"))
 
     def test_最近审批支持仅清空信息卡(self):
-        approval = SIT[SIT.index("hs-sit-approvals"):SIT.index("hs-sit-projects")]
+        markup = fn("hsSituationMarkup", SIT)
+        approval = markup[markup.index("hs-sit-approvals"):]
         self.assertIn("hs-sit-approval-clear", approval)
         clear = fn("apprClearHistory")
         self.assertIn('_apprNative("clear"', clear)

@@ -25,7 +25,13 @@ LOOPBACK = ("127.0.0.1", "::1", "localhost")
 # 探活:不验票的一条路径。客户端切到某一端之前要先分清「那边没装/没起」与「装了但令牌不对」——
 # 这两种的下一步完全不同(前者装,后者配令牌)。若探活也验票,两种都回 401,分不出来。
 # 回的内容只够认出「这是一份 Caroline、是哪一份、什么版本」,不含主机名、用户名与任何配置。
-PROBE_PATH = "/desk-probe"
+# 保留 /desk-probe 作为兼容别名，避免尚未重编安装的旧版原生壳 Supervisor 健康检查失效。
+PROBE_PATH = "/caroline-probe"
+PROBE_PATHS = (PROBE_PATH, "/desk-probe")
+
+
+def is_probe_path(path):
+    return str(path or "").split("?", 1)[0] in PROBE_PATHS
 
 
 _RUNTIME_TOKEN = None
@@ -230,7 +236,7 @@ def check(client_host, headers, path, proxied=False):
             return False, False
     elif not client_allowed(client_host):
         return False, False
-    if str(path or "").split("?", 1)[0] == PROBE_PATH:
+    if is_probe_path(path):
         return True, False    # 探活豁免,与环回放行同层(理由见 PROBE_PATH)
     tok = token()
     if not tok:

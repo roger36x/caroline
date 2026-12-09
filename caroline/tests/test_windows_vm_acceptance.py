@@ -161,7 +161,7 @@ def test_claimed_probe_identity_cannot_replace_kernel_listener_identity(tmp_path
     app = vm.Desktop(tmp_path, tmp_path / "app", environment(tmp_path), "fixture-revision", tmp_path / "python.exe")
     app.owner = {"pid": 42, "start": "fixture"}
     probe, runtime = facts()
-    monkeypatch.setattr(vm, "request", lambda path: probe if path == "/desk-probe" else runtime)
+    monkeypatch.setattr(vm, "request", lambda path: probe if path == "/caroline-probe" else runtime)
     monkeypatch.setattr(vm, "ps", lambda *args, **kwargs: {"window": True, "python": True, "listener": False})
     clock = iter([0, 0, 61])
     monkeypatch.setattr(vm.time, "monotonic", lambda: next(clock, 61))
@@ -177,7 +177,7 @@ def test_orchestrator_http_calls_only_probe_frontend_runtime_and_empty_session()
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "request":
             assert isinstance(node.args[0], ast.Constant)
             paths.append(node.args[0].value)
-    assert set(paths) == {"/desk-probe", "/workbench/runtime", "/", "/session"}
+    assert set(paths) == {"/caroline-probe", "/workbench/runtime", "/", "/session"}
 
 
 def test_graceful_close_uses_exact_process_identity_never_kill(tmp_path, monkeypatch):

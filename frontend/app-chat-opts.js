@@ -287,7 +287,7 @@ async function hsEngineSync(v) {
     if (reconciliation && reconciliation.required) {
       const unsupportedShape = reconciliation.reason === "source_shape_unsupported";
       hsEnvironment(v, { state: "warning", stage: "recovery",
-        label: unsupportedShape ? "当前 Caroline 无法识别 Claude 的新记录格式" : "Shepherd 上轮原生终态未确认",
+        label: unsupportedShape ? "当前 Caroline 无法识别 Claude 的新记录格式" : DeskI18n.t("notice.recoveryBlocked"),
         details: [reconciliation.detail || (unsupportedShape
           ? "请升级 Caroline 后重新打开会话；私有执行证据仍完整保留"
           : "系统无法安全验证本轮内容；私有执行证据仍完整保留")],

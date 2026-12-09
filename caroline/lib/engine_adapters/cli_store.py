@@ -1160,6 +1160,8 @@ class SessionStoreMixin:
                 return len(str(p.get("text") or "")) > self.LIST_OUTPUT_CAP
             if p.get("type") == "reasoning":
                 return len(str(p.get("text") or "")) > self.LIST_REASON_CAP
+            if p.get("type") == "approval":
+                return self._trim_input(p.get("input"))[1] > 0
             if p.get("type") != "tool":
                 return False
             st = p.get("state") or {}
@@ -1193,6 +1195,14 @@ class SessionStoreMixin:
                     cap = self.LIST_OUTPUT_CAP if p.get("type") == "execution-result" else self.LIST_REASON_CAP
                     p2["text"] = text[:cap]
                     p2["textMore"] = len(text)
+                    m2["parts"].append(p2)
+                    continue
+                if p.get("type") == "approval":
+                    inp2, n = self._trim_input(p.get("input"))
+                    p2 = dict(p)
+                    if n:
+                        p2["input"] = inp2
+                        p2["inputMore"] = n
                     m2["parts"].append(p2)
                     continue
                 st = p.get("state") or {}
@@ -1557,7 +1567,76 @@ class SessionStoreMixin:
                 output = str(state.get("output") or "").rstrip()
                 if note not in output:
                     state["output"] = (output + "\n" + note).strip()
+            elif part.get("type") == "approval" and part.get("resolution") == "pending":
+                part["resolution"] = "unavailable"
+                part.setdefault("resolvedAt", at)
         return snap
+
+    def _record_approval_asked(self, sid, props, ctx=None):
+        """把审批请求记入当前回合的持久化过程部件，并回填 historyID / messageID / at。"""
+        if not isinstance(props, dict) or props.get("tool") == "AskUserQuestion":
+            return props
+        live = ctx if isinstance(ctx, dict) else self._live.get(sid)
+        if not isinstance(live, dict) or not live.get("msg_id"):
+            return props
+        rid = str(props.get("id") or "")
+        if not rid:
+            return props
+        now = int(props.get("at") or int(time.time() * 1000))
+        with self._lock:
+            by_req = live.setdefault("_approval_parts", {})
+            pid = by_req.get(rid)
+            if not pid or pid not in live["parts"]:
+                seq = int(live.get("_approval_seq") or 0) + 1
+                live["_approval_seq"] = seq
+                pid = f"{live['msg_id']}_approval_{seq}"
+                by_req[rid] = pid
+                part = {
+                    "id": pid,
+                    "type": "approval",
+                    "requestID": rid,
+                    "messageID": live["msg_id"],
+                    "sessionID": sid,
+                    "tool": str(props.get("tool") or "tool"),
+                    "reason": str(props.get("reason") or ""),
+                    "input": copy.deepcopy(props.get("input") or {}),
+                    "resolution": "pending",
+                    "at": now,
+                }
+                live["parts"][pid] = part
+                live["order"].append(pid)
+            else:
+                part = live["parts"][pid]
+        out = dict(props, historyID=pid, messageID=live["msg_id"], at=part.get("at", now))
+        self._checkpoint_live(live, force=True)
+        return out
+
+    def _record_approval_resolved(self, sid, request_id, resolution, ctx=None):
+        """把审批结果写回当前回合的 approval 部件，落盘 live 快照并推送部件更新。"""
+        rid = str(request_id or "")
+        if not rid:
+            return None
+        live = ctx if isinstance(ctx, dict) else self._live.get(sid)
+        if not isinstance(live, dict):
+            return None
+        now = int(time.time() * 1000)
+        part = None
+        with self._lock:
+            pid = (live.get("_approval_parts") or {}).get(rid)
+            if pid and pid in live.get("parts", {}):
+                row = live["parts"][pid]
+                if row.get("resolution") == "pending":
+                    row["resolution"] = str(resolution or "approved")
+                    row["resolvedAt"] = now
+                part = copy.deepcopy(row)
+        if not part:
+            return None
+        self._checkpoint_live(live, force=True)
+        try:
+            self.bus.publish({"type": "message.part.updated", "properties": {"part": part}})
+        except Exception:
+            pass
+        return part
 
     def _archive_live_checkpoint(self, sid):
         """新回合覆盖 live 文件前，先把重载遗留快照固化进消息投影。"""

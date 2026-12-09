@@ -2,7 +2,7 @@
  * 依据：grid gap-3；列表 flex/gap-1/ps-8/mb-3；列表项 ps-2。
  * 中文、日文、韩文的基准行高为 1.6，其余 1.5；会话正文在基准上微收 0.05。
  * 仅用于macOS及非Windows浏览器；Windows阅读排版待单独讨论，不受此文件影响。
- * :where 平台条件不增加选择器特异性。字号、字重、字体和内容列宽不变。
+ * :where 平台条件不增加选择器特异性。会话正文使用 15px、400 字重，不额外调整字距。
  */
 :where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text:not(.hs-lead),
 :where(html:not(.os-windows)) .hs-page .hs-agv-result .hs-text.md {
@@ -16,12 +16,15 @@
 /* 仅微调会话的普通正文，不改变项目记忆阅读面。 */
 :where(html:not(.os-windows)) .hs-page .hs-text:not(.hs-lead) {
   --hs-leading-trim: .05;
-  color: var(--ink-96);
-  letter-spacing: -.1px;
+  color: #e4e4e4;
+  font-size: 15px;
 }
-/* 标题与代码保留原来的字距。 */
-:where(html:not(.os-windows)) .hs-page .hs-text:not(.hs-lead) :is(h1, h2, h3, h4, h5, h6, code, pre, .cd-code) {
-  letter-spacing: normal;
+:where(html:not(.os-windows)):where([data-theme="light"]) .hs-page .hs-text:not(.hs-lead) {
+  color: #242424;
+}
+:where(html:not(.os-windows)) .hs-page .hs-text:not(.hs-lead),
+:where(html:not(.os-windows)) .hs-page .hs-text.md:not(.hs-lead) :is(p, li) {
+  font-weight: 400;
 }
 /* 用独立块之间的gap代替段落外边距，避免margin折叠造成不一致。 */
 :where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) {
@@ -30,7 +33,7 @@
   gap: .75rem;
 }
 :where(html:not(.os-windows)) .hs-page .hs-text.md:not(.hs-lead) {
-  gap: .625rem;
+  gap: 11.25px;
 }
 :where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) > * {
   min-inline-size: 0;

@@ -62,13 +62,13 @@ def test_welcome_logos_are_transparent_identical_blue_rings():
 def test_source_matches_approved_icon_preview():
     source = (ROOT / 'desktop/icons/icon.png').read_bytes()
     assert hashlib.sha256(source).hexdigest() == (
-        '2b6bb6b092fb236f549c37a863c4b0dad377f7e99c827fd93923802e555cbd4a')
+        '85f763095dc8defad47d542b3c50ac9b35d40d80e6827f84a554ce6cf523561d')
 
 
-def test_native_icon_matches_approved_running_artifact():
+def test_native_icon_matches_approved_export():
     data = (ROOT / 'desktop/icons/icon.icns').read_bytes()
     assert hashlib.sha256(data).hexdigest() == (
-        '5cf8537d82d0fdf1d8bcb42d2b241b75828a6282e619fcc02d82093b91da9df3')
+        '3735b376cf0bb536127beabb708b85b1d36604e25625dad6b38d786ac81eb472')
 
 
 def test_tick_ring_is_centred_in_the_icon():

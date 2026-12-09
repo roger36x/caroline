@@ -24,67 +24,65 @@ function hsSituationCompact(el) {
 function hsSituationMarkup() {
   const addIcon = '<svg class="hs-sit-action-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8M8 4v8"/></svg>';
   return '<aside class="hs-sit" aria-label="会话上下文">'
-    // 审批住在首区:有待办时显示数量，没有待办时保留最近结果。它和项目、制品同级，
-    // 不把整组摘掉，避免信息卡结构随状态跳动。
-    + '<section class="hs-sit-sec hs-sit-approvals collapsed">'
-      + '<div class="hs-sit-approval-bar">'
-        + '<button type="button" class="hs-sit-head hs-sit-approval-head" aria-expanded="false">'
-          + '<h2>待审批</h2>'
-          + '<span class="hs-sit-approval-count" aria-live="polite">0</span>'
-          + '<svg class="appr-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>'
-        + '</button>'
-        + '<button type="button" class="hs-sit-approval-clear" hidden>清空</button>'
-      + '</div>'
-      + '<div class="hs-sit-approval-host"></div>'
-    + '</section>'
-    + '<section class="hs-sit-sec hs-sit-tasks" hidden>'
-      + '<div class="hs-sit-tasks-bar">'
-        + '<button type="button" class="hs-sit-head hs-sit-tasks-head" aria-expanded="true">'
-          + '<h2>任务</h2><span class="hs-sit-tasks-count" hidden></span>'
-          + '<svg class="hs-sit-action-icon appr-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>'
-        + '</button>'
-        + '<button type="button" class="hs-sit-task-add" aria-label="新建任务" aria-haspopup="dialog" disabled>' + addIcon + '</button>'
-      + '</div>'
-      + '<div class="hs-sit-tasks-body">'
-        + '<p class="hs-sit-task-status hs-sit-muted" role="status" hidden></p>'
-        + '<div class="hs-sit-task-list" hidden></div>'
-      + '</div>'
-    + '</section>'
-    + '<section class="hs-sit-sec hs-sit-projects">'
-      + '<span class="hs-sit-head"><h2>项目</h2>'
-        + '<button type="button" class="hs-sit-project-add" aria-label="添加项目" disabled>' + addIcon + '</button></span>'
-      + '<div class="hs-sit-project-list"><div class="hs-sit-muted">加载中…</div></div>'
-      + '<button type="button" class="hs-sit-project-more" hidden></button>'
-    + '</section>'
-    // 制品会堆多,标题整块可折叠——形制与待审批那一区同一套(按标题、箭头转九十度)。
-    // 折叠态记在本地:折起来是个持续的意愿,不该每开一页又展开一次。
     + '<section class="hs-sit-sec hs-sit-artifacts' + (hsSituationArtifactsFolded() ? ' collapsed' : '') + '">'
       + '<button type="button" class="hs-sit-head hs-sit-artifact-head" aria-expanded="'
         + (hsSituationArtifactsFolded() ? 'false' : 'true') + '">'
-        + '<h2>制品</h2><span class="hs-sit-artifact-count" hidden></span>'
+        + '<h2>最近制品</h2><span class="hs-sit-artifact-count" hidden></span>'
         + '<svg class="appr-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>'
       + '</button>'
       + '<div class="hs-sit-artifact-list"><div class="hs-sit-muted">加载中…</div></div>'
       + '<button type="button" class="hs-sit-artifact-more" hidden></button>'
     + '</section>'
-    + '<section class="hs-sit-sec hs-sit-recap">'
-      + '<span class="hs-sit-head"><h2>回顾</h2><span class="hs-sit-recap-time"></span></span>'
-      + '<div class="hs-sit-recap-text hs-sit-muted">当前会话还没有回顾</div>'
-    + '</section>'
-    + '<button type="button" class="hs-sit-sec hs-sit-changes" disabled>'
-      + '<span class="hs-sit-change-title">变更</span><span class="hs-sit-change-stat">'
-        + '<span class="hs-cadd">+0</span><span class="hs-cdel">-0</span>'
-      + '</span>'
-    + '</button>'
-    + '<section class="hs-sit-sec hs-sit-memory' + (hsSituationMemoryFolded() ? ' collapsed' : '') + '">'
-      + '<div class="hs-sit-memory-bar">'
-        + '<button type="button" class="hs-sit-head hs-sit-memory-head" aria-expanded="'
-          + (hsSituationMemoryFolded() ? 'false' : 'true') + '">'
-          + '<h2>记忆</h2>'
-          + '<svg class="appr-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>'
+    + '<section class="hs-sit-sec hs-sit-tasks" hidden>'
+      + '<div class="hs-sit-tasks-bar">'
+        + '<button type="button" class="hs-sit-head hs-sit-tasks-head" aria-expanded="false">'
+          + '<h2>任务</h2><span class="hs-sit-tasks-count" hidden></span>'
+          + '<svg class="hs-sit-action-icon appr-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>'
         + '</button>'
-        + '<button type="button" class="hs-sit-memory-open" hidden>完整阅读</button></div>'
-      + '<div class="hs-sit-memory-body md"><div class="hs-sit-muted">加载中…</div></div>'
+        + '<button type="button" class="hs-sit-task-add" aria-label="新建任务" aria-haspopup="dialog" disabled>' + addIcon + '</button>'
+      + '</div>'
+      + '<p class="hs-sit-task-status hs-sit-muted" role="status" hidden></p>'
+      + '<div class="hs-sit-tasks-body" hidden><div class="hs-sit-task-list" hidden></div></div>'
+    + '</section>'
+    + '<section class="hs-sit-sec hs-sit-records">'
+      + '<h2 class="hs-sit-records-title">项目与记录</h2>'
+      + '<section class="hs-sit-sec hs-sit-projects">'
+        + '<span class="hs-sit-head"><h2>项目</h2>'
+          + '<button type="button" class="hs-sit-project-add" aria-label="添加项目" disabled>' + addIcon + '</button></span>'
+        + '<div class="hs-sit-project-list"><div class="hs-sit-muted">加载中…</div></div>'
+        + '<button type="button" class="hs-sit-project-more" hidden></button>'
+      + '</section>'
+      + '<button type="button" class="hs-sit-sec hs-sit-changes" disabled>'
+        + '<span class="hs-sit-change-title">变更</span><span class="hs-sit-change-stat">'
+          + '<span class="hs-cadd">+0</span><span class="hs-cdel">-0</span>'
+        + '</span>'
+      + '</button>'
+      + '<section class="hs-sit-sec hs-sit-memory' + (hsSituationMemoryFolded() ? ' collapsed' : '') + '">'
+        + '<div class="hs-sit-memory-bar">'
+          + '<button type="button" class="hs-sit-head hs-sit-memory-head" aria-expanded="'
+            + (hsSituationMemoryFolded() ? 'false' : 'true') + '">'
+            + '<h2>项目记忆</h2>'
+            + '<svg class="appr-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>'
+          + '</button>'
+          + '<button type="button" class="hs-sit-memory-open" hidden>完整阅读</button></div>'
+        + '<div class="hs-sit-memory-body md"><div class="hs-sit-muted">加载中…</div></div>'
+      + '</section>'
+      + '<section class="hs-sit-sec hs-sit-recap" hidden>'
+        + '<span class="hs-sit-head"><h2>回顾</h2><span class="hs-sit-recap-time"></span></span>'
+        + '<div class="hs-sit-recap-text hs-sit-muted"></div>'
+      + '</section>'
+      // 有待办时，审批组件把同一个列表移到制品上方。
+      + '<section class="hs-sit-sec hs-sit-approvals collapsed" hidden>'
+        + '<div class="hs-sit-approval-bar">'
+          + '<button type="button" class="hs-sit-head hs-sit-approval-head" aria-expanded="false">'
+            + '<h2>审批记录</h2>'
+            + '<span class="hs-sit-approval-count" aria-live="polite" hidden></span>'
+            + '<svg class="appr-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>'
+          + '</button>'
+          + '<button type="button" class="hs-sit-approval-clear" hidden>清空</button>'
+        + '</div>'
+        + '<div class="hs-sit-approval-host"></div>'
+      + '</section>'
     + '</section>'
   + '</aside>';
 }
@@ -121,7 +119,8 @@ function hsSituationAfterToggle(v, open) {
 function hsSituationI18n(el) {
   const bind = (selector, key, attr = 'text') => DeskI18n.bind(el.querySelector(selector), key, {}, attr);
   bind('.hs-sit', 'sit.label', 'aria-label');
-  bind('.hs-sit-approval-head h2', 'sit.approvals.pending');
+  bind('.hs-sit-approval-head h2', 'sit.approvals.recent');
+  bind('.hs-sit-records-title', 'sit.records');
   bind('.hs-sit-approval-clear', 'sit.clear');
   bind('.hs-sit-tasks-head h2', 'ctx.task');
   bind('.hs-sit-task-add', 'sit.newTask', 'aria-label');
@@ -135,7 +134,6 @@ function hsSituationI18n(el) {
   bind('.hs-sit-memory-body > .hs-sit-muted', 'common.loading');
   el.querySelectorAll('.hs-sit-project-list > .hs-sit-muted, .hs-sit-artifact-list > .hs-sit-muted')
     .forEach((node) => DeskI18n.bind(node, 'common.loading'));
-  bind('.hs-sit-recap-text', 'sit.noRecap');
 }
 
 function hsSituationArtifactsFolded() {
@@ -162,7 +160,7 @@ function hsSituationFoldArtifacts(v, folded) {
 }
 
 function hsSituationMemoryFolded() {
-  try { return localStorage.getItem(HS_SIT_MEMORY_FOLD_KEY) === '1'; } catch { return false; }
+  try { return localStorage.getItem(HS_SIT_MEMORY_FOLD_KEY) !== '0'; } catch { return true; }
 }
 
 function hsSituationApplyMemoryFold(el, folded) {
@@ -216,6 +214,20 @@ function hsSituationToggleActive() {
   hsSituationAfterToggle(v, open);
   return true;
 }
+
+// 点信息栏以外的会话区或左侧会话栏时自动收起。挂在 body 上的弹窗、菜单和预览
+// 不在 #overlay / #panel 里，点它们不会收起，避免从信息栏打开的对话框一点就关掉。
+document.addEventListener('pointerdown', (ev) => {
+  const t = ev.target;
+  if (!(t instanceof Element) || !t.isConnected) return;
+  if (!t.closest('#overlay, #panel')) return;
+  if (t.closest('.hs-sit, #ov-info')) return;
+  const v = hsSituationCurrentView();
+  if (!v || !v.el.classList.contains('hs-sit-open')) return;
+  if (!hsSituationCornerState().open) return;
+  hsSituationSetPrefOpen(false);
+  hsSituationAfterToggle(v, false);
+}, true);
 
 function hsSituationAgo(ts) {
   const n = Number(ts || 0);
@@ -367,11 +379,12 @@ function hsSituationPaint(v, data) {
 
   const recap = v.situation.recap || null;
   const recapText = recap && recap.text ? String(recap.text) : '';
-  const recapEl = v.el.querySelector('.hs-sit-recap-text');
-  if (recapText) DeskI18n.plain(recapEl, recapText);
-  else DeskI18n.bind(recapEl, 'sit.noRecap');
+  const recapSection = v.el.querySelector('.hs-sit-recap');
+  recapSection.hidden = !recapText.trim();
+  const recapEl = recapSection.querySelector('.hs-sit-recap-text');
+  DeskI18n.plain(recapEl, recapText);
   hsSituationTruncatedTitle(recapEl, recapText);
-  v.el.querySelector('.hs-sit-recap-time').textContent = recap ? hsSituationAgo(recap.updated) : '';
+  recapSection.querySelector('.hs-sit-recap-time').textContent = recap ? hsSituationAgo(recap.updated) : '';
   hsSituationPaintChanges(v);
 }
 
@@ -379,15 +392,14 @@ function hsSituationPaint(v, data) {
 // domains/<工作流>/artifacts/,目录里有什么就列什么;外部链接(预览页、飞书文档)由
 // 同目录的 index.jsonl 补进来。写文件那一步本身就是登记,不另设一个要人记得调的动作。
 function hsSituationArtifactIcon(item) {
-  // 图形全部复用仓库现有素材，不将类别或路径拼进 SVG。
-  switch (String((item || {}).kind || '')) {
-    case 'dir': return HS_SIT_FOLDER_ICON;
+  if (item.external || item.kind === 'link') return ICONS.link;
+  if (item.entry || item.kind === 'dir') return HS_SIT_FOLDER_ICON;
+  switch (item.kind) {
     case 'doc': return ICONS.note;
     case 'image': return ICONS.image;
     case 'demo': return ICONS.code;
     case 'page': return ICONS.browser;
     case 'data': return ICONS.braces;
-    case 'link': return ICONS.link;
     default: return ICONS.file;
   }
 }

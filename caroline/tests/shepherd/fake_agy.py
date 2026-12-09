@@ -12,6 +12,8 @@ import time
 args = sys.argv[1:]
 assert args[0] == 'acp' and args[1] == '--gemini-dir', args
 ROOT = args[2]
+SKIP_PERMISSIONS = '--dangerously-skip-permissions' in args[3:]
+assert set(args[3:]) <= {'--dangerously-skip-permissions'}, args
 LOG = os.path.join(ROOT, 'fake-log.jsonl')
 OPTIONS = {'model': ['gemini-4-neon', 'claude-opus-5-5'], 'thought_level': ['low', 'high'],
            'mode': ['default', 'accept-edits', 'auto', 'plan']}
@@ -67,7 +69,8 @@ def prompt(frame, session):
     history = [block['resource']['text'] for block in blocks if block.get('type') == 'resource']
     note(event='prompt', session=sid, text=text, history=history,
          images=sum(block.get('type') == 'image' for block in blocks), config=session['config'],
-         system=session.get('system', ''), prior=len(session['turns']))
+         system=session.get('system', ''), prior=len(session['turns']),
+         skip_permissions=SKIP_PERMISSIONS, pid=os.getpid())
     session['turns'].append(text)
     save(session)
     if text == '/compact':

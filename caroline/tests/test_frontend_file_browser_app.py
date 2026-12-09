@@ -151,11 +151,21 @@ for (const extra of ["", "sm"]) {
         self.assertIn('id="open-app-menu"', page)
         self.assertIn('id="open-app-list"', page)
 
-    def test_open_with_image_icon_is_bounded_inside_the_iframe(self):
+    def test_single_toolbar_uses_the_common_app_header_when_embedded(self):
+        host = read("frontend/app-files.js")
         page = read("frontend/pages/file-browser.html")
-        self.assertIn("#open-app .ap-ic img, .open-app-option .ap-ic img", page)
-        self.assertIn("max-width: 15px; max-height: 15px", page)
-        self.assertIn("justify-content: center; overflow: hidden", page)
+        self.assertIn('head.className = "fbr-head"', host)
+        self.assertIn("host._headNode = head", host)
+        self.assertEqual(page.count('id="fbr-toolbar"'), 1)
+        self.assertIn("if (head) head.replaceChildren(toolbar)", page)
+        for document in (page, read("frontend/index.html")):
+            self.assertIn('href="/file-browser-toolbar.css"', document)
+
+    def test_open_with_image_icon_is_bounded_in_both_hosts(self):
+        css = read("frontend/file-browser-toolbar.css")
+        self.assertIn(":is(#open-app, .open-app-option) .ap-ic :is(svg, img)", css)
+        self.assertIn("max-width: 15px; max-height: 15px", css)
+        self.assertIn("justify-content: center; overflow: hidden", css)
 
     def test_viewer_has_no_directory_sidebar_controls(self):
         page = read("frontend/pages/file-browser.html")

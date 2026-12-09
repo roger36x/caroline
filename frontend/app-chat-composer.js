@@ -229,6 +229,7 @@ function hsDraftLoad(v) {
     hsQPaint(v);
   }
   if ((v.queue || []).some((q) => q.missingAttachments)) hsQIssue(v, "edit", "附件未能完整保存，请编辑消息并重新添加");
+  return !!(d.t || v.atts?.length);
 }
 
 // 只用于撤回后端队列版本的单次交接；正常发送不进入此接口。

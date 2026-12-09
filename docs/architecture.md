@@ -30,4 +30,4 @@ Shepherd 三引擎共用统一归档、来源验证和恢复栅栏，原生常�
 
 运行数据的位置与归属见[数据归属](runtime-data.md)。配置 `CAROLINE_REMOTE_TOKEN` 后，服务才对本机以外的网卡开放，并要求共享令牌鉴权；未配置时只绑定环回地址。`CAROLINE_SERVE_PORT` 另开一个仅环回的 Tailscale Serve 入口，该端口上的环回来源视为转发代理，每个请求都需要验证令牌，不享受本机放行（[remote_auth.py](../caroline/lib/remote_auth.py)）。
 
-macOS 使用 Swift 原生壳，Windows 使用 `desktop/windows` 下的 Rust 壳（WebView2），两者遵守同一套 Supervisor 与前端桥契约，见 [Windows 版](windows.md)。`desktop/` 根下的 Tauri 文件是备用骨架，不作为产品架构。Swift 壳同时是 Python 后端的唯一 Supervisor：每次拉起后端时分配独立 generation，通过精确 child 身份和 `/desk-probe` 四元事实判断健康状态。计划重启与异常退出走同一串行状态机，连续失败时退避并显式报错。嵌入式浏览器层级由原生与前端共同管理，见[界面与交互](ui-architecture.md)。
+macOS 使用 Swift 原生壳，Windows 使用 `desktop/windows` 下的 Rust 壳（WebView2），两者遵守同一套 Supervisor 与前端桥契约，见 [Windows 版](windows.md)。`desktop/` 根下的 Tauri 文件是备用骨架，不作为产品架构。Swift 壳同时是 Python 后端的唯一 Supervisor：每次拉起后端时分配独立 generation，通过精确 child 身份和 `/caroline-probe` 四元事实判断健康状态。计划重启与异常退出走同一串行状态机，连续失败时退避并显式报错。嵌入式浏览器层级由原生与前端共同管理，见[界面与交互](ui-architecture.md)。

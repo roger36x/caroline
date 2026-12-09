@@ -32,7 +32,7 @@ def start_token(pid):
 
 
 def probe(port):
-    with urllib.request.urlopen('http://127.0.0.1:%d/desk-probe' % port, timeout=2) as response:
+    with urllib.request.urlopen('http://127.0.0.1:%d/caroline-probe' % port, timeout=2) as response:
         return json.load(response)
 
 

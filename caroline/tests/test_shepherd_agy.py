@@ -531,7 +531,10 @@ class Product(unittest.TestCase):
                          ('bash', 'done', {'command': 'echo hi'}, 'hi\n'))
         self.assertNotIn('title', tool['state'])  # The command already says it.
         kinds = [ctx['parts'][key]['type'] for key in ctx['order']]
-        self.assertEqual(kinds, ['reasoning', 'tool', 'text'])
+        self.assertEqual(kinds, ['reasoning', 'tool', 'approval', 'text'])
+        approval = next(part for part in ctx['parts'].values() if part['type'] == 'approval')
+        self.assertEqual((approval['tool'], approval['reason'], approval['resolution']),
+                         ('Antigravity', 'echo hi', 'approved'))
 
     def test_native_failure_surfaces_as_engine_error(self):
         error, ctx = self.turn('reject this')
@@ -548,7 +551,26 @@ class Product(unittest.TestCase):
         self.assertNotIn('mode', worker.normalize_options({'mode': 'bypassPermissions'}))
         error, _ = self.turn('hello', {'mode': 'plan'})
         self.assertIsNone(error)
-        self.assertEqual(self.log('prompt')[0]['config']['mode'], 'plan')
+        first = self.log('prompt')[0]
+        self.assertEqual((first['config']['mode'], first['skip_permissions']), ('plan', False))
+
+    def test_auto_mode_passes_skip_permissions_and_isolates_resident_host(self):
+        with mock.patch.dict(os.environ, {'SHEPHERD_RESIDENT_PROCESS': '1'}):
+            error, _ = self.turn('first auto', {'mode': 'auto'})
+            self.assertIsNone(error)
+            error, _ = self.turn('second auto', {'mode': 'auto'})
+            self.assertIsNone(error)
+            error, _ = self.turn('back to default', {'mode': 'default'})
+            self.assertIsNone(error)
+            error, _ = self.turn('auto again', {'mode': 'auto'})
+            self.assertIsNone(error)
+            result = self.adapter.compact_session(self.sid)
+            self.assertEqual((result.get('ok'), result.get('result')), (True, 'success'), result)
+        rows = self.log('prompt')
+        self.assertEqual([r['skip_permissions'] for r in rows], [True, True, False, True, False])
+        self.assertEqual(rows[0]['pid'], rows[1]['pid'])
+        self.assertNotEqual(rows[1]['pid'], rows[2]['pid'])
+        self.assertNotEqual(rows[2]['pid'], rows[3]['pid'])
 
     def test_compact_runs_as_a_serialized_turn(self):
         self.assertTrue(self.adapter.compact_available(self.sid))

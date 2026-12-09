@@ -69,6 +69,9 @@ function fileBrowserRemember(root, path = "", line = "", dir = false) {
 }
 function _fileBrowserBuild(host) {
   host.classList.add("file-browser-host");
+  const head = document.createElement("div");
+  head.className = "fbr-head";
+  host._headNode = head;
   // 普通 iframe 没有尺寸时会退回浏览器默认的 300×150。这个应用与 Monaco IDE 一样是
   // 满铺型宿主，宽高必须从 overlay-content 一路传到 iframe；写在专属宿主上，避免依赖
   // 全局 style.css 的加载次序，也不影响其他普通 HTML 应用的留白。
@@ -127,6 +130,27 @@ function openFileBrowserApp(show = true, domainId = "") {
     ? domainId : ((typeof curDomainId === "string" && curDomainId) || "_desktop");
   return openFileBrowser(root, "", "", show);
 }
+
+// 工具栏移入宿主后，预览 iframe 内外都能收起文件操作和完整路径。
+function fileBrowserDismissControls(ev) {
+  const head = fileBrowserPage()?.el?._headNode;
+  if (!head) return;
+  const menu = head.querySelector("#open-with.menu-open");
+  const crumb = head.querySelector('#crumb[aria-expanded="true"]');
+  const escape = ev.key === "Escape";
+  const dismissMenu = menu && (escape || !menu.contains(ev.target));
+  const dismissPath = crumb && (escape || !crumb.closest("#fbr-path").contains(ev.target));
+  const visible = escape && ((dismissMenu && menu.getClientRects().length) || (dismissPath && crumb.getClientRects().length));
+  if (dismissMenu) menu.dispatchEvent(new Event("file-browser-dismiss-menu"));
+  if (dismissPath) crumb.dispatchEvent(new Event("file-browser-dismiss-path"));
+  if (visible) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (dismissMenu) menu.querySelector("#open-app-menu")?.focus();
+  }
+}
+document.addEventListener("click", fileBrowserDismissControls, true);
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") fileBrowserDismissControls(ev); }, true);
 
 function filesPage() { return pages.find((x) => x.url === FILES_PAGE_KEY) || null; }
 function filesFrameEl() { const p = filesPage(); return p && p.el ? p.el.querySelector(".fa-frame") : null; }

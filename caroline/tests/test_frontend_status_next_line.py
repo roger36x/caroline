@@ -30,6 +30,10 @@ import os
 import re
 import unittest
 
+import pytest
+
+from frontend_context_webkit import pytestmark as _native_webkit, webkit  # noqa: F401
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 CSS = open(os.path.join(ROOT, "frontend", "style.css"), encoding="utf-8").read()
@@ -101,6 +105,93 @@ class 手机端压缩进度不越界(unittest.TestCase):
         body = rule(".hs-page .hs-cbar-n")
         self.assertIn("flex: 0 0 auto", body)
         self.assertIn("white-space: nowrap", body)
+
+
+@pytest.mark.desktop
+@_native_webkit
+@pytest.mark.parametrize("theme", ["dark", "light"])
+@pytest.mark.parametrize("state", ["st-working", "st-warn"])
+def test_native_webkit_working_status_shimmers_left_to_right(webkit, theme, state):
+    webkit(f'''<main class="hs-page"><div class="hs-proc-bar" style="width:320px"><div class="hs-proc-slot">
+      <div class="hs-status {state}"><span class="hs-dot"></span><span class="hs-st-t">处理中<span class="hs-st-d"> 1m29s</span></span></div>
+      <div class="hs-status {state}" id="long-st"><span class="hs-dot"></span><span class="hs-st-t">这是一段非常长的工作状态标题用来验证流光扫描与省略号截断不会把圆点挤换行<span class="hs-st-d"> 2m10s</span></span></div>
+      <div class="hs-status st-done" id="done-st"><span class="hs-dot"></span><span class="hs-st-t">已完成<span class="hs-st-d"> 1m29s</span></span></div>
+    </div></div></main>''', r'''
+async function run() {
+  const st = document.querySelector('.hs-status');
+  const txt = st.querySelector('.hs-st-t');
+  const dur = st.querySelector('.hs-st-d');
+  const dot = st.querySelector('.hs-dot');
+  const cs = getComputedStyle(txt);
+  if (cs.animationName !== 'hs-shimmer-text') throw Error('unexpected animationName: ' + cs.animationName);
+  const clip = cs.webkitBackgroundClip || cs.backgroundClip;
+  if (clip !== 'text') throw Error('expected background-clip:text, got ' + clip);
+  if (!cs.backgroundRepeat.startsWith('repeat')) throw Error('expected repeat-x, got ' + cs.backgroundRepeat);
+  if (getComputedStyle(dur).webkitTextFillColor !== 'rgba(0, 0, 0, 0)') {
+    throw Error('duration span should inherit transparent text fill for shimmer');
+  }
+  const period = parseFloat(cs.backgroundSize);
+  const x0 = parseFloat(getComputedStyle(txt).backgroundPositionX);
+  await new Promise(r => setTimeout(r, 140));
+  const x1 = parseFloat(getComputedStyle(txt).backgroundPositionX);
+  let delta = x1 - x0;
+  if (delta < -period / 2) delta += period;
+  if (!(delta > 0.5)) {
+    throw Error(`expected left-to-right shimmer motion: x0=${x0}, x1=${x1}, period=${period}`);
+  }
+  const longSt = document.getElementById('long-st');
+  const longDot = longSt.querySelector('.hs-dot').getBoundingClientRect();
+  const longTxt = longSt.querySelector('.hs-st-t').getBoundingClientRect();
+  if (Math.abs((longDot.top + longDot.height / 2) - (longTxt.top + longTxt.height / 2)) > 4) {
+    throw Error('long shimmer status should stay on one line with dot');
+  }
+  const doneTxt = document.querySelector('#done-st .hs-st-t');
+  if (getComputedStyle(doneTxt).animationName !== 'none') {
+    throw Error('done status must not animate');
+  }
+  if (getComputedStyle(doneTxt).webkitTextFillColor === 'rgba(0, 0, 0, 0)') {
+    throw Error('done status must not have transparent text fill');
+  }
+  if (Math.abs(dot.getBoundingClientRect().top - txt.getBoundingClientRect().top) > 12) {
+    throw Error('dot misaligned with status text');
+  }
+}
+''', 800, 500, theme)
+
+
+@pytest.mark.desktop
+@_native_webkit
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_native_webkit_running_process_step_shimmers_left_to_right(webkit, theme):
+    webkit('''<main class="hs-page"><div class="hs-proc open" style="width:420px"><div class="hs-proc-body">
+      <div class="hs-step" id="done-step"><div class="hs-step-h"><span class="hs-step-n">已执行</span><span class="hs-step-a txt">Check syntax</span></div></div>
+      <div class="hs-step run" id="run-step"><div class="hs-step-h"><span class="hs-step-n">执行中</span><span class="hs-step-a txt">Render desktop sidebar shimmer snapshots…</span></div></div>
+    </div></div></main>''', r'''
+async function run() {
+  const runVerb = document.querySelector('#run-step .hs-step-n');
+  const runArg = document.querySelector('#run-step .hs-step-a');
+  const doneVerb = document.querySelector('#done-step .hs-step-n');
+  const doneArg = document.querySelector('#done-step .hs-step-a');
+  for (const el of [runVerb, runArg]) {
+    const cs = getComputedStyle(el);
+    if (cs.animationName !== 'hs-shimmer-step') throw Error('expected hs-shimmer-step, got ' + cs.animationName);
+    const clip = cs.webkitBackgroundClip || cs.backgroundClip;
+    if (clip !== 'text') throw Error('expected background-clip:text, got ' + clip);
+    if (cs.webkitTextFillColor !== 'rgba(0, 0, 0, 0)') throw Error('expected transparent text fill');
+  }
+  const period = parseFloat(getComputedStyle(runArg).backgroundSize);
+  const x0 = parseFloat(getComputedStyle(runArg).backgroundPositionX);
+  await new Promise(r => setTimeout(r, 140));
+  const x1 = parseFloat(getComputedStyle(runArg).backgroundPositionX);
+  let delta = x1 - x0;
+  if (delta < -period / 2) delta += period;
+  if (!(delta > 0.5)) throw Error(`expected left-to-right shimmer on running step: x0=${x0}, x1=${x1}, period=${period}`);
+  for (const el of [doneVerb, doneArg]) {
+    if (getComputedStyle(el).animationName !== 'none') throw Error('finished step must not shimmer');
+    if (getComputedStyle(el).webkitTextFillColor === 'rgba(0, 0, 0, 0)') throw Error('finished step must stay solid');
+  }
+}
+''', 800, 500, theme)
 
 
 if __name__ == "__main__":

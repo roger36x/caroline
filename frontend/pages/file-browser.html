@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>文件浏览器</title>
+<link rel="stylesheet" href="/file-browser-toolbar.css">
 <script src="/vendor/markdown-it.min.js"></script>
 <style>
   :root {
@@ -25,39 +26,6 @@
   #app { height: 100%; display: flex; background: var(--bg); }
   .file-tip { padding: 8px 12px; color: var(--faint); font-size: 12px; }
   #main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  #bar { height: 42px; flex: 0 0 42px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); }
-  #crumb { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; overflow: hidden; white-space: nowrap; }
-  #crumb span { color: var(--faint); }
-  #crumb .fb-crumb-arrow { width: .68em; height: .68em; flex: 0 0 auto; align-self: center; background: var(--faint); -webkit-mask: url("/icons/right-arrow.png") center / contain no-repeat; mask: url("/icons/right-arrow.png") center / contain no-repeat; }
-  #crumb b { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-weight: 450; }
-  #crumb b:last-child { color: var(--text); }
-  #open-with { position: relative; flex: 0 0 auto; display: inline-flex; min-width: 0; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); }
-  #open-with[hidden] { display: none; }
-  #open-app, #open-app-menu { min-height: 26px; border: 0; background: transparent; color: inherit; cursor: pointer; }
-  #open-app { padding: 3px 6px 3px 10px; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
-  #open-app-menu { width: 24px; padding: 0; display: inline-grid; place-items: center; border-left: 1px solid var(--line); }
-  #open-with:hover, #open-with.menu-open { background: var(--hover); color: var(--text); }
-  #open-app-menu svg { width: 11px; height: 11px; transition: transform .12s ease; }
-  #open-with.menu-open #open-app-menu svg { transform: rotate(180deg); }
-  /* 图标 HTML 来自父页面，但父页面的 .ap-ic 图片规则不能跨 iframe 生效。这里必须同时
-     约束容器和 img；否则浏览器的 1200×1325 原图会按固有尺寸越出“中打开”按钮。 */
-  #open-app .ap-ic, .open-app-option .ap-ic { width: 15px; height: 15px; flex: 0 0 15px;
-    display: inline-flex; align-items: center; justify-content: center; overflow: hidden; }
-  #open-app .ap-ic svg, .open-app-option .ap-ic svg,
-  #open-app .ap-ic img, .open-app-option .ap-ic img {
-    width: 100%; height: 100%; max-width: 15px; max-height: 15px; object-fit: contain;
-    display: block; filter: none;
-  }
-  #open-app-list { position: absolute; z-index: 8; top: calc(100% + 4px); right: 0; min-width: 172px; padding: 4px;
-    border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 10px 28px #0006; }
-  #open-app-list[hidden] { display: none; }
-  .open-app-option { width: 100%; min-height: 26px; padding: 3px 8px; display: flex; align-items: center; gap: 7px;
-    border: 0; border-radius: 5px; background: transparent; color: var(--text); text-align: left; cursor: pointer; }
-  .open-app-option:hover, .open-app-option.on { background: var(--hover); }
-  .open-app-option .check { width: 12px; margin-left: auto; color: var(--accent); }
-  .open-app-option > svg { width: 15px; height: 15px; flex: 0 0 15px; }
-  .open-app-option:disabled { opacity: .5; cursor: wait; }
-  .open-app-separator { height: 1px; margin: 3px 3px; background: var(--line); }
   #save-status { position: fixed; z-index: 9; right: 16px; bottom: 16px; max-width: calc(100% - 32px);
     padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
     color: var(--text); box-shadow: 0 4px 20px #0004; font-size: 12px; }
@@ -98,7 +66,6 @@
   .media img { max-width: 100%; max-height: calc(100vh - 100px); object-fit: contain; }
   .web { width: 100%; height: 100%; border: 0; background: #fff; }
   @media (pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px) {
-    #bar { padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
     .doc { width: calc(100% - 36px); padding-top: 24px; }
     .line { padding-right: 12px; } .ln { width: 44px; flex-basis: 44px; padding-right: 10px; }
   }
@@ -107,14 +74,17 @@
 <body>
 <div id="app">
   <main id="main">
-    <header id="bar">
-      <div id="crumb"><b>文件</b></div>
+    <div id="fbr-toolbar">
+      <div id="fbr-path">
+        <button id="crumb" type="button" aria-controls="fbr-full-path" aria-expanded="false" disabled><b>文件</b></button>
+        <div id="fbr-full-path" aria-hidden="true"></div>
+      </div>
       <div id="open-with" hidden>
         <button id="open-app" type="button"></button>
         <button id="open-app-menu" type="button" aria-label="文件操作" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 32 32" data-desk-scattered="40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="m6.8 11.8 8.3 8.8a1.25 1.25 0 0 0 1.8 0l8.3-8.8"/></g></svg></button>
         <div id="open-app-list" role="menu" hidden></div>
       </div>
-    </header>
+    </div>
     <section id="content"><div class="empty">从会话或制品中打开文件进行查看</div></section>
   </main>
 </div>
@@ -128,6 +98,8 @@
   let currentIsDir = q.get("dir") === "1";
   const content = document.getElementById("content");
   const crumb = document.getElementById("crumb");
+  const crumbPath = document.getElementById("fbr-path");
+  const fullPath = document.getElementById("fbr-full-path");
   const openWith = document.getElementById("open-with");
   const openApp = document.getElementById("open-app");
   const openAppMenu = document.getElementById("open-app-menu");
@@ -177,8 +149,10 @@
     const icon = selectedOpenApp ? appIcon(selectedOpenApp) : "";
     const prefix = tr("files.openInPrefix", {}, "在"), suffix = tr("files.openInSuffix", {}, "中打开");
     const saveLabel = tr("files.saveAs", {}, "另存为…");
-    openApp.innerHTML = selectedOpenApp ? `${prefix ? `<span>${esc(prefix)}</span>` : ""}${icon || `<span>${esc(selectedOpenApp.label)}</span>`}${suffix ? `<span>${esc(suffix)}</span>` : ""}` : esc(saveLabel);
+    const affix = (text) => text ? `<span class="fbr-open-affix">${esc(text)}</span>` : "";
+    openApp.innerHTML = selectedOpenApp ? `${affix(prefix)}${icon || `<span>${esc(selectedOpenApp.label)}</span>`}${affix(suffix)}` : esc(saveLabel);
     openApp.title = selectedOpenApp ? tr("files.openIn", { app: selectedOpenApp.label }, `在 ${selectedOpenApp.label} 中打开`) : saveLabel;
+    openApp.setAttribute("aria-label", openApp.title);
     openAppMenu.setAttribute("aria-label", tr("files.fileActions", {}, "文件操作"));
     openAppList.innerHTML = openApps.map((app) => `<button class="open-app-option${app.key === selectedOpenApp.key ? " on" : ""}" type="button" role="menuitem" data-key="${esc(app.key)}">${appIcon(app)}<span>${esc(app.label)}</span><span class="check">${app.key === selectedOpenApp.key ? "✓" : ""}</span></button>`).join("")
       + (openApps.length ? '<div class="open-app-separator" role="separator"></div>' : "")
@@ -235,9 +209,36 @@
   async function api(url) { const r = await fetch(url); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.headers.get("content-type", "").includes("json") ? r.json() : r.text(); }
   function fsUrl(path, extra = "") { return `/workbench/fs?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path || "")}${extra}`; }
 
+  function setCrumbOpen(open) {
+    const shown = open && !crumb.disabled;
+    crumb.setAttribute("aria-expanded", String(shown));
+    fullPath.setAttribute("aria-hidden", String(!shown));
+  }
+  function fitCrumb() {
+    // 多层路径默认收起；短路径确实放不下时也能悬停查看全文。
+    crumb.classList.remove("fbr-compact");
+    const compact = crumb.dataset.deep === "true" || crumb.scrollWidth > crumb.clientWidth;
+    crumb.classList.toggle("fbr-compact", compact);
+    crumb.disabled = !compact;
+    if (!compact) setCrumbOpen(false);
+  }
   function renderCrumb() {
+    setCrumbOpen(false);
     const parts = current ? current.split("/") : [];
-    crumb.innerHTML = `<b>${esc(rootName())}</b>` + parts.map((p) => `<span class="fb-crumb-arrow" aria-hidden="true"></span><b>${esc(p)}</b>`).join("");
+    const rootLabel = rootName();
+    const middle = parts.slice(0, -1);
+    const segments = [rootLabel, ...parts];
+    const arrow = '<span class="fb-crumb-arrow" aria-hidden="true"></span>';
+    crumb.dataset.deep = String(middle.length > 1);
+    crumb.setAttribute("aria-label", segments.join(" / "));
+    crumb.innerHTML = (parts.length ? `<b class="fbr-root">${esc(rootLabel)}</b>${arrow}` : "")
+      + (middle.length ? `<span class="fbr-middle">${middle.map((p) => `<b>${esc(p)}</b>${arrow}`).join("")}</span>`
+        + `<span class="fbr-omission" aria-hidden="true">…${arrow}</span>` : "")
+      + `<b class="fbr-current">${esc(parts.at(-1) || rootLabel)}</b>`;
+    fullPath.innerHTML = `<div class="fbr-full-surface">${segments.map((part, i) => {
+      const last = i === segments.length - 1;
+      return `<span class="fbr-full-segment${last ? " fbr-full-current" : ""}"><span>${esc(part)}</span>${last ? "" : arrow}</span>`;
+    }).join("")}</div>`;
   }
   function replaceUrl() {
     const u = new URL(location.href); u.searchParams.set("root", root);
@@ -256,7 +257,7 @@
   }
   async function renderFile() {
     const generation = ++renderGeneration;
-    renderCrumb(); renderOpenApps();
+    closeOpenAppMenu(); renderCrumb(); renderOpenApps(); fitCrumb();
     if (!current) { content.innerHTML = '<div class="empty">从会话或制品中打开文件进行查看</div>'; return; }
     if (currentIsDir) { content.innerHTML = '<div class="empty">当前为目录，请打开具体文件进行查看</div>'; return; }
     content.innerHTML = '<div class="loading">读取文件…</div>';
@@ -276,6 +277,8 @@
     if (generation !== renderGeneration) return;
     if (!currentLine && ["md","markdown","mdx"].includes(ext) && window.markdownit) {
       const parser = window.markdownit({ html: false, linkify: true, breaks: false });
+      const validateLink = parser.validateLink;
+      parser.validateLink = (url) => /^file:\/\/(?:localhost)?\//i.test(String(url || "").trim()) || validateLink.call(parser, url);
       content.innerHTML = `<article class="doc">${parser.render(String(text))}</article>`;
     } else renderLines(text, currentLine);
   }
@@ -292,7 +295,14 @@
     const href = (a.getAttribute("href") || "").trim(); if (!href || href.startsWith("#")) return;
     ev.preventDefault();
     if (/^https?:\/\//i.test(href)) { try { parent.openPage(href, a.textContent.trim() || href); } catch { window.open(href); } return; }
-    if (/^[a-z][\w+.-]*:/i.test(href) || href.startsWith("/")) { try { parent.hsOpenFile(href); } catch {} return; }
+    if (/^file:\/\/(?:localhost)?\//i.test(href) || href.startsWith("/") || /^[a-z]:[\\/]/i.test(href)) {
+      try { (parent.hsOpenFileHref || parent.hsOpenFile)(href); } catch {}
+      return;
+    }
+    if (/^[a-z][\w+.-]*:/i.test(href)) {
+      try { if (parent.hsIsFileLineHref && parent.hsIsFileLineHref(href)) parent.hsOpenFileHref(href); } catch {}
+      return;
+    }
     const base = current.split("/").slice(0, -1); const out = base.slice();
     for (const p of href.split("#")[0].split("/")) { if (!p || p === ".") continue; if (p === "..") out.pop(); else out.push(p); }
     openFile(out.join("/"), "");
@@ -310,8 +320,18 @@
     const app = openApps.find((a) => a.key === row.dataset.key); if (!app) return;
     selectedOpenApp = app; openSelectedApp();
   };
-  document.addEventListener("click", (ev) => { if (!openWith.contains(ev.target)) closeOpenAppMenu(); });
-  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeOpenAppMenu(); });
+  openWith.addEventListener("file-browser-dismiss-menu", closeOpenAppMenu);
+  crumb.addEventListener("pointerenter", (ev) => { if (ev.pointerType === "mouse") setCrumbOpen(true); });
+  crumbPath.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") setCrumbOpen(false); });
+  crumb.addEventListener("click", () => setCrumbOpen(crumb.getAttribute("aria-expanded") !== "true"));
+  crumb.addEventListener("file-browser-dismiss-path", () => setCrumbOpen(false));
+  document.addEventListener("click", (ev) => {
+    if (!openWith.contains(ev.target)) closeOpenAppMenu();
+    if (!crumbPath.contains(ev.target)) setCrumbOpen(false);
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") { closeOpenAppMenu(); setCrumbOpen(false); }
+  });
   addEventListener("message", (ev) => {
     if (ev.source !== parent || ev.origin !== location.origin) return;
     const d = ev.data || {}; if (d.type !== "file-browser-open") return;
@@ -319,6 +339,15 @@
     current = d.path || ""; currentLine = d.line || ""; currentIsDir = !!d.dir; replaceUrl();
     renderFile();
   });
+
+  // 同源工作台用原节点替换标题，保留文件操作的事件与预览状态；独立打开仍有工具栏。
+  const toolbar = document.getElementById("fbr-toolbar");
+  const head = frameElement?.closest(".file-browser-host")?._headNode;
+  if (head) head.replaceChildren(toolbar);
+  const crumbResize = new crumb.ownerDocument.defaultView.ResizeObserver(fitCrumb);
+  crumbResize.observe(crumbPath);
+  addEventListener("pagehide", () => crumbResize.disconnect());
+  addEventListener("pageshow", (ev) => { if (ev.persisted) crumbResize.observe(crumbPath); });
 
   // 纯查看器只读取当前文件，不加载目录树或恢复目录展开状态。
   renderFile();

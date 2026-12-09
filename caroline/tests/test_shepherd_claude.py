@@ -1175,7 +1175,7 @@ export function query({options}) {
             self.skipTest('managed Claude SDK and CLI required')
         class ProbeHandler(BaseHTTPRequestHandler):
             def do_GET(self):
-                body=b'desk-probe-ok';self.send_response(200);self.send_header('Content-Length',str(len(body)))
+                body=b'caroline-probe-ok';self.send_response(200);self.send_header('Content-Length',str(len(body)))
                 self.end_headers();self.wfile.write(body)
             def log_message(self, *_args): pass
         probe = ThreadingHTTPServer(('127.0.0.1',0),ProbeHandler)
@@ -1191,7 +1191,7 @@ export function query({options}) {
         self.addCleanup(lambda:(control.close(),control_thread.join(timeout=2)))
         runtime_marker=self.root/'desk-data-write'
         python=("import pathlib,socket,urllib.request;"
-                f"assert urllib.request.urlopen('http://127.0.0.1:{probe.server_port}/desk-probe').read()==b'desk-probe-ok';"
+                f"assert urllib.request.urlopen('http://127.0.0.1:{probe.server_port}/caroline-probe').read()==b'caroline-probe-ok';"
                 f"s=socket.socket(socket.AF_UNIX);s.connect({str(control_path)!r});s.sendall(b'probe');s.close();"
                 f"pathlib.Path({str(runtime_marker)!r}).write_text('ok')")
         third_command='python3 -c '+shlex.quote(python)

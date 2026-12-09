@@ -591,9 +591,10 @@ function makeReorderable(container, itemSel, keyOf, onDrop, opts = {}) {
   if (container._reorderable) return;   // 幂等:常驻节点(#panel-list)/复用 body 只绑一次,处理器读实时 DOM
   container._reorderable = true;
   const rowOf = (it) => (opts.rowSel ? it.querySelector(opts.rowSel) : it) || it;
-  let holdT = 0, dragging = null, ghost = null, offX = 0, offY = 0, startX = 0, startY = 0,
+  let holdT = 0, pendingItem = null, dragging = null, dragScope = container, ghost = null, offX = 0, offY = 0, startX = 0, startY = 0,
       justDragged = false, moved = false, touchId = null, mousePending = false;
-  const items = () => [...container.querySelectorAll(itemSel)];
+  const scopeOf = (it) => (opts.sameParent && it?.parentElement ? it.parentElement : container);
+  const items = (scope = dragScope || container) => [...scope.querySelectorAll(itemSel)].filter((it) => !opts.sameParent || it.parentElement === scope);
   // 主键是否仍按着。mouseup 有可能压根收不到——原生 HTML5 拖拽一旦接管(残留选区、可拖子元素)
   // 就不再派发 mouseup,长按候选与拖拽态因此卡住,表现为「点一下就把会话拖走了」。
   // mousemove 的 buttons 位能直接看出真实状态,拿它做自愈,不依赖 up 事件送达。
@@ -601,6 +602,7 @@ function makeReorderable(container, itemSel, keyOf, onDrop, opts = {}) {
   const PRE_OFF = ["mouseup", "pointerup", "pointercancel", "dragstart"];
   const cleanupPre = () => {
     clearTimeout(holdT);
+    pendingItem = null;
     document.removeEventListener("mousemove", preMove, true);
     for (const ev of PRE_OFF) document.removeEventListener(ev, preUp, true);
     window.removeEventListener("blur", preUp, true);
@@ -612,7 +614,18 @@ function makeReorderable(container, itemSel, keyOf, onDrop, opts = {}) {
       document.body.classList.remove("reorder-pending");
     }
   };
-  const preMove = (e) => { if (!held(e) || Math.abs(e.clientY - startY) > 6) cleanupPre(); };   // 移动=滚动/拖选,或键已松开:取消候选
+  const preMove = (e) => {
+    if (!held(e)) { cleanupPre(); return; }
+    if (opts.dragThreshold > 0 && pendingItem && Math.abs(e.clientY - startY) >= opts.dragThreshold) {
+      const target = pendingItem;
+      e.preventDefault();
+      cleanupPre();
+      startDrag(target);
+      dragMoveTo(e.clientX, e.clientY);
+      return;
+    }
+    if (Math.abs(e.clientY - startY) > 6) cleanupPre();   // 移动=滚动/拖选,或键已松开:取消候选
+  };
   // blur 挂在 window 的捕获阶段,收到的不只是窗口失焦——页面里任何元素失焦都从 window 往下
   // 走捕获,一样落到这里。聊天输入框(#hs-inp)几乎总是聚焦的,点会话行那一下就让它 blur,
   // 600ms 候选在按下后 3ms 被这条掐掉;只有页面里什么都没聚焦时长按才起得来
@@ -621,12 +634,16 @@ function makeReorderable(container, itemSel, keyOf, onDrop, opts = {}) {
   const winBlur = (e) => e.target === window;
   const preUp = (e) => { if (e && e.type === "blur" && !winBlur(e)) return; cleanupPre(); };
   const onDown = (e) => {
-    if (e.button !== 0 || e.target.closest("button, input, a, textarea")) return;
+    if (e.button !== 0) return;
     const item = e.target.closest(itemSel);
     if (!item || !container.contains(item)) return;
+    const interactive = e.target.closest("button, input, a, textarea");
+    if (interactive && !(opts.allowRowButton && interactive === rowOf(item))) return;
     if (opts.rowSel && !(e.target.closest(opts.rowSel) && rowOf(item).contains(e.target))) return;   // 只从把手行起拖
+    if (opts.sameParent && items(scopeOf(item)).length < 2) return;
     cleanupPre();                 // 上一次按下若没收尾(up 丢失),先清干净,不让状态叠起来
     endDrag(false);              // 残留态就地清掉,但不提交次序、不吞这次点击
+    pendingItem = item;
     startX = e.clientX; startY = e.clientY;
     mousePending = true;
     document.body.classList.add("reorder-pending");
@@ -639,7 +656,7 @@ function makeReorderable(container, itemSel, keyOf, onDrop, opts = {}) {
   // 不能共用一套监听——尤其 pointercancel,它正是"浏览器把这次手势收走了"的信号,而触屏
   // 拖拽本来就是我们自己用 touch 事件驱动的,收到它只该忽略,不该当成手指松开把拖拽掐掉。
   const startDrag = (item, viaTouch) => {
-    dragging = item; moved = false;
+    dragging = item; dragScope = scopeOf(item); moved = false;
     document.body.classList.remove("reorder-pending");
     const row = rowOf(item), rect = row.getBoundingClientRect();
     offX = startX - rect.left; offY = startY - rect.top;
@@ -664,13 +681,13 @@ function makeReorderable(container, itemSel, keyOf, onDrop, opts = {}) {
     ghost.style.left = (x - offX) + "px";
     ghost.style.top = (y - offY) + "px";
     let placed = false;
-    for (const it of items()) {
+    for (const it of items(dragScope)) {
       if (it === dragging) continue;
       const rect = rowOf(it).getBoundingClientRect();   // 按把手行位置判落点(项目展开很高时也准)
-      if (y < rect.top + rect.height / 2) { container.insertBefore(dragging, it); placed = true; break; }
+      if (y < rect.top + rect.height / 2) { dragScope.insertBefore(dragging, it); placed = true; break; }
     }
     if (!placed) {   // 落到末尾:插在最后一个可排序项之后,不越过「展开显示/收起」等非项目行(appendChild 会跑到它们下面)
-      const all = items();
+      const all = items(dragScope);
       const last = all[all.length - 1];
       if (last && last !== dragging) last.after(dragging);
     }
@@ -708,15 +725,16 @@ function makeReorderable(container, itemSel, keyOf, onDrop, opts = {}) {
     ghost?.remove(); ghost = null;
     dragging.classList.remove("reorder-placeholder");
     document.body.classList.remove("reorder-active");
-    const order = items().map(keyOf);
-    dragging = null; touchId = null;
+    const scope = dragScope;
+    const order = items(scope).map(keyOf);
+    dragging = null; touchId = null; dragScope = container;
     if (!commit) return;
     justDragged = true; setTimeout(() => { justDragged = false; }, 0);   // 抑制紧随的 click(行 onclick / details 展开)
-    onDrop(order);
+    onDrop(order, scope);
   };
   const dragUp = (e) => { if (e && e.type === "blur" && !winBlur(e)) return; endDrag(moved); };   // 同 preUp:元素失焦不算
   container.addEventListener("mousedown", onDown);
-  container.addEventListener("click", (e) => { if (justDragged) { e.preventDefault(); e.stopPropagation(); } }, true);
+  container.addEventListener("click", (e) => { if (justDragged) { justDragged = false; e.preventDefault(); e.stopPropagation(); } }, true);
   // bindLongPressMenu 转发来的拖拽意图:el 是它认的宿主(会话行本身,或项目行的 summary),
   // 用 itemSel 网上找真正要挪的那一项——不归这个 container 管就当没听见,同一个事件会
   // 广播给页面上所有 makeReorderable 实例,各管各的。命中就直接进拖拽态,起点坐标是
@@ -740,6 +758,7 @@ function makeReorderable(container, itemSel, keyOf, onDrop, opts = {}) {
     // 长按一条会话再推,会话和整个工作流被同时拖起来,两个实例抢同一个 ghost 与
     // body.reorder-active,落下来的次序两边都不对。
     if (opts.rowSel && !rowOf(item).contains(el)) return;
+    if (opts.sameParent && items(scopeOf(item)).length < 2) return;
     cleanupPre(); endDrag(false);
     startX = x; startY = y; touchId = tid;
     startDrag(item, true);

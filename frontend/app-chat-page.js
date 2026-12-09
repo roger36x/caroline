@@ -113,11 +113,11 @@ function hsBuild(el, sid, title) {
           + '<div class="hs-context-status-detail"></div></div></div><button type="button" class="hs-context-status-action" hidden>'
           + '<span class="hs-context-status-action-icon" aria-hidden="true"></span><span class="hs-context-status-action-label"></span></button></div></div>'
     + '</div></div>'
-    + '<div class="hs-env hs-col" hidden role="status" aria-live="polite" aria-expanded="false">'
-      + '<div class="hs-env-bar"><span class="hs-env-k"></span><span class="hs-env-t"></span>'
-        + '<button type="button" class="hs-env-chev" aria-label="展开详情">' + HS_ICONS.chev + "</button>"
+    + '<div class="hs-env hs-col" hidden>'
+      + '<div class="hs-env-bar"><span class="hs-env-t" role="status"></span>'
+        + '<button type="button" class="hs-env-chev" aria-expanded="false"><span class="hs-env-review-label"></span>' + HS_ICONS.chev + "</button>"
         + '<button type="button" class="hs-env-a" hidden></button>'
-        + '<button type="button" class="hs-env-x" aria-label="关闭">×</button></div>'
+        + '<button type="button" class="hs-env-x" aria-label="关闭"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button></div>'
       + '<div class="hs-env-d" hidden></div></div>'
     + '<div class="hs-box hs-col">' +
       '<div class="hs-queue" hidden></div>' +
@@ -186,7 +186,9 @@ function hsBuild(el, sid, title) {
   _hsViews.set(sid, v);
   hsEnsureSSE();
   if (!v.ephemeral) {
-    hsDraftLoad(v);
+    if (hsDraftLoad(v) && !v.pendingSend) {
+      hsEnvironment(v, { state: "ready", stage: "draft", label: DeskI18n.t("notice.draftRestored") });
+    }
     v.queueRecoveryReady = hsRecoverServerQueue(v);
   }
   hsTocBind(v);   // 刻度的命中判定挂在整列上,刻度自身每次 hsIndex 都重建,挂不住
@@ -200,7 +202,7 @@ function hsBuild(el, sid, title) {
   el.querySelector(".hs-context-manage").onclick = (ev) => { ev.stopPropagation(); hsArrangementsManage(v); };
   el.querySelector(".hs-context-status-action").onclick = (ev) => hsContextStatusAction(v, ev);
 
-  // 整条提示都可点开，不只是箭头。
+  // 鼠标可点整行，键盘使用明确的详情按钮。
   v.envEl.querySelector(".hs-env-bar").onclick = envToggle;
   v.envEl.querySelector(".hs-env-x").onclick = (ev) => {
     ev.stopPropagation();

@@ -782,12 +782,25 @@ assert.deepEqual(root.children.map(x => [x.className, x.textContent]), [
         self.assertIn('v.statusLabel !== phase', seg)
         self.assertIn('hsStatus(v, "working", phase)', seg)
 
-    def test_运行状态文字和圆点保留原有呼吸(self):
-        self.assertIn('.hs-status.st-working .hs-dot { animation: hs-breathe-text 1.4s', CSS)
-        self.assertIn('.hs-status.st-warn .hs-dot { animation: hs-breathe-text 1.4s', CSS)
-        self.assertRegex(CSS, r"\.hs-status\.st-working \.hs-st-t,\s*"
-                             r"\.hs-page \.hs-status\.st-warn \.hs-st-t "
-                             r"\{ animation: hs-breathe-text 1\.4s ease-in-out infinite;")
+    def test_运行状态文字流光扫描与圆点呼吸(self):
+        self.assertIn('.hs-status.st-working .hs-dot { animation: hs-breathe-text 1.8s', CSS)
+        self.assertIn('.hs-status.st-warn .hs-dot { animation: hs-breathe-text 1.8s', CSS)
+        self.assertRegex(CSS, r"@keyframes hs-shimmer-text\s*\{\s*"
+                             r"from \{ background-position: -9em 0; \}\s*"
+                             r"to \{ background-position: 9em 0; \}\s*\}")
+        m = re.search(
+            r"\.hs-page \.hs-status\.st-working \.hs-st-t,\s*"
+            r"\.hs-page \.hs-status\.st-warn \.hs-st-t\s*\{([^}]+)\}",
+            CSS,
+        )
+        self.assertIsNotNone(m)
+        body = m.group(1)
+        self.assertIn("-webkit-text-fill-color: transparent", body)
+        self.assertIn("-webkit-background-clip: text", body)
+        self.assertIn("background-clip: text", body)
+        self.assertIn("background-size: 18em 100%", body)
+        self.assertIn("background-repeat: repeat-x", body)
+        self.assertIn("animation: hs-shimmer-text 1.8s linear infinite", body)
 
     def test_检索式不当路径涂色(self):
         """`查找 session/adopt|adopt_session|` 里的 session/adopt 被涂成了文件(2026-08-10 实见)。

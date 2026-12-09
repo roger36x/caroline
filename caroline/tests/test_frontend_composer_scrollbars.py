@@ -76,6 +76,7 @@ def test_native_webkit_compose_keeps_only_vertical_thumb(webkit, width):
         <div style="width:1000px;height:600px">合成输入草稿</div>
       </div></div></main>''', SCROLLBARS + r'''
 async function run() {
+  const box = document.querySelector('.hs-box');
   const input = document.querySelector('.hs-inp');
   if (input.scrollWidth <= input.clientWidth + 1) throw Error('expected synthetic horizontal overflow');
   input.dispatchEvent(new CustomEvent('desk-scrollbar-refresh', {bubbles:true}));
@@ -83,11 +84,52 @@ async function run() {
   input.dispatchEvent(new Event('scroll', {bubbles:true}));
   const thumbs = Array.from(document.querySelectorAll('.sb-thumb')).filter(t=>t._key===input);
   if (thumbs.some(t=>t.classList.contains('sb-horizontal'))) throw Error('unexpected horizontal thumb');
-  if (input.scrollTop !== 60 || !thumbs.some(t=>t.classList.contains('sb-show'))) {
+  const vThumb = thumbs.find(t=>!t.classList.contains('sb-horizontal') && t.classList.contains('sb-show'));
+  if (input.scrollTop !== 60 || !vThumb) {
     throw Error('vertical scrolling and thumb should still work');
+  }
+  const boxRect = box.getBoundingClientRect();
+  const inpRect = input.getBoundingClientRect();
+  const tr = vThumb.getBoundingClientRect();
+  if (tr.left < inpRect.right - 0.5) {
+    throw Error(`thumb overlaps input text: thumb.left=${tr.left}, input.right=${inpRect.right}`);
+  }
+  const rightGap = boxRect.right - tr.right;
+  if (Math.abs(rightGap - 4) > 0.5) {
+    throw Error(`thumb should sit 4px inside composer right edge, got ${rightGap}`);
   }
 }
 ''', width, 800)
+
+
+@pytest.mark.desktop
+@_native_webkit
+def test_native_webkit_frw_composer_vertical_thumb_avoids_text(webkit):
+    webkit('''<div class="frw-composer" style="width:320px">
+      <div class="frw-input" contenteditable="true" style="height:80px;max-height:80px">
+        <div style="height:600px">合成欢迎页草稿</div>
+      </div></div>''', SCROLLBARS + r'''
+async function run() {
+  const box = document.querySelector('.frw-composer');
+  const input = document.querySelector('.frw-input');
+  input.dispatchEvent(new CustomEvent('desk-scrollbar-refresh', {bubbles:true}));
+  input.scrollTop = 40;
+  input.dispatchEvent(new Event('scroll', {bubbles:true}));
+  const vThumb = Array.from(document.querySelectorAll('.sb-thumb'))
+    .find(t=>t._key===input && !t.classList.contains('sb-horizontal') && t.classList.contains('sb-show'));
+  if (!vThumb) throw Error('missing vertical thumb');
+  const boxRect = box.getBoundingClientRect();
+  const inpRect = input.getBoundingClientRect();
+  const tr = vThumb.getBoundingClientRect();
+  if (tr.left < inpRect.right - 0.5) {
+    throw Error(`thumb overlaps frw input: thumb.left=${tr.left}, input.right=${inpRect.right}`);
+  }
+  const rightGap = boxRect.right - tr.right;
+  if (Math.abs(rightGap - 4) > 0.5) {
+    throw Error(`thumb should sit 4px inside frw-composer right edge, got ${rightGap}`);
+  }
+}
+''', 1100, 800)
 
 
 @pytest.fixture
