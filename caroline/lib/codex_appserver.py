@@ -5,7 +5,7 @@ GUI 按 Caroline 会话复用一个 stdio 连接；同一连接上的后续回�
 启动 app-server 与 thread/resume。不同会话仍使用不同连接，通知不会交叉。
 """
 import oscompat  # noqa: F401  Windows 上补齐 POSIX 语义(fcntl、进程组、O_NOFOLLOW 等)
-import atexit, collections, hashlib, json, os, queue, re, selectors, signal, subprocess, tempfile, threading, time, uuid
+import atexit, collections, hashlib, json, os, queue, re, selectors, signal, subprocess, sys, tempfile, threading, time, uuid
 
 
 class AppServerError(RuntimeError):
@@ -340,6 +340,78 @@ def pick_decision(params, allow):
     return "accept" if allow else "cancel"
 
 
+_PROXY_ENV_KEYS = frozenset({'http_proxy', 'https_proxy', 'all_proxy'})
+_LOOPBACK_NO_PROXY = ('localhost', '127.0.0.1', '::1')
+
+
+def _macos_system_proxies():
+    """读取当前 macOS 系统配置中的固定 HTTP/HTTPS 代理与绕过清单。"""
+    if sys.platform != 'darwin':
+        return {}, ()
+    try:
+        import _scproxy
+        raw_proxies = _scproxy._get_proxies() or {}
+        raw_settings = _scproxy._get_proxy_settings() or {}
+    except Exception:
+        return {}, ()
+    proxies = {}
+    for scheme in ('http', 'https'):
+        value = str(raw_proxies.get(scheme) or '').strip()
+        if value.startswith(('http://', 'https://')):
+            proxies[scheme] = value
+    exceptions = tuple(
+        str(item).strip() for item in (raw_settings.get('exceptions') or ())
+        if isinstance(item, str) and item.strip()
+    )
+    return proxies, exceptions
+
+
+def _with_macos_system_proxy(env):
+    """macOS 下无显式代理变量时，为 Codex 子进程补齐当前系统 HTTP/HTTPS 代理。
+
+    Codex 的 HTTPS 客户端会读 macOS 系统代理，但 WebSocket 传输只认代理环境变量；
+    原生壳拉起的后端没有这些变量，导致每轮先经历多次 WebSocket TLS 重连再回退 HTTPS。
+    已配置代理变量、NO_PROXY=* 或 Caroline 托管网络策略时一律保持原样。
+    """
+    if sys.platform != 'darwin':
+        return env
+    base = os.environ if env is None else env
+    if base.get('CAROLINE_NETWORK_MODE') in ('system', 'direct', 'manual'):
+        return env
+    if any(k.lower() in _PROXY_ENV_KEYS and str(v or '').strip() for k, v in base.items()):
+        return env
+    existing_no_proxy = []
+    for k, v in base.items():
+        if k.lower() == 'no_proxy' and str(v or '').strip():
+            parts = [part.strip() for part in str(v).split(',') if part.strip()]
+            if '*' in parts:
+                return env
+            existing_no_proxy.extend(parts)
+    proxies, exceptions = _macos_system_proxies()
+    if not proxies:
+        return env
+    out = dict(base)
+    for scheme, url in proxies.items():
+        out[scheme.upper() + '_PROXY'] = url
+        out[scheme + '_proxy'] = url
+    bypass = []
+    seen = set()
+    for item in (*_LOOPBACK_NO_PROXY, *existing_no_proxy, *exceptions):
+        item = str(item or '').strip()
+        if not item or item == '*':
+            continue
+        if item.startswith('*.'):
+            item = '.' + item[2:]
+        lowered = item.lower()
+        if lowered not in seen:
+            seen.add(lowered)
+            bypass.append(item)
+    joined = ','.join(bypass)
+    out['NO_PROXY'] = joined
+    out['no_proxy'] = joined
+    return out
+
+
 class _Connection:
     def __init__(self, cwd=None, env=None, binary="codex", opts=None, on_process=None,
                  writer_lock_root=None):
@@ -348,6 +420,7 @@ class _Connection:
         # 于是同一段会话再也发不出消息,报错还写着「正在别处使用(终端那侧)」,把人引向别处。
         # 2026-08-10 实见一个 ppid=1 的孤儿占着 Caroline Opt 的记录,而 ui_server 一直活着。
         # 独立成组之后,close 可以按组收,一个都不落。
+        env = _with_macos_system_proxy(env)
         argv = _appserver_argv(binary, opts)
         # Every Caroline-owned app-server is supervised. If the backend is SIGKILLed,
         # the supervisor kills the whole writer group instead of leaving a native
@@ -1948,8 +2021,9 @@ def _run_turn_once(cwd, env, thread_id, text, opts, system_text="", image_paths=
         if session_id:
             with _SESSIONS_LOCK:
                 _INFLIGHT.add(session_id)
+        effective_env = _with_macos_system_proxy(env)
         if session_id:
-            key = _session_key(cwd, env, opts, system_text, runtime_roots, binary)
+            key = _session_key(cwd, effective_env, opts, system_text, runtime_roots, binary)
             session_opts = ({**(opts or {}), '_working_context_export':True}
                             if on_working_context else opts)
             def create_session():
@@ -1957,7 +2031,7 @@ def _run_turn_once(cwd, env, thread_id, text, opts, system_text="", image_paths=
                 if on_session_create:
                     on_session_create()
             entry, created = _get_session(
-                session_id, key, cwd, env, thread_id, binary=binary,
+                session_id, key, cwd, effective_env, thread_id, binary=binary,
                 opts=session_opts, on_create=create_session,
                 context_key=resident_context, through_seq=resident_through_seq,
                 recap_on_evict=session_recap, on_drop=on_session_drop,
@@ -1966,7 +2040,7 @@ def _run_turn_once(cwd, env, thread_id, text, opts, system_text="", image_paths=
             conn = entry.conn
         else:
             environment("working", f"正在启动 {label}", "process")
-            conn_args = {"cwd": cwd, "env": env, "binary": binary}
+            conn_args = {"cwd": cwd, "env": effective_env, "binary": binary}
             if _compact_limit(opts, binary):
                 conn_args["opts"] = opts
             if on_working_context:
@@ -2009,7 +2083,7 @@ def _run_turn_once(cwd, env, thread_id, text, opts, system_text="", image_paths=
         if cancelled and cancelled():
             return thread_id
         environment("working", f"正在读取 {label} 配置", "config")
-        caps = catalog(cwd=cwd, env=env, conn=conn, on_notification=relay, binary=binary)
+        caps = catalog(cwd=cwd, env=effective_env, conn=conn, on_notification=relay, binary=binary)
         if cancelled and cancelled():
             return thread_id
         model, effort, mode_id = _selected(caps, opts or {})
