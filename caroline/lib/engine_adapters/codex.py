@@ -213,9 +213,10 @@ class CodexAdapter(RecallMixin, CodexRolloutMixin, CodexSubagentsMixin, CliAdapt
         raw_params = msg.get("params")
         p = raw_params if isinstance(raw_params, dict) else {}
         rid = "cx_%s_%d" % (msg.get("id"), int(time.time() * 1000))
-        with self._plock:
-            self._approvals[rid] = (conn, msg.get("id"), method, p, sid)
         props = self._approval_properties(sid, rid, method, p)
+        props = self._record_approval_asked(sid, props)
+        with self._plock:
+            self._approvals[rid] = (conn, msg.get("id"), method, p, sid, copy.deepcopy(props))
         self.bus.publish({"type": "permission.asked", "properties": props})
         # MCP elicitation 位于真正工具执行之前；node_repl 的 timeout_ms 管不到这里。
         # 最多给十秒处理可见卡片，避免无人响应时把整个会话挂五分钟。
@@ -265,6 +266,7 @@ class CodexAdapter(RecallMixin, CodexRolloutMixin, CodexSubagentsMixin, CliAdapt
         return True
 
     def _approval_resolved(self, sid, request_id, reason, asks_provider=None):
+        self._record_approval_resolved(sid, request_id, reason)
         provider = asks_provider or getattr(self, '_asks_provider', None)
         try:
             asks = provider(sid) if provider else self._pending_ask(sid)
@@ -281,11 +283,12 @@ class CodexAdapter(RecallMixin, CodexRolloutMixin, CodexSubagentsMixin, CliAdapt
     def _pending_ask(self, sid):
         """补回断线或刷新期间漏掉的 Codex 审批卡。"""
         with self._plock:
-            pending = [(rid, value[2], copy.deepcopy(value[3]))
+            pending = [(rid, value[2], copy.deepcopy(value[3]),
+                        copy.deepcopy(value[5]) if len(value) > 5 else None)
                        for rid, value in self._approvals.items()
                        if len(value) > 4 and value[4] == sid]
-        return [self._approval_properties(sid, rid, method, params)
-                for rid, method, params in pending]
+        return [props if props is not None else self._approval_properties(sid, rid, method, params)
+                for rid, method, params, props in pending]
 
     def _clear_session_approvals(self, sid):
         """回合结束或连接被杀后清掉属于它的悬挂请求。"""

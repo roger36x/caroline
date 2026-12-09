@@ -546,9 +546,14 @@ async function onAppsChanged(rev) {
                bottom: r.bottom, height: r.height, width: r.width, visible: shown(key) };
     if (!t._frame) {
       // #term-host 限宽居中(大窗口下会话页边距很宽,详见其 CSS 注释),滑块车道要贴 #terminal 真实右缘,
-      // 不能跟着居中窄栏的 right 走,否则宽屏下滑块会缩在页面中间一截,不贴窗口边框
+      // 不能跟着居中窄栏的 right 走,否则宽屏下滑块会缩在页面中间一截,不贴窗口边框；
+      // 聊天输入框(.hs-inp/.frw-input)带外框内边距，滑道移入外框(.hs-box/.frw-composer)右侧留白内，
+      // 避免盖住最右列输入文字，同时为圆角保留 4px 边距(layout 另扣 2px)。
       const panel = key.closest("#term-host") && key.closest("#terminal");
-      const right = panel ? panel.getBoundingClientRect().right : r.right;
+      const composerBox = key.matches?.(".hs-inp, .frw-input") && key.closest(".hs-box, .frw-composer");
+      const right = panel ? panel.getBoundingClientRect().right
+        : composerBox ? Math.max(r.right, composerBox.getBoundingClientRect().right - 2)
+        : r.right;
       return { el: key, top: r.top + (key.clientTop || 0), right,
                left: r.left || 0, bottom: r.top + (key.clientTop || 0) + key.clientHeight,
                height: key.clientHeight, width: key.clientWidth,

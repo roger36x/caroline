@@ -116,5 +116,38 @@ function run() {
 ''', width, 800)
 
 
+@pytest.mark.desktop
+@_native_webkit
+def test_top_bar_icons_share_uniform_size_and_centering(webkit):
+    html = (Path(ROOT) / 'frontend/index.html').read_text(encoding='utf-8')
+    nav = re.search(r'<div id="top-nav">.*?</div>', html, re.S).group()
+    head = re.search(r'<header id="overlay-head">.*?</header>', html, re.S).group()
+    webkit(f'{nav}<div id="overlay" class="app-page hs-head">{head}</div>', r'''
+function run() {
+  const sels = ['#tn-side svg', '#tn-back svg', '#tn-fwd svg', '#ov-info svg', '#ov-close .ov-side-icon'];
+  const bboxes = {};
+  for (const sel of sels) {
+    const svg = document.querySelector(sel);
+    if (!svg) throw Error('missing ' + sel);
+    const r = svg.getBoundingClientRect();
+    const cs = getComputedStyle(svg);
+    if (Math.abs(r.width - 17) > .25 || Math.abs(r.height - 17) > .25)
+      throw Error(`${sel} size ${r.width}x${r.height} != 17x17`);
+    if (cs.strokeWidth !== '1.5px') throw Error(`${sel} stroke-width ${cs.strokeWidth}`);
+    const btn = svg.closest('button').getBoundingClientRect();
+    const box = svg.getBBox();
+    const cx = r.left + (box.x + box.width / 2) / 24 * r.width;
+    const cy = r.top + (box.y + box.height / 2) / 24 * r.height;
+    if (Math.abs(cx - (btn.left + btn.width / 2)) > .5 || Math.abs(cy - (btn.top + btn.height / 2)) > .5)
+      throw Error(`${sel} off-center`);
+    bboxes[sel] = box;
+  }
+  const leftSide = bboxes['#tn-side svg'], rightSide = bboxes['#ov-close .ov-side-icon'];
+  if (Math.abs(leftSide.width - rightSide.width) > .1 || Math.abs(leftSide.height - rightSide.height) > .1)
+    throw Error(`side toggle mismatch ${leftSide.width}x${leftSide.height} vs ${rightSide.width}x${rightSide.height}`);
+}
+''', 1100, 800)
+
+
 if __name__ == "__main__":
     unittest.main()

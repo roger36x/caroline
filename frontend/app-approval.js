@@ -534,6 +534,16 @@ function _apprSectionState(sec, hasPending) {
   if (head) head.setAttribute("aria-expanded", String(hasPending));
 }
 
+function _apprPlaceSection(sec, hasPending) {
+  const sit = sec.closest('.hs-sit');
+  const target = hasPending ? sit : sit?.querySelector('.hs-sit-records');
+  if (!target || sec.parentElement === target) return;
+  const focused = sec.contains(document.activeElement) ? document.activeElement : null;
+  if (hasPending) target.prepend(sec);
+  else target.append(sec);
+  if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+}
+
 function _apprRehostNow() {
   globalThis.hsVpdNoteAll?.("appr", { ph: 3 });
   const ids = _apprSortedIds();
@@ -570,20 +580,19 @@ function _apprRehostNow() {
     el.querySelector(".appr-toggle").setAttribute("aria-expanded", String(open));
     el.querySelector(".appr-toggle").setAttribute("aria-label", open ? "收起审批详情" : "展开审批详情");
   });
-  // 信息卡分区:当前可见的信息卡始终保留审批区；没有待批时只归零计数，
-  // 分区标题与总计数对应同一份列表，折叠后仍显示统计。
+  // 只有待审批才置顶；历史留在「项目与记录」，处理后不再占首屏。
   document.querySelectorAll(".hs-sit-approvals").forEach((sec) => {
     _apprSectionState(sec, pendingIds.length > 0);
     const mine = !!card && sec.contains(card);
     sec.hidden = !mine;
     if (!mine) return;
+    _apprPlaceSection(sec, pendingIds.length > 0);
     const count = sec.querySelector(".hs-sit-approval-count");
-    count.textContent = String(ids.length);
-    count.hidden = !ids.length;
-    count.title = `待处理 ${pendingIds.length}，已结束 ${ids.length - pendingIds.length}`;
-    count.setAttribute("aria-label", count.title);
+    const total = pendingIds.length || ids.length;
+    count.textContent = String(total);
+    count.hidden = !total;
     DeskI18n.bind(sec.querySelector("h2"),
-      pendingIds.length && pendingIds.length === ids.length ? "sit.approvals.pending" : "sit.approvals.recent");
+      pendingIds.length ? "sit.approvals.pending" : "sit.approvals.recent");
     let loadState = sec.querySelector(".appr-load-state");
     if (!loadState) {
       loadState = document.createElement("button");

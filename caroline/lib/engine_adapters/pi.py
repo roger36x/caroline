@@ -1609,6 +1609,7 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
                                                 "multiSelect": False}]},
                      "reason": str(obj.get("message") or question)}
             gate = False
+        props = self._record_approval_asked(ctx["sid"], props, ctx)
         with self._plock:
             self._approvals[request_id] = (ctx.get("proc"), method, copy.deepcopy(obj), gate,
                                            ctx["sid"], copy.deepcopy(props), ctx)
@@ -1681,6 +1682,7 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
             return False
         proc, method, original, gate, sid, props, ctx = pending
         def resolved(reason):
+            self._record_approval_resolved(sid, request_id, reason, ctx)
             provider = asks_provider or getattr(self, '_asks_provider', None)
             try:
                 asks = provider(sid) if provider else self._pending_ask(sid)

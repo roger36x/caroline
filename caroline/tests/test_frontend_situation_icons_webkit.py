@@ -10,9 +10,9 @@ import pytest
 from frontend_context_webkit import webkit, function  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]
-pytestmark = pytest.mark.skipif(
+pytestmark = [pytest.mark.desktop, pytest.mark.skipif(
     sys.platform != 'darwin' or not shutil.which('swiftc') or os.environ.get('DESK_WEBKIT_TESTS') != '1',
-    reason='需显式启用原生 WebKit 验证')
+    reason='需显式启用原生 WebKit 验证')]
 
 
 @pytest.mark.parametrize('theme,width', [('dark',1200), ('light',1200), ('dark',900), ('light',900)])
@@ -25,14 +25,14 @@ def test_sidebar_icons_keep_names_and_metadata_readable(webkit, theme, width):
     production = '\n'.join(function('app-chat-situation.js', name) for name in (
         'hsSituationMarkup', 'hsSituationPaint',
         'hsSituationArtifactIcon', 'hsSituationPaintArtifacts'))
-    script = ('const ICONS=' + json.dumps(icons) + ';\n' + folder + '\n'
-              + production + r'''
+    approval = '\n'.join(function('app-approval.js', name) for name in ('_apprSectionState', '_apprPlaceSection'))
+    script = ('const ICONS=' + json.dumps(icons) + ';\n' + folder + '\n' + production + '\n' + approval + r'''
 const HS_SIT_PROJECT_LIMIT=3,HS_SIT_ARTIFACT_LIMIT=4;
 function hsSituationArtifactsFolded(){return false;}
 function hsSituationMemoryFolded(){return false;}
 function hsEsc(s){const el=document.createElement('span');el.textContent=String(s);return el.innerHTML;}
 function hsSituationSyncArtifacts(){} function hsSituationSyncMemory(){} function hsSituationPaintChanges(){}
-function hsSituationTruncatedTitle(){} function hsSituationTipBind(){}
+function hsSituationTruncatedTitle(){} function hsSituationTipBind(){} function hsSituationAgo(){return 'Just now';}
 let openedProject=null,openedArtifact=null;
 function hsSituationOpenProject(p){openedProject=p;}
 function hsSituationOpenArtifact(v,p){openedArtifact=p;}
@@ -40,9 +40,21 @@ const assert=(ok,label)=>{if(!ok)throw Error(label);};
 async function run(){
  const page=document.querySelector('.hs-page');page.innerHTML=hsSituationMarkup();
  const projects=Array.from({length:4},(_,i)=>({name:'project-'+i+'-long'.repeat(20),branch:'branch/'+'long'.repeat(20)}));
- const artifactKinds=['image','doc','demo','page','data','link','dir','unknown','__proto__'];
- const v={el:page,artifacts:artifactKinds.map(kind=>({kind,title:'Artifact <img src=x> '+kind+'-long'.repeat(20),ref:'fixture'}))};
+ const kinds=['image','doc','demo','page','data','doc','dir','unknown','demo'];
+ const v={el:page,artifacts:kinds.map((kind,i)=>({kind,ref:'file-'+i,title:'Artifact <img src=x> '+'long'.repeat(20),external:i===5,entry:i===8?'demo/index.html':''}))};
+ const q=s=>page.querySelector(s), sidebar=q('.hs-sit'), records=q('.hs-sit-records');
+ const approval=q('.hs-sit-approvals'), recap=q('.hs-sit-recap');
+ const visible=e=>e.getBoundingClientRect().height>0;
+ assert(sidebar.firstElementChild===q('.hs-sit-artifacts')&&approval.parentElement===records,'artifacts are first, history is in records');
+ hsSituationPaint(v,{domain:'fixture',projects,recap:{text:'Synthetic recap',updated:1}});
+ assert(visible(recap)&&recap.textContent.includes('Synthetic recap'),'recap with content is visible');
  hsSituationPaint(v,{domain:'fixture',projects});hsSituationPaintArtifacts(v);
+ assert(!visible(recap),'empty recap does not take space');
+ approval.hidden=false;
+ _apprSectionState(approval,true); _apprPlaceSection(approval,true);
+ assert(sidebar.firstElementChild===approval&&!approval.classList.contains('collapsed'),'pending approvals appear first and expand');
+ _apprSectionState(approval,false); _apprPlaceSection(approval,false);
+ assert(approval.parentElement===records&&approval.classList.contains('collapsed'),'history moves back and folds');
  page.querySelector('.hs-sit-projects').classList.add('open');
  page.querySelector('.hs-sit-artifacts').classList.add('open');
  page.querySelector('.hs-sit-approval-clear').hidden=false;
@@ -74,11 +86,11 @@ async function run(){
  const clear=page.querySelector('.hs-sit-approval-clear'),heading=page.querySelector('h2');
  assert(parseFloat(getComputedStyle(clear).fontSize)===11.5,'clear reduced to 11.5px');
  assert(parseFloat(getComputedStyle(clear).fontSize)<parseFloat(getComputedStyle(heading).fontSize),'clear secondary to title');
- const expected=['image','note','code','browser','braces','link','folder','file','file'];
+ const expected=['image','note','code','browser','braces','link','folder','file','folder'];
  for(const [i,row] of [...page.querySelectorAll('.hs-sit-artifact')].entries()){
   const icon=row.querySelector('.hs-sit-icon'),name=row.querySelector('.hs-sit-artifact-name');
   if(expected[i]==='folder')assert(icon.querySelector('.ico-folder-open'),'directory uses project-menu folder');
-  else assert(icon.querySelector('svg').dataset.deskIcon==='ICONS.'+expected[i],'type icon '+i);
+  else assert(icon.querySelector('svg').dataset.deskIcon==='ICONS.'+expected[i],'monochrome type icon '+i);
   assert(icon.getAttribute('aria-hidden')==='true','decoration not read twice');
   assert(!name.querySelector('img'),'title remains escaped');
  }

@@ -127,7 +127,7 @@ def check(root: Path, timeout: float = 30) -> dict:
         log = sandbox / "backend.log"
         # Reserve a random loopback port, then release immediately before spawn.
         # The tiny bind race fails explicitly; pid verification prevents accepting
-        # some other process's /desk-probe response.
+        # some other process's /caroline-probe response.
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
             port = reservation.getsockname()[1]
@@ -147,7 +147,7 @@ def check(root: Path, timeout: float = 30) -> dict:
                     if proc.poll() is not None:
                         raise RuntimeError("Backend exited before readiness: " + _diagnostic(log, root, sandbox))
                     try:
-                        value = json.loads(_get(opener, f"http://127.0.0.1:{port}/desk-probe",
+                        value = json.loads(_get(opener, f"http://127.0.0.1:{port}/caroline-probe",
                                                 min(1, max(0.01, deadline - time.monotonic()))))
                     except (OSError, ValueError, urllib.error.URLError):
                         time.sleep(0.05)

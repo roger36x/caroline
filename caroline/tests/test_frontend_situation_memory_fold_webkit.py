@@ -34,14 +34,13 @@ async function run(){
  const a=view(document.body),b=view(document.body,true);
  const sec=a.el.querySelector('.hs-sit-memory'),head=sec.querySelector('.hs-sit-memory-head');
  const body=sec.querySelector('.hs-sit-memory-body'),open=sec.querySelector('.hs-sit-memory-open');
- assert(!hsSituationMemoryFolded()&&head.getAttribute('aria-expanded')==='true','expanded by default');
+ assert(hsSituationMemoryFolded()&&head.getAttribute('aria-expanded')==='false','collapsed by default');
  assert(head.tagName==='BUTTON'&&!head.querySelector('button'),'native keyboard-accessible toggle, no nested buttons');
- head.click();await hsSituationSyncMemory(a,true);
+ await hsSituationSyncMemory(a,true);
  assert(calls.length===0,'collapsed memory does not request data, including forced refresh');
  assert(sec.classList.contains('collapsed')&&head.getAttribute('aria-expanded')==='false','click collapses');
  assert(getComputedStyle(body).display==='none','overview hidden');
  assert(b.el.querySelector('.hs-sit-memory').classList.contains('collapsed'),'other cached view follows');
- assert(prefs.get(HS_SIT_MEMORY_FOLD_KEY)==='1','preference saved');
  const c=view(document.body);
  assert(c.el.querySelector('.hs-sit-memory-head').getAttribute('aria-expanded')==='false','new view restores collapsed preference');
  await hsSituationSyncMemory(c);
@@ -52,7 +51,10 @@ async function run(){
  readers.length=0;c.el.style.display='none';
  head.click();await settle();
  assert(calls.length===2&&body.textContent.includes('Synthetic overview.'),'expanding reads overview once, hidden pages stay lazy');
- assert(!sec.classList.contains('collapsed')&&head.getAttribute('aria-expanded')==='true','click reopens');
+ assert(!sec.classList.contains('collapsed')&&head.getAttribute('aria-expanded')==='true','click opens');
+ assert(prefs.get(HS_SIT_MEMORY_FOLD_KEY)==='0','explicit expansion preference saved');
+ const expanded=view(document.body,true);
+ assert(expanded.el.querySelector('.hs-sit-memory-head').getAttribute('aria-expanded')==='true','new view honors explicit expansion');
  assert(!b.el.querySelector('.hs-sit-memory').classList.contains('collapsed'),'all views reopen');
  const n=calls.length;head.click();
  assert(getComputedStyle(body).display==='none'&&!open.hidden,'fold keeps full-reader action available');
@@ -64,7 +66,7 @@ async function run(){
  assert(calls.length===n,'reopening uses cache without duplicate requests');
  // Storage failure must not break the control or prevent local folding.
  localStorage.getItem=()=>{throw Error('blocked');};localStorage.setItem=()=>{throw Error('blocked');};
- assert(!hsSituationMemoryFolded(),'blocked storage defaults expanded');
+ assert(hsSituationMemoryFolded(),'blocked storage defaults collapsed');
  head.click();assert(sec.classList.contains('collapsed'),'control still works without storage');
  assert(getComputedStyle(body).overflowY==='visible','no nested memory scrollbar introduced');
  for(const v of _hsViews.values())v.situationObserver.disconnect();

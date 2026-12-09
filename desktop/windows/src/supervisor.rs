@@ -1,6 +1,6 @@
 //! 后端 Supervisor：与 macOS `backend_supervisor.swift` 相同的状态机与宿主控制协议。
 //!
-//! - 原生壳是后端的唯一所有者。每次拉起分配新的 launch generation；只有 `/desk-probe`
+//! - 原生壳是后端的唯一所有者。每次拉起分配新的 launch generation；只有 `/caroline-probe`
 //!   返回的 host_instance_id、launch_generation、pid 与 boot_id 全部匹配才算健康。
 //! - 计划重启与异常退出走同一条串行状态机；连续失败按 0/1/2/4/8 秒退避，超过次数显式报错。
 //! - 重启请求经 `~/.local/state/caroline/host-control/request-<op>.json` 提交，宿主在持有
@@ -194,7 +194,7 @@ fn now_epoch() -> f64 {
 }
 
 pub fn probe() -> Option<Probe> {
-    let response = http::request(PORT, "GET", "/desk-probe", &[], None, Duration::from_millis(400)).ok()?;
+    let response = http::request(PORT, "GET", "/caroline-probe", &[], None, Duration::from_millis(400)).ok()?;
     if response.status != 200 {
         return None;
     }

@@ -299,16 +299,8 @@ function hsSkipPart(q) {
   return t === "step-start" || t === "step-finish" || t === "compaction";
 }
 
-// 状态条开头那个词。working / ready 说的是引擎在准备或已恢复,那不是异常,用类别名;
-// warning / error 直接把严重程度摆出来,与「任务」并排时一眼分得出这一行要不要管。
-const HS_ENV_KIND = { working: "引擎", ready: "引擎", warning: "警告", error: "错误",
-                      update: "更新" };
-function hsEnvironmentKind(p, state) {
-  return state === "ready" && p.stage === "context_degraded" ? "提醒"
-    : (HS_ENV_KIND[state] || "引擎");
-}
 function hsEnvironmentReadyDuration(p) {
-  return p.stage === "context_degraded" ? 5000 : 800;
+  return p.stage === "draft" ? 4000 : p.stage === "context_degraded" ? 5000 : 800;
 }
 
 // 详情是不是「摘要那句话的完整版」。引擎报错走的就是这条:后端把首行截到 120 字当摘要,
@@ -600,15 +592,25 @@ function hsEnvironment(v, p) {
   }
   const state = ["working", "ready", "warning", "error", "update"].includes(p.state)
     ? p.state : "working";
-  const details = (p.details || []).map((x) => String(x || "").trim()).filter(Boolean);
+  const a = p.action?.label ? p.action : null;
+  const login = p.stage === "auth" && a?.kind === "terminal";
+  const reconcile = a?.kind === "shepherd-reconcile" && !!a.attemptID;
+  const delivery = a?.kind === "delivery-accept-unknown" && !!a.requestID;
+  const reviewKey = reconcile ? "notice.viewRecovery" : delivery ? "notice.viewStatus" : "";
+  const blocking = login || reconcile || delivery;
   let label = String(p.label || "正在准备引擎");
+  const details = [...new Set((p.details || []).map((x) => String(x || "").trim()).filter(Boolean))];
   if (p.stage === 'auth' && p.engine) {
     const source = p.provider && p.provider !== p.engine ? `${p.engine} / ${p.provider}` : p.engine;
     label = `${source}：${label}`;
   }
-  // 持久型问题过去不带 details 时，has-detail 与箭头会一起消失，看起来像展开功能被移除。
-  // warning / error 都保留一份完整详情；短句展开后内容相同，但披露控件与交互契约稳定。
-  if (["warning", "error"].includes(state) && !details.length) details.push(label);
+  if (login) {
+    if (p.label && !details.includes(label)) details.unshift(label);
+    label = DeskI18n.t("notice.loginRequired");
+  }
+  const full = hsEnvFull(label, details);
+  const extra = details.filter(x => x !== label);
+  const hasDetail = !!reviewKey || extra.length > 0;
   const mcp = p.mcp || {};
   const sig = JSON.stringify([state, p.stage || "", label, details,
     mcp.ready || 0, mcp.failed || 0, mcp.total || 0, p.action || null,
@@ -621,23 +623,27 @@ function hsEnvironment(v, p) {
     if (panel) panel.remove();
   }
   el.hidden = false;
-  el.className = "hs-env hs-col " + state + (details.length ? " has-detail" : "");
+  el.className = "hs-env hs-col " + state + (hasDetail ? " has-detail" : "")
+    + (blocking ? " blocking" : "") + (reviewKey ? " review" : "");
   el.dataset.stage = v.envStage;
-  // 类别词独立标出严重程度，摘要不再重复。
-  el.querySelector(".hs-env-k").textContent = hsEnvironmentKind(p, state);
+  el.dataset.review = reviewKey;
   el.querySelector(".hs-env-t").textContent = label;
-  // 动作钮:只有帧里带 action 才出。登录这类事要在真终端里交互,条上光有文字等于让人自己去找。
-  // TUI 退场后没有「切回终端视图」这一说了,登录改为开一个内嵌 shell 跑引擎自己的登录命令。
+  const disclosure = el.querySelector(".hs-env-chev");
+  disclosure.setAttribute("aria-expanded", "false");
+  DeskI18n.bind(disclosure, reviewKey || "notice.expand", {}, "aria-label");
+  DeskI18n.bind(el.querySelector(".hs-env-review-label"), reviewKey || "notice.expand");
+  // 登录直达原入口；隔离和未知送达先展开说明，确认动作仍使用原有处理路径。
   const act = el.querySelector(".hs-env-a");
-  const a = p.action && p.action.label ? p.action : null;
   act.hidden = !a;
   act.disabled = state === "working" && a?.kind === "engine-update";
   if (act.disabled) act.setAttribute("aria-busy", "true");
   else act.removeAttribute("aria-busy");
   if (a) {
-    act.textContent = a.label;
+    if (login || reconcile) DeskI18n.bind(act, login ? "notice.signIn" : "notice.isolateAndContinue");
+    else DeskI18n.plain(act, a.label);
     act.onclick = (ev) => {
       ev.stopPropagation();
+      if (reviewKey && !el.classList.contains("open")) return;
       if (a.kind === "terminal") hsLoginShell(v, "login", p);
       else if (a.kind === "engine-update") return hsEngineUpdate(v, a.engine, act);
       else if (a.kind === "recall") hsRecallPanel(v, true);
@@ -649,16 +655,11 @@ function hsEnvironment(v, p) {
   // 详情只是同一句话的完整版时(引擎报错常是这样:摘要就是它截断的头部),展开不另起一块,
   // 而是把这一行本身摊开。上一版两处都画,于是同一句英文报错在屏幕上摆了两遍。
   const detail = el.querySelector(".hs-env-d");
-  const full = hsEnvFull(label, details);
   el.dataset.short = label;
   el.dataset.full = full;
-  detail.textContent = full ? "" : details.join("\n");
+  detail.textContent = full ? "" : extra.join("\n");
   detail.hidden = true;
-  el.classList.remove("open");
-  el.title = details.join("\n") || label;
-  el.tabIndex = -1;
-  el.setAttribute("aria-expanded", "false");
-  requestAnimationFrame(() => el.classList.add("on"));
+  requestAnimationFrame(() => { if (!el.hidden) el.classList.add("on"); });
   if (state === "ready" && p.stage !== "version")
     v.envTimer = setTimeout(() => hsEnvironmentHide(v), hsEnvironmentReadyDuration(p));
 }
@@ -699,9 +700,13 @@ function hsEnvironmentToggle(v) {
   // 详情是同一句话的完整版时摊开这一行自己；否则在下面列出详情。
   const full = el.dataset.full || "";
   if (full) el.querySelector(".hs-env-t").textContent = open ? full : (el.dataset.short || "");
-  else el.querySelector(".hs-env-d").hidden = !open;
-  el.setAttribute("aria-expanded", String(open));
-  el.querySelector(".hs-env-chev").setAttribute("aria-label", open ? "收起详情" : "展开详情");
+  const detail = el.querySelector(".hs-env-d");
+  detail.hidden = !open || !detail.textContent;
+  const disclosure = el.querySelector(".hs-env-chev");
+  const key = open ? "notice.collapse" : el.dataset.review || "notice.expand";
+  disclosure.setAttribute("aria-expanded", String(open));
+  DeskI18n.bind(disclosure, key, {}, "aria-label");
+  DeskI18n.bind(el.querySelector(".hs-env-review-label"), key);
   return open;
 }
 
@@ -1071,7 +1076,7 @@ function hsDeliveryBlocked(v, delivery) {
   hsBusy(v, false);
   const cleanup = delivery.status === "cleanup_required";
   hsEnvironment(v, { state: "warning", stage: "delivery",
-    label: cleanup ? "上一轮尚未派发，正在等待清理消息投影" : "上一轮可能已经执行，已暂停后续消息",
+    label: cleanup ? "上一轮尚未派发，正在等待清理消息投影" : DeskI18n.t("notice.deliveryUnconfirmed"),
     details: [cleanup ? "系统会重试精确清理该用户消息，不会发送到模型。"
                       : "系统不会自动重发上一轮。请先核对历史和外部副作用，再决定是否继续。"],
     action: { kind: "delivery-accept-unknown",
@@ -1420,15 +1425,20 @@ function hsApply(v, type, p) {
     if (v.ask?.id === p.id) {
       const label = {approved: "已允许", denied: "已拒绝", timeout: "审批已过期，操作未执行",
         cancelled: "审批已取消", connection_error: "审批回执发送失败"}[p.resolution] || "审批已结束";
-      const el = v.ask.el;
-      if (el) {
-        el.querySelector(".hs-acts")?.remove();
-        if (p.resolution === "approved") {
-          const icon = el.querySelector(".hs-ico"); if (icon) icon.innerHTML = HS_ICONS.unlock;
-        }
-        const line = el.querySelector(".hs-t2"); if (line) line.textContent = label;
-      }
+      const ask = v.ask;
       v.ask = null; v.awaitAsk = false;
+      const part = ask.historyID ? hsPart(v, p.messageID || ask.messageID, ask.historyID, "approval") : null;
+      if (part) {
+        part.resolution = p.resolution || "approved";
+        part.resolvedAt = part.resolvedAt || Date.now();
+        hsPaintApproval(v, part);
+      } else if (ask.el) {
+        ask.el.querySelector(".hs-acts")?.remove();
+        if (p.resolution === "approved") {
+          const icon = ask.el.querySelector(".hs-ico"); if (icon) icon.innerHTML = HS_ICONS.unlock;
+        }
+        const line = ask.el.querySelector(".hs-t2"); if (line) line.textContent = label;
+      }
       hsStatus(v, "working", "处理中");
     }
     hsAskStateSync(v, p);

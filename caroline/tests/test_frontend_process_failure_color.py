@@ -40,7 +40,8 @@ def test_narrative_and_process_long_text_share_compact_line_height():
     assert ".hs-page .hs-think-body { line-height: 1.6; }" in CSS
     assert ":is(.hs-page, .wf-memory-view) .hs-text.md p { margin: 0 0 14px; }" in CSS
     assert ":is(.hs-page, .wf-memory-view) .hs-text.md ul, :is(.hs-page, .wf-memory-view) .hs-text.md ol { margin: 0 0 14px; }" in CSS
-    assert ".hs-page .hs-proc-body .md p { margin: 0 0 8px; }" in CSS
+    assert ".hs-page .hs-proc-body .md p { margin: 0 0 6px; }" in CSS
+    assert ".hs-page .hs-proc-body .md p:last-child { margin-bottom: 0; }" in CSS
 
 
 def test_process_typography_is_half_a_pixel_larger_on_desktop_and_mobile():
@@ -53,7 +54,7 @@ def test_process_typography_is_half_a_pixel_larger_on_desktop_and_mobile():
 
 
 def test_actual_error_surfaces_still_keep_error_emphasis():
-    assert ".hs-page .hs-env.error .hs-env-k { color: #e08585; }" in CSS
+    assert re.search(r"\.hs-page \.hs-env\.blocking \{[^}]*background: var\(--hs-notice-bg\)", CSS)
     assert ".hs-page .hs-note { margin: 14px 0; color: #e08585;" in CSS
 
 
@@ -70,7 +71,7 @@ def test_process_error_status_stays_neutral_and_attaches_structured_detail():
     assert re.search(r'hsEnvironment\(v, \{ (?:\.\.\.identity, )?state: "error"', CHAT)
 
 
-def test_persistent_warning_and_error_bars_remain_expandable():
-    assert 'if (["warning", "error"].includes(state) && !details.length) details.push(label);' in CHAT
+def test_warning_and_error_bars_with_details_remain_expandable():
+    assert 'const hasDetail = !!reviewKey || extra.length > 0;' in CHAT
     assert "function hsEnvironmentToggle(v)" in CHAT
-    assert 'el.setAttribute("aria-expanded", String(open))' in CHAT
+    assert 'disclosure.setAttribute("aria-expanded", String(open))' in CHAT

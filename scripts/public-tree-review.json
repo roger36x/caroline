@@ -112,7 +112,7 @@
     },
     {
       "path": "desktop/icons/icon.icns",
-      "sha256": "5cf8537d82d0fdf1d8bcb42d2b241b75828a6282e619fcc02d82093b91da9df3",
+      "sha256": "3735b376cf0bb536127beabb708b85b1d36604e25625dad6b38d786ac81eb472",
       "rules": [
         "binary-file-review"
       ],
@@ -120,7 +120,7 @@
     },
     {
       "path": "desktop/icons/icon.png",
-      "sha256": "2b6bb6b092fb236f549c37a863c4b0dad377f7e99c827fd93923802e555cbd4a",
+      "sha256": "85f763095dc8defad47d542b3c50ac9b35d40d80e6827f84a554ce6cf523561d",
       "rules": [
         "binary-file-review"
       ],
@@ -128,7 +128,7 @@
     },
     {
       "path": "desktop/windows/icons/caroline-64.rgba",
-      "sha256": "f81a87ca561dd38b476cf95ccfd4d2fa650456432c7b2dfa95ee7029233c3b19",
+      "sha256": "92f1129422046912a131c0382cdfeef99854ce0de5ad616f712ee3181c370d4e",
       "rules": [
         "non-utf8-file-review"
       ],
@@ -136,7 +136,7 @@
     },
     {
       "path": "desktop/windows/icons/caroline.ico",
-      "sha256": "26fb7ee46b6b4ece9d3cf79e33ff0f657af6c77dd826bf27075311785debae12",
+      "sha256": "53691a61aa9f6b5d518c295b7ae80f46fe21ab078ec5db32862e3ed0ebf41d3f",
       "rules": [
         "binary-file-review"
       ],
@@ -524,7 +524,7 @@
     },
     {
       "path": "frontend/brand-logo-light.png",
-      "sha256": "d32631a210ac1bb0cd1d3e058075e94cfcaf58d200bf29b7f9bbeb7bcf6b97a0",
+      "sha256": "8ade61cf633ec0607002efb53bbb1e0481add8d88ba4d1ef0b83afef00adc21d",
       "rules": [
         "binary-file-review"
       ],
@@ -532,7 +532,7 @@
     },
     {
       "path": "frontend/brand-logo.png",
-      "sha256": "d32631a210ac1bb0cd1d3e058075e94cfcaf58d200bf29b7f9bbeb7bcf6b97a0",
+      "sha256": "8ade61cf633ec0607002efb53bbb1e0481add8d88ba4d1ef0b83afef00adc21d",
       "rules": [
         "binary-file-review"
       ],
@@ -540,7 +540,7 @@
     },
     {
       "path": "frontend/icon-180.png",
-      "sha256": "176470d8055885b236c9c40daeba240b9785d1306f5433fd2da19733b9d72221",
+      "sha256": "1c4d92a76a0ce004cd10f60e291dd0d4dce9ba51ff69436202ad4b9350a41a38",
       "rules": [
         "binary-file-review"
       ],
@@ -548,7 +548,7 @@
     },
     {
       "path": "frontend/icon-192.png",
-      "sha256": "d3ef03c7dac5075aacc7889f0a202558f88d82a80318418bfbaec56a60844adb",
+      "sha256": "c114dc3f3afd5425c4c9fd356306c80ced6c6cac4fa238dc1b146c6321766efe",
       "rules": [
         "binary-file-review"
       ],
@@ -556,7 +556,7 @@
     },
     {
       "path": "frontend/icon-512.png",
-      "sha256": "f2e342fe5773b327814c1d01146ad1e095fa6100838aa6631c5a249104516f63",
+      "sha256": "1f590bfad87bd679faa727c7668be014ccd59c91eb4e735b65bc523688cb1c83",
       "rules": [
         "binary-file-review"
       ],
@@ -804,19 +804,19 @@
     },
     {
       "path": "frontend/sidebar-brand-logo.png",
-      "sha256": "03226b40f35f6fb1c6986149b627cf35bbf0b8e9ea6b2342c20cddd81fc84efd",
+      "sha256": "81b284f645d102e5bdd82d14eb89121a3990fbc2d0c447d7dc30b219b8b6cfdc",
       "rules": ["binary-file-review"],
       "reason": "Transparent blue tick ring; decoded pixels match the approved source rendered by build_macos_icon.py; no PNG metadata."
     },
     {
       "path": "frontend/welcome-logo-light.png",
-      "sha256": "03226b40f35f6fb1c6986149b627cf35bbf0b8e9ea6b2342c20cddd81fc84efd",
+      "sha256": "81b284f645d102e5bdd82d14eb89121a3990fbc2d0c447d7dc30b219b8b6cfdc",
       "rules": ["binary-file-review"],
       "reason": "Transparent blue tick ring, identical to welcome-logo.png; decoded pixels match the approved source rendered by build_macos_icon.py; no PNG metadata."
     },
     {
       "path": "frontend/welcome-logo.png",
-      "sha256": "03226b40f35f6fb1c6986149b627cf35bbf0b8e9ea6b2342c20cddd81fc84efd",
+      "sha256": "81b284f645d102e5bdd82d14eb89121a3990fbc2d0c447d7dc30b219b8b6cfdc",
       "rules": ["binary-file-review"],
       "reason": "Transparent blue tick-ring PNG, byte-identical to the reviewed sidebar-brand-logo.png; no PNG metadata."
     },

@@ -54,6 +54,7 @@ def test_save_is_private_and_does_not_activate_runtime():
     assert not settings.status('192.168.50.10/24')['restart_required']
     assert remote_auth.check('192.168.50.20', {}, '/') == (False, False)
     assert remote_auth.check('192.168.50.20', {'Authorization': 'Bearer ' + config['token']}, '/') == (True, False)
+    assert remote_auth.check('10.1.1.1', {'Authorization': 'Bearer ' + config['token']}, '/caroline-probe') == (False, False)
     assert remote_auth.check('10.1.1.1', {'Authorization': 'Bearer ' + config['token']}, '/desk-probe') == (False, False)
 
 

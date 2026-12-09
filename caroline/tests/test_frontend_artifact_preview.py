@@ -63,7 +63,7 @@ def isolated_backend():
                 assert proc.poll() is None, "隔离后端启动失败：" + installer._diagnostic(
                     sandbox / "backend.log", ROOT, sandbox)
                 try:
-                    with opener.open(base + "/desk-probe", timeout=1) as response:
+                    with opener.open(base + "/caroline-probe", timeout=1) as response:
                         probe = json.load(response)
                 except OSError:
                     time.sleep(.05)

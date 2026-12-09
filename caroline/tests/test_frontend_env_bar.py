@@ -199,30 +199,19 @@ class EnvFull(unittest.TestCase):
 
 
 class EnvBarShape(unittest.TestCase):
-    """形制与任务条一致:类别词 + 单行摘要 + 贴着摘要的箭头。"""
+    """无需操作只显示一句话，可操作的阻断提示保持显眼。"""
 
-    def test_类别词四档齐全(self):
-        m = re.search(r"const HS_ENV_KIND = \{([^}]*)\}", CHAT)
-        self.assertTrue(m, "HS_ENV_KIND 不见了")
-        for state in ("working", "ready", "warning", "error"):
-            self.assertIn(state + ":", m.group(1).replace(" ", "").replace(":", ":"))
-        self.assertIn('warning: "警告"', m.group(1))
-        self.assertIn('error: "错误"', m.group(1))
+    def test_直接报告事件_不新增类别词(self):
+        self.assertIn('<span class="hs-env-t" role="status"></span>', CHAT)
+        self.assertNotIn('class="hs-env-k"', CHAT)
 
-    def test_条里有类别词那一格(self):
-        self.assertIn('<span class="hs-env-k"></span>', CHAT)
-        self.assertIn('.hs-env-k").textContent = hsEnvironmentKind', CHAT)
-
-    def test_降级上下文是ready提醒且停留五秒(self):
-        kind = re.search(r"function hsEnvironmentKind\(p, state\) \{[\s\S]*?\n\}", CHAT)
+    def test_降级和草稿恢复提醒的停留时间(self):
         duration = re.search(r"function hsEnvironmentReadyDuration\(p\) \{[\s\S]*?\n\}", CHAT)
-        self.assertIsNotNone(kind); self.assertIsNotNone(duration)
-        script = 'const HS_ENV_KIND={working:"引擎",ready:"引擎",warning:"警告",error:"错误",update:"更新"};\n' + kind.group(0) + "\n" + duration.group(0) + r'''
+        self.assertIsNotNone(duration)
+        script = duration.group(0) + r'''
 const assert=require('node:assert/strict');
-const degraded={state:'ready',stage:'context_degraded'};
-assert.equal(hsEnvironmentKind(degraded,'ready'),'提醒');
-assert.equal(hsEnvironmentReadyDuration(degraded),5000);
-assert.equal(hsEnvironmentKind({stage:'engine'},'ready'),'引擎');
+assert.equal(hsEnvironmentReadyDuration({stage:'context_degraded'}),5000);
+assert.equal(hsEnvironmentReadyDuration({stage:'draft'}),4000);
 assert.equal(hsEnvironmentReadyDuration({stage:'engine'}),800);
 '''
         out=subprocess.run(['node','-e',script],capture_output=True,text=True,timeout=30, encoding='utf-8')
@@ -252,8 +241,8 @@ assert.equal(hsEnvironmentBegin(v,'ready-frame-revision-2',7200,'ready'),true);
 
     def test_摘要单行省略(self):
         """靠 max-height 卡高度会把字切在腰上;单行 + ellipsis 才看得出是被截断的。"""
-        m = re.search(r"\.hs-page \.hs-env-t \{[^}]*\}", CSS)
-        self.assertTrue(m, ".hs-env-t 的规则不见了")
+        m = re.search(r"\.hs-env\.has-detail:not\(\.open\):not\(\.blocking\) \.hs-env-t \{[^}]*\}", CSS)
+        self.assertTrue(m, "有详情的普通提示才允许折叠截断")
         for prop in ("text-overflow: ellipsis", "white-space: nowrap", "overflow: hidden"):
             self.assertIn(prop, m.group(0))
 
@@ -268,9 +257,9 @@ assert.equal(hsEnvironmentBegin(v,'ready-frame-revision-2',7200,'ready'),true);
         self.assertIn(".hs-page .hs-env.open .hs-env-t", CSS)
         self.assertIn('el.querySelector(".hs-env-t").textContent = open ? full', CHAT)
 
-    def test_所有持久问题都有展开详情(self):
-        self.assertIn('if (["warning", "error"].includes(state) && !details.length) details.push(label);', CHAT)
-        self.assertIn('"hs-env hs-col " + state + (details.length ? " has-detail" : "")', CHAT)
+    def test_详情不重复短提示(self):
+        self.assertIn('const extra = details.filter(x => x !== label);', CHAT)
+        self.assertIn('const hasDetail = !!reviewKey || extra.length > 0;', CHAT)
 
     def test_整条可点(self):
         """点开的是一句话,不是行尾那枚小箭头——热区给到整条。"""
@@ -295,8 +284,9 @@ class EnvBarToggle(unittest.TestCase):
 const assert = require('node:assert/strict');
 const classes = new Set(['has-detail']);
 const title = {textContent:'short'};
-const detail = {hidden:true};
-const chev = {label:'',setAttribute(k,v){if(k==='aria-label')this.label=v;}};
+const detail = {hidden:true,textContent:'detail'};
+const chev = {attrs:{},setAttribute(k,v){this.attrs[k]=v;}};
+const DeskI18n = {bind(el,key,params,attr){if(attr)el.setAttribute(attr,key);}};
 const el = {
   dataset:{short:'short',full:''}, attrs:{},
   classList:{contains:x=>classes.has(x),toggle(x){classes.has(x)?classes.delete(x):classes.add(x);return classes.has(x);}},
@@ -304,11 +294,11 @@ const el = {
   setAttribute(k,v){this.attrs[k]=v;}
 };
 assert.equal(hsEnvironmentToggle({envEl:el}),true);
-assert.equal(detail.hidden,false); assert.equal(el.attrs['aria-expanded'],'true');
-assert.equal(chev.label,'收起详情');
+assert.equal(detail.hidden,false); assert.equal(chev.attrs['aria-expanded'],'true');
+assert.equal(chev.attrs['aria-label'],'notice.collapse');
 assert.equal(hsEnvironmentToggle({envEl:el}),false);
-assert.equal(detail.hidden,true); assert.equal(el.attrs['aria-expanded'],'false');
-assert.equal(chev.label,'展开详情');
+assert.equal(detail.hidden,true); assert.equal(chev.attrs['aria-expanded'],'false');
+assert.equal(chev.attrs['aria-label'],'notice.expand');
 '''
         got = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, encoding='utf-8')
         self.assertEqual(got.returncode, 0, got.stderr)

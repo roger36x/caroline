@@ -1,4 +1,5 @@
 import unittest
+from frontend_i18n_js import NODE_PRELUDE
 from test_frontend_recall import RecallUI
 
 
@@ -69,7 +70,7 @@ hsQFlush(restored);assert.equal(sends,0);assert.equal(restored.queue.length,1);
 ''')
 
     def test_blocked_state_keeps_queue_paused_and_offers_unknown_boundary(self):
-        self.run_js([('app-chat-core.js', f) for f in ('hsDeliveryBlocked','hsApply',)], r'''
+        self.run_js([('app-chat-core.js', f) for f in ('hsDeliveryBlocked','hsApply',)], NODE_PRELUDE + r'''
 const assert=require('node:assert/strict');let env=null,saved=0,painted=0,busy=null;
 function hsStateTake(){return true} function hsAskStateSync(){} function hsRetrySync(){}
 function hsActivitySync(){} function hsRecallStateSync(){} function hsTurnReady(){throw Error('not ready')}
@@ -84,7 +85,7 @@ assert.ok(saved&&painted);
 
     def test_delivery_conflict_prompt_rejection_shows_unknown_boundary_card(self):
         self.run_js([('app-chat-core.js','hsDeliveryBlocked'),
-                     ('app-chat-composer.js','hsDispatch')], r'''
+                     ('app-chat-composer.js','hsDispatch')], NODE_PRELUDE + r'''
 const assert=require('node:assert/strict');let env=null,errors=0,removed=0,saved=0,painted=0;
 for(const name of ['hsStatusClear','hsSetStick','hsTouch','hsStatus','hsScroll','hsIndex','hsRename']) globalThis[name]=()=>{};
 function hsNewTurn(v){const t={el:{remove(){removed++;}}};v.turns.push(t);return t;}

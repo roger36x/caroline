@@ -45,13 +45,64 @@ function assistantAvatarHtml(a) {
   return `<span class="asst-av" aria-hidden="true">${escapeHtml(text)}</span>`;
 }
 
+function assistantChildOrderKey(parentId) {
+  return "asst-children:" + parentId;
+}
+
+function orderAssistantChildren(parentId, rows) {
+  const saved = (typeof wbState !== "undefined" && wbState?.sessionOrder?.[assistantChildOrderKey(parentId)]) || [];
+  if (!saved.length) return rows;
+  if (typeof applyOrder === "function") return applyOrder(rows, saved, (row) => row.id);
+  const idx = new Map(saved.map((id, i) => [id, i]));
+  return rows.map((row, i) => [row, i]).sort((a, b) => {
+    const ia = idx.has(a[0].id) ? idx.get(a[0].id) : Infinity;
+    const ib = idx.has(b[0].id) ? idx.get(b[0].id) : Infinity;
+    return ia - ib || a[1] - b[1];
+  }).map((pair) => pair[0]);
+}
+
+function bindAssistantChildReorder(host) {
+  if (typeof makeReorderable !== "function") return;
+  makeReorderable(host, ".asst-child-row", (el) => el.dataset.sid || "", (order, scope) => {
+    const parentId = scope?.dataset?.parent || "";
+    if (!parentId || !order.length) return;
+    const key = assistantChildOrderKey(parentId);
+    if (typeof wbState !== "undefined" && wbState) {
+      wbState.sessionOrder = wbState.sessionOrder || {};
+      const merged = typeof mergeOrderedSubset === "function"
+        ? mergeOrderedSubset(wbState.sessionOrder[key], order) : order.slice();
+      wbState.sessionOrder[key] = merged;
+      if (typeof saveState === "function") saveState({ sessionOrder: { [key]: merged } });
+    }
+  }, { rowSel: ".asst-child-item", allowRowButton: true, dragThreshold: 6, sameParent: true });
+}
+
 function assistantChildRows(rows) {
   return (rows || []).filter((row) => row.assistant_parent)
     .sort((a, b) => (a.created || 0) - (b.created || 0) || a.id.localeCompare(b.id));
 }
 
+function assistantSessionWorking(sid) {
+  if (!sid) return false;
+  const row = typeof termById === "function" ? termById(sid) : null;
+  if (typeof _hsViews !== "undefined") {
+    const view = _hsViews.get(sid)
+      || (row && (_hsViews.get(row.id) || (row.resume_id && _hsViews.get(row.resume_id))));
+    if (view) return !!view.busy || !!(row && row.agents);
+  }
+  if (!row) return false;
+  const st = typeof termState === "function" ? termState(row) : (row.busy ? "working" : "");
+  return st === "working" || st === "agents";
+}
+
+function paintAssistantActivity() {
+  document.querySelectorAll?.("#asst-list .asst-item, #asst-list .asst-child-item").forEach((b) => {
+    b.classList.toggle("is-working", assistantSessionWorking(b.dataset.sid || ""));
+  });
+}
+
 function paintAssistantSelection(sid) {
-  document.querySelectorAll("#asst-list .asst-item, #asst-list .asst-child-item").forEach((b) => {
+  document.querySelectorAll?.("#asst-list .asst-item, #asst-list .asst-child-item").forEach((b) => {
     const active = sid ? b.dataset.sid === sid : b.classList.contains("asst-item") && b.dataset.id === _asstActive;
     b.classList.toggle("active", active);
     if (active) b.setAttribute("aria-current", "true");
@@ -62,25 +113,27 @@ function paintAssistantSelection(sid) {
 function renderAssistants() {
   const host = document.getElementById("asst-list");
   if (!host) return;
+  if (host.children?.length && document.body
+      && (document.body.classList.contains("reorder-active") || document.body.classList.contains("reorder-pending"))) return;
   const children = assistantChildRows(typeof _termsList === "undefined" ? [] : _termsList);
   const registered = new Set((domains || []).filter((d) => d.kind === "assistant").map((d) => d.id));
   const label = (key) => escapeHtml(DeskI18n.t("assistant." + key));
   const childMarkup = (row, i) => {
     const name = escapeHtml(row.assistant_child_name || DeskI18n.t("assistant.childNumber", { n: i + 1 }));
     const sid = escapeHtml(row.id);
-    return `<div class="asst-child-row">`
+    return `<div class="asst-child-row" data-sid="${sid}">`
       + `<button class="side-fx asst-child-item" type="button" data-sid="${sid}" title="${name}">`
       + `<span class="asst-name">${name}</span></button></div>`;
   };
   host.innerHTML = assistantList().map((a) => {
     const id = escapeHtml(a.id), name = escapeHtml(a.name || a.id);
-    const nested = children.filter((row) => row.assistant_parent === a.id);
+    const nested = orderAssistantChildren(a.id, children.filter((row) => row.assistant_parent === a.id));
     const expanded = !_asstChildFolded.has(a.id);
     return `<div class="asst-group"><div class="asst-row">`
       + `<button class="side-fx asst-item" type="button" data-id="${id}" data-sid="${escapeHtml(a.session || "")}" title="${name}">`
       + assistantAvatarHtml(a) + `<span class="asst-name">${name}</span></button>`
       + (nested.length ? `<button class="asst-child-fold asst-row-action" type="button" data-id="${id}" aria-label="${label("childList")} · ${name}" aria-controls="asst-children-${id}" aria-expanded="${expanded}"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="m7 11 9 10 9-10"/></svg></button>` : "")
-      + `</div>` + (nested.length ? `<div class="asst-children" id="asst-children-${id}" ${expanded ? "" : "hidden"}>`
+      + `</div>` + (nested.length ? `<div class="asst-children" id="asst-children-${id}" data-parent="${id}" ${expanded ? "" : "hidden"}>`
       + nested.map(childMarkup).join("") + `</div>` : "") + `</div>`;
   }).join("") + children.filter((row) => !registered.has(row.assistant_parent)).map(childMarkup).join("");
   host.querySelectorAll(".asst-item").forEach((b) => {
@@ -107,7 +160,9 @@ function renderAssistants() {
         fn: () => clearAssistantChild(b.dataset.sid) }]);
     };
   });
+  bindAssistantChildReorder(host);
   paintAssistantSelection(typeof activeTermId === "undefined" ? "" : activeTermId);
+  if (typeof paintAssistantActivity === "function") paintAssistantActivity();
 }
 
 function assistantChildrenPath(id) {
@@ -207,6 +262,12 @@ async function clearAssistantChild(sid) {
     if (page) closePage(page, { remember: false });
     if (page && lastChatPage === page) lastChatPage = null;
     _applyTermsList((_termsList || []).filter((t) => t.id !== sid));
+    const orderKey = assistantChildOrderKey(row.assistant_parent);
+    if (typeof wbState !== "undefined" && wbState?.sessionOrder?.[orderKey]?.includes(sid)) {
+      const pruned = wbState.sessionOrder[orderKey].filter((id) => id !== sid);
+      wbState.sessionOrder[orderKey] = pruned;
+      if (typeof saveState === "function") saveState({ sessionOrder: { [orderKey]: pruned } });
+    }
     const parent = assistantList().find((a) => a.id === row.assistant_parent);
     if (wasActive && parent?.session && termById(parent.session)) openAssistantById(parent.id);
   } catch (e) {

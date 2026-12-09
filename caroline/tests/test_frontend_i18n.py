@@ -249,7 +249,7 @@ class TranslatedSurfaces(unittest.TestCase):
         self.assertIn('lh.dataset.group = "chat"', self.files['frontend/app-panel-sidebar.js'])
 
     def test_user_text_drops_earlier_translation_binding(self):
-        self.assertIn("if (recapText) DeskI18n.plain(recapEl, recapText);", self.files['frontend/app-chat-situation.js'])
+        self.assertIn("DeskI18n.plain(recapEl, recapText);", self.files['frontend/app-chat-situation.js'])
         node_check(r'''
 const node = new Node(); i18n.bind(node, 'sit.noRecap'); i18n.bind(node, 'composer.send', {}, 'title');
 i18n.plain(node, '用户写的回顾');

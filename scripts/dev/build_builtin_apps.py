@@ -17,6 +17,7 @@ REQUIRED = (
     "files/vendor/app.bundle.js", "files/vendor/app.bundle.css", "files/vendor/codicon.ttf",
     "files/vendor/editor.worker.js", "files/vendor/json.worker.js", "files/vendor/css.worker.js",
     "files/vendor/html.worker.js", "files/vendor/ts.worker.js",
+    "files/vendor/seti.woff",
 )
 
 

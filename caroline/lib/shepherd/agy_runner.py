@@ -323,8 +323,13 @@ def run_agy(runner, prompt, rounds, checkpoint, dispatch, locate):
     cwd = os.path.realpath(connector.native_cwd)
     child_env = _child_env(runner.env)
     compact = runner.operation == 'compact'
+    mode = str(options.get('mode') or 'default')
+    mode = mode if mode in MODES else 'default'
+    skip_permissions = (mode == 'auto') and not compact
     system_prompt = turn_system_prompt(runner.system_text)
     command = [binary, 'acp', '--gemini-dir', profile]
+    if skip_permissions:
+        command.append('--dangerously-skip-permissions')
     resident = False
     resident_created = False
     if not compact and enabled() and hasattr(runner, 'execution') and hasattr(runner, 'expected_offset'):
@@ -335,6 +340,7 @@ def run_agy(runner, prompt, rounds, checkpoint, dispatch, locate):
             'cwd': cwd,
             'system': system_prompt,
             'env': digest(child_env),
+            'skip_permissions': skip_permissions,
         })
 
         def create():
@@ -569,8 +575,6 @@ def run_agy(runner, prompt, rounds, checkpoint, dispatch, locate):
                 if row.get('seq') not in own:
                     history.extend(connector.encode(row))
             current = _current_config(config_options)
-            mode = str(options.get('mode') or 'default')
-            mode = mode if mode in MODES else 'default'
             if current.get('mode') != mode:
                 confirmed = call('session/set_config_option',
                                  {'sessionId': session, 'configId': 'mode', 'value': mode})

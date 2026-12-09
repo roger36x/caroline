@@ -8,6 +8,7 @@ import sys
 import unittest
 
 import pytest
+from frontend_context_webkit import function, webkit
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGE = (ROOT / "frontend/app-chat-page.js").read_text(encoding="utf-8")
@@ -29,18 +30,22 @@ class 模板顺序(unittest.TestCase):
         self.assertIn('<span class="hs-peer-main"></span><span class="hs-peer-phase"></span>', PAGE)
 
 
-@pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("swiftc")
-                    or os.environ.get("DESK_WEBKIT_TESTS") != "1", reason="需启用 WebKit 验收")
-@pytest.mark.desktop
-def test_webkit无常驻栏且长来源不遮住状态(tmp_path):
+def composer_markup():
     # 直接取生产模板，避免夹具继续沿用旧版 DOM 顺序。
     start = PAGE.index("'<div class=\"hs-composer\">'")
     end = PAGE.index("'<div class=\"hs-box hs-col\">'", start)
     template = PAGE[start:end] + "'<div class=\"hs-box hs-col\">'"
     composer = subprocess.check_output([
-        'node', '-e', 'const HS_ICONS={chev:""};console.log(' + template + ')'
+        'node', '-e', 'const HS_ICONS={chev:"<svg></svg>"};console.log(' + template + ')'
     ], text=True)
-    composer += '<div class="hs-inp">写点什么…</div><div class="hs-row"></div></div></div>'
+    return composer + '<div class="hs-inp">合成草稿</div><div class="hs-row"></div></div></div>'
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("swiftc")
+                    or os.environ.get("DESK_WEBKIT_TESTS") != "1", reason="需启用 WebKit 验收")
+@pytest.mark.desktop
+def test_webkit无常驻栏且长来源不遮住状态(tmp_path):
+    composer = composer_markup()
     script = '''
       const rect = el => el.getBoundingClientRect();
       window.collectComposerLayout = () => {
@@ -53,10 +58,8 @@ def test_webkit无常驻栏且长来源不遮住状态(tmp_path):
         const phase = document.querySelector('.hs-peer-phase');
         const env = document.querySelector('.hs-env');
         const title = document.querySelector('.hs-env-t');
-        const envLabel = document.querySelector('.hs-env-k');
         main.textContent = 'desktop · Caroline 迭代 · Shepherd · Shepherd 会话注入架构盘点 · 很长的来源标题';
         title.textContent = '旧待发消息恢复未完成';
-        envLabel.textContent = '错误';
         for (const width of [320, 390, 1000]) {
           page.style.width = width + 'px';
           for (const theme of ['dark', 'light']) {
@@ -111,6 +114,64 @@ def test_webkit无常驻栏且长来源不遮住状态(tmp_path):
             assert layout[key], (key, json.dumps(layout, ensure_ascii=False))
         if layout['width'] < 400:
             assert layout['sourceClipped'], layout
+
+
+@pytest.mark.skipif(sys.platform != 'darwin' or not shutil.which('swiftc')
+                    or os.environ.get('DESK_WEBKIT_TESTS') != '1', reason='需启用 WebKit 验收')
+@pytest.mark.desktop
+@pytest.mark.parametrize('theme,width,locale', [('dark', 320, 'zh'), ('light', 320, 'en'),
+                                                 ('dark', 1100, 'en'), ('light', 1100, 'zh')])
+def test_notice_presentation_and_review_gate(webkit, theme, width, locale):
+    script = '\n'.join(function('app-chat-core.js', name) for name in (
+        'hsEnvironment', 'hsEnvironmentRelevant', 'hsEnvironmentBegin', 'hsEnvironmentReadyDuration',
+        'hsEnvironmentHide', 'hsEnvFull', 'hsEnvironmentToggle', 'hsDeliveryBlocked')) + r'''
+const HS_MODEL_PROGRESS = new Set();
+const calls = [];
+function hsLoginShell(){calls.push('login');}
+function hsShepherdReconcile(v,id){calls.push(id);}
+function hsDeliveryAcceptUnknown(v,id){calls.push(id);}
+function hsQIssue(){} function hsBusy(){} function hsContextStatusSync(){}
+const assert=(value,message)=>{if(!value)throw Error(message);};
+function run(){
+ const q=s=>document.querySelector(s), el=q('.hs-env');
+ const v={envEl:el,engine:'pi',sid:'fixture'};
+ const shown=node=>node.getBoundingClientRect().width>0;
+ const review=q('.hs-env-chev'), action=q('.hs-env-a'), close=q('.hs-env-x'), detail=q('.hs-env-d');
+ q('.hs-env-bar').onclick=()=>hsEnvironmentToggle(v);
+ assert(!shown(el),'idle notice does not reserve space');
+ hsEnvironment(v,{state:'ready',stage:'draft',label:DeskI18n.t('notice.draftRestored')});
+ assert(shown(el)&&!shown(action)&&!shown(review)&&!shown(close),'draft is just one line');
+ assert(getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)','draft is not a card');
+ hsEnvironment(v,{state:'error',stage:'turn',label:'Engine timed out',details:['Engine timed out']});
+ assert(shown(close)&&!shown(review)&&!shown(action),'plain error does not offer duplicate details or retry');
+ hsEnvironment(v,{state:'error',stage:'auth',label:'Account expired',action:{kind:'terminal',label:'Login'}});
+ assert(q('.hs-env-t').textContent===DeskI18n.t('notice.loginRequired'),'login states what is needed');
+ assert(shown(action)&&!shown(close)&&action.textContent===DeskI18n.t('notice.signIn'),'login action is direct');
+ action.click();assert(calls.join()==='login','existing sign-in handler');
+ hsDeliveryBlocked(v,{status:'terminal_unknown',request_id:'req-fixture'});
+ assert(q('.hs-env-t').textContent===DeskI18n.t('notice.deliveryUnconfirmed'),'unknown delivery is not failure');
+ assert(review.textContent===DeskI18n.t('notice.viewStatus')&&!shown(action)&&!shown(close),'review is the only entry');
+ action.click();assert(calls.length===1,'confirmation handler inaccessible before review');
+ review.click();assert(shown(action)&&shown(detail)&&calls.length===1,'opening details does not continue or retry');
+ action.click();assert(calls.join()==='login,req-fixture','explicit action reaches original confirmation handler');
+ hsEnvironment(v,{state:'warning',stage:'recovery',label:'Previous turn could not be verified',
+   details:['Original record stays available. The turn will not be rerun.'],
+   action:{kind:'shepherd-reconcile',label:'Continue',attemptID:'attempt-fixture'}});
+ assert(!shown(action)&&!shown(detail)&&review.getAttribute('aria-expanded')==='false','a new block starts folded');
+ assert(review.textContent===DeskI18n.t('notice.viewRecovery'),'recovery review is distinct from delivery');
+ review.click();assert(shown(detail)&&shown(action)&&calls.length===2,'recovery review is read-only');
+ for (const node of [review,action,q('.hs-env-t'),detail]) {
+  const r=node.getBoundingClientRect(), bounds=el.getBoundingClientRect();
+  assert(r.left>=bounds.left&&r.right<=bounds.right,'notice contents fit the viewport');
+ }
+ action.click();assert(calls.join()==='login,req-fixture,attempt-fixture','explicit recovery reaches existing handler');
+ assert(q('.hs-inp').textContent==='合成草稿','notice handling does not change the draft');
+ hsEnvironmentHide(v,true);assert(!shown(el),'hide releases space');
+}
+'''
+    script = f'DeskI18n.setLocale({json.dumps(locale)});\n' + script
+    webkit('<main class="hs-page overlay-content" style="height:844px">'
+           + composer_markup() + '</main>', script, width, 844, theme)
 
 
 if __name__ == "__main__":

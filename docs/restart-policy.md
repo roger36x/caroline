@@ -23,7 +23,7 @@
 
 本节 `.app`、flock 与更新器事务适用于 macOS。Windows 当前拒绝应用内更新（`update_launcher_unavailable`），退出应用后运行新版安装包；Linux 服务安装维护见[交付说明](release.md)。
 
-若 `/desk-probe` 未返回 `supervised=true`，先从 Caroline 外完成新版原生壳安装并重新打开，验收 `supervisor=native` 后才能使用新重启入口；旧运行版重启器不能升级自身。
+若 `/caroline-probe` 未返回 `supervised=true`，先从 Caroline 外完成新版原生壳安装并重新打开，验收 `supervisor=native` 后才能使用新重启入口；旧运行版重启器不能升级自身。
 
 应用更新会替换 payload 与原生壳，与后端重启共用跨进程 flock，但使用独立的 `update-request` 身份与回执。后端关闭新准入后提交请求；宿主核对 host、generation、boot、后端 PID 与 token，启动固定更新器。更新器先完成解包、版本校验、依赖准备和目标副本写入，再以 operation 与 helper PID 回报 ready。只有此时宿主才停止自己的后端并退出。
 

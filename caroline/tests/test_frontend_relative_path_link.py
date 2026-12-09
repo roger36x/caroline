@@ -142,13 +142,20 @@ assert.equal(previews.length, 0);
 for (const [href, path, line] of [
   ['README.md:12', 'README.md', '12'], ['app.ts:7', 'app.ts', '7'],
   ['docs/a.md:12', 'docs/a.md', '12'], ['./a.md#L5', 'a.md', '5'],
+  ['./a.md#L5-L9', 'a.md', '5'],
   ['docs/a%20b.md#L8', 'docs/a b.md', '8'],
+  ['file:///Users/a/frontend/style.css#L7521-L7540', '/Users/a/frontend/style.css', '7521'],
+  ['file:///Users/a/frontend/style.css#L7521-7540', '/Users/a/frontend/style.css', '7521'],
+  ['file:///Users/a/my%20notes.md#L10', '/Users/a/my notes.md', '10'],
+  ['file://localhost/Users/a/app.py:42', '/Users/a/app.py', '42'],
+  ['file:///C:/Users/a/notes.md#L3-L8', 'C:/Users/a/notes.md', '3'],
+  ['file:///Users/a/README.md#intro', '/Users/a/README.md', ''],
 ]) {
   const {a, ev} = click(href);
   assert.deepEqual(opened.pop(), {path, line, source: a});
   assert.equal(ev.prevented, true); assert.equal(ev.stopped, true);
 }
-for (const href of ['javascript:void(0)', 'vscode://file/x', 'custom.app:12', 'README.md:invalid']) {
+for (const href of ['javascript:void(0)', 'vscode://file/x', 'file://evil.example/share/a.md', 'custom.app:12', 'README.md:invalid']) {
   const {ev} = click(href);
   assert.equal(ev.prevented, true); assert.equal(ev.stopped, false);
 }
@@ -158,6 +165,32 @@ assert.deepEqual(pages, ['https://example.com/a.md:12']);
 assert.deepEqual(external, ['mailto:user@example.com', 'tel:123']);
 assert.equal(opened.length, 0);
 ''')
+
+    def test_markdown_renderer_allows_local_file_urls_only(self):
+        patch_start = CORE.index("const LOCAL_FILE_URL_RE =")
+        patch_end = CORE.index("mdWithLocalFileLinks(md);", patch_start)
+        patch_src = CORE[patch_start:patch_end]
+        md_lib = os.path.join(ROOT, "frontend", "vendor", "markdown-it.min.js")
+        script = f'''
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const ctx = {{}};
+ctx.window = ctx; ctx.self = ctx; ctx.globalThis = ctx;
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync({json.dumps(md_lib)}, 'utf8'), ctx);
+vm.runInContext({json.dumps(patch_src)}, ctx);
+const md = ctx.mdWithLocalFileLinks((ctx.window.markdownit || ctx.markdownit)({{ html: false, linkify: true, breaks: false }}));
+const ok = md.render('[style.css](file:///Users/a/frontend/style.css#L7521-L7540) [notes.md](file://localhost/tmp/a%20b.md#L10)');
+assert.ok(ok.includes('<a href="file:///Users/a/frontend/style.css#L7521-L7540">style.css</a>'), ok);
+assert.ok(ok.includes('<a href="file://localhost/tmp/a%20b.md#L10">notes.md</a>'), ok);
+for (const bad of ['file://evil.example/share/x.md', 'javascript:alert(1)', 'vbscript:msgbox(1)', 'data:text/html,hi']) {{
+  const out = md.render('[bad](' + bad + ')');
+  assert.ok(!out.includes('<a '), bad + ' should not render as link: ' + out);
+}}
+'''
+        result = subprocess.run(["node"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 class RelativeFileLinkContext(unittest.TestCase):

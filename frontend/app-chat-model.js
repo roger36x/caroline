@@ -6,7 +6,7 @@
 // 消息末尾那段边界说明是写给模型看的纪律(不能代用户批准、不能改配置),每条都一样。
 // 显示与投喂分离:模型读正文及边界说明；来源标题存 peer_head，只供界面展示。
 // 旧记录仍兼容从首行取抬头，人这一侧不必每条读末尾的边界说明。
-// 它同时是「这条是别处递来的」的判据:desk-msg 的外框里只有这一句不随内容变。
+// 它同时是「这条是别处递来的」的判据:caroline-msg 的外框里只有这一句不随内容变。
 // 原来认的是首行前缀「Caroline · 」,而首段后来改成了机器那一侧(desktop /
 // server),再拿它当判据,每加一侧就要回头改这里,漏改则消息照常送达、只是不再着色,
 // 也没有任何地方会报错。认尾句就没有这个耦合。
@@ -14,10 +14,10 @@ const HS_PEER_TAIL = "——以上来自另一个 Caroline 会话";
 // 英文会话收到的信封由后端改写（见 caroline/lib/peer_message.py 的 TAIL_EN / MODEL_HEAD_EN）。
 const HS_PEER_TAIL_EN = "— The above comes from another Caroline conversation";
 
-// 抬头首段是机器那一侧(desktop / server,见 bin/desk-msg 的 side_label)。2026-09-03 之前
+// 抬头首段是机器那一侧(desktop / server,见 bin/caroline-msg 的 side_label)。2026-09-03 之前
 // 这一段写死「Caroline」,存量消息里全是它,与新消息并排读成两种词汇。
-// 改写它是对的,不是替旧消息猜一个来路:desk-msg 只往 http://127.0.0.1 投递(见那边的 BASE),
-// 投递从不跨机器,所以一条消息存在哪一份 Caroline 里,就是那一份 Caroline 上的 desk-msg 发的——
+// 改写它是对的,不是替旧消息猜一个来路:caroline-msg 只往 http://127.0.0.1 投递(见那边的 BASE),
+// 投递从不跨机器,所以一条消息存在哪一份 Caroline 里,就是那一份 Caroline 上的 caroline-msg 发的——
 // 当前这一侧就是它的来路。改的只是显示,记录一个字节不动;模型读的仍是原文。
 // 只认这一个旧前缀:新消息自带真实侧名,不经这条路;万一日后真做了跨侧投递,
 // 那时的消息也带着真名,不会被这里改写(旧前缀按定义早于那个能力)。

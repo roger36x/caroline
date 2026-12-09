@@ -49,7 +49,7 @@ func portOwnerPID() -> Int32? {
 }
 
 func backendProbe() -> BackendProbe? {
-    var request = URLRequest(url: URL(string: URLSTR + "desk-probe")!)
+    var request = URLRequest(url: URL(string: URLSTR + "caroline-probe")!)
     request.timeoutInterval = 0.4
     let semaphore = DispatchSemaphore(value: 0)
     var result: BackendProbe?

@@ -17,16 +17,16 @@ RECAP = open(os.path.join(ROOT, "caroline", "lib", "engine_adapters", "recap.py"
 class SessionSituationCard(unittest.TestCase):
     def test_只有可折叠分区显示箭头且无总标题(self):
         self.assertIn('class="hs-sit"', CHAT)
-        for title in (">任务<", ">项目<", ">制品<", ">回顾<", ">变更<"):
+        for title in (">任务<", ">项目<", ">最近制品<", ">回顾<", ">变更<", ">项目与记录<"):
             self.assertIn(title, CHAT)
-        # 审批和项目同级，不再额外插入「会话信息」分组标题。
+        # 保留「项目与记录」局部分组，但不新增占空间的侧栏总标题。
         self.assertNotIn('hs-sit-context-label', CHAT)
         self.assertNotIn("<h2>会话信息</h2>", CHAT)
         block = CHAT[CHAT.index("function hsSituationMarkup"):CHAT.index("function hsSituationAgo")]
         # 箭头只属于能折叠的分区：待审批、任务、制品与记忆。
         # 项目、回顾、变更三区不折叠,也就不该有箭头——有箭头意味着可以按。
-        rest = block[block.index("hs-sit-projects"):block.index("hs-sit-artifacts")] \
-            + block[block.index("hs-sit-recap"):block.index("hs-sit-memory")]
+        rest = block[block.index("hs-sit-projects"):block.index("hs-sit-memory")] \
+            + block[block.index("hs-sit-recap"):block.index("hs-sit-approvals")]
         self.assertNotIn("chev", rest)
         self.assertNotIn("svg", rest)
         self.assertEqual(block.count("appr-chev"), 4)

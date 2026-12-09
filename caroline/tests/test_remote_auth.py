@@ -110,13 +110,16 @@ class WithToken(unittest.TestCase):
     def test_探活不验票(self):
         """客户端要在拿到令牌之前分清「那边没装」与「装了但令牌不对」:前者去装,后者去配票。
         探活若也验票,两种都回 401,这个区分就没了。"""
-        for path in (remote_auth.PROBE_PATH, remote_auth.PROBE_PATH + "?x=1"):
-            ok, cookie = remote_auth.check(SYNTHETIC_PEER, Headers(), path)
-            self.assertTrue(ok, path)
-            self.assertFalse(cookie, "探活不该种 Cookie")
+        self.assertEqual(remote_auth.PROBE_PATH, "/caroline-probe")
+        for base in remote_auth.PROBE_PATHS:
+            for path in (base, base + "?x=1"):
+                ok, cookie = remote_auth.check(SYNTHETIC_PEER, Headers(), path)
+                self.assertTrue(ok, path)
+                self.assertFalse(cookie, "探活不该种 Cookie")
 
     def test_探活豁免不外溢到别的路径(self):
-        for path in ("/desk-probe-x", "/a/desk-probe", "/?p=/desk-probe"):
+        for path in ("/caroline-probe-x", "/a/caroline-probe", "/?p=/caroline-probe",
+                     "/desk-probe-x", "/a/desk-probe", "/?p=/desk-probe"):
             ok, _ = remote_auth.check(SYNTHETIC_PEER, Headers(), path)
             self.assertFalse(ok, path)
 

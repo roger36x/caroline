@@ -1,4 +1,4 @@
-"""Conversation reading styles preserve type sizes, other UI and Windows typography."""
+"""Conversation reading styles tune normal text without changing other UI or Windows."""
 import json
 from pathlib import Path
 import re
@@ -28,15 +28,17 @@ MARKUP = '''<div class="hs-page"><div class="hs-stream">
 
 def test_reading_tuning_is_scoped_and_preserves_font_size_and_weight():
     declarations = re.sub(r'/\*.*?\*/', '', SPACING, flags=re.S)
-    for forbidden in ('font-size:', 'font-weight:', 'font-family:', 'width:', 'opacity:'):
+    for forbidden in ('letter-spacing:', 'font-family:', 'width:', 'opacity:'):
         assert forbidden not in declarations
-    assert re.findall(r'\bcolor:\s*([^;]+);', declarations) == ['var(--ink-96)']
+    assert re.findall(r'\bfont-size:\s*([^;]+);', declarations) == ['15px']
+    assert re.findall(r'\bfont-weight:\s*([^;]+);', declarations) == ['400']
+    assert re.findall(r'\bcolor:\s*([^;]+);', declarations) == ['#e4e4e4', '#242424']
     assert '--hs-read-leading: 1.5;' in declarations
     assert '--hs-read-leading: 1.6;' in declarations
     assert '--hs-leading-trim: .05;' in declarations
     assert 'grid-template-columns: minmax(0, 1fr);' in declarations
     assert 'gap: .75rem;' in declarations
-    assert 'gap: .625rem;' in declarations
+    assert 'gap: 11.25px;' in declarations
     assert 'li > ul' in declarations
     html = (FRONT / 'index.html').read_text(encoding='utf-8')
     assert html.index('href="/chat-reading-spacing.css"') > html.index('href="/vendor/github-dark.min.css"')
@@ -72,14 +74,9 @@ window.onload=()=>{
   const d=f.contentDocument; d.open(); d.write('<!doctype html><html lang="'+language+'" class="'+platform+'" data-theme="'+theme+'"><style>'+BASE+'</style>'+MARKUP+'</html>');d.close();
   const ids=['answer','paragraph','following','line-first','line-second','link','inline-code','list','item','loose','second','nested','heading','small-heading','bold','code','code-text','last','user','process','lead','streaming','agent','memory','outside'];
   const metric=()=>Object.fromEntries(ids.map(id=>{const el=d.getElementById(id),s=f.contentWindow.getComputedStyle(el),r=el.getBoundingClientRect();
-    const text=d.createRange();text.selectNodeContents(el);
-    return [id,{size:s.fontSize,weight:s.fontWeight,family:s.fontFamily,line:s.lineHeight,color:s.color,tracking:s.letterSpacing,textWidth:text.getBoundingClientRect().width,top:s.marginTop,bottom:s.marginBottom,padding:s.paddingLeft,width:s.width,display:s.display,gap:s.rowGap,y:r.y,end:r.bottom}]}));
+    return [id,{size:s.fontSize,weight:s.fontWeight,family:s.fontFamily,line:s.lineHeight,color:s.color,tracking:s.letterSpacing,top:s.marginTop,bottom:s.marginBottom,padding:s.paddingLeft,width:s.width,display:s.display,gap:s.rowGap,y:r.y,end:r.bottom}]}));
   const before=metric();const style=d.createElement('style'); style.textContent=SPACING;d.head.appendChild(style);
-  const after=metric(), streaming=d.getElementById('streaming');
-  streaming.style.letterSpacing='normal';
-  const range=d.createRange();range.selectNodeContents(streaming);
-  const naturalWidth=range.getBoundingClientRect().width;
-  results.push({platform,theme,language,width:f.contentWindow.innerWidth,before,after,naturalWidth});f.remove();
+  results.push({platform,theme,language,width:f.contentWindow.innerWidth,before,after:metric()});f.remove();
  }
  window.webkit.messageHandlers.result.postMessage(results);
 };'''.replace('BASE', json.dumps(base)).replace('MARKUP', json.dumps(MARKUP)).replace('SPACING', json.dumps(SPACING))
@@ -98,19 +95,23 @@ window.onload=()=>{
             continue
         softened = {'answer', 'paragraph', 'following', 'line-first', 'line-second', 'small-heading',
                     'list', 'item', 'loose', 'second', 'nested', 'last', 'streaming', 'agent'}
-        expected = 'rgb(20, 20, 20)' if case['theme'] == 'light' else 'rgb(247, 247, 247)'
-        tightened = (softened - {'small-heading'}) | {'link', 'bold'}
+        expected = 'rgb(36, 36, 36)' if case['theme'] == 'light' else 'rgb(228, 228, 228)'
         for id in before:
-            for key in ('size', 'weight', 'family'):
+            for key in ('family', 'tracking'):
                 assert after[id][key] == before[id][key], (case['theme'], case['width'], id, key)
             assert after[id]['color'] == (expected if id in softened else before[id]['color']), id
-            assert after[id]['tracking'] == ('-0.1px' if id in tightened else before[id]['tracking']), id
-        assert after['paragraph']['weight'] == after['streaming']['weight'] == '450'
-        assert after['streaming']['textWidth'] < case['naturalWidth']
+        for id in ('answer', 'paragraph', 'following', 'link', 'bold', 'item', 'streaming', 'agent'):
+            assert after[id]['size'] == '15px', id
+        for id in ('heading', 'inline-code', 'memory'):
+            assert after[id]['size'] == before[id]['size'], id
+        for id in ('answer', 'paragraph', 'following', 'link', 'item', 'loose', 'streaming', 'agent'):
+            assert after[id]['weight'] == '400', id
+        for id in ('heading', 'bold', 'memory'):
+            assert after[id]['weight'] == before[id]['weight'], id
         for id in ('user','process','lead','outside','code','code-text'):
-            props = ('size','weight','family','line','color','padding')
+            props = ('size','family','line','color','padding')
             if id not in ('code','code-text'):
-                props += ('top','bottom')
+                props += ('weight','top','bottom')
             for prop in props:
                 assert after[id][prop] == before[id][prop], (id,prop,before[id],after[id])
         baseline = 1.5 if case['language'] == 'en' else 1.6
@@ -121,10 +122,10 @@ window.onload=()=>{
         assert line_advance == pytest.approx(float(after['following']['line'][:-2]), abs=1)
         assert after['answer']['width'] == before['answer']['width']
         assert after['answer']['display'] == 'grid'
-        assert after['answer']['gap'] == after['agent']['gap'] == '10px'
+        assert after['answer']['gap'] == after['agent']['gap'] == '11.25px'
         assert after['memory']['gap'] == '12px'
-        assert after['following']['y'] - after['paragraph']['end'] == pytest.approx(10, abs=.02)
-        assert after['list']['y'] - after['following']['end'] == pytest.approx(10, abs=.02)
+        assert after['following']['y'] - after['paragraph']['end'] == pytest.approx(11.25, abs=.02)
+        assert after['list']['y'] - after['following']['end'] == pytest.approx(11.25, abs=.02)
         assert after['list']['display'] == 'flex'
         assert after['list']['gap'] == '4px'
         assert after['list']['bottom'] == '12px'

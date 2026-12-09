@@ -126,6 +126,8 @@ function _applyTermsList(list) {
   if (changedChildren) {
     renderAssistants();
     refreshAssistantSessionTitle(activeTermId);
+  } else if (typeof paintAssistantActivity === "function") {
+    paintAssistantActivity();
   }
   const runs = wbState.taskRuns || {};
   let changed = false;

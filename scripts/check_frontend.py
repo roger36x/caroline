@@ -202,6 +202,7 @@ def check_builtin_apps():
         "app-assets/excalidraw/vendor/fonts/Virgil/Virgil-Regular.woff2",
         "app-assets/files/vendor/app.bundle.js", "app-assets/files/vendor/app.bundle.css",
         "app-assets/files/vendor/codicon.ttf", "app-assets/files/vendor/editor.worker.js",
+        "app-assets/files/vendor/seti.woff",
         "app-assets/files/vendor/json.worker.js", "app-assets/files/vendor/css.worker.js",
         "app-assets/files/vendor/html.worker.js", "app-assets/files/vendor/ts.worker.js",
     ]

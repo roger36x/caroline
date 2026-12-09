@@ -1083,6 +1083,10 @@ class TurnRunnerMixin:
                 snap = ctx.get("interrupt_snapshot") or {}
                 sparts = snap.get("parts") or {}
                 parts = [sparts[k] for k in (snap.get("order") or []) if k in sparts]
+        for part in parts:
+            if part.get("type") == "approval" and part.get("resolution") == "pending":
+                part["resolution"] = "cancelled"
+                part.setdefault("resolvedAt", done_at)
         interrupted = ctx.get("aborted") == "interrupt" or (native_interrupted and not abnormal)
         if (parts or interrupted or abnormal) and alive:
             self._drop_since(sid, ctx.get("t0") or 0)

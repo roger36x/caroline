@@ -1,10 +1,15 @@
 """Replay receipts read-only; state recovery reuses one actionable card."""
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
+import tempfile
+import threading
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'caroline/lib'))
 SOURCE = (ROOT / 'frontend/app-chat-overlays.js').read_text(encoding='utf-8')
 CORE = (ROOT / 'frontend/app-chat-core.js').read_text(encoding='utf-8')
 SHAPES = (ROOT / 'frontend/app-chat-reconcile.js').read_text(encoding='utf-8')
@@ -90,3 +95,149 @@ assert.equal(hsShapeSame(hsProcessShape([]), hsProcessShape([part])), false);
 '''
         result = subprocess.run(['node', '-e', script], capture_output=True, text=True, timeout=20, encoding='utf-8')
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class _Bus:
+    def __init__(self):
+        self.events = []
+
+    def publish(self, event):
+        self.events.append(event)
+
+
+class BackendApprovalPersistence(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.bus = _Bus()
+        import engine_adapters as ea
+        self.ea = ea
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _live_ctx(self, adapter, sid, msg_id='msg_a_1'):
+        adapter.index[sid] = {'id': sid, 'title': 't', 'time': {'created': 1, 'updated': 1}}
+        ctx = {'sid': sid, 'msg_id': msg_id, 't0': 1000, 'parts': {}, 'order': []}
+        adapter._live[sid] = ctx
+        return ctx
+
+    def test_shepherd_permission_persists_across_reload(self):
+        ad = self.ea.ShepherdAdapter(self.tmp.name, self.tmp.name, self.bus)
+        sid = 'adp_appr_1'
+        ctx = self._live_ctx(ad, sid)
+        out = {}
+
+        def ask():
+            out['res'] = ad._ask_claude_permission(sid, {
+                'id': 'agy_req_1', 'tool': 'Antigravity',
+                'title': 'write_file /tmp/a.css', 'input': {'command': 'write_file /tmp/a.css'},
+            })
+
+        t = threading.Thread(target=ask)
+        t.start()
+        for _ in range(100):
+            if ad._pending_ask(sid):
+                break
+            threading.Event().wait(0.01)
+        asks = ad._pending_ask(sid)
+        self.assertEqual(len(asks), 1)
+        self.assertEqual(asks[0]['historyID'], 'msg_a_1_approval_1')
+        self.assertEqual(asks[0]['messageID'], 'msg_a_1')
+        # Reload while pending sees the pending approval part in live_message.
+        live_parts = ad.live_message(sid)['parts']
+        self.assertEqual([p['type'] for p in live_parts], ['approval'])
+        self.assertEqual(live_parts[0]['resolution'], 'pending')
+
+        self.assertTrue(ad.respond_permission('agy_req_1', True))
+        t.join(timeout=5)
+        self.assertTrue(out['res']['allow'])
+        # Resolved approval stays in live snapshot and emits message.part.updated.
+        updated = [e['properties']['part'] for e in self.bus.events if e['type'] == 'message.part.updated']
+        self.assertEqual(updated[-1]['type'], 'approval')
+        self.assertEqual(updated[-1]['resolution'], 'approved')
+        self.assertTrue(updated[-1]['resolvedAt'] >= updated[-1]['at'])
+
+        # Turn settlement writes the resolved approval into durable message history.
+        ad._finish_turn(sid, ctx, None)
+        msgs = ad.projected_history(sid)
+        approvals = [p for m in msgs for p in m.get('parts', []) if p.get('type') == 'approval']
+        self.assertEqual(len(approvals), 1)
+        self.assertEqual(approvals[0]['id'], 'msg_a_1_approval_1')
+        self.assertEqual(approvals[0]['resolution'], 'approved')
+        self.assertEqual(approvals[0]['reason'], 'write_file /tmp/a.css')
+
+    def test_codex_approval_persists_with_history_id(self):
+        class FakeConn:
+            def __init__(self):
+                self.answered = []
+            def answer_approval(self, msg_id, result):
+                self.answered.append((msg_id, result))
+
+        ad = self.ea.CodexAdapter(self.tmp.name, self.tmp.name, self.bus)
+        sid = 'cx_appr_1'
+        ctx = self._live_ctx(ad, sid)
+        conn = FakeConn()
+        ask = {'jsonrpc': '2.0', 'id': 7, 'method': 'item/commandExecution/requestApproval',
+               'params': {'reason': 'run make', 'command': 'make test', 'cwd': '/tmp'}}
+        self.assertTrue(ad._approval_ask(sid, ask, conn))
+        asks = ad._pending_ask(sid)
+        self.assertEqual(len(asks), 1)
+        self.assertEqual(asks[0]['historyID'], 'msg_a_1_approval_1')
+        self.assertTrue(ad.respond_permission(asks[0]['id'], False))
+        ad._finish_turn(sid, ctx, None)
+        msgs = ad.projected_history(sid)
+        approvals = [p for m in msgs for p in m.get('parts', []) if p.get('type') == 'approval']
+        self.assertEqual(len(approvals), 1)
+        self.assertEqual(approvals[0]['resolution'], 'denied')
+
+    def test_pi_gate_persists_but_ask_user_question_skips_receipt(self):
+        class FakeProc:
+            def __init__(self):
+                self.stdin = self
+                self.written = []
+            def poll(self):
+                return None
+            def write(self, data):
+                self.written.append(data)
+            def flush(self):
+                pass
+
+        ad = self.ea.PiAdapter(self.tmp.name, self.tmp.name, self.bus)
+        sid = 'pi_appr_1'
+        ctx = self._live_ctx(ad, sid)
+        ctx['proc'] = FakeProc()
+        ad.handle_event({
+            'type': 'extension_ui_request',
+            'id': 'pi_q_1', 'method': 'confirm', 'title': '继续吗？', 'message': '继续吗？',
+        }, ctx)
+        self.assertEqual(ctx['order'], [])
+        ad.respond_permission('pi_q_1', True)
+        ad.handle_event({
+            'type': 'extension_ui_request',
+            'id': 'pi_gate_1', 'method': 'confirm',
+            'title': ad.GATE_PREFIX + 'bash',
+            'message': '{"tool":"bash","input":{"command":"ls"}}',
+        }, ctx)
+        self.assertEqual(ctx['order'], ['msg_a_1_approval_1'])
+        self.assertTrue(ad.respond_permission('pi_gate_1', True))
+        ad._finish_turn(sid, ctx, None)
+        msgs = ad.projected_history(sid)
+        approvals = [p for m in msgs for p in m.get('parts', []) if p.get('type') == 'approval']
+        self.assertEqual(len(approvals), 1)
+        self.assertEqual(approvals[0]['resolution'], 'approved')
+
+    def test_recovered_live_checkpoint_marks_pending_approval_unavailable(self):
+        ad = self.ea.AntigravityAdapter(self.tmp.name, self.tmp.name, self.bus)
+        sid = 'agy_crash_1'
+        ctx = self._live_ctx(ad, sid)
+        ad._record_approval_asked(sid, {
+            'id': 'agy_1', 'sessionID': sid, 'tool': 'Antigravity',
+            'reason': 'edit file', 'input': {'command': 'edit file'},
+        }, ctx)
+        ad._live.pop(sid)
+        recovered = ad._recovered_live_message(sid)
+        self.assertIsNotNone(recovered)
+        part = recovered['parts'][0]
+        self.assertEqual(part['type'], 'approval')
+        self.assertEqual(part['resolution'], 'unavailable')
+        self.assertTrue(part.get('resolvedAt'))

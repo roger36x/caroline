@@ -121,7 +121,7 @@
 
 1. **本机（macOS）**：`cargo clippy --target x86_64-pc-windows-msvc` 无告警；`test_windows_port.py` 覆盖兼容层透传、命令解析、依赖声明、payload 边界、壳脚本同步、桥与快捷键映射、ConPTY 读线程；完整离线门禁确认 macOS 行为不变。
 2. **CI**：`windows-checks` 在 Windows runner 上分别使用 `PYTHONUTF8=0/1`，准备 Pi SDK 测试基线 1.0.2（macOS 同一基线），执行完整 Windows 打包入口并上传 ZIP、摘要和验收证据。`windows_release_gate.py` 每文件使用独立 pytest 进程；Pi SDK/本地代理/协议冷启动、Codex 管道、GBK 协议及 Windows 原生测试为必测项，空收集、跳过、deselect、xfail/xpass、线程异常和清理失败均拒绝放行。关键场景还按名称和参数数量检查，删除用例不能静默移除保证。Pi 协议探测采用独立的 45 秒本地预算（不是模型/API 超时），慢加载用例实际延迟模块导入超过旧的 15 秒限制后仍须通过完整合同；卡死仍须超时并清理本次拥有的子进程，不按版本号缓存或跳过能力检查。探测阶段只记录固定阶段名和整数耗时，不记录原生 stderr、配置或提示词；Windows 的 HOME、USERPROFILE、AppData 和临时目录均隔离。同一 CI 矩阵还执行 `refactor-gate.sh full` 全量离线回归，托管 runner 明显慢于本机，单文件超时经 `CAROLINE_TEST_TIMEOUT` 放宽到 300 秒（本地默认仍为 120 秒）；新增 UTF-8 文件与管道合同为专项必测项。通用回归允许 POSIX 专属用例跳过；Windows 不执行 POSIX 信号中断用例，也不执行需独立授权的真实引擎/桌面测试。
-3. **真机部署**：安装后 `install-check.json` 为通过；验收在空白沙箱内为 Claude、Codex、Pi 各创建两段空会话，并核对索引与备份（`session_creation_offline=passed`），并关闭 Python UTF-8 模式验证三引擎 Shepherd Runner 的离线初始化（`shepherd_initialization_offline=passed`），不发送模型请求；正式应用 `/desk-probe` 的 `supervised` 为 `true`。
+3. **真机部署**：安装后 `install-check.json` 为通过；验收在空白沙箱内为 Claude、Codex、Pi 各创建两段空会话，并核对索引与备份（`session_creation_offline=passed`），并关闭 Python UTF-8 模式验证三引擎 Shepherd Runner 的离线初始化（`shepherd_initialization_offline=passed`），不发送模型请求；正式应用 `/caroline-probe` 的 `supervised` 为 `true`。
 4. **用户验收**：在干净 Windows 虚拟机或新用户账户安装候选 ZIP，不借用开发终端的 PATH、代理环境或凭证。从开始菜单启动，完全退出原生壳再重开，确认 Supervisor、会话与持久代理配置正常；验证升级保留数据及失败回滚。联网需明确授权且只用合成提示，不自动重发失败消息。再依次完成：三引擎各一轮；终端输入、改尺寸与退出；浏览器打开、切换、关闭标签与下载；一次 Agent 点击和输入；设置页重启并恢复；退出确认。人工证据绑定同一 ZIP 的 SHA-256，不包含凭证或会话正文。离线报告必须保留 installer/native cold start/model access 的未验证状态，不能以 `ok=true` 替代这些证据。
 
 ### 一次性 Windows 安装与冷启动验收

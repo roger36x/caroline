@@ -39,7 +39,8 @@ class HostContract(unittest.TestCase):
     def test_page_node_moves_instead_of_cloning(self):
         self.assertIn('body.appendChild(p.el)', PAGES)
         self.assertIn('$("#overlay-body").appendChild(p.el)', PAGES)
-        self.assertNotIn('cloneNode', PAGES)
+        # Only toolbar buttons may be copied; the live application node must move intact.
+        self.assertNotIn('cloneNode', PAGES.replace('$("#ov-" + action).cloneNode(true)', ''))
         self.assertIn('setAppPageLayout(p, "compact")', PAGES)
         self.assertIn('setAppPageLayout(p, "main")', PAGES)
 

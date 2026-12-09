@@ -10,13 +10,11 @@ macOS 默认使用 Swift 与系统 WebKit。原生壳定位产品目录、启动
 
 ## 图标资源
 
-`icons/icon.png` 保存 2026-10-15 确认的台灯图稿 A 版：灯座、灯柱和横梁轻度加粗，中性深灰底、扁平白色灯身与暖黄色灯口，保留局部光晕；灯帽顶部圆弧与灯罩居中。背景仍有极轻微纹理，并非像素级纯色。运行 `python3 desktop/icons/build_macos_icon.py` 生成 macOS 多尺寸 ICNS、Windows ICO 与窗口 RGBA、网页主屏图标和两种主题的品牌图标。命令需要 Pillow，仅生成资源，不安装或激活应用。
+`icons/icon.png` 是白底蓝色圆环 A 版：32 根倾斜短杠保留基准长度，较 44 根版加粗约 30%。运行 `python3 desktop/icons/build_macos_icon.py` 生成 macOS 多尺寸 ICNS、Windows ICO 与窗口 RGBA、网页主屏和品牌图标。命令需要 Pillow，仅生成资源，不安装或激活应用。
 
-macOS 将原图内容高度缩至 93.75% 并垂直居中，宽度与圆角底板保持不变，以增加台灯上下留白；顶部与底部延展深灰边缘，圆角底板外透明。网页和 Windows 保留完整深灰画布；手机主屏图标不带透明区域，圆角由系统裁切。只更新网页主屏资源时使用 `--home-screen-only`，不会改动 ICNS、Windows 或品牌图标。
+macOS 保持圆环居中及原始比例，只裁白色底板圆角，底板外透明。网页主屏和 Windows 图标保留不透明白底，由系统处理裁切。`--home-screen-only` 只更新网页主屏图标。
 
-`frontend/sidebar-brand-logo.png` 从原图提取白色台灯与黄色灯泡，移除深灰底与外围光晕，裁去留白并保持比例。侧栏品牌行当前只显示 Caroline 文字，不展示台灯；保留资源供独立使用。运行 `python3 desktop/icons/build_macos_icon.py --sidebar-only` 只生成该资源。
-
-欢迎页标题当前仅显示“今天想让 Caroline 做什么？”，不展示台灯。保留透明底 `frontend/welcome-logo.png` 与 `welcome-logo-light.png` 资源及生成入口；深色版本为白色台灯，浅色版本为深灰台灯，暖黄灯泡相同。运行 `python3 desktop/icons/build_macos_icon.py --welcome-only` 只生成这些备用资源，不改程序坞、手机主屏、Windows 或旧品牌图标。
+侧栏备用图标 `frontend/sidebar-brand-logo.png` 与深浅主题欢迎页图标 `frontend/welcome-logo*.png` 使用同一版透明底蓝色圆环。可分别用 `--sidebar-only` 和 `--welcome-only` 单独生成。
 
 ## 构建与生效
 

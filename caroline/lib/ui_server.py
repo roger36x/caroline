@@ -236,7 +236,8 @@ class Handler(UiStaticMixin, UiBootMixin, UiContractMixin, UiRemoteGateMixin, Ui
         if path == "/workbench/app-control/host/next":
             if not self._gate(): return
             return self._local_mutation("GET")
-        if path == remote_auth.PROBE_PATH:
+        probe_paths = getattr(remote_auth, "PROBE_PATHS", (remote_auth.PROBE_PATH,))
+        if path in probe_paths:
             if not self._gate(): return
             return self._probe()
         if not self._gate():

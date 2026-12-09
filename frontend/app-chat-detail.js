@@ -693,7 +693,7 @@ function hsPaintExecution(v, part) {
     body.classList.toggle("md", markdown);
     if (markdown) {
       const renderer = hsPaintExecution.markdown || (hsPaintExecution.markdown =
-        mdWithHanParagraphs(window.markdownit({ html: false, linkify: true }).disable("image")));
+        mdWithLocalFileLinks(mdWithHanParagraphs(window.markdownit({ html: false, linkify: true }).disable("image"))));
       body.innerHTML = renderer.render(text || DeskI18n.t("exec.noBody"));
       if (typeof hsLinkify === "function") hsLinkify(body);
     } else body.textContent = text || DeskI18n.t("exec.noBody");

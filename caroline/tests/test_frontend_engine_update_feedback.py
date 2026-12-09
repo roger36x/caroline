@@ -12,7 +12,6 @@ const assert = require('node:assert/strict');
 const _hsUpdateMuted = new Set();
 const HS_MODEL_PROGRESS = new Set(['process','initialize','config','thread','mcp']);
 function hsContextStatusSync() {} // The retired rail is hidden.
-function hsEnvironmentKind(p, state) { return state; }
 function requestAnimationFrame(f) { f(); }
 function hsEnvironmentReadyDuration() { return 1; }
 let pointerdown;
@@ -22,7 +21,7 @@ function node() {
  const children={};
  return {attrs:{},dataset:{},textContent:'',hidden:true,disabled:false,
   querySelector:s=>s==='.hs-recall-actions'?null:children[s]||(children[s]=node()),
-  classList:{add(){},remove(){}},setAttribute(k,v){this.attrs[k]=v;},
+  classList:{add(){},remove(){}},getAttribute(k){return this.attrs[k]??null;},setAttribute(k,v){this.attrs[k]=v;},
   removeAttribute(k){delete this.attrs[k];},contains(x){return this===x;},focus(){document.activeElement=this;}};
 }
 const host=node(), chip=node(), panel=node();
@@ -109,9 +108,9 @@ run(async()=>{
  hsUpdateNotice(v,{...update,latest:'3.0.0'}); const pending=click();
  hsEnvironment(v,{stage:'auth',state:'warning',label:'需要登录',action:{kind:'terminal',label:'登录'}});
  release({ok:true}); await pending;
- assert.equal(top(),'需要登录');assert.equal(title(),'pi 已更新');assert.equal(chip.hidden,false);
+ assert.equal(top(),'登录后才能继续。');assert.equal(title(),'pi 已更新');assert.equal(chip.hidden,false);
  const topAction=host.querySelector('.hs-env-a');
- assert.equal(topAction.textContent,'登录');assert.equal(topAction.disabled,false);
+ assert.equal(topAction.textContent,'重新登录');assert.equal(topAction.disabled,false);
  await topAction.onclick({stopPropagation(){}});assert.equal(logins,1);
  hsEnvironment(v,{stage:'mcp',state:'error',label:'MCP failed'});
  assert.equal(top(),'MCP failed');assert.equal(topAction.hidden,true);

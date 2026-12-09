@@ -210,7 +210,7 @@ function hsAsk(v, p) {
   const el = part?.el || document.createElement("div");
   if (part) { Object.assign(part, p, {id: p.historyID, requestID: p.id, type: "approval", resolution: "pending"}); part.el = el; }
   el.className = "hs-card hs-ask";
-  v.ask = {id: p.id, el, permission: true, historyID: p.historyID};
+  v.ask = {id: p.id, el, permission: true, historyID: p.historyID, messageID: p.messageID};
   v.awaitAsk = true;
   el._host = hsProcHost(t);
   el.innerHTML = '<div class="hs-ico">' + HS_ICONS.lock + "</div>"
@@ -230,10 +230,16 @@ function hsAsk(v, p) {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ id: p.id, allow }) });
       if (result?.ok === false) throw new Error("请求已结束或引擎未接收回执");
-      actions.remove();
-      if (allow) el.querySelector(".hs-ico").innerHTML = HS_ICONS.unlock;
-      el.querySelector(".hs-t2").textContent = allow ? "已允许" : "已拒绝";
       if (v.ask?.id === p.id) { v.ask = null; v.awaitAsk = false; }
+      if (part) {
+        part.resolution = allow ? "approved" : "denied";
+        part.resolvedAt = Date.now();
+        hsPaintApproval(v, part);
+      } else {
+        actions.remove();
+        if (allow) el.querySelector(".hs-ico").innerHTML = HS_ICONS.unlock;
+        el.querySelector(".hs-t2").textContent = allow ? "已允许" : "已拒绝";
+      }
       hsStatus(v, "working", "处理中");
     } catch (error) {
       if (v.ask?.id === p.id) {
@@ -1161,4 +1167,5 @@ function hsBusy(v, on) {
   hsViewport(v).until = on ? 0 : performance.now() + 600;
   if (v.stick) hsViewportSchedule(v);
   v.el.classList.toggle("hs-busy", !!on);
+  if (typeof paintAssistantActivity === "function") paintAssistantActivity();
 }

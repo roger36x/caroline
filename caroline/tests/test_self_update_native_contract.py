@@ -59,7 +59,7 @@ boot = uuid.uuid4().hex
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args): pass
     def do_GET(self):
-        if self.path == '/desk-probe':
+        if self.path == '/caroline-probe':
             value = dict(desk=True, pid=os.getpid(), host_pid=int(os.environ['DESK_TEST_HOST']),
                          boot_id=boot, host_instance_id=os.environ['DESK_TEST_INSTANCE'],
                          launch_generation=boot, rev=os.environ['DESK_TEST_REV'].strip())

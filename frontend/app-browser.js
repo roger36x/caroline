@@ -476,6 +476,8 @@ function browserRenderNav() {
   const h = p && p.el;
   if (!h) return;
   const t = browserActiveTab();
+  const sideExternal = h.closest('aside')?.querySelector('.app-side-full-actions [data-action="external"]');
+  if (sideExternal) sideExternal.hidden = !browserExternalUrl();
   const b = h.querySelector(".br-back"), f = h.querySelector(".br-fwd"), r = h.querySelector(".br-reload");
   if (b) b.disabled = !(t && t.canBack);
   if (f) f.disabled = !(t && t.canFwd);

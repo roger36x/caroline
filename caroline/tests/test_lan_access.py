@@ -62,7 +62,7 @@ def test_lan_keeps_native_loopback():
 @pytest.mark.parametrize("peer", ["192.168.1.20", "10.1.2.3", "8.8.8.8", "::ffff:" + SYNTHETIC_LAN_PEER])
 def test_other_network_rejected_even_with_token_and_probe(peer):
     headers = {"Authorization": "Bearer lan-test-fixture", "X-Forwarded-For": SYNTHETIC_LAN_PEER}
-    for path in ("/", "/desk-probe"):
+    for path in ("/", "/caroline-probe", "/desk-probe"):
         assert remote_auth.check(peer, headers, path) == (False, False)
 
 
@@ -207,8 +207,10 @@ def test_token_exchange_cannot_redirect_to_backslash_host(server):
 
 
 def test_probe_enforces_source_network(server):
+    assert request(server, "/caroline-probe")[0] == 200
     assert request(server, "/desk-probe")[0] == 200
     server.test_peer = "10.1.2.3"
+    assert request(server, "/caroline-probe")[0] == 401
     assert request(server, "/desk-probe")[0] == 401
 
 
