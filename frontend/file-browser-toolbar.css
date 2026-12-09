@@ -1,0 +1,116 @@
+/* 同一套文件工具栏：工作台移到共用顶栏，独立预览仍在页内。 */
+#fbr-toolbar {
+  --fbr-text: #d8d8d8; --fbr-muted: #a5a5a5; --fbr-faint: #777;
+  --fbr-line: #333; --fbr-panel: #1b1b1b; --fbr-hover: #242424; --fbr-accent: #9ca6f4;
+  --fbr-inset: 12px;
+  box-sizing: border-box; position: relative; height: 42px; flex: 0 0 42px;
+  container: fbr-toolbar / inline-size;
+  display: flex; align-items: center; gap: 12px; padding-inline: var(--fbr-inset);
+  border-bottom: 1px solid var(--fbr-line); font-size: 13px; line-height: 1.55; letter-spacing: normal;
+}
+:root[data-theme="light"] #fbr-toolbar {
+  --fbr-text: #333; --fbr-muted: #666; --fbr-faint: #888;
+  --fbr-line: #dedede; --fbr-panel: #f5f5f5; --fbr-hover: #ededed; --fbr-accent: #5853b8;
+}
+#overlay-title:has(> .fbr-head) {
+  flex: 1 1 auto; max-width: none; display: flex; align-items: center;
+}
+/* 仅裁剪路径，不裁剪从顶栏落到正文上方的文件操作菜单。 */
+:is(#overlay-title, #app-side-title, #app-side-title-2):has(> .fbr-head) { overflow: visible; }
+.fbr-head { flex: 1 1 auto; min-width: 0; }
+.fbr-head > #fbr-toolbar {
+  --fbr-inset: 0px; height: auto; border: 0;
+  /* 与右侧窗控留出分组间距；窄窗少占一点路径空间。 */
+  margin-inline-end: clamp(4px, 1vw, 8px);
+}
+#fbr-path { flex: 1 1 0; align-self: stretch; min-width: 0; display: flex; align-items: center; }
+#fbr-toolbar #crumb, #fbr-toolbar :is(.fbr-middle, .fbr-omission) {
+  display: flex; align-items: center; gap: 7px; white-space: nowrap;
+}
+#fbr-toolbar #crumb {
+  inline-size: max-content; max-inline-size: 100%; min-width: 0; overflow: hidden;
+  border: 0; padding: 0; background: transparent; text-align: start;
+}
+#fbr-toolbar #crumb:not(:disabled) { cursor: pointer; }
+#fbr-toolbar #crumb:focus-visible { outline: 1px solid var(--fbr-accent); outline-offset: 3px; border-radius: 3px; }
+#fbr-toolbar #crumb > * { flex: 0 0 auto; }
+#fbr-toolbar #crumb .fbr-omission { display: none; color: var(--fbr-faint); }
+#fbr-toolbar #crumb.fbr-compact .fbr-middle { display: none; }
+#fbr-toolbar #crumb.fbr-compact .fbr-omission { display: flex; }
+#fbr-toolbar #crumb.fbr-compact .fbr-root { max-width: 35%; }
+#fbr-toolbar #crumb.fbr-compact .fbr-current { flex-shrink: 1; min-width: 0; }
+#fbr-toolbar .fb-crumb-arrow {
+  width: .68em; height: .68em; flex: 0 0 auto; background: var(--fbr-faint);
+  -webkit-mask: url("/icons/right-arrow.png") center / contain no-repeat;
+  mask: url("/icons/right-arrow.png") center / contain no-repeat;
+}
+#fbr-toolbar #crumb b { color: var(--fbr-muted); font-weight: 450; }
+#fbr-toolbar #crumb :is(.fbr-root, .fbr-current) { overflow: hidden; text-overflow: ellipsis; }
+#fbr-toolbar #crumb .fbr-current { color: var(--fbr-text); }
+/* 展开的路径浮在预览上方，不挪动「在…中打开」或窗控。长路径可在浮层内换行。 */
+#fbr-full-path {
+  position: absolute; z-index: 7; inset-block-start: 100%; inset-inline-start: var(--fbr-inset);
+  box-sizing: border-box; inline-size: max-content; max-inline-size: calc(100% - 2 * var(--fbr-inset));
+  padding-top: 4px; opacity: 0; visibility: hidden; pointer-events: none;
+  transform: translateY(-4px) scale(.98); transform-origin: top left;
+  transition: transform .2s cubic-bezier(.22, 1, .36, 1), opacity .18s ease, visibility 0s .2s;
+}
+#fbr-full-path[aria-hidden="false"] {
+  opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition-delay: 0s;
+}
+#fbr-full-path .fbr-full-surface {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 7px; padding: 6px 10px;
+  border: 1px solid var(--fbr-line); border-radius: 8px; background: var(--fbr-panel);
+  box-shadow: 0 8px 20px #0003; color: var(--fbr-muted); font-weight: 450;
+  white-space: normal; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text;
+}
+#fbr-full-path .fbr-full-segment { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; }
+#fbr-full-path .fbr-full-current { color: var(--fbr-text); }
+@media (prefers-reduced-motion: reduce) {
+  #fbr-full-path { transition: none; }
+}
+#fbr-toolbar #open-with {
+  position: relative; flex: 0 0 auto; display: inline-flex;
+  border: 1px solid var(--fbr-line); border-radius: 6px; color: var(--fbr-muted);
+}
+#fbr-toolbar :is(#open-with, #open-app-list)[hidden] { display: none; }
+#fbr-toolbar button { font: inherit; }
+#fbr-toolbar :is(#open-app, #open-app-menu) {
+  min-height: 26px; border: 0; background: transparent; color: inherit; cursor: pointer;
+}
+#fbr-toolbar #open-app { padding: 3px 6px 3px 10px; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+#fbr-toolbar #open-app-menu { width: 24px; padding: 0; display: inline-grid; place-items: center; border-left: 1px solid var(--fbr-line); }
+#fbr-toolbar #open-with:is(:hover, .menu-open) { background: var(--fbr-hover); color: var(--fbr-text); }
+#fbr-toolbar #open-app-menu svg { width: 11px; height: 11px; transition: transform .12s ease; }
+#fbr-toolbar .menu-open #open-app-menu svg { transform: rotate(180deg); }
+#fbr-toolbar :is(#open-app, .open-app-option) .ap-ic {
+  width: 15px; height: 15px; flex: 0 0 15px; display: inline-flex;
+  align-items: center; justify-content: center; overflow: hidden;
+}
+#fbr-toolbar :is(#open-app, .open-app-option) .ap-ic :is(svg, img) {
+  width: 100%; height: 100%; max-width: 15px; max-height: 15px; object-fit: contain;
+  display: block; filter: none;
+}
+#fbr-toolbar #open-app-list {
+  position: absolute; z-index: 8; top: calc(100% + 4px); right: 0; min-width: 172px; padding: 4px;
+  border: 1px solid var(--fbr-line); border-radius: 8px; background: var(--fbr-panel); box-shadow: 0 10px 28px #0006;
+}
+#fbr-toolbar .open-app-option {
+  width: 100%; min-height: 26px; padding: 3px 8px; display: flex; align-items: center; gap: 7px;
+  border: 0; border-radius: 5px; background: transparent; color: var(--fbr-text); text-align: left; cursor: pointer;
+}
+#fbr-toolbar .open-app-option:is(:hover, .on) { background: var(--fbr-hover); }
+#fbr-toolbar .open-app-option .check { width: 12px; margin-left: auto; color: var(--fbr-accent); }
+#fbr-toolbar .open-app-option > svg { width: 15px; height: 15px; flex: 0 0 15px; }
+#fbr-toolbar .open-app-option:disabled { opacity: .5; cursor: wait; }
+#fbr-toolbar .open-app-separator { height: 1px; margin: 3px; background: var(--fbr-line); }
+/* 极窄时打开按钮只留应用图标或名称，把横向空间优先让给文件名。 */
+@container fbr-toolbar (max-width: 250px) {
+  #fbr-toolbar .fbr-open-affix { display: none; }
+  #fbr-toolbar #open-app { padding-inline: 6px; }
+  #fbr-toolbar #crumb { gap: 5px; }
+  #fbr-toolbar #crumb.fbr-compact .fb-crumb-arrow { display: none; }
+}
+@media (pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px) {
+  #fbr-toolbar { --fbr-inset: max(8px, env(safe-area-inset-left), env(safe-area-inset-right)); }
+}
