@@ -413,7 +413,9 @@ N1 至 N8 已于第 178、179 轮定下，结果见 2.4 节。其中 N3、N5、N
   - **全量测试：** 在两个临时工作树中分别运行未改动的 `76662d8` 和加上本阶段改动的代码，失败的 20 个文件、43 个用例完全相同，均与本阶段无关。
   - **在运行版本上的核对（12 月 9 日 23:12）：** 用运行目录的脚本和后端接口执行。`mem_read.py` 的 `show`、`search`、`list` 与 `mem_lint.py` 输出正常；后端的记忆读取接口返回项目模型，界面编辑接口对 `notes` 下的项目模型写入成功、对 `_sealed` 返回 422 且文件不变；临时写入一条 `_sealed` 条目后，飞书上下文、项目记忆接口和总表都读不到它，条目已删除；`mem_add.py --tier pinned|fact` 返回退役提示，记忆目录的文件摘要前后一致。重启后底图在 22:50 重建成功，`INDEX.md` 的修改时间停在 22:20。
 
-- **第四阶段：** 代码与自动化测试已完成，尚未同步到运行目录。
+- **第四阶段：** 已提交为 `0a0e6ca`，2026-12-09 23:40 同步运行目录并重启（后端 pid 6541），在运行版本上核对通过。
+  - **运行版本核对：** 运行目录与源码一致，`curator` 目录、命令入口、`seeds/` 和 `knowledge` 技能均不存在，`~/.local/bin` 下没有 `curator`、`kbkit`。在一个 Claude 受管会话里实际触发：直接写 `_sealed` 被拒；向 `journal.md` 追加被拒；用 Read 和 `cat` 读 `live-request-context-*.txt` 被拒；用 Read 和 `cat` 整份读 `adapter/*/tool-results/` 下 40,000 字节的文件被拒，带区间或 6 字节的读取放行；读 `notes/rollup-current.md` 放行。`mem_read.py list|search`、`mem_lint.py` 输出正常，`--tier fact` 返回退役提示。状态接口返回 200，不含 `sot_nominations`。重启后 23:42 的底图重建成功，六节结构，总表显示已追平。
+  - **运行版本未核对：** Codex、Cursor、Pi 三个宿主的拦截没有在真实会话中触发，依据仍是自动化测试。
   - **删除：** `caroline/lib/curator/`（47 个文件）、`caroline/bin/curator`、`memory_engine/seeds/`、`scripts/graph_candidates.py`、`common/sot-schema.md`、`.claude/skills/knowledge/`、`mem_migrate.py`、`journal_compact.py`、`test_curator_cli.py`、`test_no_curator.py` 及其支撑目录。
   - **修改：** `layout.py` 自行拼接状态目录路径，`ensure_instance()` 只确保根目录存在，旧布局迁移不再替换 `ontology.yaml`、不再重建索引；`caroline prepare` 与 Windows 启动器不再安装 `curator`、`kbkit`，并清理旧版本装下的同名入口；`agents_status.py` 去掉 `sot_nominations` 和 `.kbkit` 回落；拦截文案不再指向 `--tier fact` 和 `curator show`（8.3 第 8 条已解决）。
   - **验收第 1 条：** `test_curator_removed.py` 8 项通过。运行代码中没有导入、模块路径、命令调用或安装条目；`curator` 不可导入时 `memory_engine` 及其调用方照常加载。保留的只有状态目录路径 `.curator`、清理旧入口的两处，以及注释中的历史说明。
