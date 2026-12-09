@@ -97,7 +97,7 @@ bash "$ROOT/scripts/dev/build-builtin-apps.sh" "$STAGE/payload/frontend/app-asse
 # payload 卫生检查:Caroline 文档扫描 PII/凭证模式；运行态 knowledge 不得进入发行包。
 echo "  payload 卫生检查…"
 PAYLOAD_DIRTY=false
-# PII / 凭证正则(和 curator rules.yaml 的 forbidden_in_body 正则段对齐)
+# PII / 凭证正则
 while IFS= read -r hit; do
   echo "  ⚠ PII/凭证: $hit"
   PAYLOAD_DIRTY=true

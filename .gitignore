@@ -12,7 +12,6 @@
 !.claude/skills/jev/
 !.claude/skills/journal/
 !.claude/skills/kb-review/
-!.claude/skills/knowledge/
 !.claude/skills/make-app/
 !.claude/skills/make-arrangement/
 !.claude/skills/make-workspace/
@@ -74,10 +73,6 @@ frontend/app-assets/excalidraw/vendor/
 frontend/app-assets/files/vendor/
 # caroline 工作层(运行态,不入 git)
 knowledge/
-# Claude 读取准入 Hook 是源码，不应被上述运行态目录规则误排除。
-!/.claude/skills/knowledge/
-!/.claude/skills/knowledge/scripts/
-!/.claude/skills/knowledge/scripts/kn_read_hook.py
 domains/*/temp
 
 # 运行态日志:app.log 由后端写,不进版本库

@@ -27,12 +27,8 @@ def _read_json(p, default):
 
 def memory_engine_status(repo_root, data_home=None):
     """记忆引擎:调度器随 ui_server 常驻(running 恒真),细节从 dream 落盘痕读。"""
-    # sidecar 目录 2026-08-13 随引擎更名从 .kbkit/ 改到 .curator/;这里是只读聚合,
-    # 不触发迁移,新目录不在而旧目录还在时照读旧的。
     mem_root = os.path.join(repo_root, ".memory")
     dream = os.path.join(mem_root, ".curator", "dream")
-    if not os.path.isdir(dream) and os.path.isdir(os.path.join(mem_root, ".kbkit", "dream")):
-        dream = os.path.join(mem_root, ".kbkit", "dream")
     out = {"id": "memory-engine", "running": True, "interval_s": _dream_interval(),
            "recap": _recap_status(data_home)}
     m = re.match(r"(\d+)\s+candidates=(\d+)", _read(os.path.join(dream, "last-run")).strip())
@@ -56,7 +52,6 @@ def memory_engine_status(repo_root, data_home=None):
     report = _read(os.path.join(dream, "latest.md"))
     out["report_tail"] = [l for l in report.splitlines() if l.strip()][-12:]
     out["project_memory_pending"] = _project_memory_pending(report)
-    out["sot_nominations"] = _sot_nominations(report)
     return out
 
 
@@ -106,24 +101,6 @@ def _recap_status(data_home):
     return {"last_ok": last_ok, "last_write": last_write, "pending": pending,
             "failed_engines": failed, "legacy_failed_engines": legacy_failed,
             "engines": engines}
-
-
-def _sot_nominations(report):
-    """报告里的「SOT 合入提名」条目。
-
-    sot 是四层里唯一要人审的一层,提名此前只落在 latest.md 里,既不进上下文也不进面板,
-    人得先想起来去看那份文件——sot 因此长期只有一条。抽成结构化字段供 Agents 页直接显示。"""
-    out, in_sec = [], False
-    for line in report.splitlines():
-        if line.startswith("- ") and "SOT 合入提名" in line:
-            in_sec = True
-            continue
-        if in_sec:
-            if line.startswith("  - "):
-                out.append(line[4:].strip())
-                continue
-            in_sec = False
-    return out
 
 
 def _dream_interval():

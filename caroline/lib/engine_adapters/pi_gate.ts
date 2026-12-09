@@ -3,6 +3,9 @@
  * Pi 本身没有沙箱或权限系统；tool_call hook 是执行前的 fail-closed 闸。RPC 侧把 confirm
  * 转成 extension_ui_request，Caroline 收到人的决定后再回 extension_ui_response。
  */
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, isAbsolute, resolve } from "node:path";
 import {
 	getDocsPath,
 	getExamplesPath,
@@ -23,18 +26,45 @@ const L = (zh: string, en: string): string => (EN ? en : zh);
 // 与 memory_engine.gate.PATTERN_JS 同源；测试用 check_js_sync() 防止两侧漂移。
 const MEM_BLOCK = /(^|\/)\.memory\/(_sealed|[\w.-]+\/(sot|shared)|local\/(private|shared))(\/|$)|(^|\/)memory\/(private|shared)(\/|$)/;
 const MEM_MSG = L(
-	"拒绝：_sealed 与 <工作流>/sot 是记忆准入闸管控目录，不能直接写或编辑。" +
-		"请使用 memory skill 的 mem_add.py / mem_update.py；流水使用 journal skill。",
-	"Denied: _sealed and <workspace>/sot are managed by the memory admission gate and " +
-		"cannot be written or edited directly. Use mem_add.py / mem_update.py from the memory " +
-		"skill; use the journal skill for the log.",
+	"拒绝：_sealed 与已退役的 <工作流>/sot 不能直接写或编辑。" +
+		"_sealed 条目请使用 memory skill 的 mem_add.py --tier sealed / mem_update.py。",
+	"Denied: _sealed and the retired <workspace>/sot cannot be written or edited directly. " +
+		"For a _sealed entry use mem_add.py --tier sealed / mem_update.py from the memory skill.",
+);
+// 与 memory_engine.gate.JOURNAL_PATTERN 等价：受管主会话只能请求 recap，不能直接写 journal。
+const JOURNAL_BLOCK = /(^|\/)\.memory\/[^/]+\/(journal|s0)(\/|$)/;
+const JOURNAL_MSG = L(
+	"拒绝：受管 Caroline 主会话不能直接写 journal，也不能自己提供日志摘要。" +
+		"需要立即留存时运行 python .claude/skills/journal/scripts/journal_append.py --request。",
+	"Denied: a managed Caroline main conversation cannot write the journal directly or supply " +
+		"its own log summary. To save something immediately, run python " +
+		".claude/skills/journal/scripts/journal_append.py --request.",
+);
+// 归档回读规则与 memory_engine.gate 的 SNAPSHOT_PATTERN_JS / ARCHIVE_PATTERN_JS 同源；
+// 测试用 check_js_snapshot_sync() 防止两侧漂移。
+const SNAPSHOT_BLOCK = new RegExp("(^|\\/)adapter\\/.*\\/request-contexts(\\/|$)|(^|\\/)live-request-context-[^\\/]*\\.txt$");
+const ARCHIVE_BLOCK = new RegExp("(^|\\/)adapter\\/.*\\/(tool-results|tool-inputs|rounds|messages)(\\/|$)");
+const ARCHIVE_BULK_BYTES = 32 * 1024;
+const SNAPSHOT_PREFIX = "live-request-context-";
+const SNAPSHOT_MSG = L(
+	"拒绝：请求快照是某次请求的完整模型输入，不是任务状态文件，回读不提供新信息，还会逐轮放大上下文。" +
+		"恢复进度请查任务账本（caroline-task list）、代码 diff 与测试结果。",
+	"Denied: a request snapshot is the full model input of one request, not a task state file. " +
+		"Reading it back adds nothing and grows the context turn after turn. To recover progress, " +
+		"check the task ledger (caroline-task list), the code diff and test results.",
+);
+const archiveMsg = (path: string, size: number): string => L(
+	`拒绝：整份读回 adapter 归档 ${path}（${size} 字节）会二次进入上下文并被再次归档。请用 grep 定位关键行，或带 offset/limit 读取指定区间。`,
+	`Denied: reading back the whole adapter archive ${path} (${size} bytes) would enter the context again and be archived again. Use grep to locate the key lines, or read a range with offset/limit.`,
 );
 const KN_CACHE = new Set(["cache", "deepwiki", "alert-rules", "coverage", "__pycache__", "temp", "staging"]);
-const KN_READ_EXEMPT = new Set([...KN_CACHE, "local", ".curator", ".kbkit"]);
 const KN_EXEMPT = new Set(["INDEX.md", "KB-INDEX.md", "index.md", "README.md", "access-gaps.md"]);
 const KN_RE = /(?:^|\/)knowledge\/(.+)$/;
 const SH_WRITE_RE = /(?:>>?|\btee\b|\bsed\b[^|;&\n]*?-[a-z]*i[a-z]*|\bcp\b|\bmv\b|\bdd\b[^|;&\n]*?\bof=)[\s=]*(['"]?)([^\s"'|;&>()]+)\1/g;
 const SH_READ_RE = /\b(?:cat|head|tail|less|more|bat|nl|xxd|od)\b\s+(?:-[^\s]+\s+)*(["']?)([^\s"'|;&]+)\1/g;
+// 整份读回只认会吐出全文的命令；head/tail/less 自带截断。
+const SH_BULK_READ_RE = /\b(?:cat|bat|nl|xxd|od)\b\s+(?:-[^\s]+\s+)*(["']?)([^\s"'|;&]+)\1/g;
+const SH_STDIN_RE = /<\s*(["']?)([^\s"'|;&<>()]+)\1/g;
 
 function knowledgeWriteBlocked(path: string): boolean {
 	if (path.includes("/imports/")) return false;
@@ -46,39 +76,76 @@ function knowledgeWriteBlocked(path: string): boolean {
 	return !parts.slice(0, -1).some((part) => KN_CACHE.has(part) || part.startsWith("."));
 }
 
-function knowledgeReadBlocked(path: string): boolean {
-	if (!path.endsWith(".md")) return false;
-	const match = KN_RE.exec(path);
-	if (!match) return false;
-	const parts = match[1].split("/");
-	if (KN_EXEMPT.has(parts.at(-1) || "")) return false;
-	return !parts.slice(0, -1).some((part) => KN_READ_EXEMPT.has(part) || part.startsWith("."));
+/** 读操作数展开成待判定的路径：补全相对路径，并附上符号链接解析后的真实路径。 */
+function readTargets(value: string, cwd: string): string[] {
+	if (!value) return [];
+	let raw = value.startsWith("~") ? homedir() + value.slice(1) : value;
+	if (!isAbsolute(raw)) raw = resolve(cwd || process.cwd(), raw);
+	const out = [raw.replace(/\\/g, "/")];
+	try {
+		const real = realpathSync(raw).replace(/\\/g, "/");
+		if (real !== out[0]) out.push(real);
+	} catch {
+		// 路径不存在或含通配符时只按字面判定
+	}
+	return out;
 }
 
-function protectedReason(tool: string, input: Record<string, unknown>): string | undefined {
-	const path = String(input.path || input.filePath || input.file || input.filename || "");
-	if (tool === "read" && knowledgeReadBlocked(path)) {
-		return L("拒绝裸读 git 内 knowledge 笔记：请使用 curator show（保留访问计数、置信度与冲突提示）。", "Denied: do not read knowledge notes inside git directly. Use curator show, which keeps access counts, confidence and conflict notices.");
-	}
-	if (SAFE_EDIT.has(tool)) {
-		if (MEM_BLOCK.test(path)) return MEM_MSG;
-		if (knowledgeWriteBlocked(path)) {
-			return L("拒绝写入已退役的 knowledge 目录：新增事实请使用 memory skill 的 mem_add.py --tier fact --kind fact。", "Denied: the knowledge directory is retired. Record new facts with mem_add.py --tier fact --kind fact from the memory skill.");
+function snapshotBlocked(value: string, cwd: string): boolean {
+	return readTargets(value, cwd).some(
+		(path) => SNAPSHOT_BLOCK.test(path) || basename(path).startsWith(SNAPSHOT_PREFIX),
+	);
+}
+
+function archiveBulkBlocked(value: string, cwd: string): number | undefined {
+	for (const path of readTargets(value, cwd)) {
+		if (!ARCHIVE_BLOCK.test(path) || !existsSync(path)) continue;
+		try {
+			const size = statSync(path).size;
+			if (size > ARCHIVE_BULK_BYTES) return size;
+		} catch {
+			// 取不到大小就放行
 		}
+	}
+	return undefined;
+}
+
+function writeBlocked(path: string, cwd: string): string | undefined {
+	const full = (isAbsolute(path) ? path : resolve(cwd || process.cwd(), path)).replace(/\\/g, "/");
+	if (process.env.CAROLINE_RECAP_REQUEST_PATH && JOURNAL_BLOCK.test(full)) return JOURNAL_MSG;
+	if (MEM_BLOCK.test(full)) return MEM_MSG;
+	if (knowledgeWriteBlocked(full)) {
+		return L("拒绝写入已退役的 knowledge 目录：该目录不再接受新内容。", "Denied: the knowledge directory is retired and no longer accepts new content.");
+	}
+	return undefined;
+}
+
+export function protectedReason(tool: string, input: Record<string, unknown>, cwd = ""): string | undefined {
+	const path = String(input.path || input.filePath || input.file || input.filename || "");
+	if (tool === "read" && path) {
+		if (snapshotBlocked(path, cwd)) return SNAPSHOT_MSG;
+		if (!(input.offset || input.limit)) {
+			const size = archiveBulkBlocked(path, cwd);
+			if (size !== undefined) return archiveMsg(path, size);
+		}
+	}
+	if (SAFE_EDIT.has(tool) && path) {
+		const blocked = writeBlocked(path, cwd);
+		if (blocked) return blocked;
 	}
 	if (tool !== "bash") return undefined;
 	const command = String(input.command || "");
 	for (const match of command.matchAll(SH_WRITE_RE)) {
-		const target = match[2] || "";
-		if (MEM_BLOCK.test(target)) return MEM_MSG;
-		if (knowledgeWriteBlocked(target)) {
-			return L("拒绝用 shell 写入已退役的 knowledge 目录：新增事实请使用 memory skill 的准入命令。", "Denied: do not write the retired knowledge directory from the shell. Record new facts with the memory skill's admission commands.");
-		}
+		const blocked = writeBlocked(match[2] || "", cwd);
+		if (blocked) return blocked;
 	}
-	for (const match of command.matchAll(SH_READ_RE)) {
-		if (knowledgeReadBlocked(match[2] || "")) {
-			return L("拒绝用 shell 裸读 git 内 knowledge 笔记：请使用 curator show。", "Denied: do not read knowledge notes inside git from the shell. Use curator show.");
-		}
+	const reads = [...command.matchAll(SH_READ_RE), ...command.matchAll(SH_STDIN_RE)];
+	for (const match of reads) {
+		if (snapshotBlocked(match[2] || "", cwd)) return SNAPSHOT_MSG;
+	}
+	for (const match of command.matchAll(SH_BULK_READ_RE)) {
+		const size = archiveBulkBlocked(match[2] || "", cwd);
+		if (size !== undefined) return archiveMsg(match[2] || "", size);
 	}
 	return undefined;
 }
@@ -101,7 +168,7 @@ export default function (pi: ExtensionAPI) {
 			return { block: true, reason: L("recap 隔离支线禁止调用工具", "Tools are disabled in the isolated recap thread") };
 		}
 		const input = (event.input || {}) as Record<string, unknown>;
-		const protectedBlock = protectedReason(event.toolName, input);
+		const protectedBlock = protectedReason(event.toolName, input, ctx.cwd || "");
 		if (protectedBlock) return { block: true, reason: protectedBlock };
 		const mode = process.env.CAROLINE_PI_PERMISSION_MODE || "default";
 		if (mode === "bypassPermissions" || SAFE_READ.has(event.toolName)) return undefined;

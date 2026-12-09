@@ -18,7 +18,7 @@
 | App Control | Agent 操作浏览器和应用的受控接口 |
 | journal | 隔离 recap 追加的工作流水 |
 | notes／项目模型 | 记忆引擎维护的当前项目状态 |
-| pinned | 旧记忆兼容输入中的已确认约束，物理目录名为 `sot`；不作为当前主会话写入入口 |
+| pinned | 已退役的记忆档位，物理目录名为 `sot`；读取和写入入口都不再进入，存量文件留在原处 |
 | sealed | 仅限本机的敏感约束 |
 | Skill | 包含执行方法和约束的技能包 |
 | Supervisor | 管理后端进程换代的宿主：macOS／Windows 原生壳，Linux 为 systemd |
@@ -26,4 +26,4 @@
 | unknown | 无法确认结果的状态，不表示操作未执行 |
 | payload | 随产品安装的程序和官方资产 |
 
-“工坊”“Agents”“curator”等名称可能出现在旧文件、模块名或历史材料中。当前界面名称以[功能入口](overview.md)为准；模块名兼容不代表旧产品结构仍在使用。
+“工坊”“Agents”“curator”等名称可能出现在旧文件、历史材料或状态目录名（`.memory/.curator/`）中；curator 模块已删除。当前界面名称以[功能入口](overview.md)为准；模块名兼容不代表旧产品结构仍在使用。

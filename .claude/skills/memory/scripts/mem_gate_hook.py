@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """claude PreToolUse 钩子:拦 Write/Edit 直接写受管记忆与存量 knowledge/ 手写笔记,
-引导走 memory 命令(命令底层调 curator 过闸)。这是纵深防御而非最终防线。
+引导走 memory 命令。这是纵深防御而非最终防线。
 temp 免闸不拦;缓存(deepwiki/ 等)不拦;命令经 Bash 跑,
 不走 Write/Edit,不受影响。"""
 import json
@@ -25,8 +25,8 @@ except Exception:
     MEM_BLOCK = re.compile(
         r"(^|/)\.memory/(_sealed|[\w.-]+/(sot|shared)|local/(private|shared))(/|$)"
         r"|(^|/)memory/(private|shared)(/|$)")
-    MEM_MSG = ("拒绝:_sealed 与 <ws>/sot 是记忆准入闸管控目录,不能直接写/编辑。"
-               "请走 memory skill 的 mem_add/mem_update；pinned 新增和更新须用户确认，journal 走 recap。")
+    MEM_MSG = ("拒绝:_sealed 与已退役的 <ws>/sot 不能直接写/编辑。"
+               "_sealed 条目请走 memory skill 的 mem_add.py --tier sealed / mem_update.py。")
     _JOURNAL_BLOCK = re.compile(r"(^|/)\.memory/[^/]+/(journal|s0)(/|$)")
     JOURNAL_MSG = ("拒绝:受管 Caroline 主会话不能直接写 journal。"
                    "请运行 journal_append.py --request，由隔离 recap 支线生成正文。")
@@ -35,18 +35,13 @@ except Exception:
                     and _JOURNAL_BLOCK.search(path or ""))
 
 # 存量 knowledge/:缓存目录与索引/文档文件豁免,其余 .md 禁止继续直接写。
-# 与 .claude/skills/knowledge/scripts/_kn_common.py 的边界保持一致。
 KN_CACHE = {"cache", "deepwiki", "alert-rules", "coverage", "__pycache__", "temp", "staging"}
 KN_EXEMPT = {"INDEX.md", "KB-INDEX.md", "index.md", "README.md", "access-gaps.md"}
 KN_RE = re.compile(r"(?:^|/)knowledge/(.+)$")
 try:
     KN_MSG = KN_WRITE_MSG
 except NameError:
-    KN_MSG = (
-        "拒绝:knowledge/ 是已退役的存量目录,不能继续写/编辑。"
-        "新增事实请走 memory skill 的 mem_add.py --tier fact --kind fact；更新用 mem_update.py。"
-        "置信度由 source 自动派生。缓存目录(cache/ 等)仍可直接写。"
-    )
+    KN_MSG = "拒绝:knowledge/ 是已退役的存量目录,不能继续写/编辑。"
 
 
 def kn_blocked(path):

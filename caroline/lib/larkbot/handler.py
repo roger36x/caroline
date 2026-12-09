@@ -343,11 +343,8 @@ def _used_line(repo_root, aid, anchor):
 def _names_for_redline(repo_root, agent):
     """给红线闸的人名表。
 
-    原打算从 curator 的实体图谱取,但读入口只放行 backref/centrality/check/edges/
-    expand/map/neighbors/path,没有"按类型列举"这一项,而 map 在未建簇的实例上直接报错。
-    所以改成显式配置:声明里的 outbound.names,加一个可选的外部文件(每行一个名字)。
-
-    显式配置在这里反而更合适——谁该被保护,用户自己最清楚,不该由图谱的完整程度决定。
+    用显式配置:声明里的 outbound.names,加一个可选的外部文件(每行一个名字)。
+    谁该被保护,用户自己最清楚,所以不从记忆内容里推断。
     """
     names = list((agent.get("outbound") or {}).get("names") or [])
     path = str((agent.get("outbound") or {}).get("names_file") or "").strip()

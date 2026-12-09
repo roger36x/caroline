@@ -1,23 +1,9 @@
-"""scheduler 端到端：项目记忆状态与运行状态；不再调用 curator。"""
+"""scheduler 端到端：项目记忆状态与运行状态。"""
 import os
 from datetime import date, timedelta
 
 from memory_engine import journal, scheduler
 from memory_engine.providers import Host
-
-ONTOLOGY = """instance:
-  sub_kbs: []
-  work_layer:
-    journal: { dir: "{topic}/journal", gated: false }
-    notes: { dir: "{topic}/notes", gated: false }
-    sot:   { dir: "{topic}/sot" }
-    sealed: { dir: "_sealed", containment: true }
-doc_types: [note]
-gc:
-  aging: "1d"
-  evict: { stale: "10d", min_quality: 0.9, min_access: 1 }
-"""
-
 
 def _fixture(tmp_path):
     root = tmp_path / ".memory"
@@ -25,8 +11,6 @@ def _fixture(tmp_path):
     (root / ".curator" / "layout-v2").write_text("x\n")
     (root / ".curator" / "layout-v3").write_text("x\n")
     (root / ".curator" / "layout-v4").write_text("x\n")
-    (root / "ontology.yaml").write_text(ONTOLOGY, encoding="utf-8")
-    (root / "rules.yaml").write_text("", encoding="utf-8")
     s0 = root / "incident" / "journal"
     s0.mkdir(parents=True)
     (s0 / "aged.md").write_text(
@@ -47,16 +31,12 @@ def _fixture(tmp_path):
     return str(root)
 
 
-def test_tick_reports_without_any_curator_call(tmp_path, monkeypatch):
+def test_tick_reports_project_memory_and_run_state(tmp_path, monkeypatch):
     """调度器只刷新项目记忆并写运行状态；不做 GC 分析，不经 journal 发通知。"""
-    import curator.cli
     monkeypatch.setenv("MEMORY_ENGINE_PROJECT_MEMORY", "off")
     mem_root = _fixture(tmp_path)
     host = Host(repo_root=str(tmp_path), mem_root=mem_root)
-    calls = []
-    monkeypatch.setattr(curator.cli, "main", lambda argv=None: calls.append(argv) or 0)
     assert scheduler.tick(host) == 0
-    assert calls == []
     rep = open(os.path.join(mem_root, ".curator", "dream", "latest.md"), encoding="utf-8").read()
     assert "## 项目记忆" in rep and "risk" in rep
     assert "自动采集(recap)" in rep and "写入流水" in rep

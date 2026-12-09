@@ -11,9 +11,8 @@ ui_server 已把 caroline/lib 插到位置 0,命中 A;skill 脚本经 _mem_commo
 早期 import,命中 B。两条路都在跑,谁也不是死代码。
 
 为什么默认不判错:两份的差异有相当一部分是对不同运行环境的**有意适配**,不是漂移。
-最典型的是 run_curator——A 在 app 进程内,`curator` 包可 import,于是同进程直接调
-`curator.cli.main`,不 spawn 解释器;B 给独立脚本用,不能假设 curator 可 import,
-只能走子进程。这类差异不该被判成错。2026-08-21 起初把本脚本写成一律非零退出,
+A 在 app 进程内运行,B 给独立脚本用,两边对可导入模块和子进程的假设不同。
+这类差异不该被判成错。2026-08-21 起初把本脚本写成一律非零退出,
 9 个文件全红——一个永远失败的检查等于没有检查,人会学着忽略它,连真漂移一起忽略。
 
 它要解决的真实问题是「看不出两份是否一致」:同一天就踩过,在 B 里改完
@@ -32,7 +31,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1] / "caroline" / "lib" / "memory_engine"
 DEV = Path.home() / "work" / "memory-engine" / "src" / "memory_engine"
-SKIP_DIRS = {"__pycache__", "seeds"}
+SKIP_DIRS = {"__pycache__"}
 
 
 def collect(root: Path) -> dict:

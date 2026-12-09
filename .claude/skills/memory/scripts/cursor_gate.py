@@ -38,15 +38,15 @@ try:
         _abs,
         _blocked_write,
         _check_archive_read,
-        _git_inside_root,
         _SH_BULK_READ,
         _SH_STDIN,
         _skip,
-        NOTE_READ_MSG,
         PATCH_EXEMPT_CURSOR,
         PATCH_WRITE_MSG,
         SHELL_WRITE_MSG,
-        gate_command,
+        gate_guide,
+        JOURNAL_MSG,
+        session_journal_blocked,
         gate_text,
     )
 except Exception:
@@ -75,22 +75,17 @@ def _check_read(path, cwd, bulk=True):
     if not path:
         return
     _check_archive_read(path, cwd, bulk=bulk, deny=_deny)
-    ap = _abs(path, cwd)
-    if _skip(ap):
-        return
-    root = _git_inside_root(ap)
-    if root:
-        nid = os.path.basename(path)[:-3] if path.endswith(".md") else os.path.basename(path)
-        _deny(gate_text(NOTE_READ_MSG, path=path, root=root, nid=nid))
 
 
 def _check_write(path, cwd, action):
     if not path:
         return
+    if session_journal_blocked(_abs(path, cwd)):
+        _deny(JOURNAL_MSG)
     where = _blocked_write(_abs(path, cwd))
     if where:
         _deny(gate_text(PATCH_WRITE_MSG, action=action, where=where, path=path,
-                        command=gate_command(where), exempt=PATCH_EXEMPT_CURSOR))
+                        guide=gate_guide(where), exempt=PATCH_EXEMPT_CURSOR))
 
 
 def _check_patch(cmd, cwd):
@@ -101,9 +96,11 @@ def _check_patch(cmd, cwd):
 def _check_shell(cmd, cwd):
     for m in _SH_WRITE.finditer(cmd):
         p = m.group(2)
+        if session_journal_blocked(_abs(p, cwd)):
+            _deny(JOURNAL_MSG)
         where = _blocked_write(_abs(p, cwd))
         if where:
-            _deny(gate_text(SHELL_WRITE_MSG, where=where, path=p, command=gate_command(where)))
+            _deny(gate_text(SHELL_WRITE_MSG, where=where, path=p, guide=gate_guide(where)))
     # 请求快照:任何读法都拒;整份读回只认会吐全文的命令。
     for raw in ([m.group(3) for m in _SH_READ.finditer(cmd)]
                 + [m.group(2) for m in _SH_STDIN.finditer(cmd)]):

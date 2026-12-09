@@ -5,7 +5,7 @@
 而且要在调飞书之前。
 
 两道:
-  第一道在取的时候——curator 的 _sealed 层从不进入上下文组装(见 context.py)。
+  第一道在取的时候——记忆的 _sealed 层从不进入上下文组装(见 context.py)。
   第二道在这里——防的是模型从别处(代码、文档、工具返回、别人贴的消息)读到红线内容后转述。
 
 分两级,因为这两类的代价不对称:
@@ -105,8 +105,7 @@ def _sealed_prints(sealed_dir, log=None):
 def check(text, sealed_dir="", names=(), strict=False, compliance=True):
     """→ {"ok":bool, "level":"pass|warn|block", "hits":[{kind,detail,at}], "text":原文}
 
-    names:具名个人的名字表(工号、花名、姓名)。由调用方从 curator 的实体图谱取,
-    这里不自己去查——闸要能脱离 curator 单测。
+    names:具名个人的名字表(工号、花名、姓名)。由调用方给出,这里不自己去查。
     strict:把 warn 级升为 block。
     """
     t = str(text or "")

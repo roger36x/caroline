@@ -268,7 +268,7 @@ case "$cmd" in
     # 由应用内引导页调用确定性脚本完成。
     engine_env
     mkdir -p "$HOME/.local/bin"
-    for _tool in caroline curator kbkit caroline-artifact caroline-events caroline-msg caroline-session caroline-task desk-artifact desk-msg desk-session desk-task shepherd; do
+    for _tool in caroline caroline-artifact caroline-events caroline-msg caroline-session caroline-task desk-artifact desk-msg desk-session desk-task shepherd; do
       _src="$PRODUCT_LINK_ROOT/caroline/bin/$_tool"
       _source="$PROJECT_ROOT/caroline/bin/$_tool"
       _dst="$HOME/.local/bin/$_tool"
@@ -369,36 +369,19 @@ raise SystemExit(0 if ok else 1)
     fi
 
     echo
-    echo "== 准入闸(记忆写入纪律)=="
-    # curator 与 memory-engine 在 caroline/lib/{curator,memory_engine}。lib 已在 ui_server 的
-    # sys.path 上,库侧直接 import;命令侧软链自带的 bin/curator 进 ~/.local/bin(agent 的 skill 与 hook 调 `curator`)。
-    _kb_src="$PRODUCT_LINK_ROOT/caroline/bin/curator"
-    _kb_dst="$HOME/.local/bin/curator"
-    if [ -x "$PROJECT_ROOT/caroline/bin/curator" ]; then
-      mkdir -p "$HOME/.local/bin"
-      if [ -L "$_kb_dst" ] && [ "$(readlink "$_kb_dst")" = "$_kb_src" ]; then
-        echo "  curator: 已就位($_kb_dst)"
-      else
-        rm -f "$_kb_dst"
-        ln -s "$_kb_src" "$_kb_dst"
-        echo "  curator: 软链到 $_kb_dst"
+    echo "== 清理已下线的命令入口 =="
+    # 旧版本在 ~/.local/bin 装过两个指向本产品 caroline/bin 的软链,对应的命令已随记忆内核
+    # 下线删除。只清理指向 caroline/bin 的软链,用户自己装的同名命令不动。
+    _stale=0
+    for _old in curator kbkit; do
+      _old_dst="$HOME/.local/bin/$_old"
+      if [ -L "$_old_dst" ]; then
+        case "$(readlink "$_old_dst" 2>/dev/null || true)" in
+          */caroline/bin/"$_old") rm -f "$_old_dst"; _stale=1; echo "  已移除旧软链 $_old_dst" ;;
+        esac
       fi
-    else
-      echo "  caroline: 缺 caroline/bin/curator,记忆命令不可用。" >&2
-    fi
-    # 旧名兼容入口(2026-08-13 更名 kbkit → curator)。漏改的 skill 描述与历史会话里仍写着
-    # kbkit,软链一并装上,调用时由 bin/kbkit 向 stderr 提示更名再转发。保留期限由用户定。
-    _kbold_src="$PRODUCT_LINK_ROOT/caroline/bin/kbkit"
-    _kbold_dst="$HOME/.local/bin/kbkit"
-    if [ -x "$PROJECT_ROOT/caroline/bin/kbkit" ]; then
-      if [ -L "$_kbold_dst" ] && [ "$(readlink "$_kbold_dst")" = "$_kbold_src" ]; then
-        echo "  kbkit(旧名兼容): 已就位($_kbold_dst)"
-      else
-        rm -f "$_kbold_dst"
-        ln -s "$_kbold_src" "$_kbold_dst"
-        echo "  kbkit(旧名兼容): 软链到 $_kbold_dst"
-      fi
-    fi
+    done
+    [ "$_stale" = 1 ] || echo "  ok"
     echo
     echo "== 工作区(XDG 隔离目录 + 资产软链)=="
     engine_env && echo "  ok: $WORKSPACE"

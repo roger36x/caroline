@@ -1,8 +1,7 @@
-"""memory-engine:curator 内核之上、可独立使用的记忆引擎。
+"""memory-engine:可独立使用的记忆引擎。
 
-分层:curator(band/note/闸/GC/journal/search 内核,无记忆语义)→ 本包(记忆语义:布局契约、
-journal 流水、命令纪律、项目记忆生成、候选分析)→ 宿主(Caroline 等:
-注入备忘与日志,接线 recap 与 UI)。
+分层:本包(布局契约、笔记读写、命令纪律、写入与回读拦截规则、项目记忆生成)→
+宿主(Caroline 等:注入备忘、流水与任务,接线 recap 与 UI)。
 
 宿主接入面:providers.Host(memos / memos_done / log 注入)+
 scheduler.start_background(host)。引擎不 import 任何宿主代码。

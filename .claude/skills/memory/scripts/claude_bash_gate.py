@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """claude PreToolUse(Bash)准入闸。claude 的写/读闸只盖 Write/Edit/Read 工具(按 tool_input.file_path),
-Bash 直读写(`echo x > knowledge/...md`、`cat 笔记`、`sed -i ... memory/...`)会绕过。本脚本补 Bash:
+Bash 直读写(`echo x > knowledge/...md`、`sed -i ... memory/...`、`cat 归档`)会绕过。本脚本补 Bash:
 尽力扫命令里的写/读目标,命中受管路径 → deny。
 
-判定复用 claude 自己的 mem_gate_hook(MEM_BLOCK / kn_blocked)与 kn_read_hook(git_inside_root),
-单一判定源;shell 扫描形态与 codex_gate 的 Bash 闸一致。shell 写法无穷,做不到密不透风
-(纵深防御一层,跨 git 线另有提交期 gate 兜底)。deny = claude 风格 stdout JSON。"""
+写入判定复用 mem_gate_hook(MEM_BLOCK / kn_blocked),归档回读判定取自 memory_engine/gate.py;
+shell 扫描形态与 codex_gate 的 Bash 闸一致。shell 写法无穷,做不到密不透风(纵深防御一层)。
+deny = claude 风格 stdout JSON。"""
 import json
 import os
 import re
@@ -13,15 +13,12 @@ import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)                                                    # memory/scripts
-sys.path.insert(0, os.path.join(_HERE, "..", "..", "knowledge", "scripts"))   # knowledge/scripts
 from mem_gate_hook import (MEM_BLOCK, JOURNAL_MSG, gate_text, kn_blocked,
                            session_journal_blocked)   # noqa: E402
 try:
-    from memory_engine.gate import (BASH_MEM_WRITE_MSG, BASH_KN_WRITE_MSG,
-                                    BASH_NOTE_READ_MSG)   # noqa: E402
+    from memory_engine.gate import BASH_MEM_WRITE_MSG, BASH_KN_WRITE_MSG   # noqa: E402
 except Exception:
     BASH_MEM_WRITE_MSG = BASH_KN_WRITE_MSG = "准入闸拦截(Bash):受管路径 {path}"
-    BASH_NOTE_READ_MSG = "准入闸拦截(Bash):裸读 git 内笔记 {path}，请使用 curator --root {root} show --id {nid}"
 try:   # 归档回读闸同源于 memory_engine/gate.py;engine 缺失时降级为不拦
     from memory_engine.gate import (SNAPSHOT_MSG, ARCHIVE_MSG,
                                     snapshot_blocked_target,
@@ -32,7 +29,6 @@ except Exception:
         return False
     def archive_bulk_blocked_target(value, cwd=""):
         return None
-import kn_read_hook                               # noqa: E402  读闸:git 内笔记判定
 
 # Bash 写:重定向 > / >>;tee / sed -i / cp / mv / dd of= 的目标(捕获从宽,真假由准入闸判定过滤)
 _SH_WRITE = re.compile(
@@ -44,7 +40,6 @@ _SH_READ = re.compile(r"\b(?:cat|head|tail|less|more|bat|nl|xxd|od)\b\s+((?:-[^\
 _SH_BULK_READ = re.compile(r"\b(?:cat|bat|nl|xxd|od)\b\s+((?:-[^\s]+\s+)*)([\"']?)([^\s\"';|&]+)\2")
 # 重定向读入(`cmd < file`)同样把全文带进上下文。
 _SH_STDIN = re.compile(r"<\s*([\"']?)([^\s\"';|&<>()]+)\1")
-_DIRECT_JOURNAL = re.compile(r"\bcurator\b[^\n;&|]*\bjournal\s+append\b")
 
 
 def _abs(p, cwd):
@@ -79,8 +74,6 @@ def main():
     cwd = data.get("cwd") or ""
     if not isinstance(cmd, str) or not cmd:
         sys.exit(0)
-    if os.environ.get("CAROLINE_RECAP_REQUEST_PATH") and _DIRECT_JOURNAL.search(cmd):
-        _deny(JOURNAL_MSG)
 
     for m in _SH_WRITE.finditer(cmd):
         raw = m.group(2)
@@ -108,15 +101,6 @@ def main():
         if hit:
             _deny(gate_text(ARCHIVE_MSG, path=raw, size=hit[1]))
 
-    for m in _SH_READ.finditer(cmd):
-        raw = m.group(3)
-        p = _abs(raw, cwd)
-        if _skip(p):
-            continue
-        root = kn_read_hook.git_inside_root(p)
-        if root:
-            nid = os.path.basename(raw)[:-3]
-            _deny(gate_text(BASH_NOTE_READ_MSG, path=raw, root=root, nid=nid))
     sys.exit(0)
 
 

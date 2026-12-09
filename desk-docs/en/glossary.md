@@ -18,7 +18,7 @@
 | App Control | The controlled interface through which an Agent operates browsers and apps |
 | journal | The work log appended by an isolated recap |
 | notes / project model | The current project state maintained by the memory engine |
-| pinned | Confirmed constraints in old memory's compatible input, in the physical directory `sot`; not a write entry point for the current main session |
+| pinned | A retired memory tier, in the physical directory `sot`; no read or write entry point goes into it any more, and existing files stay where they are |
 | sealed | Sensitive constraints kept only on this machine |
 | Skill | A package containing a procedure and its constraints |
 | Supervisor | The host that manages backend process replacement: the native shell on macOS/Windows, systemd on Linux |
@@ -26,4 +26,4 @@
 | unknown | A state whose result cannot be confirmed; it does not mean the operation did not run |
 | payload | The programs and official assets installed with the product |
 
-Names such as "工坊" (Workshop), "Agents", and "curator" may appear in old files, module names, or historical material. Current interface names follow [features and entry points](overview.md); compatibility in module names does not mean the old product structure is still in use.
+Names such as "工坊" (Workshop), "Agents", and "curator" may appear in old files, historical material, or the state directory name (`.memory/.curator/`); the curator module has been removed. Current interface names follow [features and entry points](overview.md); compatibility in module names does not mean the old product structure is still in use.
