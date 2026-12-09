@@ -44,7 +44,7 @@ REGISTERED = {
     pi_children.DELIVERY_NO_RESULT, gate.MEM_MSG, gate.JOURNAL_MSG, gate.SNAPSHOT_MSG,
     gate.ARCHIVE_MSG, gate.KN_WRITE_MSG, gate.BASH_MEM_WRITE_MSG, gate.BASH_KN_WRITE_MSG,
     gate.PATCH_WRITE_MSG, gate.SHELL_WRITE_MSG, gate.MEM_GUIDE, gate.KN_GUIDE,
-    gate.PATCH_EXEMPT_CODEX, gate.PATCH_EXEMPT_CURSOR,
+    gate.PATCH_EXEMPT_CODEX,
     # Background generation that follows the interface language.
     engine_recap.TITLE_SYSTEM, engine_recap.TITLE_PROMPT, engine_recap.RECAP_PROMPT,
     engine_recap.RECAP_TASKS_HEAD, engine_recap.RECAP_ENTRIES_PROMPT,

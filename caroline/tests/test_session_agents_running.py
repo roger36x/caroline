@@ -233,7 +233,7 @@ class AnnotateSessionRows(unittest.TestCase):
                 {"id": "busy", "engine": "claude", "alive": False, "busy": True},
                 {"id": "res", "engine": "claude", "alive": False, "busy": False, "resident": True},
                 {"id": "dorm", "engine": "claude", "alive": False, "busy": False},
-                {"id": "other", "engine": "cursor-agent", "alive": True, "busy": False}]
+                {"id": "other", "engine": "shell", "alive": True, "busy": False}]
         self._annotate(rows)
         self.assertEqual(sorted(self.asked), ["busy", "live", "res"])
 

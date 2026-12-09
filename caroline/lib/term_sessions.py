@@ -44,27 +44,8 @@ def _dir_sessions(engine, wd):
     task_ids = {sid for sid, m in _term_meta_read().items() if m.get("task")}
     if task_ids:
         out = [item for item in out if item.get("id") not in task_ids]
-    if engine == "cursor-agent":
-        # cursor 的 transcript 按 git 仓库根归并:内建工作区(REPO_ROOT 子目录)的会话都折叠进仓库根的
-        # cursor project,按子目录 cwd 直扫(list_by_cwd)拿不到 → resume picker 在这些工作区里空。
-        # 补一遍 meta 里归属本工作区(wd 反查的 domain)的 cursor 会话。外部仓项目自带独立 cursor
-        # project,list_by_cwd 已覆盖,这里只补缺、按 id 去重。
-        # dom 为空(外部仓 coding 项目,wd 不属任何已知域)时不补扫:此时按空 domain 匹配会把无归属会话
-        # 串进来,而外部仓本就由 list_by_cwd 全覆盖,补扫只为折叠进 REPO_ROOT 的内建工作区服务。
-        dom = _domain_for_cwd(wd)
-        if dom:
-            seen = {x["id"] for x in out}
-            for sid, m in _term_meta_read().items():
-                if m.get("engine") != "cursor-agent" or m.get("task") or sid in seen:
-                    continue
-                if (m.get("domain") or "") != dom:
-                    continue
-                ci = _cursor_session_by_id(sid)
-                if ci:
-                    out.append({"id": sid, "title": ci["title"], "time": ci["time"]})
-            out.sort(key=lambda s: -s["time"])
     for item in out:
-        item["title"] = _display_title(item.get("id"), "cursor-agent", item) or item.get("title")
+        item["title"] = _display_title(item.get("id"), engine, item) or item.get("title")
     return out
 
 
@@ -357,7 +338,7 @@ def _shell_term_open(cwd=None, cols=None, rows=None, init=None, command=None, se
     return sess
 
 
-# _codex_capture / _cursor_capture 随 TUI 一起撤:那是「新建的 TUI 会话自生成 id,
+# _codex_capture 随 TUI 一起撤:那是「新建的 TUI 会话自生成 id,
 # 事后从落盘记录里捞真 uuid」的补丁。GUI 这条路由引擎在首帧直接报 id,适配器当场登记
 # (engine_adapters._set_engine_sid),不需要事后捕获。
 
@@ -374,20 +355,6 @@ def _codex_del_rollout(u, engine="codex"):
     _CODEX_CACHE.setdefault(engine, {"t": 0.0, "v": []})["t"] = 0.0   # 让列表立刻重扫,不等 5s 缓存
 
 
-def _cursor_del_transcript(u):
-    """删某个 cursor-agent 会话的 transcript 目录(休眠列表 transcript 驱动,不删会重新冒出来)。
-    只删 agent-transcripts/<u>/ 这一层;~/.cursor/chats 下的 store.db 留给 cursor 自己管。"""
-    if not u:
-        return
-    import shutil as _shutil
-    for wd in _workspace_dirs():
-        d = os.path.join(_cursor_transcripts_dir(wd), u)
-        if os.path.isdir(d):
-            try: _shutil.rmtree(d)
-            except Exception: pass
-    _CURSOR_CACHE["t"] = 0.0   # 让列表立刻重扫,不等 5s 缓存
-
-
 # _codex_live_uuid / _codex_restart_target / _codex_root_restart_worker /
 # _term_refresh_codex_dirs 随 TUI 一起撤。前者是「捕获窗口错过时按工作区+时间猜 uuid」,
 # 后三者是「工作流 repos[] 变了就等回合结束、原位 resume 一次」——因为 codex 的
@@ -398,7 +365,7 @@ def _cursor_del_transcript(u):
 def _term_kill(sid, keep=False):
     """keep=True:关闭(停进程,保留 transcript/rollout/serve 会话,可 resume 找回);keep=False:删除
     (连记录一并删,不可恢复)。codex/claude 关闭删 sidecar meta(靠落盘 cwd 仍能从工作区
-    resume 列找回);cursor-agent 关闭保留 meta(归域只能靠 meta,见下),以休眠态留在原工作区。"""
+    resume 列找回)。"""
     with _TERMS_LOCK:
         sess = _TERMS.pop(sid, None)
     meta = _term_meta_read()
@@ -410,30 +377,25 @@ def _term_kill(sid, keep=False):
     # codex rollout:live 的 id 是内部序号 t{seq},真身在 sess["codex_uuid"];resume 的 live id 即 uuid;休眠 sid 即 uuid。
     cu = None
     route_eng = (sess.get("engine") if sess else None) or eng
-    if route_eng in ("codex", "cursor-agent"):
+    if route_eng == "codex":
         cu = (sess.get("codex_uuid") if sess else None) or (sid if _is_uuid else None)
     elif route_eng is None and _is_uuid:
-        # 重启后 meta 丢、无 sess:codex(v7)/cursor(v4)uuid 同形,靠落盘位置归属判定引擎。
+        # 重启后 meta 丢、无 sess:靠 rollout 落盘位置判定是否 codex。
         import glob as _glob2
         for _e in ("codex",):
             if _glob2.glob(_rollout_base(_e) + f"/**/rollout-*-{sid}.jsonl", recursive=True):
                 route_eng = _e; cu = sid; break
-        if cu is None and _cursor_session_by_id(sid):
-            route_eng = "cursor-agent"; cu = sid
         if cu is None and sid[14] == "7":
             route_eng = "codex"; cu = sid
     # 关闭(keep)一律只打 closed 标记,不删 meta —— _term_persisted 跳过 closed(会话从内联列表消失,
     # 与原先删 meta 的观感一致),_dir_sessions 仍按 meta 域补扫到它(「找回」可原地续接);删除(非 keep)
     # 才连 meta + transcript 清。
-    # 原来只有 cursor-agent 这么做(它的归域只能靠 meta),其余引擎「落盘 cwd 可靠」所以直接删 meta。
+    # 早先各引擎「落盘 cwd 可靠」所以关闭时直接删 meta。
     # 引用模型落地后这条前提不成立了:分组(domain)与工作流引用(refs)只存在于 meta,cwd 推不出来。
     # 删了 meta 再被扫回来,会话就成了无归属的散会话——实测从任务里关一段,它带着任务绑定跑进了聊天组。
     _mark_closed = keep
     if cu and not keep:
-        if route_eng == "cursor-agent":
-            _cursor_del_transcript(cu)   # 关闭(keep)保留 transcript,可 resume;删除才清
-        else:
-            _codex_del_rollout(cu, route_eng or "codex")   # 关闭(keep)保留 rollout,可 resume;删除才清
+        _codex_del_rollout(cu, route_eng or "codex")   # 关闭(keep)保留 rollout,可 resume;删除才清
     if not keep:   # 彻底删除:连用户手改的标题一并清,免留孤儿条目(关闭 keep 保留,可 resume 找回)
         _term_set_title(sid, "")
         if cu:
@@ -459,7 +421,7 @@ def _term_kill(sid, keep=False):
     # 删除态(非 keep)的其余引擎:claude 删 transcript(codex 已在上面处理)。
     # 不看 sess:live 会话上面已 pty_kill,keep=0 同样要清记录(否则进程杀了、transcript 还在,刷新又冒出来)。
     if not cu and not keep:
-        if _is_uuid and route_eng not in ("cursor-agent", "pi"):
+        if _is_uuid and route_eng != "pi":
             # claude transcript:先按各工作目录的编码删。记录的目录名由会话创建时的 cwd 定死、
             # --resume 之后不迁移,所以这一圈可能一个也删不到;再按 id 精确命中兜底
             # (uuid 全等 + 直属 ~/.claude/projects 子目录,见 _claude_transcript_hits),

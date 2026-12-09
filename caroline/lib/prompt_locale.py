@@ -311,9 +311,6 @@ EN = {
     ' 免闸。':
         'A main conversation only requests the isolated recap for the journal; '
         'knowledge/staging is exempt.',
-    # memory_engine/gate.py: PATCH_EXEMPT_CURSOR
-    'temp 免闸。':
-        'temp is exempt.',
     # engine_adapters/recap.py: TITLE_SYSTEM (follows the interface language)
     '你只输出一个简短的中文标题，不输出解释、引号或其他内容。':
         'Output only one short English title, with no explanation, quotes or anything else.',

@@ -1,4 +1,4 @@
-"""记忆写闸判定规则的单一源:各宿主钩子(claude PreToolUse、codex/cursor 闸、
+"""记忆写闸判定规则的单一源:各宿主钩子(claude PreToolUse、codex 闸、
 引擎侧 js 插件)统一从这里取正则与文案,不各自手抄。
 
 受闸桶:_sealed(红线封存)与已退役的 <ws>/sot;旧布局(<ws>/shared、
@@ -56,7 +56,6 @@ SHELL_WRITE_MSG = ("准入闸拦截:命令试图写 {where} 受管路径 {path},
 MEM_GUIDE = "_sealed 条目用 mem_add.py --tier sealed 或 mem_update.py。"
 KN_GUIDE = "knowledge 目录已退役,不再接受新内容。"
 PATCH_EXEMPT_CODEX = "journal 主会话只请求隔离 recap，knowledge/staging 免闸。"
-PATCH_EXEMPT_CURSOR = "temp 免闸。"
 
 
 def gate_guide(where):
@@ -93,7 +92,7 @@ def check_js_sync(js_source):
 
 
 # ── adapter 归档回读闸 ────────────────────────────────────────────────────────
-# 与记忆写闸同源同形:规则只写在这里,claude(Read/Bash)、codex/cursor 与 Pi 扩展
+# 与记忆写闸同源同形:规则只写在这里,claude(Read/Bash)、codex 与 Pi 扩展
 # 各自取用,换引擎不丢防护。
 #
 # 请求快照(request-contexts/live-request-context-*.txt)是某一次请求的完整模型输入。读它

@@ -101,7 +101,7 @@ Pi 的普通 recap 与主回合使用同一条命令（同样的扩展、工具�
 
 核心代码位于 `memory_engine`。`caroline/lib/curator/` 目录、`curator` 命令和 `memory_engine/seeds/` 已在规划第四阶段删除；状态目录 `.memory/.curator/` 沿用原名，不改名。`caroline prepare` 会清理旧版本装在 `~/.local/bin` 下、指向本产品的 `curator` 与 `kbkit` 入口。
 
-拦截规则的单一来源是 [gate.py](../caroline/lib/memory_engine/gate.py)，Claude（`mem_gate_hook.py`、`archive_read_hook.py`、`claude_bash_gate.py`）、Codex（`codex_gate.py`）、Cursor（`cursor_gate.py`）和 Pi（`pi_gate.ts`）四个宿主各自取用，只保留两类：
+拦截规则的单一来源是 [gate.py](../caroline/lib/memory_engine/gate.py)，Claude（`mem_gate_hook.py`、`archive_read_hook.py`、`claude_bash_gate.py`）、Codex（`codex_gate.py`）和 Pi（`pi_gate.ts`）三个宿主各自取用，只保留两类：
 
 - **写入拦截：** 直接改 `_sealed`、已退役的 `sot` 和 `knowledge/`；受管会话直接写 `<工作流>/journal`。
 - **归档回读拦截：** 读取 `live-request-context-*.txt`；整份读回超过 32,768 字节的适配器归档。

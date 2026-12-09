@@ -50,7 +50,6 @@ class PersistedPerEngine(unittest.TestCase):
         for fn, ret in (("_live_map", lambda: {}),
                         ("_gui_live_sids", lambda: set()),
                         ("_gui_resident_sids", lambda: set()),
-                        ("_cursor_sessions", lambda: []),
                         ("_custom_title_for", lambda *a: ""),
                         ("_codex_list_domain", lambda dom, cwd, fallback: dom)):
             p = mock.patch.object(term, fn, ret)

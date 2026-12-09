@@ -35,42 +35,7 @@ if "domains" in sys.modules and not hasattr(sys.modules["domains"], "_domain_for
 import term  # noqa: E402
 
 
-class CursorHandoffPrompt(unittest.TestCase):
-    def test_cursor_transcript_becomes_clean_handoff_prompt(self):
-        with tempfile.TemporaryDirectory() as td:
-            sid = "11111111-2222-4333-8444-555555555555"
-            fp = os.path.join(td, f"{sid}.jsonl")
-            rows = [
-                {
-                    "role": "user",
-                    "message": {
-                        "content": "# AGENTS.md instructions for /repo\n\nnoise"
-                    },
-                },
-                {
-                    "role": "user",
-                    "message": {
-                        "content": "<user_query>\n继续实现个人应用开发项目\n</user_query>"
-                    },
-                },
-                {
-                    "role": "assistant",
-                    "message": {"content": "已经创建了页面，还差会话恢复能力。"},
-                },
-            ]
-            with open(fp, "w", encoding="utf-8") as f:
-                for row in rows:
-                    f.write(json.dumps(row, ensure_ascii=False) + "\n")
-
-            with mock.patch.object(term, "_cursor_path", return_value=fp):
-                prompt = term._session_handoff_prompt("cursor-agent", sid, "codex")
-
-        self.assertIn("source_engine: cursor-agent", prompt)
-        self.assertIn("target_engine: codex", prompt)
-        self.assertIn("用户: 继续实现个人应用开发项目", prompt)
-        self.assertIn("助手: 已经创建了页面，还差会话恢复能力。", prompt)
-        self.assertNotIn("# AGENTS.md", prompt)
-
+class HandoffPrompt(unittest.TestCase):
     def test_claude_transcript_becomes_handoff_prompt(self):
         with tempfile.TemporaryDirectory() as td:
             sid = "22222222-3333-4444-8555-666666666666"
@@ -143,28 +108,9 @@ class ResumePickerTitles(unittest.TestCase):
 
         with mock.patch.dict(sys.modules, {"engines": fake_engines}), \
              mock.patch.object(term, "_custom_titles", return_value={"sid-1": "renamed title"}):
-            sessions = term._dir_sessions("cursor-agent", "/tmp/project")
+            sessions = term._dir_sessions("claude", "/tmp/project")
 
         self.assertEqual(sessions[0]["title"], "renamed title")
-
-    def test_dir_sessions_uses_custom_title_for_cursor_meta_supplement(self):
-        class Store:
-            def list_by_cwd(self, wd):
-                return []
-
-        spec = types.SimpleNamespace(store=Store())
-        fake_engines = types.ModuleType("engines")
-        fake_engines.get = lambda engine: spec
-        native = {"id": "sid-2", "title": "native cursor", "time": 456}
-
-        with mock.patch.dict(sys.modules, {"engines": fake_engines}), \
-             mock.patch.object(term, "_domain_for_cwd", return_value="dom"), \
-             mock.patch.object(term, "_term_meta_read", return_value={"sid-2": {"engine": "cursor-agent", "domain": "dom"}}), \
-             mock.patch.object(term, "_cursor_session_by_id", return_value=native), \
-             mock.patch.object(term, "_custom_titles", return_value={"sid-2": "renamed cursor"}):
-            sessions = term._dir_sessions("cursor-agent", "/tmp/project")
-
-        self.assertEqual(sessions[0]["title"], "renamed cursor")
 
     def test_dir_sessions_excludes_task_runs_from_resume_picker(self):
         class Store:

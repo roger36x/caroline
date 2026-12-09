@@ -22,7 +22,7 @@
 # 多引擎本机态:由运行时生成/同步,不作为分发资产入 git。
 .agents/
 .codex/
-# Cursor 项目级 hook 是运行态生成的本机配置,含绝对路径,不入 git。
+# Cursor 编辑器的项目级本机配置,含绝对路径,不入 git。
 .cursor/
 
 # 本地凭证(skills 依赖的 SSO 会话按机器单独生成,见各 SKILL.md)

@@ -31,7 +31,7 @@ def _term_list():
     """活着的工具终端(shell / 登录 / 自更新)。
 
     TUI 退场前这里还要给活着的引擎 PTY 补标题与归域:claude 取 OSC 会话名、codex 家族按
-    rollout 的 cwd 反查工作区、cursor 从 transcript 重取——那些都随 TUI 一起没了。
+    rollout 的 cwd 反查工作区——那些都随 TUI 一起没了。
     引擎会话现在只有一种形态,列在 _term_persisted 那一侧(它读适配器索引与引擎落盘记录)。
     """
     live = _live_map()
@@ -244,7 +244,7 @@ def _term_catalog_stamp():
     # Production changes are driven by explicit invalidation; the bounded probe
     # also discovers native transcript/rollout writes made outside Caroline.
     return (DATA_HOME, id(_adapter), id(_term_meta_read), id(_claude_session_by_id),
-            id(_codex_sessions), id(_cursor_sessions), id(_display_title))
+            id(_codex_sessions), id(_display_title))
 
 
 def _term_note_dropped(sid, eng):
@@ -267,9 +267,8 @@ def _term_persisted_scan(issues=None, *, static=False):
     live = set() if static else set(_live_map().keys())
     with _TERMS_LOCK:
         # codex live 的 uuid:resume 的 id 即 uuid,新建的捕获在 codex_uuid。用于从休眠列排除当前活的。
-        _live_engs = ("codex", "cursor-agent")
-        live_codex = {s.get("codex_uuid") for s in _TERMS.values() if s.get("engine") in _live_engs and s["id"] in live}
-        live_codex |= {s["id"] for s in _TERMS.values() if s.get("engine") in _live_engs and s["id"] in live}
+        live_codex = {s.get("codex_uuid") for s in _TERMS.values() if s.get("engine") == "codex" and s["id"] in live}
+        live_codex |= {s["id"] for s in _TERMS.values() if s.get("engine") == "codex" and s["id"] in live}
         live_codex.discard(None)
     meta = dict(_term_meta_read())
     adapter_indexes, adapter_reverse = {}, {}
@@ -305,7 +304,6 @@ def _term_persisted_scan(issues=None, *, static=False):
     _TERM_SCAN_CONTEXT.reverse = adapter_reverse
     _gui_live = set() if static else _gui_live_sids()
     _gui_resident = set() if static else _gui_resident_sids()
-    cur_ids = None   # cursor uuid 集合(惰性建一次;_cursor_sessions 自带 5s 缓存)
     cx_idx_cache = {}
     def _cx_idx(eng):
         if eng not in cx_idx_cache:
@@ -316,32 +314,23 @@ def _term_persisted_scan(issues=None, *, static=False):
         if sid in live or m.get("task"):
             continue
         if m.get("closed"):
-            continue   # cursor 关闭态:留归属供「找回」补扫,但不进内联休眠列表(见 _term_kill)
+            continue   # 关闭态:留归属供「找回」补扫,但不进内联休眠列表(见 _term_kill)
         eng = m.get("engine")
         if (not (eng == 'antigravity' and sid in adapter_reverse.get(eng, {}))
                 and re.fullmatch(r"[0-9a-fA-F-]{36}", sid or "")):
-            # UUID 纠偏仅用于旧记录；已由 ACP 适配器索引验证的归属不推断。(曾把 cursor/codex uuid 误标 claude;迁移残留也可能错标)。
+            # UUID 纠偏仅用于旧记录；已由 ACP 适配器索引验证的归属不推断。(曾把 codex uuid 误标 claude;迁移残留也可能错标)。
             # 走循环里本就要建的各引擎缓存索引判,不对每个 uuid 跑递归 glob——否则切引擎刷列表时
             # 会对每条 uuid 各跑两次整树 glob(几十条即明显卡顿)。
             if sid in _cx_idx("codex"):
                 eng = "codex"
-            else:
-                if cur_ids is None:
-                    cur_ids = {x["id"] for x in _cursor_sessions()}
-                if sid in cur_ids:
-                    eng = "cursor-agent"
-                elif not eng:
-                    eng = "claude"
+            elif not eng:
+                eng = "claude"
         if eng == "claude":
             s = _claude_session_by_id(sid)
         elif eng == "codex":
             if sid in live_codex:
                 continue   # 此刻活着(以内部序号在列),不重复
             s = _cx_idx(eng).get(sid)
-        elif eng == "cursor-agent":
-            if sid in live_codex:
-                continue
-            s = _cursor_session_by_id(sid)
         elif eng in GUI_ENGINES:
             # 上面几条按引擎侧落盘记录取行都没接住,但它确实有 GUI 适配器；
             # 行改从适配器索引取,给未来没有离线 store 的引擎兜底。
@@ -349,7 +338,7 @@ def _term_persisted_scan(issues=None, *, static=False):
         else:
             continue
         record_status = ""
-        if not s and eng in set(GUI_ENGINES) | {"claude", "codex", "cursor-agent"}:
+        if not s and eng in set(GUI_ENGINES) | {"claude", "codex"}:
             s = (_gui_index_row(eng, sid, adapter_reverse.get(eng))
                  or {"id": sid, "title": m.get("title") or sid[:8], "time": 0})
             record_status = "unavailable"
@@ -364,8 +353,6 @@ def _term_persisted_scan(issues=None, *, static=False):
         dom = m.get("domain", "")
         if eng == "codex":
             dom = _codex_list_domain(dom, s.get("cwd", ""), dom)   # 普通会话按 cwd;隔离子区/dw 显式归属按 meta
-        # cursor-agent:transcript 按 git 仓库根归并(子工作区折叠进 REPO_ROOT 的 project),落盘 cwd ≠ 启动 cwd,
-        # 不能据它归域(会把子工作区会话误判成 _desktop → 从本工作区列表消失);信 meta domain(_cursor_capture 按启动域写)。
         # id 是引擎侧锚点，HTML 会话页则以适配器自己的 adp_ id 为地址。两者描述的是
         # 同一段会话；把后者作为别名带给前端，刷新/轮询重画后仍能恢复正确选中态。
         # 自动命名那一层按两个 id 各写了一条,取标题时一并把别名传进去(见 _display_title)。

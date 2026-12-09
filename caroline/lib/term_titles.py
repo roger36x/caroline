@@ -621,14 +621,12 @@ def _codex_rollout_title_bounded(path, engine="codex", fallback="", trusted_fall
 
 
 def _resolve_uuid_engine(sid):
-    """uuid 休眠会话归属引擎:落盘位置权威(rollout 在 ~/.codex;cursor 在 ~/.cursor),
-    其次看 meta,再否则 claude。codex/cursor uuid 同形无法靠版本号区分,故落盘存在性
-    (各引擎描述符的 store.owns)优先于 meta(claude 无 rollout/transcript,不会被误判)。"""
+    """uuid 休眠会话归属引擎:落盘位置权威(rollout 在 ~/.codex),其次看 meta,再否则 claude。
+    落盘存在性(描述符的 store.owns)优先于 meta。"""
     from engines import get as _engine_get
-    for e in ("codex", "cursor-agent"):   # 落盘位置权威,顺序保持(rollout 先于 cursor transcript)
-        sp = _engine_get(e)
-        if sp and sp.store and sp.store.owns(sid):
-            return e
+    sp = _engine_get("codex")
+    if sp and sp.store and sp.store.owns(sid):
+        return "codex"
     eng = (_term_meta_read().get(sid) or {}).get("engine")
     return eng or "claude"
 
@@ -787,7 +785,7 @@ def _claude_auto_named(nm, wd=""):
 def _custom_titles():
     """用户在会话列表右键手动改的标题:{sid: 标题}。持久化在 .workbench/custom-titles.json,5s 轻缓存。
     引擎无关——优先级高于一切自动派生标题(claude OSC / transcript summary / codex rollout)。
-    key 取稳定的引擎 uuid(codex/cursor 的 codex_uuid、claude 的会话 uuid)或会话 id。"""
+    key 取稳定的引擎 uuid(codex 的 codex_uuid、claude 的会话 uuid)或会话 id。"""
     now = time.time()
     if now - _CUSTOM_TITLES["t"] < 5.0:
         return _CUSTOM_TITLES["v"]
@@ -805,7 +803,7 @@ def _custom_titles():
 
 
 def _custom_title_for(*ids):
-    """按候选 id 顺序取自定义标题(命中即返回);live codex/cursor 同时传 codex_uuid 与内部 id 兜底。"""
+    """按候选 id 顺序取自定义标题(命中即返回);live codex 同时传 codex_uuid 与内部 id 兜底。"""
     ct = _custom_titles()
     for i in ids:
         if i and ct.get(i):
@@ -955,7 +953,7 @@ def _term_set_title(sid, title, aliases=()):
 
 
 def _term_migrate_title(old_id, new_id):
-    """把挂在 old_id 上的自定义标题迁到 new_id。用于 codex/cursor:用户可能在真 uuid 捕获前
+    """把挂在 old_id 上的自定义标题迁到 new_id。用于 codex:用户可能在真 uuid 捕获前
     (会话还以内部序号 t{N} 列着)就右键改了名,标题被存到了 t{N} 上;捕获到 uuid 后迁过去,否则
     重启 t{N} 重排会丢标题(原会话拿不到)又泄漏(新会话误继承)。new_id 已有标题则不覆盖。"""
     if not old_id or not new_id or old_id == new_id:

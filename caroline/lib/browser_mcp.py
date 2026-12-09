@@ -7,8 +7,7 @@ Caroline 默认设置页已使用内置浏览器 App Control；本模块保留 /
 注册进各引擎自己的 MCP 配置。extension 模式连用户**已运行、已登录**的 Chrome 标签页,复用
 其 cookie/会话——内网 SSO 站免重登。走 DOM/可访问性树,不像素点击。
 
-之所以逐引擎适配:每个引擎读不同的 MCP 配置(cursor 读 ~/.cursor/mcp.json,claude 读
-~/.claude.json,codex 被 Caroline 启动参数清空,需框架改动)。纯本机文件操作、零凭证。
+之所以逐引擎适配:每个引擎读不同的 MCP 配置(claude 读 ~/.claude.json,codex 被 Caroline 启动参数清空,需框架改动)。纯本机文件操作、零凭证。
 
 不可自动化的一步:装 Chrome 扩展(Chrome 安全模型不允许静默装)。前端引导用户点一次
 (`/workbench/open-external` 开商店页);装好后可把扩展 UI 里的 token 存进配置免每次批准。
@@ -106,14 +105,11 @@ def _set(path, enabled, token=""):
 # ---- 逐引擎适配器注册表 ----
 # supported=True 走 mcpServers 文件路径;False 给出原因(待补 / 需框架改动)。
 
-CURSOR_CFG = os.path.expanduser("~/.cursor/mcp.json")
 CLAUDE_CFG = os.path.expanduser("~/.claude.json")
 
-# 注意:cursor/claude 都还没有 Caroline 隔离配置层,写的是引擎的全局配置——开关影响本机该引擎
+# 注意:claude 还没有 Caroline 隔离配置层,写的是引擎的全局配置——开关影响本机该引擎
 # 的所有会话(含 Caroline 之外用户自己开的),config 文案里向用户写明。隔离层就绪后应迁过去。
 ADAPTERS = {
-    "cursor-agent": {"supported": True, "path": CURSOR_CFG, "label": "cursor",
-                     "config": "~/.cursor/mcp.json（全局：影响本机所有 cursor 会话，含 Caroline 外）"},
     "claude": {"supported": True, "path": CLAUDE_CFG, "label": "claude",
                "config": "~/.claude.json（全局：影响本机所有 claude 会话，含 Caroline 外）"},
     "codex": {"supported": False,

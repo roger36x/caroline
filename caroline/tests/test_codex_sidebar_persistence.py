@@ -51,7 +51,6 @@ class SidebarPersistence(unittest.TestCase):
             mock.patch.object(term, "_gui_live_sids", return_value=set()),
             mock.patch.object(term, "_gui_resident_sids", return_value=set()),
             mock.patch.object(term, "_gui_busy_unread", return_value=(False, False)),
-            mock.patch.object(term, "_cursor_sessions", return_value=[]),
             mock.patch.object(term, "_transcript_cwd", return_value=""),
             mock.patch.object(term, "_session_branch_label", return_value=""),
             mock.patch.object(term, "_display_title", side_effect=lambda sid, eng, row, *a: row.get("title")),

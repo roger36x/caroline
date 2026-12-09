@@ -345,7 +345,7 @@ frontmatter 增加四个字段，总表直接读取，不解析正文：
 - **内容：** 按 5.2 删除 `caroline/lib/curator/`、`caroline/bin/curator`、`kbkit` 链接、Windows 启动器中的条目、`memory_engine/seeds/`、`scripts/graph_candidates.py` 和纯 curator 测试。收敛 6 处宿主钩子。更新提示文案、发布脚本和文档。`.memory/.curator/` 目录不改名。
 - **验收：**
   1. 全仓运行代码中没有对 `curator` 模块或 `kbkit` 的引用。状态目录路径 `.curator` 和文档中的历史说明除外。
-  2. 写入拦截（直接改 `_sealed`、受管会话直接写 `journal`）和归档回读拦截（`live-request-context-*.txt`、超过 32,768 字节的归档）的测试在 Claude、Codex、Cursor、Pi 四个宿主下通过。
+  2. 写入拦截（直接改 `_sealed`、受管会话直接写 `journal`）和归档回读拦截（`live-request-context-*.txt`、超过 32,768 字节的归档）的测试在 Claude、Codex、Pi 三个宿主下通过。（原文含 Cursor；该引擎已于 2026-08-05 退役，见第 8 节限制 14。）
   3. `caroline prepare`、Windows 打包验证脚本和全量测试通过。
 - **回滚：** 还原提交。
 
@@ -415,7 +415,7 @@ N1 至 N8 已于第 178、179 轮定下，结果见 2.4 节。其中 N3、N5、N
 
 - **第四阶段：** 已提交为 `0a0e6ca`，2026-12-09 23:40 同步运行目录并重启（后端 pid 6541），在运行版本上核对通过。
   - **运行版本核对：** 运行目录与源码一致，`curator` 目录、命令入口、`seeds/` 和 `knowledge` 技能均不存在，`~/.local/bin` 下没有 `curator`、`kbkit`。在一个 Claude 受管会话里实际触发：直接写 `_sealed` 被拒；向 `journal.md` 追加被拒；用 Read 和 `cat` 读 `live-request-context-*.txt` 被拒；用 Read 和 `cat` 整份读 `adapter/*/tool-results/` 下 40,000 字节的文件被拒，带区间或 6 字节的读取放行；读 `notes/rollup-current.md` 放行。`mem_read.py list|search`、`mem_lint.py` 输出正常，`--tier fact` 返回退役提示。状态接口返回 200，不含 `sot_nominations`。重启后 23:42 的底图重建成功，六节结构，总表显示已追平。
-  - **运行版本未核对：** Codex、Cursor、Pi 三个宿主的拦截没有在真实会话中触发，依据仍是自动化测试。
+  - **运行版本未核对：** Codex、Pi 两个宿主的拦截没有在真实会话中触发，依据仍是自动化测试。
   - **删除：** `caroline/lib/curator/`（47 个文件）、`caroline/bin/curator`、`memory_engine/seeds/`、`scripts/graph_candidates.py`、`common/sot-schema.md`、`.claude/skills/knowledge/`、`mem_migrate.py`、`journal_compact.py`、`test_curator_cli.py`、`test_no_curator.py` 及其支撑目录。
   - **修改：** `layout.py` 自行拼接状态目录路径，`ensure_instance()` 只确保根目录存在，旧布局迁移不再替换 `ontology.yaml`、不再重建索引；`caroline prepare` 与 Windows 启动器不再安装 `curator`、`kbkit`，并清理旧版本装下的同名入口；`agents_status.py` 去掉 `sot_nominations` 和 `.kbkit` 回落；拦截文案不再指向 `--tier fact` 和 `curator show`（8.3 第 8 条已解决）。
   - **验收第 1 条：** `test_curator_removed.py` 8 项通过。运行代码中没有导入、模块路径、命令调用或安装条目；`curator` 不可导入时 `memory_engine` 及其调用方照常加载。保留的只有状态目录路径 `.curator`、清理旧入口的两处，以及注释中的历史说明。
@@ -461,7 +461,8 @@ N1 至 N8 已于第 178、179 轮定下，结果见 2.4 节。其中 N3、N5、N
 8. **拦截提示曾指向已退役的入口。** 第三阶段上线后，`memory_engine/gate.py` 与 `prompt_locale.py` 中的提示仍写着 `mem_add.py --tier fact --kind fact` 和 `curator show`。第四阶段已改写，同步到运行目录后生效。
 9. **其他机器上的 `sot` 存量不再可读。** 读取命令、检索、界面编辑和飞书上下文都不再进入 `sot` 目录，文件留在原处。本机没有 `sot` 文件，这一点没有用真实存量验证。
 10. **英文 recap 提示的译文按原文整句匹配。** 修改 `RECAP_PROMPT` 时须同步修改 `prompt_locale.py` 中对应的键，否则英文界面退回中文提示。
-11. **shell 读取规则曾认不出带独立取值的参数（已修复）。** 原写法只取读命令后第一个不以 `-` 开头的词，`head -n 5 <文件>` 把 `5` 当成路径，`cat a.txt <文件>` 的第二个文件不被检查。现在由 `memory_engine/gate.py` 的 `shell_read_operands()` 取出全部操作数，Claude、Codex、Cursor 三个钩子共用；Pi 扩展自带一份等价实现，`test_host_gates.py` 逐条比对两侧结果。带长度上限的 `xxd -l`、`od -N` 不算整份读回。变量展开、命令替换和 `xargs cat` 这类间接写法仍不在解析范围内。
+11. **shell 读取规则曾认不出带独立取值的参数（已修复）。** 原写法只取读命令后第一个不以 `-` 开头的词，`head -n 5 <文件>` 把 `5` 当成路径，`cat a.txt <文件>` 的第二个文件不被检查。现在由 `memory_engine/gate.py` 的 `shell_read_operands()` 取出全部操作数，Claude、Codex 的钩子共用；Pi 扩展自带一份等价实现，`test_host_gates.py` 逐条比对两侧结果。带长度上限的 `xxd -l`、`od -N` 不算整份读回。变量展开、命令替换和 `xargs cat` 这类间接写法仍不在解析范围内。
 12. **Pi 的拦截规则只有静态核对和 node 调用测试。** 没有在真实的 Pi 会话里触发过新增的两类拦截。
 13. **旧入口要执行一次 `caroline prepare` 才会清理。** 同步运行目录只删除产品目录中的文件，`~/.local/bin` 下的旧软链留到下次 `prepare`。本机没有这两个软链。
+14. **Cursor 不是现行宿主。** `cursor-agent` 引擎已于 2026-08-05 退役，没有任何代码安装或调用 `cursor_gate.py`。本节 I15、I16 和验收第 2 条的记录写作“四个宿主”，其中为 Cursor 所做的修改没有运行入口。2026-12-09 已删除 `cursor_gate.py`、`PATCH_EXEMPT_CURSOR` 及其测试用例，并一并删除会话列表、标题、交接、删除逻辑和浏览器 MCP 配置中的 `cursor-agent` 分支；现行宿主为 Claude、Codex、Pi 三个，`test_host_gates.py` 相应减为三个宿主。5.1 节与 5.2 节中的“6 处宿主钩子”是实施前的盘点，保留原文。
 

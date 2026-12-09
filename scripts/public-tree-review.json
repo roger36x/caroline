@@ -171,14 +171,6 @@
       "reason": "Standard RFC1918 network ranges constrain allowed listeners, not deployment endpoints."
     },
     {
-      "path": "caroline/lib/term_records.py",
-      "sha256": "f6a47d69f2c849e9f8d5da5b0c7fa0451d4ba75647c1a04780879788f8adc491",
-      "rules": [
-        "personal-home-path"
-      ],
-      "reason": "alice placeholder in cursor-project encoding documentation; not accessed."
-    },
-    {
       "path": "caroline/lib/web_tools/core.mjs",
       "sha256": "01bb37947d6f7ed3c68925e0afb5c1212e04c1893f06be96938678ee6b037869",
       "rules": [
@@ -474,7 +466,7 @@
     },
     {
       "path": "caroline/tests/test_term_resume_cwd.py",
-      "sha256": "e887742837e1fe54ee9e016be3790caf7430ab7cfecc000953858cb6c5f0c131",
+      "sha256": "cf64c2ed50111698e9d16c581b446ffc1a49fc4df70b0419b05bd00d7b56351f",
       "rules": [
         "personal-home-path"
       ],
