@@ -41,7 +41,7 @@ _STICKY_MODES = frozenset((47, 1047, 1049,             # alt-screen
                            1005, 1006, 1015,            # 鼠标编码
                            2004, 25))                   # bracketed paste / 光标可见
 # 每会话回放缓冲上限。裸字节缓冲,attach 时整段回放进新 xterm 重建 scrollback。
-# 取 2MB(原 256KB):cursor 等普通屏 TUI 流式输出时每帧「上移清行+整块重画」会喷海量重绘
+# 取 2MB(原 256KB):普通屏 TUI 流式输出时每帧「上移清行+整块重画」会喷海量重绘
 # churn(实测 262KB 里净进 scrollback 仅 ~20 行,其余是同一 UI 块刷 1700+ 次),256KB 会被 churn
 # 撑爆、把前段真历史从头裁掉 → 重连后滚不动历史。放大到 2MB 让真历史在多轮对话内不被挤掉。
 # (治本是服务端维护真 scrollback / 前端会话级常驻 xterm,见讨论;此处先救急。)

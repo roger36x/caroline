@@ -120,7 +120,7 @@
 
 ### 3.5 拦截规则的现状
 
-`memory_engine/gate.py` 与 6 处宿主钩子（`mem_gate_hook.py`、`kn_read_hook.py`、`claude_bash_gate.py`、`codex_gate.py`、`cursor_gate.py`、`pi_gate.ts`）承担三类规则：
+`memory_engine/gate.py` 与 6 处宿主钩子（`mem_gate_hook.py`、`kn_read_hook.py`、`claude_bash_gate.py`、`codex_gate.py`、`cursor_gate.py`、`pi_gate.ts`）承担三类规则（此为盘点时的状态；`cursor_gate.py` 已于 2026-12-09 删除，见第 8 节限制 14）：
 
 1. **记忆写入拦截：** 阻止直接编辑 `_sealed`、`<工作流>/sot`、已退役的 `knowledge/`，以及在受管会话中直接写 `<工作流>/journal`。
 2. **归档回读拦截：** 拒绝读取 `live-request-context-*.txt`，拦截超过 32,768 字节的适配器归档整份读取。
