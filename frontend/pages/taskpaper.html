@@ -1,7 +1,10 @@
 <!doctype html><html lang="zh"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">  <!-- 没有这一条,手机上顶层打开这一页会按 980px 排版,窄屏的媒体查询根本不匹配 -->
+  <meta name="color-scheme" content="dark">
 <style>
 * { box-sizing:border-box; margin:0; padding:0; }
+html { color-scheme:dark; }
+html.light, html:has(body.light) { color-scheme:light; }
 html,body { height:100%; }
 body { background:transparent; overflow:hidden;
        font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",sans-serif;
@@ -701,7 +704,7 @@ addEventListener('keydown', e => {
   if (!(e.metaKey || e.ctrlKey)) return;
   const k = e.key.toLowerCase();
   if (k === 'p') { e.preventDefault(); pq.value = ''; palette(); mask.classList.add('on'); pq.focus(); }
-  if (k === 'd') { e.preventDefault(); document.body.classList.toggle('light'); }
+  if (k === 'd') { e.preventDefault(); const light = document.body.classList.toggle('light'); document.documentElement.classList.toggle('light', light); }
   if (k === 'r') { e.preventDefault(); load(); }
 });
 
