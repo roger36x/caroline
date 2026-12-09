@@ -1,11 +1,11 @@
 """记忆笔记的读取：按编号查找、show、list、search。
 
-替换 ``curator`` 的读取命令（规划 5.1）。直接扫描 ``.memory/<工作流>/notes`` 与
+直接扫描 ``.memory/<工作流>/notes`` 与
 ``.memory/_sealed``，不依赖 ``INDEX.md`` 或 ``ontology.yaml``。``journal``、``sot`` 等
 其他目录不在读取范围内。
 
-文本输出与原 ``curator search`` / ``list`` / ``show`` 的格式兼容，供 ``mem_read.py``
-和解析这些输出的调用方继续使用。
+search 的文本输出沿用旧内核同名命令的格式，供 ``mem_read.py`` 和解析这些输出的调用方
+继续使用。
 """
 import os
 
@@ -125,7 +125,7 @@ def search(root, query, fields=None, tier=None):
     return hits
 
 
-# —— 文本输出（与原 curator 命令兼容） ——
+# —— 文本输出（沿用旧内核同名命令的格式） ——
 
 def format_search(hits, paths=False):
     if not hits:

@@ -31,8 +31,7 @@ def enabled():
 
 
 def _state_path(repo_root):
-    # sidecar 目录 2026-08-13 随引擎更名从 .kbkit/ 改到 .curator/,经引擎的解析函数拿
-    # (它负责一次性迁移与旧目录回落);引擎不可用时退回硬编码新名。
+    # 状态目录的路径由引擎的 state_dir 给出;引擎不可用时退回同一路径的直接拼接。
     try:
         from memory_engine.layout import state_dir
         d = state_dir(os.path.join(repo_root, ".memory"), "dream")

@@ -406,11 +406,20 @@ N1 至 N8 已于第 178、179 轮定下，结果见 2.4 节。其中 N3、N5、N
   - **在本机数据副本上通过的验收：** 第 3、6 条，使用运行目录的代码和实际的模型通道。追加 205 行后一次重建分两批读完并追平；让第二批失败时，游标停在第 200 行，总表显示“否，剩 5 行”；加入带 `replaces` 的“决定”后，对应约束按新决定更新，其余不变。这两条要向流水写构造数据，因此没有在真实流水上执行。
   - **退出条件：** 第 1、2 项在运行版本上通过。第 3 项用运行目录的代码对临时只读目录注入，失败行写到标准错误；后端的标准错误指向 `/tmp/caroline-web.log`。没有在运行中的后端进程内注入。
 
-- **第三阶段：** 代码与自动化测试已完成，尚未在运行版本上线。
+- **第三阶段：** 代码为 `e637086`，12 月 9 日 22:47 在运行版本上线。
   - **内容：** 新增 `memory_engine/frontmatter.py`、`store.py`，重写 `commands.py`；`project_memory.py`、`memory_store.py`、`larkbot/context.py` 和 `.claude/skills/memory/scripts/` 已切到新模块；`domains.py` 删除 `_cap_index_desc`、`_slim_index_rows`；recap 提示不再要求输出认知候选。
   - **验收第 1 条：** `test_no_curator.py` 在子进程中经 `sitecustomize` 禁止导入 curator，重跑底图生成、界面记忆读取与编辑、memory 技能脚本和 `larkbot/context.py` 的 8 个测试文件，全部通过。
   - **验收第 2、3 条：** 自动化测试通过。界面编辑 `_sealed` 被拒绝且文件不变；`larkbot/context.py` 与 `project_memory.py` 读不到 `_sealed` 下的测试文件；`mem_add.py --tier pinned|fact|sot` 与 `--scope area` 返回退役提示，退出码 2，数据目录下没有新增文件。
   - **全量测试：** 在两个临时工作树中分别运行未改动的 `76662d8` 和加上本阶段改动的代码，失败的 20 个文件、43 个用例完全相同，均与本阶段无关。
+  - **在运行版本上的核对（12 月 9 日 23:12）：** 用运行目录的脚本和后端接口执行。`mem_read.py` 的 `show`、`search`、`list` 与 `mem_lint.py` 输出正常；后端的记忆读取接口返回项目模型，界面编辑接口对 `notes` 下的项目模型写入成功、对 `_sealed` 返回 422 且文件不变；临时写入一条 `_sealed` 条目后，飞书上下文、项目记忆接口和总表都读不到它，条目已删除；`mem_add.py --tier pinned|fact` 返回退役提示，记忆目录的文件摘要前后一致。重启后底图在 22:50 重建成功，`INDEX.md` 的修改时间停在 22:20。
+
+- **第四阶段：** 代码与自动化测试已完成，尚未同步到运行目录。
+  - **删除：** `caroline/lib/curator/`（47 个文件）、`caroline/bin/curator`、`memory_engine/seeds/`、`scripts/graph_candidates.py`、`common/sot-schema.md`、`.claude/skills/knowledge/`、`mem_migrate.py`、`journal_compact.py`、`test_curator_cli.py`、`test_no_curator.py` 及其支撑目录。
+  - **修改：** `layout.py` 自行拼接状态目录路径，`ensure_instance()` 只确保根目录存在，旧布局迁移不再替换 `ontology.yaml`、不再重建索引；`caroline prepare` 与 Windows 启动器不再安装 `curator`、`kbkit`，并清理旧版本装下的同名入口；`agents_status.py` 去掉 `sot_nominations` 和 `.kbkit` 回落；拦截文案不再指向 `--tier fact` 和 `curator show`（8.3 第 8 条已解决）。
+  - **验收第 1 条：** `test_curator_removed.py` 8 项通过。运行代码中没有导入、模块路径、命令调用或安装条目；`curator` 不可导入时 `memory_engine` 及其调用方照常加载。保留的只有状态目录路径 `.curator`、清理旧入口的两处，以及注释中的历史说明。
+  - **验收第 2 条：** `test_host_gates.py` 34 项通过，对 Claude、Codex、Cursor、Pi 逐一核对：直接改 `_sealed` 被拒；受管会话直接写 journal 被拒，非受管环境放行；读 `live-request-context-*.txt` 被拒；整份读回 40,000 字节的归档被拒，带区间或小于上限的读取放行；读 `notes` 下的笔记放行。Pi 的规则用 node 加载 `pi_gate.ts` 后调用。
+  - **验收第 3 条：** 全量测试与未改动的 `2dd86e4` 对比，失败的 19 个文件、41 个用例都在基线的失败集合内。Windows 打包验证脚本要求 Windows 主机，本机返回 `Windows runner required`，没有执行。`caroline prepare` 没有在真实的用户目录上执行，清理旧入口的一段在临时目录中测试通过。
+
 
 ### 8.2 与正文不同的做法
 
@@ -429,6 +438,14 @@ N1 至 N8 已于第 178、179 轮定下，结果见 2.4 节。其中 N3、N5、N
 | I11 | `larkbot/context.py` 白名单改为 `("notes",)`（5.2） | 同时去掉“领域事实”一段；声明里的 knowledge 开关和 `/knowledge` 命令仍被接受，但不产出内容 | 该段只取 `sot` 中的 `kind=fact`，`sot` 不再读取后恒为空 |
 | I12 | `project_memory` 落盘后调用 `curator reindex`（I7） | 第三阶段已移除，`INDEX.md` 不再更新 | 读取不再依赖索引 |
 | I13 | `common/memory-convention.md` 等文档在第四阶段更新（5.2） | `common/memory-convention.md`、`common/knowledge-convention.md`、`desk-docs/knowledge-memory.md` 已在第三阶段改写 | 这些文档给出的 `--tier pinned`、`--tier fact` 和 `graph` 命令在第三阶段后已不可用 |
+| I14 | `journal.py` 停止写 `journal.md`（5.2） | 删除 `compact()`、积压识别和 `journal_compact.py`；`append()` 保留，仅在 `legacy-writes --on` 或非受管的维护环境中被调用 | 第二阶段上线不到一天，保留恢复 `journal.md` 写入的回滚办法 |
+| I15 | 收敛 6 处宿主钩子（第四阶段） | `kn_read_hook.py` 的归档回读拦截移到 `memory/scripts/archive_read_hook.py`，`.claude/settings.json` 同步改指；笔记直接读取拦截在四个宿主中全部删除 | 与 5.2 一致，这里记下新文件名 |
+| I16 | 四个宿主都有写入拦截与归档回读拦截（验收 2） | 实施前 `pi_gate.ts` 没有受管会话写 journal 的拦截，也没有归档回读拦截；`cursor_gate.py` 没有受管会话写 journal 的拦截。本阶段补上 | 不补则验收第 2 条在 Pi 和 Cursor 下不成立 |
+| I17 | 正文没有说到 | 删除钩子中按命令名匹配旧内核流水追加命令的规则 | 该命令已不存在；经 shell 直接写 journal 文件仍由路径规则拦截 |
+| I18 | 正文没有说到 | 对已退役的 `knowledge/` 的写入拦截保留，文案改为“不再接受新内容”；`gate_command()` 改为 `gate_guide()`，返回一句处理办法 | 原文案指向已退役的 `--tier fact` |
+| I19 | 删除 13 个纯 curator 测试文件（5.2） | 本仓只有 `test_curator_cli.py` 一个；`test_no_curator.py` 由 `test_curator_removed.py` 取代 | 13 个是另一台机器上的盘点数；模块删除后“禁止导入”的对照断言不再成立 |
+| I20 | 正文没有说到 | 状态汇总不再返回 `sot_nominations`，前端读取该字段的代码和对应文案没有删 | 字段缺失时前端按空列表处理，界面无变化；前端清理另行安排 |
+| I21 | 正文没有说到 | 实例根下已有的 `ontology.yaml`、`rules.yaml` 和 `INDEX.md` 留在原处，不再读取也不再更新 | 删除用户数据目录中的文件不在本规划范围内 |
 
 ### 8.3 新增的限制
 
@@ -439,7 +456,10 @@ N1 至 N8 已于第 178、179 轮定下，结果见 2.4 节。其中 N3、N5、N
 5. **`ref` 的轮次可能偏后。** 一次 recap 覆盖多轮时（例如中间有被中断的回合），各条目的 `ref` 都指向 recap 运行的那一轮。会话号是对的，原话要在该会话内按关键词检索。
 6. **验收 5 的接口路径有误。** 正文写的 `/workbench/agents-status` 不存在，实际路径是 `/workbench/agents/status`。
 7. **`legacy-writes --on` 只能恢复 `journal.md`。** recap 提示自第三阶段起不再要求输出认知候选，候选池的写入点已删除。
-8. **拦截提示仍指向已退役的入口。** `memory_engine/gate.py` 与 `prompt_locale.py` 中的提示还写着 `mem_add.py --tier fact --kind fact` 和 `curator show`，按提示执行会得到退役提示。这些文案随宿主钩子在第四阶段一并收敛。
+8. **拦截提示曾指向已退役的入口。** 第三阶段上线后，`memory_engine/gate.py` 与 `prompt_locale.py` 中的提示仍写着 `mem_add.py --tier fact --kind fact` 和 `curator show`。第四阶段已改写，同步到运行目录后生效。
 9. **其他机器上的 `sot` 存量不再可读。** 读取命令、检索、界面编辑和飞书上下文都不再进入 `sot` 目录，文件留在原处。本机没有 `sot` 文件，这一点没有用真实存量验证。
 10. **英文 recap 提示的译文按原文整句匹配。** 修改 `RECAP_PROMPT` 时须同步修改 `prompt_locale.py` 中对应的键，否则英文界面退回中文提示。
+11. **shell 读取规则认不出带独立取值的参数。** `head -n 5 <文件>` 会把 `5` 当成路径，快照回读拦截因此漏过；`head -5 <文件>` 和不带参数的写法能拦住。这是四个宿主共用的既有写法，本次没有改。
+12. **Pi 的拦截规则只有静态核对和 node 调用测试。** 没有在真实的 Pi 会话里触发过新增的两类拦截。
+13. **旧入口要执行一次 `caroline prepare` 才会清理。** 同步运行目录只删除产品目录中的文件，`~/.local/bin` 下的旧软链留到下次 `prepare`。本机没有这两个软链。
 

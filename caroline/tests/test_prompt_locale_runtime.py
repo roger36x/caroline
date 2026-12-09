@@ -46,8 +46,10 @@ def test_engine_processes_receive_the_conversation_language(tmp_path):
 @pytest.mark.parametrize('template, values', [
     (gate.ARCHIVE_MSG, {'path': 'a/b', 'size': 9}),
     (gate.PATCH_WRITE_MSG, {'action': 'apply_patch', 'where': 'memory', 'path': 'p',
-                            'command': 'mem_add.py', 'exempt': gate.PATCH_EXEMPT_CODEX}),
-    (gate.NOTE_READ_MSG, {'path': 'p', 'root': 'r', 'nid': 'n'}),
+                            'guide': gate.gate_guide('memory'),
+                            'exempt': gate.PATCH_EXEMPT_CODEX}),
+    (gate.SHELL_WRITE_MSG, {'where': 'knowledge', 'path': 'p',
+                            'guide': gate.gate_guide('knowledge')}),
 ])
 def test_gate_templates_fill_in_both_languages(template, values, monkeypatch):
     monkeypatch.delenv(prompt_locale.ENV, raising=False)
@@ -85,7 +87,7 @@ def test_bash_and_codex_gates_deny_in_english():
 
 def test_hook_scripts_have_no_inline_chinese_denials():
     for rel in ('memory/scripts/claude_bash_gate.py', 'memory/scripts/codex_gate.py',
-                'memory/scripts/cursor_gate.py', 'knowledge/scripts/kn_read_hook.py'):
+                'memory/scripts/cursor_gate.py', 'memory/scripts/archive_read_hook.py'):
         text = (ROOT / '.claude/skills' / rel).read_text(encoding='utf-8')
         assert not re.search(r'deny\(f"[^"]*[一-鿿]', text), rel
 

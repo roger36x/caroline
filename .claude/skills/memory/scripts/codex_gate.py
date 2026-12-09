@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """codex PreToolUse 准入闸。解析 hook payload,拦截对 memory/knowledge 受管路径的
-裸读裸写,强制走 curator 命令(计访问 + 闸控)。
+直接写入,以及适配器归档的回读。
 
 覆盖的工具:
 - apply_patch(tool_input.command=patch 文本):抽 `*** Add/Update/Delete File: <路径>` → 写闸。
 - Bash(tool_input.command=shell):扫写形态(> / >> / tee / sed -i / cp / mv)与读形态
-  (cat/head/tail/less/more/bat/nl),目标落在受管路径 → deny。shell 写法无穷,做不到密不透风;
+  (cat/head/tail/less/more/bat/nl),写目标落在受管路径或读目标是适配器归档 → deny。shell 写法无穷,做不到密不透风;
   真要跨 git 线另有提交期 gate 兜底。
 
 deny = 退出码 2 + stderr 文案(引擎显示成 "Command blocked by PreToolUse hook: ...")。
@@ -47,8 +47,6 @@ except Exception:
 KN_CACHE = {"cache", "deepwiki", "alert-rules", "coverage", "__pycache__", "temp", "staging"}   # temp/staging 免闸(与 mem_gate_hook.KN_CACHE 对齐;codex 版此前漏 temp)
 KN_EXEMPT = {"INDEX.md", "KB-INDEX.md", "index.md", "README.md", "access-gaps.md"}
 KN_RE = re.compile(r"(?:^|/)knowledge/(.+)$")
-READ_EXEMPT_DIRS = KN_CACHE | {"local", ".curator"}
-ROOT_MARKER = "ontology.yaml"
 try:   # 归档回读闸同源于 memory_engine/gate.py;engine 缺失时降级为不拦
     from memory_engine.gate import (SNAPSHOT_MSG, ARCHIVE_MSG,
                                     snapshot_blocked_target, archive_bulk_blocked_target)
@@ -61,16 +59,16 @@ except Exception:
 
 # 整份读回归档只认真正会吐出全文的命令;head/tail/less 自带截断,不算放大。
 try:   # 拒绝文案同源于 memory_engine/gate.py，按会话语言输出
-    from memory_engine.gate import (NOTE_READ_MSG, PATCH_EXEMPT_CODEX, PATCH_EXEMPT_CURSOR,
-                                    PATCH_WRITE_MSG, SHELL_WRITE_MSG, gate_command, gate_text)
+    from memory_engine.gate import (PATCH_EXEMPT_CODEX, PATCH_EXEMPT_CURSOR,
+                                    PATCH_WRITE_MSG, SHELL_WRITE_MSG, gate_guide, gate_text)
 except Exception:
-    NOTE_READ_MSG = "准入闸拦截:裸读 git 内笔记 {path}，请使用 curator --root {root} show --id {nid}"
-    PATCH_WRITE_MSG = "准入闸拦截:{action} 改 {where} 受管路径 {path}，请使用 {command}。{exempt}"
-    SHELL_WRITE_MSG = "准入闸拦截:命令试图写 {where} 受管路径 {path}，请使用 {command}。"
+    PATCH_WRITE_MSG = "准入闸拦截:{action} 改 {where} 受管路径 {path},不要直接改文件。{guide}{exempt}"
+    SHELL_WRITE_MSG = "准入闸拦截:命令试图写 {where} 受管路径 {path},不要 shell 直写。{guide}"
     PATCH_EXEMPT_CODEX = PATCH_EXEMPT_CURSOR = ""
 
-    def gate_command(where):
-        return "mem_add.py" if where == "memory" else "mem_add.py --tier fact --kind fact"
+    def gate_guide(where):
+        return ("_sealed 条目用 mem_add.py --tier sealed 或 mem_update.py。" if where == "memory"
+                else "knowledge 目录已退役,不再接受新内容。")
 
     def gate_text(template, **values):
         return template.format(**values) if values else template
@@ -96,9 +94,6 @@ def _check_archive_read(value, cwd, bulk=True, deny=None):
             deny(gate_text(ARCHIVE_MSG, path=value, size=hit[1]))
 
 
-_DIRECT_JOURNAL = re.compile(r"\bcurator\b[^\n;&|]*\bjournal\s+append\b")
-
-
 def _abs(p, cwd):
     p = os.path.expanduser(p)
     if not os.path.isabs(p) and cwd:
@@ -122,32 +117,6 @@ def _kn_blocked(path):
     if not parts[-1].endswith(".md") or parts[-1] in KN_EXEMPT:
         return False
     return not any(p in KN_CACHE or p.startswith(".") for p in parts[:-1])
-
-
-def _instance_root(path):
-    d = os.path.dirname(os.path.abspath(path))
-    while True:
-        if os.path.exists(os.path.join(d, ROOT_MARKER)):
-            return d
-        parent = os.path.dirname(d)
-        if parent == d:
-            return None
-        d = parent
-
-
-def _git_inside_root(path):
-    if not path.endswith(".md") or _skip(path):
-        return None
-    root = _instance_root(path)
-    if not root:
-        return None
-    rel = os.path.relpath(os.path.abspath(path), root).replace("\\", "/")
-    segs = rel.split("/")
-    if segs[-1] in KN_EXEMPT:
-        return None
-    if any(s in READ_EXEMPT_DIRS for s in segs):
-        return None
-    return root
 
 
 def _blocked_write(path):
@@ -187,33 +156,23 @@ def main():
             where = _blocked_write(_abs(p, cwd))
             if where:
                 _deny(gate_text(PATCH_WRITE_MSG, action="apply_patch", where=where, path=p,
-                                command=gate_command(where), exempt=PATCH_EXEMPT_CODEX))
+                                guide=gate_guide(where), exempt=PATCH_EXEMPT_CODEX))
         sys.exit(0)
 
     if tn == "Bash":
-        if os.environ.get("CAROLINE_RECAP_REQUEST_PATH") and _DIRECT_JOURNAL.search(cmd):
-            _deny(JOURNAL_MSG)
         for m in _SH_WRITE.finditer(cmd):
             p = m.group(2)
             if session_journal_blocked(_abs(p, cwd)):
                 _deny(JOURNAL_MSG)
             where = _blocked_write(_abs(p, cwd))
             if where:
-                _deny(gate_text(SHELL_WRITE_MSG, where=where, path=p, command=gate_command(where)))
+                _deny(gate_text(SHELL_WRITE_MSG, where=where, path=p, guide=gate_guide(where)))
         # 请求快照:任何读法都拒,包括 head/tail 截断读与 `cmd < file` 重定向读入。
         for raw in ([m.group(3) for m in _SH_READ.finditer(cmd)]
                     + [m.group(2) for m in _SH_STDIN.finditer(cmd)]):
             _check_archive_read(raw, cwd, bulk=False)
         for m in _SH_BULK_READ.finditer(cmd):
             _check_archive_read(m.group(3), cwd)
-        for m in _SH_READ.finditer(cmd):
-            p = m.group(3)
-            if _skip(_abs(p, cwd)):
-                continue
-            root = _git_inside_root(_abs(p, cwd))
-            if root:
-                nid = os.path.basename(p)[:-3]
-                _deny(gate_text(NOTE_READ_MSG, path=p, root=root, nid=nid))
     sys.exit(0)
 
 

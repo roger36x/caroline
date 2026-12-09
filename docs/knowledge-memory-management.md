@@ -99,6 +99,13 @@ Pi 的普通 recap 与主回合使用同一条命令（同样的扩展、工具�
 
 按“请求是否入队 → recap 是否完成 → 流水是否追加 → 模型是否校验并落盘 → 完整正文是否进入应用上下文”检查。调度器每轮只刷新项目模型并写运行状态，不调用 curator；项目模型落盘后也不再重建 `INDEX.md`。缺一环时保留明确错误，不以旧模型可读掩盖更新失败。流水纠正只追加，注明撤回内容和理由。
 
-核心代码位于 `memory_engine`。`caroline/lib/curator/` 目录和 `curator` 命令仍在仓库中，但记忆的读写链路已不导入它；剩余引用（`layout.py` 的状态目录解析与旧布局迁移、启动器条目、宿主钩子的提示文案）在规划第四阶段随目录一起删除。
+核心代码位于 `memory_engine`。`caroline/lib/curator/` 目录、`curator` 命令和 `memory_engine/seeds/` 已在规划第四阶段删除；状态目录 `.memory/.curator/` 沿用原名，不改名。`caroline prepare` 会清理旧版本装在 `~/.local/bin` 下、指向本产品的 `curator` 与 `kbkit` 入口。
 
-回归：[recap](../caroline/tests/test_recap.py)、[项目模型](../caroline/tests/memory_engine/test_project_memory.py)、[流水输入与约束保持](../caroline/tests/memory_engine/test_project_memory_events.py)、[布局与写入](../caroline/tests/memory_engine/test_layout_journal_gate.py)、[读写命令](../caroline/tests/memory_engine/test_commands.py)、[技能脚本](../caroline/tests/test_memory_skill_scripts.py)、[禁止导入 curator](../caroline/tests/test_no_curator.py)。
+拦截规则的单一来源是 [gate.py](../caroline/lib/memory_engine/gate.py)，Claude（`mem_gate_hook.py`、`archive_read_hook.py`、`claude_bash_gate.py`）、Codex（`codex_gate.py`）、Cursor（`cursor_gate.py`）和 Pi（`pi_gate.ts`）四个宿主各自取用，只保留两类：
+
+- **写入拦截：** 直接改 `_sealed`、已退役的 `sot` 和 `knowledge/`；受管会话直接写 `<工作流>/journal`。
+- **归档回读拦截：** 读取 `live-request-context-*.txt`；整份读回超过 32,768 字节的适配器归档。
+
+原先依赖 `ontology.yaml` 的笔记直接读取拦截已删除，`notes` 下的文件可以直接读。
+
+回归：[recap](../caroline/tests/test_recap.py)、[项目模型](../caroline/tests/memory_engine/test_project_memory.py)、[流水输入与约束保持](../caroline/tests/memory_engine/test_project_memory_events.py)、[布局与写入](../caroline/tests/memory_engine/test_layout_journal_gate.py)、[读写命令](../caroline/tests/memory_engine/test_commands.py)、[技能脚本](../caroline/tests/test_memory_skill_scripts.py)、[四宿主拦截](../caroline/tests/test_host_gates.py)、[curator 已删除](../caroline/tests/test_curator_removed.py)。

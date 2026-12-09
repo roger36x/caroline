@@ -1024,10 +1024,10 @@ class ManagedJournalRequest(unittest.TestCase):
         # hook 的可观察拒绝正文不会丢，按它断言（同仓内其他子进程测试的既有约定）。
         self.assertIn("隔离 recap", got.stderr)
 
-    def test_受管会话直接_curator_append_会被写闸拒绝(self):
+    def test_受管会话用_shell_追加_journal_会被写闸拒绝(self):
         env = dict(os.environ, CAROLINE_RECAP_REQUEST_PATH=os.path.join(self.tmp.name, "r"))
         payload = {"tool_name": "Bash", "cwd": self.tmp.name,
-                   "tool_input": {"command": "curator --root .memory journal append --topic desk --text x"}}
+                   "tool_input": {"command": "echo x >> " + os.path.join(".memory", "desk", "journal", "journal.md")}}
         got = subprocess.run([sys.executable, self.gate], input=json.dumps(payload), env=env,
                              text=True, capture_output=True, timeout=10, encoding='utf-8')
         self.assertIn("journal_append.py --request", got.stderr)
@@ -1045,7 +1045,7 @@ class ManagedJournalRequest(unittest.TestCase):
         self.assertIn("隔离 recap", decision["permissionDecisionReason"])
 
         bash = {"tool_name": "Bash", "cwd": self.tmp.name,
-                "tool_input": {"command": "curator --root .memory journal append --topic desk --text x"}}
+                "tool_input": {"command": "echo x >> " + os.path.join(".memory", "desk", "journal", "journal.md")}}
         got = subprocess.run([sys.executable, self.claude_bash_gate], input=json.dumps(bash),
                              env=env, text=True, capture_output=True, timeout=10, encoding='utf-8')
         self.assertEqual(got.returncode, 0)

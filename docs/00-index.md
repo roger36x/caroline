@@ -49,6 +49,6 @@
 
 [Pi 配置引导方案](pi-setup-guide-design.md)仍属设计材料，不作为已开放功能的操作说明。
 
-[底图、流水与 curator 下线合并规划](event-log-plan.md)及[工作底图与流水样稿](event-log-sample.md)是 2026-12-09 的设计材料。第一阶段（流水存储、任务变更写入、`caroline-events`、recap 写入流水）已在提交 `95d0e27`、`4c91686` 实现，其余阶段尚未实现；正文中的本机盘点数字只代表当时的一台机器。
+[底图、流水与 curator 下线合并规划](event-log-plan.md)及[工作底图与流水样稿](event-log-sample.md)是 2026-12-09 的设计材料。四个阶段的实施进度、与正文不同的做法和新增限制记在规划文档第 8 节；正文中的本机盘点数字只代表当时的一台机器。
 
 [Shepherd Codex/Pi 切换修复记录](shepherd-codex-pi-recovery.md)保留特定版本的调查与测试结果，不替代现行投递和恢复契约。

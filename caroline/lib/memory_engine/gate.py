@@ -1,9 +1,9 @@
 """记忆写闸判定规则的单一源:各宿主钩子(claude PreToolUse、codex/cursor 闸、
 引擎侧 js 插件)统一从这里取正则与文案,不各自手抄。
 
-受闸桶:_sealed(红线封存)与 <ws>/sot(当前权威态,人审编辑);旧布局(<ws>/shared、
+受闸桶:_sealed(红线封存)与已退役的 <ws>/sot;旧布局(<ws>/shared、
 local/{private,shared}、cwd 软链 memory/{private,shared})保留兜住存量。
-s0(流水)/notes(项目模型,记忆引擎自动写)免闸不匹配。
+notes(项目模型,记忆引擎自动写)免闸不匹配。
 
 js 侧插件无法 import 本模块:规则以 PATTERN_JS 导出等价字符串,宿主用
 check_js_sync() 校验插件源码未漂移(物理双份、逻辑单源)。
@@ -24,11 +24,10 @@ PATTERN_JS = (r"(^|\/)\.memory\/(_sealed|[\w.-]+\/(sot|shared)|local\/(private|s
               r"|(^|\/)memory\/(private|shared)(\/|$)")
 
 MEM_MSG = (
-    "拒绝:_sealed(红线封存)与 <ws>/sot(当前权威态)是记忆准入闸管控目录,不能直接写/编辑。"
-    "请走命令(从工作区 cwd):python .claude/skills/memory/scripts/mem_add.py "
-    "--tier sealed|pinned|fact --id <kebab-slug> [--ws <工作区>] [--source ...] [--gaps ...] "
-    "--summary '一句话' --body '正文'(pinned 新增/更新须 --user-confirmed；fact 须 --kind fact)。"
-    "更新用 mem_update.py。journal 由 recap 写、notes 由记忆引擎重写。"
+    "拒绝:_sealed(仅限本机的敏感信息和禁止事项)与已退役的 <ws>/sot 不能直接写/编辑。"
+    "_sealed 条目请走命令(从工作区 cwd):python .claude/skills/memory/scripts/mem_add.py "
+    "--tier sealed --id <kebab-slug> --summary '一句话' --body '正文';更新用 mem_update.py。"
+    "长期约束由系统根据对话中的决定写进项目模型,流水由 recap 写。"
 )
 
 JOURNAL_MSG = (
@@ -42,32 +41,27 @@ JOURNAL_MSG = (
 # 由引擎进程环境里的会话语言选择；占位符用 gate_text 填入。
 KN_WRITE_MSG = (
     "拒绝:knowledge/ 是已退役的存量目录,不能继续写/编辑。"
-    "新增事实请走 memory skill 的 mem_add.py --tier fact --kind fact；更新用 mem_update.py。"
-    "置信度由 source 自动派生。缓存目录(cache/ 等)仍可直接写。"
+    "长期约束由系统根据对话中的决定写进项目模型;须留在本机的敏感信息和禁止事项用 "
+    "memory skill 的 mem_add.py --tier sealed 保存。缓存目录(cache/ 等)仍可直接写。"
 )
-BASH_MEM_WRITE_MSG = ("准入闸拦截(Bash):命令试图写 memory 受管路径 {path} —— 必经 mem_add.py"
-                      "(用 curator 过闸),不要 shell 直写。journal 主会话只请求隔离 recap。")
-BASH_KN_WRITE_MSG = ("准入闸拦截(Bash):命令试图写已退役的 knowledge 路径 {path} —— 新事实改用 "
-                     "mem_add.py --tier fact --kind fact,不要 shell 直写。staging 免闸。")
-BASH_NOTE_READ_MSG = ("准入闸拦截(Bash):裸读 git 内笔记 {path} —— 走 `curator --root {root} show "
-                      "--id {nid}` (计访问 + 摆 confidence/freshness/就近覆盖/冲突)。"
-                      "工作层与缓存目录可直接读。")
-NOTE_READ_MSG = ("准入闸拦截:裸读 git 内笔记 {path} —— 走 `curator --root {root} show --id {nid}` "
-                 "(计访问 + 摆 confidence/freshness/就近覆盖/冲突)。工作层与缓存目录可直接读。")
-FILE_NOTE_READ_MSG = ("拒绝裸读 git 内笔记：使用 `curator --root {root} show --id {nid}` 读取"
-                      "（记录访问并展示 confidence、freshness、就近覆盖和冲突）。"
-                      "工作层与缓存目录可直接读取。")
-PATCH_WRITE_MSG = ("准入闸拦截:{action} 改 {where} 受管路径 {path} —— 必经 {command} 命令"
-                   "(底层调 curator 过闸),不要直接改文件。{exempt}")
-SHELL_WRITE_MSG = ("准入闸拦截:命令试图写 {where} 受管路径 {path} —— 必经 {command} 命令"
-                   "(用 curator 过闸),不要 shell 直写。temp 免闸。")
+BASH_MEM_WRITE_MSG = ("准入闸拦截(Bash):命令试图写 memory 受管路径 {path} —— _sealed 条目用 "
+                      "mem_add.py --tier sealed 或 mem_update.py,不要 shell 直写。"
+                      "journal 主会话只请求隔离 recap。")
+BASH_KN_WRITE_MSG = ("准入闸拦截(Bash):命令试图写已退役的 knowledge 路径 {path} —— 该目录不再接受"
+                     "新内容,不要 shell 直写。staging 免闸。")
+PATCH_WRITE_MSG = ("准入闸拦截:{action} 改 {where} 受管路径 {path},不要直接改文件。"
+                   "{guide}{exempt}")
+SHELL_WRITE_MSG = ("准入闸拦截:命令试图写 {where} 受管路径 {path},不要 shell 直写。"
+                   "{guide}temp 免闸。")
+MEM_GUIDE = "_sealed 条目用 mem_add.py --tier sealed 或 mem_update.py。"
+KN_GUIDE = "knowledge 目录已退役,不再接受新内容。"
 PATCH_EXEMPT_CODEX = "journal 主会话只请求隔离 recap，knowledge/staging 免闸。"
 PATCH_EXEMPT_CURSOR = "temp 免闸。"
 
 
-def gate_command(where):
-    """受管路径对应的准入命令；命令名本身不翻译。"""
-    return "mem_add.py" if where == "memory" else "mem_add.py --tier fact --kind fact"
+def gate_guide(where):
+    """受管路径对应的处理办法(一句话,经 gate_text 按会话语言输出)。"""
+    return MEM_GUIDE if where == "memory" else KN_GUIDE
 
 
 def gate_text(template, **values):

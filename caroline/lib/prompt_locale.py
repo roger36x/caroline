@@ -228,23 +228,16 @@ EN = {
     '无结果':
         'No result',
     # memory_engine/gate.py: MEM_MSG
-    '拒绝:_sealed(红线封存)与 <ws>/sot(当前权威态)是记忆准入闸管'
-    '控目录,不能直接写/编辑。请走命令(从工作区 cwd):python '
-    '.claude/skills/memory/scripts/mem_add.py'
-    ' --tier sealed|pinned|fact --id '
-    '<kebab-slug> [--ws <工作区>] [--source ...]'
-    " [--gaps ...] --summary '一句话' --body "
-    "'正文'(pinned 新增/更新须 --user-confirmed；fact"
-    ' 须 --kind fact)。更新用 '
-    'mem_update.py。journal 由 recap 写、notes '
-    '由记忆引擎重写。':
-        'Denied: _sealed (sealed red lines) and <ws>/sot (current authoritative state) are '
-        'managed by the memory admission gate and cannot be written or edited directly. Use the'
-        ' command (from the workspace cwd): python .claude/skills/memory/scripts/mem_add.py '
-        '--tier sealed|pinned|fact --id <kebab-slug> [--ws <workspace>] [--source ...] [--gaps '
-        "...] --summary 'one sentence' --body 'body' (adding or updating pinned needs "
-        '--user-confirmed; fact needs --kind fact). Use mem_update.py to update. recap writes '
-        'the journal; the memory engine rewrites notes.',
+    "拒绝:_sealed(仅限本机的敏感信息和禁止事项)与已退役的 <ws>/sot 不能直接写/编辑。"
+    "_sealed 条目请走命令(从工作区 cwd):python .claude/skills/memory/scripts/mem_add.py "
+    "--tier sealed --id <kebab-slug> --summary '一句话' --body '正文';更新用 mem_update.py。"
+    "长期约束由系统根据对话中的决定写进项目模型,流水由 recap 写。":
+        'Denied: _sealed (sensitive information and prohibitions kept on this machine) and the '
+        'retired <ws>/sot cannot be written or edited directly. For a _sealed entry use the '
+        'command (from the workspace cwd): python .claude/skills/memory/scripts/mem_add.py '
+        "--tier sealed --id <kebab-slug> --summary 'one sentence' --body 'body'; use "
+        'mem_update.py to update. Long-term constraints are written into the project model by '
+        'the system from decisions made in the conversation, and recap writes the event log.',
     # memory_engine/gate.py: JOURNAL_MSG
     '拒绝:受管 Caroline 主会话不能直接写 '
     'journal，也不能自己提供日志摘要。需要立即留存时运行 python .cl'
@@ -276,64 +269,43 @@ EN = {
         'context again and be archived again. Use grep to locate the key lines, or read a range'
         ' with offset/limit.',
     # memory_engine/gate.py: KN_WRITE_MSG
-    '拒绝:knowledge/ 是已退役的存量目录,不能继续写/编辑。新增事实请走 '
-    'memory skill 的 mem_add.py --tier fact '
-    '--kind fact；更新用 mem_update.py。置信度由 '
-    'source 自动派生。缓存目录(cache/ 等)仍可直接写。':
+    "拒绝:knowledge/ 是已退役的存量目录,不能继续写/编辑。"
+    "长期约束由系统根据对话中的决定写进项目模型;须留在本机的敏感信息和禁止事项用 "
+    "memory skill 的 mem_add.py --tier sealed 保存。缓存目录(cache/ 等)仍可直接写。":
         'Denied: knowledge/ is a retired legacy directory and can no longer be written or '
-        'edited. Record new facts with mem_add.py --tier fact --kind fact from the memory '
-        'skill; update with mem_update.py. Confidence is derived from source automatically. '
-        'Cache directories (cache/ and similar) can still be written directly.',
+        'edited. Long-term constraints are written into the project model by the system from '
+        'decisions made in the conversation; save sensitive information and prohibitions that '
+        'must stay on this machine with mem_add.py --tier sealed from the memory skill. Cache '
+        'directories (cache/ and similar) can still be written directly.',
     # memory_engine/gate.py: BASH_MEM_WRITE_MSG
-    '准入闸拦截(Bash):命令试图写 memory 受管路径 {path} —— '
-    '必经 mem_add.py(用 curator 过闸),不要 shell '
-    '直写。journal 主会话只请求隔离 recap。':
-        'Admission gate (Bash): the command tries to write the managed memory path {path}. Use '
-        'mem_add.py (which goes through the curator gate); do not write it from the shell. A '
-        'main conversation only requests the isolated recap for the journal.',
+    "准入闸拦截(Bash):命令试图写 memory 受管路径 {path} —— _sealed 条目用 "
+    "mem_add.py --tier sealed 或 mem_update.py,不要 shell 直写。"
+    "journal 主会话只请求隔离 recap。":
+        'Admission gate (Bash): the command tries to write the managed memory path {path}. For '
+        'a _sealed entry use mem_add.py --tier sealed or mem_update.py; do not write it from '
+        'the shell. A main conversation only requests the isolated recap for the journal.',
     # memory_engine/gate.py: BASH_KN_WRITE_MSG
-    '准入闸拦截(Bash):命令试图写已退役的 knowledge 路径 '
-    '{path} —— 新事实改用 mem_add.py --tier fact '
-    '--kind fact,不要 shell 直写。staging 免闸。':
+    "准入闸拦截(Bash):命令试图写已退役的 knowledge 路径 {path} —— 该目录不再接受"
+    "新内容,不要 shell 直写。staging 免闸。":
         'Admission gate (Bash): the command tries to write the retired knowledge path {path}. '
-        'Record new facts with mem_add.py --tier fact --kind fact; do not write it from the '
-        'shell. staging is exempt.',
-    # memory_engine/gate.py: BASH_NOTE_READ_MSG
-    '准入闸拦截(Bash):裸读 git 内笔记 {path} —— 走 '
-    '`curator --root {root} show --id {nid}` '
-    '(计访问 + 摆 confidence/freshness/就近覆盖/冲突)。工'
-    '作层与缓存目录可直接读。':
-        'Admission gate (Bash): direct read of the note {path} inside git. Use `curator --root '
-        '{root} show --id {nid}` (records access and shows confidence, freshness, nearest '
-        'overrides and conflicts). Working-layer and cache directories can be read directly.',
-    # memory_engine/gate.py: NOTE_READ_MSG
-    '准入闸拦截:裸读 git 内笔记 {path} —— 走 `curator '
-    '--root {root} show --id {nid}` (计访问 + 摆 '
-    'confidence/freshness/就近覆盖/冲突)。工作层与缓存目录可直'
-    '接读。':
-        'Admission gate: direct read of the note {path} inside git. Use `curator --root {root} '
-        'show --id {nid}` (records access and shows confidence, freshness, nearest overrides '
-        'and conflicts). Working-layer and cache directories can be read directly.',
-    # memory_engine/gate.py: FILE_NOTE_READ_MSG
-    '拒绝裸读 git 内笔记：使用 `curator --root {root} '
-    'show --id {nid}` 读取（记录访问并展示 confidence、f'
-    'reshness、就近覆盖和冲突）。工作层与缓存目录可直接读取。':
-        'Denied: do not read notes inside git directly. Read with `curator --root {root} show '
-        '--id {nid}` (records access and shows confidence, freshness, nearest overrides and '
-        'conflicts). Working-layer and cache directories can be read directly.',
+        'The directory no longer accepts new content; do not write it from the shell. staging '
+        'is exempt.',
     # memory_engine/gate.py: PATCH_WRITE_MSG
-    '准入闸拦截:{action} 改 {where} 受管路径 {path} —— '
-    '必经 {command} 命令(底层调 curator '
-    '过闸),不要直接改文件。{exempt}':
-        'Admission gate: {action} changes the managed {where} path {path}. Use the {command} '
-        'command (which goes through the curator gate); do not edit the file directly. {exempt}',
+    "准入闸拦截:{action} 改 {where} 受管路径 {path},不要直接改文件。"
+    "{guide}{exempt}":
+        'Admission gate: {action} changes the managed {where} path {path}; do not edit the file '
+        'directly. {guide} {exempt}',
     # memory_engine/gate.py: SHELL_WRITE_MSG
-    '准入闸拦截:命令试图写 {where} 受管路径 {path} —— 必经 '
-    '{command} 命令(用 curator 过闸),不要 shell '
-    '直写。temp 免闸。':
-        'Admission gate: the command tries to write the managed {where} path {path}. Use the '
-        '{command} command (which goes through the curator gate); do not write it from the '
-        'shell. temp is exempt.',
+    "准入闸拦截:命令试图写 {where} 受管路径 {path},不要 shell 直写。"
+    "{guide}temp 免闸。":
+        'Admission gate: the command tries to write the managed {where} path {path}; do not '
+        'write it from the shell. {guide} temp is exempt.',
+    # memory_engine/gate.py: MEM_GUIDE
+    "_sealed 条目用 mem_add.py --tier sealed 或 mem_update.py。":
+        'For a _sealed entry use mem_add.py --tier sealed or mem_update.py.',
+    # memory_engine/gate.py: KN_GUIDE
+    "knowledge 目录已退役,不再接受新内容。":
+        'The knowledge directory is retired and no longer accepts new content.',
     # memory_engine/gate.py: PATCH_EXEMPT_CODEX
     'journal 主会话只请求隔离 recap，knowledge/staging'
     ' 免闸。':

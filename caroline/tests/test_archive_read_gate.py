@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "caroline" / "lib"))
 from memory_engine import gate  # noqa: E402
 
 SCRIPTS = ROOT / ".claude" / "skills"
-KN_READ = SCRIPTS / "knowledge" / "scripts" / "kn_read_hook.py"
+KN_READ = SCRIPTS / "memory" / "scripts" / "archive_read_hook.py"
 BASH_GATE = SCRIPTS / "memory" / "scripts" / "claude_bash_gate.py"
 CODEX_GATE = SCRIPTS / "memory" / "scripts" / "codex_gate.py"
 CURSOR_GATE = SCRIPTS / "memory" / "scripts" / "cursor_gate.py"

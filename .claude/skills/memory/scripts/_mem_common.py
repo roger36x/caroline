@@ -5,13 +5,9 @@ mem_* 命令是本地入口：这里解析数据根和工作流，判定与读�
 
 实例根取自 `memory_store._memory_root()`，工作层布局取自 `memory_store._workspace_layout(ws)`，
 不自拼路径。
-
-历史 frontmatter 工具(read_md/write_md)供 mem_migrate 复用。
 """
 import os
 import re
-import shutil
-import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -24,7 +20,6 @@ except ImportError:
 
 SKILL_DIR = Path(__file__).resolve().parent.parent          # .claude/skills/memory
 REPO_ROOT = SKILL_DIR.parents[2]                            # .claude/skills/memory → REPO_ROOT
-# 实例种子(ontology/rules)已随引擎走:单一源 memory_engine/seeds,经 ensure_instance 物化。
 FM_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n(.*)", re.DOTALL)
 
 # memory_engine 的解析路径必须显式钉住,不能让它撞运气。开发机上常另外 `pip install -e`
@@ -77,7 +72,7 @@ def _runtime_repo_root():
     if inst:
         # 分发态:skill 经软链 resolve 到代码根(home),而数据根是并列的 workspace,
         # 两者不互为前缀,上面两条都不命中。直接回落 REPO_ROOT 会指到 home/.memory
-        # ——那是随发行版附带的空实例,search/list/graph 全查不到东西,而 show 按 id
+        # ——那是随发行版附带的空实例,search/list 全查不到东西,而 show 按 id
         # 找文件仍能命中,故障因此长期不显形(2026-08-21 实测)。先认 cwd 之上已存在的
         # 实例,只认已存在的,不新建,故不会在外部仓里凭空造出数据根。
         return inst
@@ -85,7 +80,7 @@ def _runtime_repo_root():
 
 
 def _instance_root_above(cwd):
-    """从 cwd 向上找已存在的 curator 实例,返回它的父目录(数据根);找不到返回 ''。
+    """从 cwd 向上找已存在的记忆实例,返回它的父目录(数据根);找不到返回 ''。
     判据是 <dir>/.memory 存在且带 INDEX.md 或 .curator——只有物化过的实例才算,
     空目录不算,避免把偶然同名的目录当数据根。"""
     d = cwd
@@ -151,7 +146,7 @@ def domain_for_cwd(cwd):
 
 
 def ensure_instance(root):
-    """工作层根缺 ontology/rules 时物化种子(单一源:memory_engine.seeds)。"""
+    """确保记忆实例根目录存在。"""
     _eng_layout.ensure_instance(str(root))
 
 
@@ -179,35 +174,3 @@ def run_engine(fn, *args, **kwargs):
     except EngineError as e:
         print("✗ " + str(e), file=sys.stderr)
         sys.exit(e.rc)
-
-
-# —— 历史 frontmatter 工具(mem_migrate 复用) ——
-
-def read_md(path):
-    if not Path(path).exists():
-        return None, None
-    t = Path(path).read_text(encoding="utf-8")
-    m = FM_RE.match(t)
-    if not m:
-        return None, t
-    try:
-        return (yaml.safe_load(m.group(1)) or {}), m.group(2)
-    except yaml.YAMLError:
-        return None, t
-
-
-def write_md(path, fm, body):
-    fm_str = yaml.safe_dump(fm, allow_unicode=True, sort_keys=False).strip()
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_text(f"---\n{fm_str}\n---\n\n{body.strip()}\n", encoding="utf-8")
-
-
-def check_body(body, rules):
-    """表达黑名单(维护者视角 / 过程 / 浮夸 / emoji)。返回违规列表。"""
-    hits = []
-    for s in rules.get("forbidden_in_body", []):
-        if s in body:
-            hits.append(f"禁用表达「{s}」")
-    if EMOJI_RE.search(body):
-        hits.append("正文含 emoji / 装饰符号")
-    return hits

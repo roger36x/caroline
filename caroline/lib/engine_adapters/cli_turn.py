@@ -643,9 +643,9 @@ class TurnRunnerMixin:
         self._checkpoint_live(ctx, force=True)
         # 动态读取凭证，使设置面板的修改下一回合即生效；运行时路径与会话身份仍由 Caroline 托管。
         env = secrets_env(os.environ)
-        # 数据根:memory / knowledge 的命令据此定位 curator 实例。不给这一条,skill 脚本只能
+        # 数据根:memory 的命令据此定位记忆实例。不给这一条,skill 脚本只能
         # 靠启发式猜——分发态里 skill 经软链 resolve 到代码根(home),而数据根是并列的
-        # workspace,猜的结果是 home/.memory(随发行版附带的空实例),search/list/graph 全查
+        # workspace,猜的结果是 home/.memory(随发行版附带的空实例),search/list 全查
         # 不到东西(2026-08-21 实测)。_mem_common 那侧已补上「向上找已存在实例」的兜底,
         # 但权威来源应该是这里。
         env["CAROLINE_REPO_ROOT"] = self.workspace

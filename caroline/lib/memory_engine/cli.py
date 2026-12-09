@@ -16,7 +16,7 @@ def _host(root):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="memory-engine", description="记忆引擎(curator 内核之上)")
+    ap = argparse.ArgumentParser(prog="memory-engine", description="记忆引擎")
     ap.add_argument("--root", help="数据根(默认 MEMORY_ENGINE_ROOT 或 cwd)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("tick", help="手动跑一轮 dreaming(候选分析+管家)").add_argument(

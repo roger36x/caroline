@@ -1,6 +1,6 @@
 """记忆命令的库函数：读取（show / list / search）与 ``_sealed`` 的新增、更新、校验。
 
-直接调用 ``frontmatter`` 与 ``store``，不经 curator（规划 5.1）。保留的纪律：编号格式、
+直接调用 ``frontmatter`` 与 ``store``。保留的纪律：编号格式、
 正文非空、emoji 拦截、写前重复检查，以及 ``_sealed`` 条目固定写入
 ``.memory/_sealed/<编号>.md``。``pinned`` 与 ``fact`` 两档随 ``sot`` 退役，传入时返回提示，
 不写文件。项目模型（``notes``）由系统重建，命令行不提供修改入口；界面编辑走

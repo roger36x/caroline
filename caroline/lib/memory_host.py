@@ -7,7 +7,7 @@
 
 会话流水由各引擎适配器的 recap 路径写入 event_store,不再经 Host 注入离线会话源。
 
-引擎不 import Caroline;依赖方向自此单向(Caroline → engine → curator)。
+引擎不 import Caroline;依赖方向单向(Caroline → engine)。
 deskcfg 在 import 时读 sys.argv(ui_server 进程形状),故本模块也只能惰性构造。
 """
 import os
