@@ -61,10 +61,50 @@ const KN_CACHE = new Set(["cache", "deepwiki", "alert-rules", "coverage", "__pyc
 const KN_EXEMPT = new Set(["INDEX.md", "KB-INDEX.md", "index.md", "README.md", "access-gaps.md"]);
 const KN_RE = /(?:^|\/)knowledge\/(.+)$/;
 const SH_WRITE_RE = /(?:>>?|\btee\b|\bsed\b[^|;&\n]*?-[a-z]*i[a-z]*|\bcp\b|\bmv\b|\bdd\b[^|;&\n]*?\bof=)[\s=]*(['"]?)([^\s"'|;&>()]+)\1/g;
-const SH_READ_RE = /\b(?:cat|head|tail|less|more|bat|nl|xxd|od)\b\s+(?:-[^\s]+\s+)*(["']?)([^\s"'|;&]+)\1/g;
+// 读类命令的操作数解析与 memory_engine.gate.shell_read_operands 同一套规则：取出全部操作数，
+// 选项的独立取值（head -n 5 的 5）也算操作数，它不指向归档，判定时自然落空。
+const READ_CMD_RE = /(?<![\w.-])(cat|head|tail|less|more|bat|nl|xxd|od)(?=\s)([^|;&\n()]*)/g;
 // 整份读回只认会吐出全文的命令；head/tail/less 自带截断。
-const SH_BULK_READ_RE = /\b(?:cat|bat|nl|xxd|od)\b\s+(?:-[^\s]+\s+)*(["']?)([^\s"'|;&]+)\1/g;
+const BULK_READ_CMDS = new Set(["cat", "bat", "nl", "xxd", "od"]);
+// 带长度上限的读法（xxd -l 64 / od -N 64）是定位读，不算整份读回。
+const BULK_LIMIT_FLAGS: Record<string, string[]> = { xxd: ["-l", "-len"], od: ["-N"] };
+const SH_TOKEN_RE = /"([^"]*)"|'([^']*)'|(\S+)/g;
 const SH_STDIN_RE = /<\s*(["']?)([^\s"'|;&<>()]+)\1/g;
+
+export function shellReadOperands(command: string, bulk = false): string[] {
+	const out: string[] = [];
+	for (const match of command.matchAll(READ_CMD_RE)) {
+		const name = match[1];
+		if (bulk && !BULK_READ_CMDS.has(name)) continue;
+		const operands: string[] = [];
+		let limited = false;
+		let skipNext = false;
+		let optionsDone = false;
+		for (const token of (match[2] || "").matchAll(SH_TOKEN_RE)) {
+			const quoted = token[1] !== undefined || token[2] !== undefined;
+			const word = token[1] ?? token[2] ?? token[3] ?? "";
+			if (skipNext) {
+				skipNext = false;
+				continue;
+			}
+			if (!quoted && /^\d*[<>]/.test(word)) {
+				// `> out`、`2>` 后面的词是重定向目标；`>out` 连写时没有后续词要跳过。
+				skipNext = word.replace(/^\d*[<>]+&?/, "") === "";
+				continue;
+			}
+			if (!quoted && !optionsDone && word.startsWith("-") && word !== "-") {
+				if (word === "--") optionsDone = true;
+				else if ((BULK_LIMIT_FLAGS[name] || []).some(
+					(flag) => word === flag || (flag.length === 2 && word.startsWith(flag)),
+				)) limited = true;
+				continue;
+			}
+			if (word) operands.push(word);
+		}
+		if (!(bulk && limited)) out.push(...operands);
+	}
+	return out;
+}
 
 function knowledgeWriteBlocked(path: string): boolean {
 	if (path.includes("/imports/")) return false;
@@ -139,13 +179,16 @@ export function protectedReason(tool: string, input: Record<string, unknown>, cw
 		const blocked = writeBlocked(match[2] || "", cwd);
 		if (blocked) return blocked;
 	}
-	const reads = [...command.matchAll(SH_READ_RE), ...command.matchAll(SH_STDIN_RE)];
-	for (const match of reads) {
-		if (snapshotBlocked(match[2] || "", cwd)) return SNAPSHOT_MSG;
+	const reads = [
+		...shellReadOperands(command),
+		...[...command.matchAll(SH_STDIN_RE)].map((match) => match[2] || ""),
+	];
+	for (const value of reads) {
+		if (snapshotBlocked(value, cwd)) return SNAPSHOT_MSG;
 	}
-	for (const match of command.matchAll(SH_BULK_READ_RE)) {
-		const size = archiveBulkBlocked(match[2] || "", cwd);
-		if (size !== undefined) return archiveMsg(match[2] || "", size);
+	for (const value of shellReadOperands(command, true)) {
+		const size = archiveBulkBlocked(value, cwd);
+		if (size !== undefined) return archiveMsg(value, size);
 	}
 	return undefined;
 }

@@ -98,18 +98,12 @@ function _arrSysCards(st) {
     const jStatus = pm.stopped ? T("连败停机 {count}/3", { count: pm.fails })
       : (jerr.reason ? T("上轮 {reason}", { reason: String(jerr.reason).split("/").pop() })
                      : (m.project_memory_pending ? T("待刷新 {count} 区", { count: m.project_memory_pending }) : T("已是最新")));
-    // SOT 合入提名:四层里唯一要人审的一层。提名此前只落在报告文件里,人不会主动去翻,
-    // sot 因此长期只有一条。摆到卡片正面,提名有就催一次。
-    const noms = m.sot_nominations || [];
-    if (noms.length) notices.push(T("SOT 合入提名 {count} 条待人审：{list}{more}。",
-      { count: noms.length, list: noms.slice(0, 3).join(sep), more: noms.length > 3 ? DeskI18n.tx(" 等") : "" }));
     const memoryWarn = pm.stopped || recapBad.length;
     const memLead = pm.stopped
       ? T("记忆沉淀已停止，需要处理后才能继续。")
       : (recapBad.length ? T("会话捕获在 {list} 上失败，项目记忆仍会消费已有流水。", { list: recapBad.join(sep) })
-      : (noms.length ? T("记忆引擎正常运行，有 {count} 条 SOT 合入提名等待确认。", { count: noms.length })
-                     : (m.candidates ? T("最近一轮已完成，有 {count} 项候选等待查阅。", { count: m.candidates })
-                                     : T("最近一轮已完成，没有需要你处理的问题。"))));
+      : (m.candidates ? T("最近一轮已完成，有 {count} 项候选等待查阅。", { count: m.candidates })
+                      : T("最近一轮已完成，没有需要你处理的问题。")));
     const recapStatus = recapBad.length ? T("{count} 个引擎失败", { count: recapBad.length })
       : (recap.last_ok ? (recap.last_write ? T("{time}写入", { time: _arrSysRel(recap.last_write) }) : T("已运行，无实质内容"))
                        : T("等待首个完成回合"));
@@ -127,7 +121,6 @@ function _arrSysCards(st) {
       activity: [
         [T("会话与候选"), m.candidates ? T("{count} 项待查阅", { count: m.candidates }) : T("无待处理"), false],
         [T("项目记忆"), m.project_memory_pending ? T("{count} 区待刷新", { count: m.project_memory_pending }) : T("已是最新"), false],
-        [T("SOT 合入提名"), noms.length ? T("{count} 条待人审", { count: noms.length }) : T("无"), false],
       ],
       jobsTitle: T("内部自动化"),
       jobs: [

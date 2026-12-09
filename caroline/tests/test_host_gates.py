@@ -200,6 +200,27 @@ def test_request_snapshot_read_is_denied(box, host):
 
 
 @pytest.mark.parametrize("host", HOSTS)
+def test_snapshot_read_with_valued_options_is_denied(box, host):
+    """选项带独立取值、快照不是第一个操作数、路径带引号时，同样拦截。"""
+    snap = box["snapshot"]
+    for cmd in (f"head -n 5 {snap}", f"tail -c 100 {snap}", f"head -n 5 -- {snap}",
+                f"cat {box['small']} {snap}", f'head -n 5 "{snap}"',
+                f"cat {box['small']} 2>/dev/null; tail -n 3 {snap} | wc -l"):
+        assert _CALL[host](box, "bash", cmd, False), cmd
+
+
+@pytest.mark.parametrize("host", HOSTS)
+def test_later_operands_and_length_limits_on_archives(box, host):
+    big, small = box["big"], box["small"]
+    assert "40000" in _CALL[host](box, "bash", f"cat {small} {big}", False)
+    assert "40000" in _CALL[host](box, "bash", f"cat -n {big} > /tmp/out.txt", False)
+    # 带长度上限或自带截断的读法是定位读，放行。
+    for cmd in (f"xxd -l 64 {big}", f"od -N 64 {big}", f"head -n 5 {big}",
+                f"tail -c 200 {big}", f"grep -n x {big} | head -n 5"):
+        assert _CALL[host](box, "bash", cmd, False) == "", cmd
+
+
+@pytest.mark.parametrize("host", HOSTS)
 def test_whole_read_of_large_archive_is_denied(box, host):
     reason = _CALL[host](box, "read", box["big"], False)
     assert "40000" in reason
@@ -234,6 +255,45 @@ def test_pi_rules_match_the_engine_patterns():
     assert gate.check_js_snapshot_sync(source)
     assert gate.JOURNAL_PATTERN.replace("/", "\\/").replace("[^\\/]", "[^/]") in source
     assert str(gate.ARCHIVE_BULK_BYTES // 1024) + " * 1024" in source
+
+
+def test_pi_operand_parser_matches_the_engine():
+    """Pi 扩展自带一份读操作数解析；逐条与引擎的结果比对，防止两侧漂移。"""
+    node = _node()
+    if not node:
+        pytest.skip("需要 node 22.18 以上才能直接加载 pi_gate.ts")
+    sys.path.insert(0, str(ROOT / "caroline" / "lib"))
+    from memory_engine import gate
+    commands = [
+        "head -n 5 /a/b.txt", "cat a.txt 'b c.txt' > out x", "cat -- -n.txt; tail -c 3 z | head",
+        "xxd -l 64 big", "od -N64 big", "xxd -len 8 big", "cat big 2>/dev/null", "cat big 2> err x",
+        "echo concat x", "mycat x; /bin/cat y", "cat <in", 'nl "a b" - c', "less\tq",
+        "(cat a) && bat -p b\nmore c", "cat", "tail -f log >>out",
+    ]
+    with tempfile.TemporaryDirectory(prefix="pi-operands-") as tmp:
+        tmp = Path(tmp)
+        stub = tmp / "node_modules" / "@earendil-works" / "pi-coding-agent"
+        stub.mkdir(parents=True)
+        (stub / "package.json").write_text(
+            json.dumps({"name": "@earendil-works/pi-coding-agent", "type": "module",
+                        "exports": "./index.js"}), encoding="utf-8")
+        (stub / "index.js").write_text(_PI_STUB, encoding="utf-8")
+        shutil.copy(PI_GATE, tmp / "pi_gate.ts")
+        (tmp / "operands.mjs").write_text(
+            'import { shellReadOperands } from "./pi_gate.ts";\n'
+            "const cmds = JSON.parse(process.argv[2]);\n"
+            "console.log(JSON.stringify(cmds.map((c) => "
+            "[shellReadOperands(c), shellReadOperands(c, true)])));\n", encoding="utf-8")
+        r = subprocess.run([node, "operands.mjs", json.dumps(commands)], cwd=str(tmp),
+                           env=_env(False), text=True, capture_output=True, timeout=60,
+                           encoding="utf-8")
+    assert r.returncode == 0, r.stderr[-800:]
+    got = json.loads(r.stdout)
+    for cmd, (plain, bulk) in zip(commands, got):
+        assert plain == gate.shell_read_operands(cmd), cmd
+        assert bulk == gate.shell_read_operands(cmd, bulk=True), cmd
+    assert gate.shell_read_operands("head -n 5 /a/b.txt") == ["5", "/a/b.txt"]
+    assert gate.shell_read_operands("xxd -l 64 big", bulk=True) == []
 
 
 def test_claude_settings_point_at_existing_hooks():

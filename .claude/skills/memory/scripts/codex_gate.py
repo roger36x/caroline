@@ -28,8 +28,7 @@ _PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File:\s*(.+?)\s*$", re.
 _SH_WRITE = re.compile(
     r"(?:>>?|\btee\b|\bsed\b[^|;&\n]*?-[a-z]*i[a-z]*|\bcp\b|\bmv\b|\bdd\b[^|;&\n]*?\bof=)"
     r"[\s=]*([\"']?)([^\s\"';|&>()]+)\1")
-# Bash 读:读类命令的路径参数(尽力)
-_SH_READ = re.compile(r"\b(?:cat|head|tail|less|more|bat|nl|xxd|od)\b\s+((?:-[^\s]+\s+)*)([\"']?)([^\s\"';|&]+)\2")
+# Bash 读:读类命令的操作数由 memory_engine.gate.shell_read_operands 统一取出。
 
 try:
     from memory_engine.gate import (JOURNAL_MSG, MEM_BLOCK,
@@ -48,7 +47,7 @@ KN_CACHE = {"cache", "deepwiki", "alert-rules", "coverage", "__pycache__", "temp
 KN_EXEMPT = {"INDEX.md", "KB-INDEX.md", "index.md", "README.md", "access-gaps.md"}
 KN_RE = re.compile(r"(?:^|/)knowledge/(.+)$")
 try:   # 归档回读闸同源于 memory_engine/gate.py;engine 缺失时降级为不拦
-    from memory_engine.gate import (SNAPSHOT_MSG, ARCHIVE_MSG,
+    from memory_engine.gate import (SNAPSHOT_MSG, ARCHIVE_MSG, shell_read_operands,
                                     snapshot_blocked_target, archive_bulk_blocked_target)
 except Exception:
     SNAPSHOT_MSG = ARCHIVE_MSG = ""
@@ -56,8 +55,9 @@ except Exception:
         return False
     def archive_bulk_blocked_target(value, cwd=""):
         return None
+    def shell_read_operands(cmd, bulk=False):
+        return []
 
-# 整份读回归档只认真正会吐出全文的命令;head/tail/less 自带截断,不算放大。
 try:   # 拒绝文案同源于 memory_engine/gate.py，按会话语言输出
     from memory_engine.gate import (PATCH_EXEMPT_CODEX, PATCH_EXEMPT_CURSOR,
                                     PATCH_WRITE_MSG, SHELL_WRITE_MSG, gate_guide, gate_text)
@@ -73,7 +73,6 @@ except Exception:
     def gate_text(template, **values):
         return template.format(**values) if values else template
 
-_SH_BULK_READ = re.compile(r"\b(?:cat|bat|nl|xxd|od)\b\s+((?:-[^\s]+\s+)*)([\"']?)([^\s\"';|&]+)\2")
 # 重定向读入(`cmd < file`)同样把全文带进上下文。
 _SH_STDIN = re.compile(r"<\s*([\"']?)([^\s\"';|&<>()]+)\1")
 
@@ -168,11 +167,11 @@ def main():
             if where:
                 _deny(gate_text(SHELL_WRITE_MSG, where=where, path=p, guide=gate_guide(where)))
         # 请求快照:任何读法都拒,包括 head/tail 截断读与 `cmd < file` 重定向读入。
-        for raw in ([m.group(3) for m in _SH_READ.finditer(cmd)]
+        for raw in (shell_read_operands(cmd)
                     + [m.group(2) for m in _SH_STDIN.finditer(cmd)]):
             _check_archive_read(raw, cwd, bulk=False)
-        for m in _SH_BULK_READ.finditer(cmd):
-            _check_archive_read(m.group(3), cwd)
+        for raw in shell_read_operands(cmd, bulk=True):
+            _check_archive_read(raw, cwd)
     sys.exit(0)
 
 

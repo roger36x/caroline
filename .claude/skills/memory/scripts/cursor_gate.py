@@ -33,12 +33,11 @@ def _deny(msg):
 try:
     from codex_gate import (
         _PATCH_FILE,
-        _SH_READ,
+        shell_read_operands,
         _SH_WRITE,
         _abs,
         _blocked_write,
         _check_archive_read,
-        _SH_BULK_READ,
         _SH_STDIN,
         _skip,
         PATCH_EXEMPT_CURSOR,
@@ -102,14 +101,13 @@ def _check_shell(cmd, cwd):
         if where:
             _deny(gate_text(SHELL_WRITE_MSG, where=where, path=p, guide=gate_guide(where)))
     # 请求快照:任何读法都拒;整份读回只认会吐全文的命令。
-    for raw in ([m.group(3) for m in _SH_READ.finditer(cmd)]
+    for raw in (shell_read_operands(cmd)
                 + [m.group(2) for m in _SH_STDIN.finditer(cmd)]):
         _check_archive_read(raw, cwd, bulk=False, deny=_deny)
-    for m in _SH_BULK_READ.finditer(cmd):
-        _check_archive_read(m.group(3), cwd, deny=_deny)
-    for m in _SH_READ.finditer(cmd):
-        p = m.group(3)
-        _check_read(p, cwd, bulk=False)
+    for raw in shell_read_operands(cmd, bulk=True):
+        _check_archive_read(raw, cwd, deny=_deny)
+    for raw in shell_read_operands(cmd):
+        _check_read(raw, cwd, bulk=False)
 
 
 def _main():
