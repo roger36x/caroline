@@ -28,7 +28,7 @@ _LEGACY_PEER_RESULT = re.compile(
 
 
 def _release_legacy_peer_result(sid, text):
-    """Fence detached watchers started by the pre-isolation desk-msg version."""
+    """Fence detached watchers started by the pre-isolation caroline-msg version."""
     text = str(text or "")
     hit = _LEGACY_PEER_RESULT.match(text)
     if (not hit or "——这是先前跨会话问询的迟到结果，不是用户的新指令。" not in text):

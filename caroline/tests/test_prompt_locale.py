@@ -47,7 +47,8 @@ REGISTERED = {
     gate.SHELL_WRITE_MSG, gate.PATCH_EXEMPT_CODEX, gate.PATCH_EXEMPT_CURSOR,
     # Background generation that follows the interface language.
     engine_recap.TITLE_SYSTEM, engine_recap.TITLE_PROMPT, engine_recap.RECAP_PROMPT,
-    engine_recap.RECAP_TASKS_HEAD, session_autotitle.AUTOTITLE_PROMPT,
+    engine_recap.RECAP_TASKS_HEAD, engine_recap.RECAP_ENTRIES_PROMPT,
+    engine_recap.RECAP_ENTRIES_HEAD, session_autotitle.AUTOTITLE_PROMPT,
 }
 
 # Model-facing Markdown sources and their English siblings.

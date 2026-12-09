@@ -20,7 +20,7 @@ The panel and the Agent edit the same `TASKS.md`:
 
 Task details show the task's own lightweight state first: the title is the goal, and `done/next/blocker` mean what is finished, the next step, and the blocker; when completion conditions are enabled, acceptance items are shown too, and linked sessions can be opened directly. Task streams split work into stages. Memos are optional supplementary material, suited to long background, proposals, and reference links; task tracking works without them.
 
-The Agent maintains tasks with `desk-task create|claim|progress|block|complete|release`. `done/next/blocker` each hold a current snapshot of at most 160 characters; the detailed process goes to the journal. Edits the user makes in the interface take precedence; on a revision conflict, re-read first and do not overwrite.
+The Agent maintains tasks with `caroline-task create|claim|progress|block|complete|release`. `done/next/blocker` each hold a current snapshot of at most 160 characters; the detailed process goes to the journal. Edits the user makes in the interface take precedence; on a revision conflict, re-read first and do not overwrite.
 
 An HTML comment at the end of each line stores the task id, times, task stream, and memo link. Keep existing fields; low-level line edits also check the line number and the original title. The exact fields are in the [task data contract](reference/task-format.md).
 

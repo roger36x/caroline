@@ -1,8 +1,8 @@
-"""English for task ledger messages that `desk-task` and review hints show the model.
+"""English for task ledger messages that `caroline-task` and review hints show the model.
 
 The ledger keeps one Chinese source text: the backend stores it, the panel shows
 it, and receipts compare it. Only the copy handed to an English Conversation is
-translated, at the edge (``desk-task`` output and the close-out hint). Unknown
+translated, at the edge (``caroline-task`` output and the close-out hint). Unknown
 text is returned unchanged.
 """
 from __future__ import annotations
@@ -78,7 +78,7 @@ EN = {
     "清单已变(行号越界),请刷新": "The list changed (line out of range); refresh it",
     "清单已变(该行已被改动),请刷新": "The list changed (that line was edited); refresh it",
     "id 非法": "Invalid id",
-    # bin/desk-task
+    # bin/caroline-task
     "无法确定工作流；请使用 --domain": "Cannot determine the workspace; use --domain",
     "show 需要 --task-id": "show needs --task-id",
     "任务不存在": "The task does not exist",

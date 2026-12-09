@@ -15,13 +15,13 @@
     },
     {
       "path": "AGENTS.en.md",
-      "sha256": "906ec7bdb4c1ccdc70a63d85e56fbc1bb02d741719fe328dad31583478608e23",
+      "sha256": "31a89b838ccbab676c03b8719bb62d698321a4332491739198abeb38d014fac1",
       "rules": ["personal-home-path"],
       "reason": "English translation of AGENTS.md; portable $HOME product subdirectory is mistaken for an OS home; no personal absolute path."
     },
     {
       "path": "desk-docs/en/sessions.md",
-      "sha256": "9d513c2b1b61c21f6057944a34d581d1b8cbda4c39cee249dbf73a2585f87f4e",
+      "sha256": "38884cfb091cb77fd013be0fa35ac71228b73394f9e24f51bcad15650f4b5803",
       "rules": ["personal-home-path"],
       "reason": "English translation of desk-docs/sessions.md; portable environment-based product command path, no user path, token or credential."
     },
@@ -96,7 +96,7 @@
     },
     {
       "path": "AGENTS.md",
-      "sha256": "9520bd9fbba20433b8d3f1d7ae407600626ce684258b9fbd204992ace90e3cee",
+      "sha256": "9a9e4037740c1b573b7bdbb7037699c70d0015d1f7b54c6e02d7e1fca8f606b3",
       "rules": [
         "personal-home-path"
       ],
@@ -472,7 +472,7 @@
     },
     {
       "path": "desk-docs/sessions.md",
-      "sha256": "a6b3deddb8c2104866f39cc1336ef5eb5e6fe99791f34669e955c86ea83e4bc8",
+      "sha256": "5d4a6630fb2065f89eeebdd4e603b0c6038ef38ec41b5f1df2be13a86d2893fe",
       "rules": [
         "personal-home-path"
       ],
@@ -480,7 +480,7 @@
     },
     {
       "path": "docs/release.md",
-      "sha256": "2fa08972ccd641210c621ccd0e8e5c7de84d3b72d5cd80c9031fa0a4107d3fa0",
+      "sha256": "f4f807d06afcdd66450c2188d0ba7284ade5aaf57d79c006a3dae6a7bf9fb7f7",
       "rules": [
         "personal-home-path"
       ],

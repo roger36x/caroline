@@ -1,4 +1,4 @@
-"""跨引擎会话消息(bin/desk-msg)。
+"""跨引擎会话消息(bin/caroline-msg)。
 
 投递本身复用既有通路:会话 id 全局唯一,POST /session/<sid>/prompt_async 由
 ui_contract._adapter_owning 按 id 找归属适配器,prompt_async 的每会话回合锁给出排队语义。
@@ -16,11 +16,11 @@ import unittest
 from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-SRC = os.path.join(ROOT, "caroline", "bin", "desk-msg")
+SRC = os.path.join(ROOT, "caroline", "bin", "caroline-msg")
 
 
 def _load(data_dir, me="adp_me"):
-    """把 desk-msg 当模块载入,并把它的数据目录与自身身份指向临时环境。"""
+    """把 caroline-msg 当模块载入,并把它的数据目录与自身身份指向临时环境。"""
     ns = {"__name__": "desk_msg_test", "__file__": SRC}
     with open(SRC, encoding="utf-8") as f:
         exec(compile(f.read(), SRC, "exec"), ns)
@@ -124,7 +124,7 @@ class MessageText(unittest.TestCase):
                 return 0
             with self.subTest(command=command), \
                  mock.patch.dict(self.m, {"cmd_" + command: capture}), \
-                 mock.patch("sys.argv", ["desk-msg", command, "adp_you", "--text-json", json.dumps(body)]):
+                 mock.patch("sys.argv", ["caroline-msg", command, "adp_you", "--text-json", json.dumps(body)]):
                 self.assertEqual(self.m["main"](), 0)
                 self.assertEqual(got, [body])
 
@@ -211,11 +211,11 @@ class Addressing(unittest.TestCase):
 
     def test_查无此人时指路(self):
         _tgt, err = self.m["resolve"]("不存在的东西", self.m["sessions"]())
-        self.assertIn("desk-msg list", err)
+        self.assertIn("caroline-msg list", err)
 
     def test_指的路要能查全(self):
         """默认列表只给最近若干条,而查无此人时要找的恰恰是不在那几条里的会话。
-        照着「先跑 desk-msg list」再看一遍还是看不到,人就据此判定目标不可达。"""
+        照着「先跑 caroline-msg list」再看一遍还是看不到,人就据此判定目标不可达。"""
         _tgt, err = self.m["resolve"]("不存在的东西", self.m["sessions"]())
         self.assertTrue("--all" in err or "list '不存在的东西'" in err, err)
 
@@ -299,14 +299,14 @@ class Framing(unittest.TestCase):
             self.assertIn(must, frame)
 
     def test_框定带回信地址(self):
-        self.assertIn("desk-msg send", _load(tempfile.mkdtemp())["FRAME"])
+        self.assertIn("caroline-msg send", _load(tempfile.mkdtemp())["FRAME"])
 
     def test_问询要求直接回复而不是反向投递(self):
         frame = _load(tempfile.mkdtemp())["ASK_FRAME"]
         self.assertIn("——以上来自另一个 Caroline 会话", frame)
         self.assertIn("source=peer", frame)
         self.assertIn("不写入目标会话的普通对话历史", frame)
-        self.assertIn("不要调用工具或 desk-msg send", frame)
+        self.assertIn("不要调用工具或 caroline-msg send", frame)
         self.assertIn("{request_id}", frame)
 
 
@@ -408,8 +408,8 @@ class Announced(unittest.TestCase):
         p = os.path.join(ROOT, "common", "orientation.md")
         with open(p, encoding="utf-8") as f:
             body = f.read()
-        self.assertIn("desk-msg list", body)
-        self.assertIn("desk-msg send", body)
+        self.assertIn("caroline-msg list", body)
+        self.assertIn("caroline-msg send", body)
 
 
 class Rendering(unittest.TestCase):
@@ -466,8 +466,8 @@ class Rendering(unittest.TestCase):
     def test_存量消息的旧首段按当前这一侧改写(self):
         """2026-09-03 之前首段写死「Caroline」,存量消息里全是它,与新消息并排读成两种词汇。
 
-        改写它不是替旧消息猜来路:desk-msg 只往 http://127.0.0.1 投递(见 BASE),投递从不
-        跨机器,所以一条消息存在哪一份 Caroline 里,就是那一份上的 desk-msg 发的——当前这一侧
+        改写它不是替旧消息猜来路:caroline-msg 只往 http://127.0.0.1 投递(见 BASE),投递从不
+        跨机器,所以一条消息存在哪一份 Caroline 里,就是那一份上的 caroline-msg 发的——当前这一侧
         就是它的来路。改的只是显示,记录一个字节不动,模型读的仍是原文。
 
         无头实测(同一条旧消息):本机看到 desktop,切到服务器那一侧看到 server;
@@ -489,7 +489,7 @@ class Rendering(unittest.TestCase):
         self.assertIn("head.textContent = hsPeerHeadText(", body)
 
     def test_旧首段与新首段用同一套侧名(self):
-        """前端改写用的两个词必须与 desk-msg 产出的一致,否则新旧消息仍是两种词汇。"""
+        """前端改写用的两个词必须与 caroline-msg 产出的一致,否则新旧消息仍是两种词汇。"""
         labels = _load(tempfile.mkdtemp())["SIDE_LABEL"]
         self.assertEqual(set(labels.values()), {"desktop", "server"})
         js = os.path.join(ROOT, "frontend", "app-chat-model.js")

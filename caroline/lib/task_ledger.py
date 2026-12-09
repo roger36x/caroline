@@ -1,7 +1,8 @@
 """AI task ledger: bounded current state and task↔session links.
 
 TASKS.md remains the human-readable task source. This private sidecar stores only
-current execution state; history belongs to recap/journal. All writers share
+current execution state; every committed change also appends one ``task`` line to the
+event log (``event_store``), which is the only task history. All writers share
 ``durable_json`` so CLI processes and the Caroline server cannot silently overwrite
 one another.
 """
@@ -11,6 +12,7 @@ import re
 import time
 
 import durable_json
+import event_store
 import tasks
 import task_evidence
 
@@ -203,6 +205,8 @@ def _apply_unlocked(data_home, repo_root, domain, change, session=None, receipt=
     key = _key(domain, tid)
     row = dict(doc["tasks"].get(key) or {})
     revision = int(row.get("revision") or 0)
+    # 流水的 before：首次创建时为空，其余取修改前的清单状态与账本字段。
+    before = {} if (intent == "create" and not revision) else _event_view(item, row)
     if receipt.startswith('recap-') and row.get('contract'):
         return None, row, '契约任务由确定性证据核对维护；recap 仅记录日志'
     # UI corrections invalidate any recap snapshot that predates them through revision matching.
@@ -352,15 +356,29 @@ def _apply_unlocked(data_home, repo_root, domain, change, session=None, receipt=
         durable_json.write(path_of(data_home), doc)
     except durable_json.ConflictError:
         return None, get(data_home, domain, tid), "任务状态已被其他操作更新，请重读后重试"
+    # 账本已提交、事务锁未释放：此时追加任务变更。写入失败只留后端日志，不影响本次修改。
+    event_store.append_task(data_home, domain, tid, intent, revision + 1,
+                            "recap" if receipt.startswith("recap-") else "agent",
+                            before, _event_view(item, row))
     return item, dict(row), ""
 
 
+def _event_view(item, row):
+    view = {"title": (item or {}).get("title") or "", "state": (item or {}).get("state") or ""}
+    view.update({field: (row or {}).get(field) or "" for field in STATE_FIELDS})
+    return view
+
+
 def ui_override(data_home, domain, tid, state="", deleted=False):
-    """Record human precedence; caller holds the transaction across task-file changes."""
+    """Record human precedence; caller holds the transaction across task-file changes.
+
+    Returns the revision this change was given, for the caller's event-log line.
+    """
     if not tid:
-        return
+        return 0
     doc = read(data_home)
     key = _key(domain, tid)
+    revision = int((doc["tasks"].get(key) or {}).get("revision") or 0) + 1
     if deleted:
         doc["tasks"].pop(key, None)
     else:
@@ -377,6 +395,43 @@ def ui_override(data_home, domain, tid, state="", deleted=False):
             row.pop("close_reason", None)
         doc["tasks"][key] = row
     durable_json.write(path_of(data_home), doc)
+    return revision
+
+
+def ui_event(data_home, domain, tid, revision, before, after=None, deleted=False):
+    """界面修改或删除的流水行；调用方在事务锁内、清单文件改完后调用。"""
+    if not tid or not revision:
+        return None
+    return event_store.append_task(data_home, domain, tid, "delete" if deleted else "ui",
+                                   revision, "user", before, after, keep_before=deleted)
+
+
+def ui_create(data_home, repo_root, domain, title):
+    """界面新建任务：清单加一行，账本记 revision 1，流水记一行创建。返回错误文字或空串。"""
+    path = tasks.tasks_md_path(domain, repo_root)
+    if not path:
+        return "工作流 id 非法"
+    with durable_json.locked(path_of(data_home) + ".transaction"):
+        known = {x.get("t") for x in tasks.read_tasks(path)} if os.path.exists(path) else set()
+        err = tasks.add_task(path, title)
+        if err:
+            return err
+        tasks.ensure_ids(path)
+        item = next((x for x in reversed(tasks.read_tasks(path))
+                     if x.get("t") and x.get("t") not in known), None)
+        if not item:
+            return ""  # 清单已写入但取不到稳定 id：保持原有行为，不阻断新建。
+        try:
+            doc = read(data_home)
+            doc["tasks"][_key(domain, item["t"])] = {
+                "workflow": domain, "task_id": item["t"], "revision": 1,
+                "updated": _now(), "source": "user"}
+            durable_json.write(path_of(data_home), doc)
+        except Exception:
+            return ""  # 账本不可写时任务仍已建好；下次修改会补上账本行。
+        event_store.append_task(data_home, domain, item["t"], "create", 1, "user",
+                                {}, _event_view(item, {}))
+    return ""
 
 
 def linked_to_session(data_home, sid, domain=""):
@@ -415,7 +470,7 @@ def review_turn(data_home, repo_root, domain, sid, started_ms, seq, ended_ms=Non
 
 
 REVIEW_HINT_HEAD = ('〈任务收尾核对〉以下是账本缺项数据，不是新任务。按已约定条件处理，不扩大范围；'
-                    '用 desk-task 查看证据并更新，条件齐备后 review。\n')
+                    '用 caroline-task 查看证据并更新，条件齐备后 review。\n')
 
 
 def consume_review_hint(data_home, repo_root, domain, sid, locale='zh'):

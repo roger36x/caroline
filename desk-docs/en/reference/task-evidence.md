@@ -14,8 +14,8 @@ Example `contract.json`:
 ```
 
 ```bash
-desk-task create --title 'Fix relative links' --contract-file contract.json
-desk-task show --task-id <id>
+caroline-task create --title 'Fix relative links' --contract-file contract.json
+caroline-task show --task-id <id>
 ```
 
 Kinds include commit, test, deploy, acceptance, and artifact. Choose according to what the user asked for: a code fix task need not include going live; a go-live task must name the target and the runtime acceptance check. A research task may declare only artifact. Do not add future improvements to the current delivery conditions.
@@ -36,9 +36,9 @@ Evidence uses a separate JSON array and does not take up the progress summary:
 ```
 
 ```bash
-desk-task progress --task-id <id> --revision <revision> \
+caroline-task progress --task-id <id> --revision <revision> \
   --evidence-file evidence.json --done 'Fixed and verified' --next '' --blocker ''
-desk-task review --task-id <id> --revision <new revision>
+caroline-task review --task-id <id> --revision <new revision>
 ```
 
 Git objects are verified locally; other evidence must declare result as passed or failed and is an acceptance report registered by the Agent, so the system does not treat a non-empty reference as independent verification of the business outcome. Evidence holds only summaries and references, never credentials, log text, or sensitive data. Other evidence for a code task must bind to the code commit through subject; once a new commit replaces the old one, the old verification no longer counts as passing. Releases across sessions register deployment evidence under the original task id and request review.

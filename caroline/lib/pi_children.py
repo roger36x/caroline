@@ -736,11 +736,14 @@ def environment(adapter):
     bridge=observe(adapter)
     base=Path(__file__).parent/'engine_adapters'
     from shepherd.pi_connector import pi_sdk_root
+    from pi_extensions import local_provider_extensions
     return {
             'CAROLINE_PI_SUBAGENTS_ENTRY':pi_subagents.package_root(),
             'CAROLINE_PI_SUBAGENTS_AGENT_DIR':pi_subagents.agent_dir(),
             'CAROLINE_PI_SUBAGENTS_STORE':str(bridge.root),
             'CAROLINE_PI_SUBAGENTS_PROVIDER':str(base/'pi_providers.ts'),
+            # 本机私有 Provider 与父会话同一来源和校验，子代理才能用同样的模型。
+            'CAROLINE_PI_SUBAGENTS_LOCAL_PROVIDERS':json.dumps(local_provider_extensions()[0]),
             'CAROLINE_PI_SUBAGENTS_OBSERVER':str(base/'pi_subagent_observer.ts'),
             'PI_SUBAGENTS_TEMP_ROOT':str(bridge.upstream_root),
             'PI_SUBAGENTS_PI_CODING_AGENT_PACKAGE_ROOT':pi_sdk_root(adapter.binary) or '',

@@ -603,13 +603,13 @@ class Launcher(unittest.TestCase):
             with mock.patch.object(desk_launcher, "LOCAL_BIN", tmp):
                 desk_launcher.install_tool_shims()
             names = sorted(os.listdir(tmp))
-            self.assertIn("desk-task", names)
-            self.assertIn("desk-task.cmd", names)
+            self.assertIn("caroline-task", names)
+            self.assertIn("caroline-task.cmd", names)
             self.assertIn("shepherd.cmd", names)
             sh = Path(tmp, "shepherd").read_text(encoding="utf-8")
             self.assertTrue(sh.startswith("#!/bin/sh"))
             self.assertIn('"-m" "shepherd.cli"', sh)
-            cmd = Path(tmp, "desk-task.cmd").read_bytes()
+            cmd = Path(tmp, "caroline-task.cmd").read_bytes()
             self.assertIn(b"\r\n", cmd)
             self.assertIn(b"%*", cmd)
 

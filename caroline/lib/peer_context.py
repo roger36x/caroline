@@ -249,7 +249,7 @@ def _native(target, query, packet):
 
 def read_context(target, query):
     valid_id(target['sid'], 'conversation_id')
-    import prompt_locale   # desk-msg runs in the asking engine's environment
+    import prompt_locale   # caroline-msg runs in the asking engine's environment
     packet = {'ok': True, 'mode': 'historical_evidence', 'notice': prompt_locale.env_text(NOTICE),
               'conversation': target['sid'], 'warnings': []}
     if target['engine'] == 'shepherd':

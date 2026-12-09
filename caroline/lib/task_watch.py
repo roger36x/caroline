@@ -10,7 +10,7 @@
 
 
 为什么这一轮要放在服务端(2026-08-25 用户实报:一个会话里改了任务,别的会话要等好一会儿
-才看得见)。标题和状态写入 `TASKS.md`，Agent 的当前快照由独立 `desk-task` 进程写入
+才看得见)。标题和状态写入 `TASKS.md`，Agent 的当前快照由独立 `caroline-task` 进程写入
 `task-ledger.json`；两者都可能绕过当前后端进程。只在 API 响应后重画会漏掉另一条路径，
 于是每一页只能自己定时来问——TaskDock 单源 5 秒一趟、聚合模式 30 秒,工作流页 5 秒,
 任务页打开之后干脆不再刷。
@@ -155,7 +155,7 @@ def _loop(root, bus, stop, data_home=None):
                            if prev_ledger.get(key) != cur_ledger.get(key)}
                 changed_domains.update({_ledger_domain(key) for key in changed} - {""})
                 prev_ledger, prev_ledger_fp = cur_ledger, cur_ledger_fp
-        # 同一 desk-task 操作常同时更新 TASKS.md 与 ledger；一轮内每个 domain 只广播一次。
+        # 同一 caroline-task 操作常同时更新 TASKS.md 与 ledger；一轮内每个 domain 只广播一次。
         for did in sorted(changed_domains):
             bus.publish({"type": "task.updated", "properties": {"domain": did}})
         if cur_reg != prev_reg:

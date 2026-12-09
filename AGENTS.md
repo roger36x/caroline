@@ -8,4 +8,4 @@
 - 重启后端会中断正在运行的回合。没有用户明确同意，不得重启；没有确认结果的外部操作也不得再次执行。
 - 执行 `sync-home`、提交共享改动或重启前，必须盘点共享工作树的全部改动、暂存区和相关会话，不得覆盖或夹带他人的未完成改动。
 - 用户同意重启后，先读取 `/desk-probe`。若 `supervised` 不是 `true`，必须从 Caroline 外安装新版原生壳并重新打开，确认 Supervisor 正常后再继续；不得让旧版本自行升级。
-- 若 `supervised` 为 `true`，在源码仓根目录执行 `bash caroline/bin/caroline sync-home`，再执行 `"$HOME/.local/share/caroline/home/caroline/bin/restart-desk" --detach --yes`。重启交给原生壳完成；不得改用 launchd、nohup、进程扫描或手工信号。
+- 若 `supervised` 为 `true`，在源码仓根目录执行 `bash caroline/bin/caroline sync-home`，再执行 `"$HOME/.local/share/caroline/home/caroline/bin/caroline-restart" --detach --yes`。重启交给原生壳完成；不得改用 launchd、nohup、进程扫描或手工信号。

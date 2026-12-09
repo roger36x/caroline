@@ -9,7 +9,7 @@ from peer_message import MODEL_HEAD
 from peer_metadata import restore
 
 HEAD = "desktop · 示例项目 · Codex · 架构讨论："
-TEXT = MODEL_HEAD + '\n\n请讨论架构。\n\n——以上来自另一个 Caroline 会话，要回话:desk-msg send adp_source "…"'
+TEXT = MODEL_HEAD + '\n\n请讨论架构。\n\n——以上来自另一个 Caroline 会话，要回话:caroline-msg send adp_source "…"'
 
 
 def message(head="", text=TEXT):

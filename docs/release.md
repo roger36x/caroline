@@ -59,7 +59,7 @@ CI 在 Windows 的 Python UTF-8 模式开/关两种配置下运行此入口。�
 
 **上述通过仅获得离线候选资格，不证明安装器、原生 GUI 冷启动或模型访问。** 正式交付前仍须在干净 Windows 账户/虚拟机安装同一个包，从开始菜单冷启动、完全退出重开、验证升级与回滚；获明确授权后用合成提示做最小模型回合，并把阶段结果绑定 ZIP 哈希。不得用开发终端偶然继承的代理或已有 SDK 代替用户安装环境。安装器会在修改运行时或 payload 前拒绝目标应用仍运行的安装；`-SkipInstallCheck` 仅用于排障，不能作为验收通过证据。
 
-可用 `scripts/dev/windows_vm_acceptance.py` 在显式确认的一次性 Windows 账户完成真实安装、开始菜单冷启动、完全退出重开、原生重启 completed 回执及同包重装。工具拒绝已有产品/登录目录、占用端口和借用引擎 CLI；冷启动不继承调试终端的临时代理/凭证。只关闭本次精确宿主，不强杀，不重试结果未知的外部操作。`restart-desk` 新增可选 `--expected-boot-id`、`--expected-host-instance-id`，调用方身份不匹配时在提交重启前拒绝。它仍只调用原生 Supervisor，旧入口保持兼容。
+可用 `scripts/dev/windows_vm_acceptance.py` 在显式确认的一次性 Windows 账户完成真实安装、开始菜单冷启动、完全退出重开、原生重启 completed 回执及同包重装。工具拒绝已有产品/登录目录、占用端口和借用引擎 CLI；冷启动不继承调试终端的临时代理/凭证。只关闭本次精确宿主，不强杀，不重试结果未知的外部操作。`caroline-restart` 新增可选 `--expected-boot-id`、`--expected-host-instance-id`，调用方身份不匹配时在提交重启前拒绝。它仍只调用原生 Supervisor，旧入口保持兼容。
 
 独立的 `.github/workflows/windows-vm-acceptance.yml` 仅手动触发，选择已审查候选包的 CI run ID 和可信 ZIP 摘要。证据绑定同一个 ZIP SHA-256，只上传结构化报告；不上传原生日志、凭证或会话文件。通过只证明窗口/后端/安装生命周期，不代替视觉交互、跨版本回滚或联网模型验收；报告将后两者保留为 `not_run`。此工具尚未在当前工作账户执行真实安装，不能用单元测试代替 VM 运行证据。
 
@@ -80,7 +80,7 @@ bash caroline/bin/caroline sync-home
 再从 Caroline 内调用：
 
 ```bash
-"$HOME/.local/share/caroline/home/caroline/bin/restart-desk" --detach --yes
+"$HOME/.local/share/caroline/home/caroline/bin/caroline-restart" --detach --yes
 ```
 
 `--detach` 是旧调用兼容参数；CLI 只向本机后端提交一个重启 operation，不创建 launchd job、不扫描或终止进程。原生 Swift 壳是 macOS 后端唯一生命周期所有者，按精确 child 身份执行 TERM、4 秒后必要时 KILL，再用新的 launch generation 拉起并验收。Linux 上由 systemd 执行同样的退出重拉语义并配置失败限流。

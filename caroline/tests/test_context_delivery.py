@@ -323,7 +323,7 @@ def test_scene_does_not_inline_task_or_notepad_state():
          mock.patch.object(builder, '_repos_with_conventions', return_value='REPO_SAFETY'):
         text = builder.scene(str(ROOT), 'work')
     assert 'PROJECT_SUMMARY' in text and 'REPO_SAFETY' in text
-    assert 'desk-task list' in text
+    assert 'caroline-task list' in text
     assert 'TASKS.md' not in text
 
 

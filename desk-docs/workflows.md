@@ -20,7 +20,7 @@
 
 任务详情优先展示任务自身的轻量状态：标题作为目标，`done/next/blocker` 分别表示已完成、下一步和阻碍；启用完成条件后还会展示验收项，已关联会话可直接打开。任务流用于拆分阶段。备忘录只作为可选的补充资料，适合保存长篇背景、方案和参考链接；没有备忘录不影响任务跟踪。
 
-Agent 通过 `desk-task create|claim|progress|block|complete|release` 维护任务。`done/next/blocker` 各保存最多 160 字的当前快照，详细过程交给 journal。用户在界面中的修改优先；遇到 revision 冲突先重读，不覆盖。
+Agent 通过 `caroline-task create|claim|progress|block|complete|release` 维护任务。`done/next/blocker` 各保存最多 160 字的当前快照，详细过程交给 journal。用户在界面中的修改优先；遇到 revision 冲突先重读，不覆盖。
 
 行尾 HTML 注释保存任务 id、时间、任务流和备忘关联。保留已有字段；底层行编辑另有行号和原始标题校验。精确字段见[任务数据契约](reference/task-format.md)。
 

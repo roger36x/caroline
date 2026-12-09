@@ -14,6 +14,30 @@
 
 [engine_adapters/recap.py](../caroline/lib/engine_adapters/recap.py)负责隔离提取，[memory_engine/journal.py](../caroline/lib/memory_engine/journal.py)负责流水，[project_memory.py](../caroline/lib/memory_engine/project_memory.py)负责模型构建、校验和完整正文消费。
 
+## 流水（第一阶段，与 journal 双写）
+
+[event_store](../caroline/lib/event_store/__init__.py)把“发生过什么”记成按月存放、只追加的 JSONL：`<私有数据根>/events/events-YYYY-MM.jsonl`。它与 journal 并行写入，当前不参与项目模型重建，journal 和候选池的行为不变。
+
+每行是三类记录之一：
+
+| 类型 | 写入方 | 内容 |
+|---|---|---|
+| `entry` | recap | 一个已有结果的事。`kind` 为七个结果词之一：完成、决定、发现、发出、收到、提出、受阻；另有 `topic`（事项短名）、`text`、`ref`（会话号，Shepherd 会话带 `#已提交轮次`） |
+| `task` | 任务账本 | 一次任务变更：`task_id`、`intent`、`revision`，以及变更前后的标题、状态、done、next、blocker |
+| `fix` | `caroline-events fix` | 对某一行的修正，`target` 指向原行，原行不改 |
+
+改了主意的新决定用 `replaces` 指向旧条目；被排除的做法记为“决定”并带 `excluded: true`。记错才用 `fix`。
+
+recap 在原有 EVENT 对象里多输出一个 `entries` 数组。提示会带上本会话最近 12 条已记录条目和本工作流最近 30 个事项短名，模型只列新增结果；一次最多写 8 条，`text` 超过 120 字符截断。`replaces` 只接受提示里给出过的行编号。英文界面下模型输出英文结果词，写入前换回中文。
+
+每行带幂等键 `receipt`：recap 条目由引擎、会话号、回合序号和条目序号算出，任务变更由工作流、任务号和 revision 算出，同一键只写一行。
+
+写入失败不抛异常：任务修改和 journal 照常生效，该行不补写，只向后端标准错误输出一行 `[events] 流水写入失败`。
+
+读取用 `caroline-events`：`query` 按日期、工作流、事项、结果词、任务或关键词过滤；`trace --task <任务号>` 列出任务的全部变更并报出缺失的 revision；`fix --target <行编号> --text <内容>` 追加修正。
+
+回归：[流水存储](../caroline/tests/test_event_store.py)、[recap 写入](../caroline/tests/test_recap_events.py)。
+
 ## 数据和授权
 
 [layout.py](../caroline/lib/memory_engine/layout.py)统一给出 `<root>/<workspace>/journal`、`notes`、`sot` 与全局 `<root>/_sealed`。旧 s0、s1、shared、private 仅为迁移兼容名。

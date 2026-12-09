@@ -1,6 +1,6 @@
 """Caroline 会话名称的只读投影；手动名不写回引擎派生标题。
 
-供服务端、引擎和离线 desk-msg 共用，不依赖运行中的 UI 或引擎。
+供服务端、引擎和离线 caroline-msg 共用，不依赖运行中的 UI 或引擎。
 """
 import json
 import os

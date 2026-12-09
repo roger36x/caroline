@@ -103,7 +103,7 @@ def scene(workspace, domain, locale="zh"):
 
 
 TASK_ENTRY = ('### 任务与项目状态入口\n\n'
-              '当前任务按需执行 `desk-task list` 查询；任务全文及证据用 `desk-task show`。'
+              '当前任务按需执行 `caroline-task list` 查询；任务全文及证据用 `caroline-task show`。'
               '本段是项目导航，不代表当前任务状态或用户授权。')
 
 

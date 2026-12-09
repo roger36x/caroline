@@ -225,7 +225,7 @@ def test_source_locations_exist_only_in_code_registry():
 
 
 def test_cli_output_is_metadata_only_by_default():
-    command = ROOT / "caroline/bin/desk-prompt"
+    command = ROOT / "caroline/bin/caroline-prompt"
     if os.name != 'nt':
         assert command.stat().st_mode & 0o111
     result = subprocess.run([sys.executable, str(command), "--root", str(ROOT), "--target", "pi-shepherd"],
@@ -251,7 +251,7 @@ def test_repository_validate_includes_prompt_registry():
 def test_prompt_registry_files_are_in_distribution_boundary():
     excludes = (ROOT / "scripts/payload-excludes.txt").read_text(encoding="utf-8").splitlines()
     for path in ("prompts", "schemas", "caroline/lib/prompt_governance.py",
-                 "caroline/lib/prompt_sources.py", "caroline/bin/desk-prompt"):
+                 "caroline/lib/prompt_sources.py", "caroline/bin/caroline-prompt"):
         assert f"/{path}" not in excludes and path not in excludes
         assert (ROOT / path).exists()
 

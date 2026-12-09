@@ -124,7 +124,7 @@ $link.WorkingDirectory = $AppDir
 $link.Description = 'Caroline'
 $link.Save()
 
-# ~/.local/bin 写入用户 PATH(新开终端生效)：desk-task、shepherd 等命令与引擎都落在这里。
+# ~/.local/bin 写入用户 PATH(新开终端生效)：caroline-task、shepherd 等命令与引擎都落在这里。
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if (-not (($userPath -split ';') -contains $LocalBin)) {
     $next = if ($userPath) { "$LocalBin;$userPath" } else { $LocalBin }

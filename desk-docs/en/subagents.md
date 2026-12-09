@@ -14,9 +14,9 @@ Time limits are set centrally by Caroline: a subagent with no progress for 5 con
 
 ## Result messages
 
-Asynchronous results from independent background tasks (`required=false`) reuse the Agent message style of `desk-msg`, with a title showing the Pi subagent and its completion state. Long text is collapsed by default and reads as Markdown when expanded; the run id for a single batch is kept in the title tooltip. Old history, live results, and batched results follow the same display rules.
+Asynchronous results from independent background tasks (`required=false`) reuse the Agent message style of `caroline-msg`, with a title showing the Pi subagent and its completion state. Long text is collapsed by default and reads as Markdown when expanded; the run id for a single batch is kept in the title tooltip. Old history, live results, and batched results follow the same display rules.
 
-Results that pile up close together can be merged into one notification. Notifications are still processed through the subagent's own persistent delivery queue; the message style does not mean they go through `desk-msg`. Notification turns do not offer the `subagent` tool; the main Agent should integrate the results and close out the current task.
+Results that pile up close together can be merged into one notification. Notifications are still processed through the subagent's own persistent delivery queue; the message style does not mean they go through `caroline-msg`. Notification turns do not offer the `subagent` tool; the main Agent should integrate the results and close out the current task.
 
 ## Behavior after interruption
 

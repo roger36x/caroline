@@ -27,6 +27,8 @@ Shepherd Mode 是独立的会话模式，不是额外的执行引擎。它保留
 
 ## Pi 模型目录
 
+Pi 始终以 `--no-extensions` 启动，只显式加载 Caroline 自带的 `pi_providers.ts`，以及本机私有 Provider 目录 `$CAROLINE_DATA_HOME/pi-providers/`（默认 `~/.local/share/caroline/data/pi-providers/`）顶层的 `*.ts`。该目录用于内网网关等不能进入仓库的 Provider，由机器所有者自行放置，不随发行包分发。目录和文件必须属于当前用户、不可被组或其他用户写入，符号链接一律拒绝；被拒绝的条目写入后端日志。子目录只放扩展自身的配置与辅助脚本，不会被加载。会话、模型探测、recap 和 Pi 子代理使用同一份筛选结果。
+
 Caroline 的 Pi 模型菜单以 Pi 自己注册并通过 RPC `get_available_models` 自报的目录为准。OpenAI、旧 `openai-codex` 与其他 provider 使用同一规则；Codex `model/list` 只决定 Codex 引擎的菜单，不再与 Pi 目录求交集。模型路由、能力、上下文窗口与 effort 均取 Pi 自报；目录条目只证明已登记，不等同于真实调用已经成功。`openai` 与订阅登录的 `openai-codex` 分别按 GPT 版本从新到旧排序，不混合 provider 路由，不改变当前选择。
 
 Pi 的模型执行、会话恢复和 RPC 探测继续使用 `--offline` 与 `PI_OFFLINE=1`，避免启动时产生不受控的网络目录操作。只有模型菜单发出的显式 `refresh_models=1` 配置请求才会调度联网更新；普通设置、登录态、安装检查和会话配置读取保持纯离线。后端最多每五分钟在后台单飞执行一次 `pi update --models --no-approve`，临时移除 `PI_OFFLINE` 并关闭更新遥测，只刷新模型元数据，不发送模型请求，也不阻塞请求线程。在线写目录与后续离线 RPC 重载共用串行锁；只有可靠回读到非空目录后才原子替换共享缓存，失败只记录失败类别并保留旧目录。登录状态变化会清除目录与刷新节流状态，使下一次菜单读取立即重建。
@@ -43,7 +45,7 @@ Pi 的模型执行、会话恢复和 RPC 探测继续使用 `--offline` 与 `PI_
 
 Shepherd 的普通 `send` 不保证忙时排队。未收口请求阻止新请求准入，返回 409 并明确消息未被接收。上一条仍在受理、执行或收尾时返回 `request_pending`，界面把消息留在待发队首，等会话再报 ready 后重发。结果待核验（uncertain）时返回 `session_busy`，不得自动重放。未知程序错误仍返回 500。回合结束的 ready 必须在本轮请求回执收口后才发布。
 
-Shepherd Pi 的旧协议模型型 peer 问询支线（不同于当前 `desk-msg ask` 的只读历史检索）以只读方式复用主回合的工作检查点、尾部和上下文准入，不再展开已覆盖的全量历史。准备后的临时原生文件回读一致后才启动无工具生成。源 archive、检查点、请求与普通历史均不写入。降级后缺失的精确材料只能回答无法确认，不得假装检索。生成超时与准备超时分别保留 `generation_timeout` 和 `preparation_timeout`，不与用户取消混同。前台等待超时仍不取消后台生成。普通 recap 的同前缀内存宿主与该无工具问询路径不同，见[recap 契约](shepherd-recap.md)。
+Shepherd Pi 的旧协议模型型 peer 问询支线（不同于当前 `caroline-msg ask` 的只读历史检索）以只读方式复用主回合的工作检查点、尾部和上下文准入，不再展开已覆盖的全量历史。准备后的临时原生文件回读一致后才启动无工具生成。源 archive、检查点、请求与普通历史均不写入。降级后缺失的精确材料只能回答无法确认，不得假装检索。生成超时与准备超时分别保留 `generation_timeout` 和 `preparation_timeout`，不与用户取消混同。前台等待超时仍不取消后台生成。普通 recap 的同前缀内存宿主与该无工具问询路径不同，见[recap 契约](shepherd-recap.md)。
 
 ## 会话名称
 
@@ -51,7 +53,7 @@ Caroline 右键重命名是名称的唯一权威来源（SOT），保存在 `.wo
 
 下一轮发送用户消息前，Codex 调用 `thread/name/set`，Claude 发送 `rename_session` 控制请求，Pi 发送 `set_session_name`。这些命令不启动模型回合，保存改名时也不额外启动引擎。原生不支持时记录 `name_sync=unsupported`，其他失败单独记录，不把 `/rename` 伪装成用户提示词。
 
-侧栏、适配器列表与 `desk-msg` 共用名称投影。Agent 可用 `desk-session rename "新名称"`，指定其他会话时传 `--session`。原生名称同步在下一轮执行时进行，失败或 Binding 重建后可重试。名称不进入模型提示，不改变用户气泡，也不额外启动模型。
+侧栏、适配器列表与 `caroline-msg` 共用名称投影。Agent 可用 `caroline-session rename "新名称"`，指定其他会话时传 `--session`。原生名称同步在下一轮执行时进行，失败或 Binding 重建后可重试。名称不进入模型提示，不改变用户气泡，也不额外启动模型。
 
 首轮受理时，同步保存首条真实用户消息的最多 24 字作为默认名。它只是自动命名失败、取消或超时时的回落，不覆盖自动名或手动名。名称优先级依次为：Caroline 手动名、原生手动名、自动名、首条用户默认名、兼容旧名。
 
