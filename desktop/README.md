@@ -10,7 +10,7 @@ macOS 默认使用 Swift 与系统 WebKit。原生壳定位产品目录、启动
 
 ## 图标资源
 
-`icons/icon.png` 是白底蓝色圆环 A 版：32 根倾斜短杠保留基准长度，较 44 根版加粗约 30%。运行 `python3 desktop/icons/build_macos_icon.py` 生成 macOS 多尺寸 ICNS、Windows ICO 与窗口 RGBA、网页主屏和品牌图标。命令需要 Pillow，仅生成资源，不安装或激活应用。
+`icons/icon.png` 是白底蓝色圆环 V1 版：30 根倾斜短杠，线宽 3.2，向内加长至基准长度的 2 倍（外圈 85% 缩放，蓝色 `#2C6CDB`）。运行 `python3 desktop/icons/build_macos_icon.py` 生成 macOS 多尺寸 ICNS、Windows ICO 与窗口 RGBA、网页主屏和品牌图标。命令需要 Pillow，仅生成资源，不安装或激活应用。
 
 macOS 保持圆环居中及原始比例，只裁白色底板圆角，底板外透明。网页主屏和 Windows 图标保留不透明白底，由系统处理裁切。`--home-screen-only` 只更新网页主屏图标。
 

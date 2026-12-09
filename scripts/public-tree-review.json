@@ -4,61 +4,81 @@
     {
       "path": "desk-docs/settings.md",
       "sha256": "ac0739f5531bbb803802230b9e0ec70a443960ab9bcb8cc164f0893bec241b27",
-      "rules": ["private-ip-review"],
+      "rules": [
+        "private-ip-review"
+      ],
       "reason": "Generic RFC1918 address/prefix documentation example and CGNAT exclusion, not deployment data."
     },
     {
       "path": "desk-docs/en/settings.md",
       "sha256": "cc038f3769b5a9ec9b31b50ac7129341e37e3b94a37a0c622f1888ac0109fb22",
-      "rules": ["private-ip-review"],
+      "rules": [
+        "private-ip-review"
+      ],
       "reason": "English translation of desk-docs/settings.md; same generic RFC1918 address/prefix example and CGNAT exclusion, not deployment data."
     },
     {
       "path": "AGENTS.en.md",
       "sha256": "31a89b838ccbab676c03b8719bb62d698321a4332491739198abeb38d014fac1",
-      "rules": ["personal-home-path"],
+      "rules": [
+        "personal-home-path"
+      ],
       "reason": "English translation of AGENTS.md; portable $HOME product subdirectory is mistaken for an OS home; no personal absolute path."
     },
     {
       "path": "desk-docs/en/sessions.md",
       "sha256": "38884cfb091cb77fd013be0fa35ac71228b73394f9e24f51bcad15650f4b5803",
-      "rules": ["personal-home-path"],
+      "rules": [
+        "personal-home-path"
+      ],
       "reason": "English translation of desk-docs/sessions.md; portable environment-based product command path, no user path, token or credential."
     },
     {
       "path": "caroline/lib/lan_settings.py",
       "sha256": "d2c3b427a7b0347b0b036e722ef33fb6eeb9d2d2ec378065e1f33ed876b82f62",
-      "rules": ["private-ip-review"],
+      "rules": [
+        "private-ip-review"
+      ],
       "reason": "RFC1918 allowlist ranges and a generic private IPv4 UI example; no deployment endpoints or credentials."
     },
     {
       "path": "caroline/tests/test_frontend_lan_settings.py",
       "sha256": "f3a03bc4c4d4ff9e99e494b38d4f43126cce989c7692f60ea934fbf8c0e9eebf",
-      "rules": ["private-ip-review"],
+      "rules": [
+        "private-ip-review"
+      ],
       "reason": "Synthetic LAN URLs in stubbed browser responses; no requests to these endpoints, no real pairing credentials."
     },
     {
       "path": "caroline/tests/test_lan_listener.py",
       "sha256": "999864c2ec14f0cc476902e2f9fd270aae8ff8ec399f4dcd0623eb843998d513",
-      "rules": ["private-ip-review"],
+      "rules": [
+        "private-ip-review"
+      ],
       "reason": "Synthetic RFC1918 fixtures exercise mocked listener address changes; no real endpoint or network connection."
     },
     {
       "path": "caroline/tests/test_lan_address_drift.py",
       "sha256": "e5f53447ce212b02cb40585ce1c3ded8a0f5909afe274f55c1d474cea6e8edfe",
-      "rules": ["private-ip-review"],
+      "rules": [
+        "private-ip-review"
+      ],
       "reason": "Generic RFC1918 example addresses used as fixtures for LAN address drift detection, not deployment data."
     },
     {
       "path": "caroline/tests/test_lan_settings.py",
       "sha256": "cbe6129b181c69bb0b43e4389c6f9870a559bdcbea4fe87fc6cdf450b48b1a4d",
-      "rules": ["private-ip-review"],
+      "rules": [
+        "private-ip-review"
+      ],
       "reason": "Synthetic RFC1918 policies and peers; ownership and discovery mocked, no network connections."
     },
     {
       "path": "frontend/app-settings-core.js",
       "sha256": "b24f1a2ac6f21d99aac279622ce14951d95c03a82eeb35c16fcad3fe79b27b15",
-      "rules": ["private-ip-review"],
+      "rules": [
+        "private-ip-review"
+      ],
       "reason": "Generic private IPv4/prefix form placeholder, not a configured network endpoint."
     },
     {
@@ -112,7 +132,7 @@
     },
     {
       "path": "desktop/icons/icon.icns",
-      "sha256": "3735b376cf0bb536127beabb708b85b1d36604e25625dad6b38d786ac81eb472",
+      "sha256": "f7a656eecf8aba7c72cf57c3bd3cb79cc3f7f787858af76015cdc56232154fa0",
       "rules": [
         "binary-file-review"
       ],
@@ -120,7 +140,7 @@
     },
     {
       "path": "desktop/icons/icon.png",
-      "sha256": "85f763095dc8defad47d542b3c50ac9b35d40d80e6827f84a554ce6cf523561d",
+      "sha256": "398da9a832f38bd92b93ad741a790866bd1404716bd8f468d0dfb88c200a501b",
       "rules": [
         "binary-file-review"
       ],
@@ -128,7 +148,7 @@
     },
     {
       "path": "desktop/windows/icons/caroline-64.rgba",
-      "sha256": "92f1129422046912a131c0382cdfeef99854ce0de5ad616f712ee3181c370d4e",
+      "sha256": "e3b8715d948e07b8850158b45150578471400acd214896c1e78733b94701277a",
       "rules": [
         "non-utf8-file-review"
       ],
@@ -136,7 +156,7 @@
     },
     {
       "path": "desktop/windows/icons/caroline.ico",
-      "sha256": "53691a61aa9f6b5d518c295b7ae80f46fe21ab078ec5db32862e3ed0ebf41d3f",
+      "sha256": "f446984796a5d9fad1638cddccea9980391ce45264b616bcea49048a12c5e128",
       "rules": [
         "binary-file-review"
       ],
@@ -505,13 +525,19 @@
     {
       "path": "frontend/app-i18n-en.js",
       "sha256": "8c6871bb94830bc1af2576fc7b661d2ae8fb29250660c3444942b964ed5c4dbe",
-      "rules": ["personal-home-path", "private-host"],
+      "rules": [
+        "personal-home-path",
+        "private-host"
+      ],
       "reason": "Intranet-section localization keys are not DNS hostnames; the alice home path is an example in input help."
     },
     {
       "path": "frontend/app-i18n-zh.js",
       "sha256": "21b7f8f832dbd0d413bfe196742c89d2e2d11b896d5b76d8ec8bc1980e4675e3",
-      "rules": ["personal-home-path", "private-host"],
+      "rules": [
+        "personal-home-path",
+        "private-host"
+      ],
       "reason": "Intranet-section localization keys are not DNS hostnames; the alice home path is an example in input help."
     },
     {
@@ -524,7 +550,7 @@
     },
     {
       "path": "frontend/brand-logo-light.png",
-      "sha256": "8ade61cf633ec0607002efb53bbb1e0481add8d88ba4d1ef0b83afef00adc21d",
+      "sha256": "9c35bc7ce258762ca5ff0e0551461992c7e1702b8fb3d4fe1512ed9e8da3edce",
       "rules": [
         "binary-file-review"
       ],
@@ -532,7 +558,7 @@
     },
     {
       "path": "frontend/brand-logo.png",
-      "sha256": "8ade61cf633ec0607002efb53bbb1e0481add8d88ba4d1ef0b83afef00adc21d",
+      "sha256": "9c35bc7ce258762ca5ff0e0551461992c7e1702b8fb3d4fe1512ed9e8da3edce",
       "rules": [
         "binary-file-review"
       ],
@@ -540,7 +566,7 @@
     },
     {
       "path": "frontend/icon-180.png",
-      "sha256": "1c4d92a76a0ce004cd10f60e291dd0d4dce9ba51ff69436202ad4b9350a41a38",
+      "sha256": "d3e10873c205cff0f204de875badd45ea30b7ab2dbea506ecd113b3e5cf5f5a5",
       "rules": [
         "binary-file-review"
       ],
@@ -548,7 +574,7 @@
     },
     {
       "path": "frontend/icon-192.png",
-      "sha256": "c114dc3f3afd5425c4c9fd356306c80ced6c6cac4fa238dc1b146c6321766efe",
+      "sha256": "620a27381e805158aeca719e2aea454b9301e7efbf0c6ded6ec2ddc802a07cec",
       "rules": [
         "binary-file-review"
       ],
@@ -556,7 +582,7 @@
     },
     {
       "path": "frontend/icon-512.png",
-      "sha256": "1f590bfad87bd679faa727c7668be014ccd59c91eb4e735b65bc523688cb1c83",
+      "sha256": "a32b25e8e2eed195c010d75ec25ce2673611f86072ce722525172ed9183b0795",
       "rules": [
         "binary-file-review"
       ],
@@ -804,20 +830,26 @@
     },
     {
       "path": "frontend/sidebar-brand-logo.png",
-      "sha256": "81b284f645d102e5bdd82d14eb89121a3990fbc2d0c447d7dc30b219b8b6cfdc",
-      "rules": ["binary-file-review"],
+      "sha256": "668a7ab2ff682dcf5703f69e57ebde3be6139111c1e5928c4c148b1a8899cb8e",
+      "rules": [
+        "binary-file-review"
+      ],
       "reason": "Transparent blue tick ring; decoded pixels match the approved source rendered by build_macos_icon.py; no PNG metadata."
     },
     {
       "path": "frontend/welcome-logo-light.png",
-      "sha256": "81b284f645d102e5bdd82d14eb89121a3990fbc2d0c447d7dc30b219b8b6cfdc",
-      "rules": ["binary-file-review"],
+      "sha256": "668a7ab2ff682dcf5703f69e57ebde3be6139111c1e5928c4c148b1a8899cb8e",
+      "rules": [
+        "binary-file-review"
+      ],
       "reason": "Transparent blue tick ring, identical to welcome-logo.png; decoded pixels match the approved source rendered by build_macos_icon.py; no PNG metadata."
     },
     {
       "path": "frontend/welcome-logo.png",
-      "sha256": "81b284f645d102e5bdd82d14eb89121a3990fbc2d0c447d7dc30b219b8b6cfdc",
-      "rules": ["binary-file-review"],
+      "sha256": "668a7ab2ff682dcf5703f69e57ebde3be6139111c1e5928c4c148b1a8899cb8e",
+      "rules": [
+        "binary-file-review"
+      ],
       "reason": "Transparent blue tick-ring PNG, byte-identical to the reviewed sidebar-brand-logo.png; no PNG metadata."
     },
     {

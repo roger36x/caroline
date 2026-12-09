@@ -28,7 +28,7 @@ The 24 approved reuses and two new drawings (password visibility and save-as) ar
 
 ## Product branding
 
-The current ring of 44 blue (#2C6CDB) slanted ticks on a white rounded plate is
+The current ring of 30 blue (#2C6CDB) slanted ticks on a white rounded plate is
 user-approved, AI-assisted product artwork, adopted on 2026-12-09. It replaces
 the earlier white desk lamp with a warm yellow bulb on a charcoal background.
 `desktop/icons/icon.png` is the selected source.
