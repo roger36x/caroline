@@ -138,7 +138,7 @@ python scripts/dev/windows_vm_acceptance.py `
 
 报告路径必须是新的 JSON 文件，不能覆盖产品目录、凭证或旧证据。安装器可以下载公开运行时依赖；产品使用自行安装的托管 Python，不沿用验收调度器的 Python。冷启动从实际开始菜单快捷方式发起，只继承持久的用户/机器 PATH 和代理，不继承调试终端的临时代理或 API key。
 
-验证项包括：包摘要和逐文件完整性、安装后的真实文件及离线报告、原生窗口和 Supervisor 四元身份、托管 Python 后端、各引擎两段合成空会话及备份、完全退出后重开、会话保留、原生重启 completed 回执、新 boot/generation、同一 ZIP 重装与端口释放。关闭只给精确 PID/创建时间/路径一致的本次宿主发送窗口关闭请求，先要求 idle；重启只走安装后的 `restart-desk --detach --yes`，并用预期 boot/host 身份锁定目标。未知退出或重启结果不重试、不强杀；报告标记可能仍有测试宿主，交由测试 VM 操作者核验。
+验证项包括：包摘要和逐文件完整性、安装后的真实文件及离线报告、原生窗口和 Supervisor 四元身份、托管 Python 后端、各引擎两段合成空会话及备份、完全退出后重开、会话保留、原生重启 completed 回执、新 boot/generation、同一 ZIP 重装与端口释放。关闭只给精确 PID/创建时间/路径一致的本次宿主发送窗口关闭请求，先要求 idle；重启只走安装后的 `caroline-restart --detach --yes`，并用预期 boot/host 身份锁定目标。未知退出或重启结果不重试、不强杀；报告标记可能仍有测试宿主，交由测试 VM 操作者核验。
 
 `.github/workflows/windows-vm-acceptance.yml` 提供独立的 **workflow_dispatch** 入口：输入受信的 Offline checks run ID 和独立取得的 ZIP SHA-256，在一次性 Windows hosted runner 下载候选包并验收，仅上传脱敏报告，不上传原生日志、控制请求或会话文件。它不会随 push/PR 自动运行，也不会发布包；不要选择未经审查的 PR 产物。
 

@@ -602,7 +602,7 @@ try:
         deskcfg.log("self-update", "后台检查已启动")
 except Exception as _e:
     deskcfg.log("self-update", f"后台检查未启动:{str(_e)[:120]}")
-# TASKS.md 与 task-ledger.json 的变化看护:前者可由 agent 直接编辑,后者由 desk-task
+# TASKS.md 与 task-ledger.json 的变化看护:前者可由 agent 直接编辑,后者由 caroline-task
 # 独立进程更新,两条都不经过当前后端。每秒 stat 一遍,变了推 task.updated SSE；详情里的
 # 轻量进展因此不必等客户端轮询。见 task_watch 的模块说明。
 try:

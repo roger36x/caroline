@@ -11,7 +11,7 @@
 5. Windows 宿主核对相同的 host、generation、boot 与精确 child 身份，通过命名停止事件请求后端退出；4 秒后仍未退出则结束其 Job Object，新 generation 校验成功后持久写 completed。
 6. Linux 将一次性 helper 交给 systemd。helper 核对 expected boot、PID 与 `/proc` start token 后停止旧进程；systemd 负责重拉。`TimeoutStopSec=4`、`StartLimitIntervalSec=60`、`StartLimitBurst=5` 限制停止与连续启动失败。
 
-`restart-desk --detach --yes` 的 `--detach` 仅兼容旧调用；CLI 在 accepted 后返回。它不创建 launchd job、不扫描进程、不自行托管重启。原生 Writer 对双重 fork、脱离进程组后代的清理保障继续保留。
+`caroline-restart --detach --yes` 的 `--detach` 仅兼容旧调用；CLI 在 accepted 后返回。它不创建 launchd job、不扫描进程、不自行托管重启。原生 Writer 对双重 fork、脱离进程组后代的清理保障继续保留。
 
 ## 阻断与未知回执
 

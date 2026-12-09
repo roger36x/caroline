@@ -4,7 +4,7 @@ import runpy
 from pathlib import Path
 
 
-SOURCE = Path(__file__).resolve().parents[1] / "bin" / "desk-session"
+SOURCE = Path(__file__).resolve().parents[1] / "bin" / "caroline-session"
 
 
 def load():
@@ -42,4 +42,4 @@ def test_rename_requires_session_identity(capsys):
 
 def test_prepare_installs_desk_session():
     installer = (SOURCE.parent / "caroline").read_text(encoding="utf-8")
-    assert "desk-msg desk-session desk-task" in installer
+    assert "caroline-msg caroline-session caroline-task" in installer

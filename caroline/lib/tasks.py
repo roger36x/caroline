@@ -489,9 +489,9 @@ def agents_tasks_segment(path, repo_root=None):
         return ""
     out = ["## 当前任务",
            "",
-           "> 界面与 `TASKS.md` 使用同一份清单。先用 `desk-task list --all` 查重；"
+           "> 界面与 `TASKS.md` 使用同一份清单。先用 `caroline-task list --all` 查重；"
            "同一项工作沿用原任务 id，不为检查、测试或同步另建任务。"
-           "用 `desk-task --task-id <id> claim|progress|complete` 更新，不要直接修改 `TASKS.md`。",
+           "用 `caroline-task --task-id <id> claim|progress|complete` 更新，不要直接修改 `TASKS.md`。",
            "",
            "> 只有完成验收后才能关闭任务；待部署或待验收时写明下一步。"
            "发送最终答复前再次核对本回合实际推进的任务。"

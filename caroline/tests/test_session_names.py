@@ -125,7 +125,7 @@ class Names(unittest.TestCase):
         directory = self.root / 'adapters/pi'
         directory.mkdir(parents=True)
         (directory / 'sessions.json').write_text(json.dumps({self.sid: self.ad.index[self.sid]}))
-        ns = runpy.run_path(str(LIB.parent / 'bin/desk-msg'), run_name='desk_msg_test')
+        ns = runpy.run_path(str(LIB.parent / 'bin/caroline-msg'), run_name='desk_msg_test')
         g = ns['sessions'].__globals__
         g.update(DATA=str(directory.parent), WORKSPACE=str(self.root), ME='other')
         self.write('协作会话')

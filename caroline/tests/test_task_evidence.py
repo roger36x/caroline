@@ -169,7 +169,7 @@ def test_commit_exists_and_new_commit_invalidates_other_evidence(tmp_path):
 
 
 def test_cli_roundtrip_files_and_empty_fields(tmp_path, capsys):
-    cli = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'bin' / 'desk-task'), run_name='test')
+    cli = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'bin' / 'caroline-task'), run_name='test')
     spec, ev = tmp_path/'contract.json', tmp_path/'evidence.json'
     spec.write_text(json.dumps(SPEC)); ev.write_text(json.dumps(REPORT))
     sent = []

@@ -14,8 +14,8 @@
 ```
 
 ```bash
-desk-task create --title '修复相对链接' --contract-file contract.json
-desk-task show --task-id <id>
+caroline-task create --title '修复相对链接' --contract-file contract.json
+caroline-task show --task-id <id>
 ```
 
 类型包括 commit、test、deploy、acceptance、artifact。按用户要求选择：代码修复任务不必包含上线；上线任务须列明目标端和运行验收。研究任务可只声明 artifact。不要把未来优化加进当前交付条件。
@@ -36,9 +36,9 @@ desk-task show --task-id <id>
 ```
 
 ```bash
-desk-task progress --task-id <id> --revision <版本> \
+caroline-task progress --task-id <id> --revision <版本> \
   --evidence-file evidence.json --done '修复并验证完成' --next '' --blocker ''
-desk-task review --task-id <id> --revision <新版本>
+caroline-task review --task-id <id> --revision <新版本>
 ```
 
 Git 对象由本机核实；其他证据须声明 result 为 passed 或 failed，是 Agent 登记的验收报告，系统不将非空引用等同于已独立验证业务。证据仅含摘要与引用，不保存凭证、日志正文或敏感数据。代码任务的其他证据必须用 subject 绑定代码提交；新提交替换旧提交后，旧验证不会继续算作通过。跨会话发布沿用原任务 id 登记部署证据并 review。

@@ -20,6 +20,13 @@ const taskSchema={type:'object',properties:{agent:{type:'string',enum:Object.key
   required:['agent','task'],additionalProperties:false};
 const save=(path:string,value:any)=>{const tmp=path+'.'+randomUUID()+'.tmp';
   writeFileSync(tmp,JSON.stringify(value),{mode:0o600});renameSync(tmp,path);};
+// Python 已按所有权与权限筛过；这里只接受绝对路径字符串，格式不对则不加载。
+const localProviders=():string[]=>{
+  try {
+    const value=JSON.parse(process.env.CAROLINE_PI_SUBAGENTS_LOCAL_PROVIDERS||'[]');
+    return Array.isArray(value)?value.filter((item:any)=>typeof item==='string'&&item.startsWith('/')):[];
+  } catch {return [];}
+};
 const publicCode=(value:any)=>typeof value==='string'&&/^[A-Z_]{2,40}$/.test(value)?value:'';
 const safeText=(value:any,limit=300)=>String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,limit);
 const classifyText=(text:string)=>{
@@ -381,7 +388,8 @@ export default async function children(pi:ExtensionAPI) {
     const register=(await import(pathToFileURL(join(root,'index.js')).href)).default;
     await register(upstream);
   } finally {if(old===undefined)delete process.env.PI_CODING_AGENT_DIR;else process.env.PI_CODING_AGENT_DIR=old;}
-  const extensions=[process.env.CAROLINE_PI_SUBAGENTS_OBSERVER!,process.env.CAROLINE_PI_SUBAGENTS_PROVIDER!];
+  const extensions=[process.env.CAROLINE_PI_SUBAGENTS_OBSERVER!,process.env.CAROLINE_PI_SUBAGENTS_PROVIDER!,
+    ...localProviders()];
   for(const [name,description] of Object.entries(roles)) registerAgent(names[name],description,extensions);
   pi.on('session_start',(_e,ctx)=>{ceiling?.dispose();ceiling=api.registerSubagentCapabilityCeiling({
     sessionId:ctx.sessionManager.getSessionId(),source:'desk-read-only',

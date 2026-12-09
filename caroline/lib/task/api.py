@@ -129,7 +129,8 @@ def handle(h, p, q, method):
                 return h._send_json({"error": err, "ledger": ledger}, 409)
             return h._send_json({"ok": True, "task": item, "ledger": ledger})
         if op == "add":
-            err = tasks.add_task(path, body.get("title"))
+            # 经账本新建：任务从第一版起就有 revision，创建也进入流水。
+            err = task_ledger.ui_create(DATA_HOME, REPO_ROOT, did, body.get("title"))
         elif op == "annot":
             # 行尾白名单注记的通用入口(当前放行 note: 与 due:)。备忘那几个 op 各自封了一套
             # 「找不到就建篇再绑」的流程,与这里不是一回事;这里只管把一个值写上去或清掉。
@@ -160,11 +161,14 @@ def handle(h, p, q, method):
                 tid, tid_err = tasks.task_ensure_id(path, line, body.get("expect"))
                 if tid_err:
                     return h._send_json({"error": tid_err}, 409)
+                view = lambda: {k: (task_ledger._task_by_id(path, tid) or {}).get(k) or ""
+                                for k in ("title", "state")}
+                before, revision = view(), 0
                 if op == 'set':
                     try:
                         # Fence human intent first. If the ledger is unwritable,
                         # leave TASKS.md unchanged rather than let old evidence close it.
-                        task_ledger.ui_override(DATA_HOME, did, tid, state=state or '')
+                        revision = task_ledger.ui_override(DATA_HOME, did, tid, state=state or '')
                     except Exception as exc:
                         return h._send_json({'error': '账本写入失败，任务未修改：' + str(exc)[:120]}, 500)
                 err = tasks.update_task(path, line, body.get("expect"),
@@ -174,9 +178,12 @@ def handle(h, p, q, method):
                                         fdone=body.get("fdone"), nl=body.get("nl"))
                 if not err and op == 'del':
                     try:
-                        task_ledger.ui_override(DATA_HOME, did, tid, state=state or "", deleted=(op == "del"))
+                        revision = task_ledger.ui_override(DATA_HOME, did, tid, state=state or "", deleted=(op == "del"))
                     except Exception as exc:
                         return h._send_json({'error': '任务已修改，但账本写入失败，请重试：' + str(exc)[:120]}, 500)
+                # 清单与账本都已落定后记流水；清单未改成时 before 与 after 相同，只留版本号。
+                task_ledger.ui_event(DATA_HOME, did, tid, revision, before,
+                                     None if op == 'del' else view(), deleted=(op == 'del' and not err))
         else:
             return h._send_json({"error": "未知 op(add/set/del/annot/task-id)"}, 400)
         if err:

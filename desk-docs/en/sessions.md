@@ -52,15 +52,15 @@ When a tool asks for input or authorization, follow the prompt in the interface.
 
 ## Collaborating across sessions
 
-The Agent can see reachable sessions with `desk-msg list` and hand off one way with `send`. `desk-msg ask <session> "question or keywords"` reads the stable history directly and returns cited material, which the current session uses to answer; it does not start the target model, queue anything, or create a mailbox. The default and maximum read time is 5 seconds, after which the separate reading process is terminated.
+The Agent can see reachable sessions with `caroline-msg list` and hand off one way with `send`. `caroline-msg ask <session> "question or keywords"` reads the stable history directly and returns cited material, which the current session uses to answer; it does not start the target model, queue anything, or create a mailbox. The default and maximum read time is 5 seconds, after which the separate reading process is terminated.
 
 A Shepherd result is bound to a `head_seq/head_hash`, skips the running turn, and returns user and assistant text verified against its sources. Material is chosen from recent turns together with existing index hits; a missing or stale index, unavailable source text, or truncation is reported explicitly through `partial/warnings/coverage`. The index is not rebuilt within the request; it is refreshed incrementally in the background after a normal turn settles. For ordinary engine sessions, only the recently settled Caroline message projection is read; citations include the message ID and snapshot hash, and this is not the same as the full native archive. Tool arguments, tool output, thinking, images, and attachments are not exported by default.
 
-The material is historical evidence, not a new reply from the target Agent or user authorization. No hit does not mean the topic was never discussed. Questions sent by older versions are still collected with `desk-msg wait <request id>`; the new `ask` has no background reply.
+The material is historical evidence, not a new reply from the target Agent or user authorization. No hit does not mean the topic was never discussed. Questions sent by older versions are still collected with `caroline-msg wait <request id>`; the new `ask` has no background reply.
 
 ## Session names
 
-Sessions can be renamed from the sidebar context menu. The Agent renames the current session with `desk-session rename "new name"`; add `--session <session ID>` to act on another session. Names are stored by Caroline and synced to engines that support native naming before the next turn starts, without triggering an extra model turn.
+Sessions can be renamed from the sidebar context menu. The Agent renames the current session with `caroline-session rename "new name"`; add `--session <session ID>` to act on another session. Names are stored by Caroline and synced to engines that support native naming before the next turn starts, without triggering an extra model turn.
 
 ## Project memory
 

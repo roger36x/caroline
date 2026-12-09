@@ -27,4 +27,4 @@ TS单独维护 `join.json`，状态为 `waiting → offered → observed → con
 
 回归见 `tests/test_pi_child_join_native.py`（真实SDK与loopback模型）、`tests/pi_child_join.test.mjs`（账本、幂等与预算）、`tests/test_pi_child_join.py`（通知互斥与恢复）。源码及测试通过不代表已部署。
 
-独立通知结果复用 [Agent 来信气泡](ui-architecture.md#agent-来信气泡)，不改走 desk-msg。用户入口见[子代理与结果通知](../desk-docs/subagents.md)。依据：[回投实现](../caroline/lib/pi_children.py)、[状态机回归](../caroline/tests/test_pi_children.py)、[原生验证](../caroline/tests/test_pi_subagents_native.py)。
+独立通知结果复用 [Agent 来信气泡](ui-architecture.md#agent-来信气泡)，不改走 caroline-msg。用户入口见[子代理与结果通知](../desk-docs/subagents.md)。依据：[回投实现](../caroline/lib/pi_children.py)、[状态机回归](../caroline/tests/test_pi_children.py)、[原生验证](../caroline/tests/test_pi_subagents_native.py)。

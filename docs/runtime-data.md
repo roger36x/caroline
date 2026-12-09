@@ -25,7 +25,7 @@ Git 知识库的注册信息和 clone 分离。记忆目录由 [memory_engine/la
 
 正式 Shepherd 的统一归档位于私有数据根的 `shepherd/archive/<SID>/history.sqlite3`。Turn Index、输入、检查点、请求与公开投影分别承担执行证据和展示职责；普通引擎历史不自动并入。早期试用空间继续隔离，路径见[Shepherd](shepherd.md)。
 
-子代理回投属于运行态，不能作为程序内容同步。任务的 `TASKS.md` 是工作流事实源；私有 `task-ledger.json` 保存 revision 和有界当前快照，不替代 journal。
+子代理回投属于运行态，不能作为程序内容同步。任务的 `TASKS.md` 是工作流事实源；私有 `task-ledger.json` 保存 revision 和有界当前快照，不替代 journal。任务变更和 recap 给出的结果另追加到私有数据根的 `events/events-YYYY-MM.jsonl`，见[记忆生成与消费](knowledge-memory-management.md)。
 
 ## 普通引擎私有存储基础（尚未接入运行通路）
 

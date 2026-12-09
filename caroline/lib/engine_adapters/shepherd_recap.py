@@ -44,6 +44,14 @@ class ShepherdRecapMixin:
         except Exception:
             return False
 
+    def _recap_ref(self, sid, seq, snap):
+        # Shepherd history seq is the committed turn count, not the adapter generation.
+        try:
+            turn = int(((snap or {}).get('_shepherd_source') or {})['state']['committed_offset'])
+        except Exception:
+            turn = 0
+        return f'{sid}#{turn}' if turn > 0 else str(sid or '')
+
     def recap_generate(self, sid, run, snap):
         from shepherd.recap import generate
         if not self._recap_context_ready(sid, snap):

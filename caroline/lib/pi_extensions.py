@@ -1,17 +1,89 @@
 """Single Caroline-owned provider entry for Pi runtime, probes, recap and control RPC.
 
 The aggregate registers only release-controlled providers. Individual providers remain inert
-until their own non-secret setup/configuration is ready. Never enable arbitrary user extensions.
+until their own non-secret setup/configuration is ready. Pi's own user/project extension
+discovery stays disabled; the only other provider source is the local provider directory
+below, which the machine owner fills by hand and which never ships with Caroline.
 """
 import json
+import os
 from pathlib import Path
+import stat
 import subprocess
+import sys
 
+import oscompat  # noqa: F401  Windows 上补齐 POSIX 语义(os.getuid 等)
 import pi_subagents
 
 
+LOCAL_PROVIDER_DIR_NAME = "pi-providers"
+_LOCAL_PROVIDER_REPORTED = set()
+
+
+def local_provider_dir():
+    """本机私有 Provider 扩展目录；位于数据目录，不随发行包分发，也不进仓库。"""
+    data = os.environ.get("CAROLINE_DATA_HOME") or os.path.expanduser("~/.local/share/caroline/data")
+    return Path(data) / LOCAL_PROVIDER_DIR_NAME
+
+
+def _owner_only_writable(info):
+    if hasattr(os, "getuid") and info.st_uid != os.getuid():
+        return False
+    return not (info.st_mode & (stat.S_IWGRP | stat.S_IWOTH))
+
+
+def local_provider_extensions(directory=None):
+    """返回 (可加载的扩展, 被拒绝的条目及原因)。
+
+    只取目录顶层的 *.ts 普通文件；子目录留给扩展自己的配置与辅助脚本。
+    目录和文件必须属于当前用户且不可被组或其他用户写入，符号链接一律拒绝，
+    以免他人或其他程序借此向每个 Pi 进程注入代码。
+    """
+    root = Path(directory) if directory is not None else local_provider_dir()
+    try:
+        info = os.lstat(root)
+    except FileNotFoundError:
+        return [], []
+    except OSError as exc:
+        return [], [(str(root), "无法读取：%s" % exc.__class__.__name__)]
+    if not stat.S_ISDIR(info.st_mode):
+        return [], [(str(root), "不是目录")]
+    if not _owner_only_writable(info):
+        return [], [(str(root), "目录不属于当前用户或可被他人写入")]
+    loaded, rejected = [], []
+    for path in sorted(root.glob("*.ts")):
+        try:
+            entry = os.lstat(path)
+        except OSError as exc:
+            rejected.append((str(path), "无法读取：%s" % exc.__class__.__name__))
+            continue
+        if not stat.S_ISREG(entry.st_mode):
+            rejected.append((str(path), "不是普通文件（含符号链接）"))
+        elif not _owner_only_writable(entry):
+            rejected.append((str(path), "文件不属于当前用户或可被他人写入"))
+        else:
+            loaded.append(str(path))
+    return loaded, rejected
+
+
+def _report_local_providers(loaded, rejected):
+    key = (tuple(loaded), tuple(rejected))
+    if key in _LOCAL_PROVIDER_REPORTED:
+        return
+    _LOCAL_PROVIDER_REPORTED.add(key)
+    for path in loaded:
+        print("[pi] 加载本机 Provider 扩展：%s" % path, file=sys.stderr, flush=True)
+    for path, reason in rejected:
+        print("[pi] 拒绝本机 Provider 扩展：%s（%s）" % (path, reason), file=sys.stderr, flush=True)
+
+
 def provider_extension_args():
-    return ["--extension", str(Path(__file__).resolve().parent / "engine_adapters" / "pi_providers.ts")]
+    args = ["--extension", str(Path(__file__).resolve().parent / "engine_adapters" / "pi_providers.ts")]
+    loaded, rejected = local_provider_extensions()
+    _report_local_providers(loaded, rejected)
+    for path in loaded:
+        args += ["--extension", path]
+    return args
 
 
 def prompt_isolation_args():

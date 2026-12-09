@@ -14,13 +14,13 @@
 
 ```bash
 # 校验清单，只输出段落元数据和哈希
-caroline/bin/desk-prompt --root .
+caroline/bin/caroline-prompt --root .
 
 # 查看某种执行方式当前计划收到的内容
-caroline/bin/desk-prompt --root . --target claude-shepherd
+caroline/bin/caroline-prompt --root . --target claude-shepherd
 
 # 同时查看尚未接线的计划项
-caroline/bin/desk-prompt --root . --target claude-shepherd --include-planned
+caroline/bin/caroline-prompt --root . --target claude-shepherd --include-planned
 ```
 
 默认输出不含 Prompt 正文。`--full` 只用于本机审查，会输出可静态解析的正文。

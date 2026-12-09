@@ -199,8 +199,8 @@ class 约定(unittest.TestCase):
     def test_起手地图告诉agent往哪写(self):
         """产出即登记:写文件那一步本身就是登记,不另设一个要人记得调的动作。"""
         self.assertIn("### 制品", ORIENT)
-        self.assertIn("desk-artifact dir", ORIENT)
-        self.assertIn("desk-artifact link", ORIENT)
+        self.assertIn("caroline-artifact dir", ORIENT)
+        self.assertIn("caroline-artifact link", ORIENT)
         self.assertIn("代码不放这里", ORIENT)
 
 class 展开后限高滚动(unittest.TestCase):

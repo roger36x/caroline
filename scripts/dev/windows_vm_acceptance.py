@@ -218,7 +218,7 @@ class Desktop:
     def restart(self):
         require(not self.restart_submitted, "restart_already_submitted_do_not_repeat")
         before = self.ready(timeout=5)  # Requires supervised identity before request.
-        cli = self.home / ".local/share/caroline" / "home" / "caroline/bin/restart-desk"
+        cli = self.home / ".local/share/caroline" / "home" / "caroline/bin/caroline-restart"
         self.restart_submitted = True
         result = subprocess.run([str(self.python), str(cli), "--detach", "--yes",
                                  "--expected-boot-id", before["boot_id"],

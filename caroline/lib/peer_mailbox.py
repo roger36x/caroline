@@ -2,7 +2,7 @@
 
 The sender's current turn owns its session lock, so a reply cannot be delivered
 as another prompt to that same session until the turn ends.  Requests therefore
-store their result outside both conversations; ``desk-msg ask`` polls this
+store their result outside both conversations; ``caroline-msg ask`` polls this
 mailbox while its tool call remains active.
 """
 import oscompat  # noqa: F401  Windows 上补齐 POSIX 语义(fcntl、进程组、O_NOFOLLOW 等)
@@ -77,7 +77,7 @@ def _read(path):
 
 @contextmanager
 def _locked(root):
-    """Serialize updates across the Caroline server and desk-msg processes."""
+    """Serialize updates across the Caroline server and caroline-msg processes."""
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock_path = root / ".lock"
     with _LOCK:
@@ -136,7 +136,7 @@ def recover_abandoned(data_home=None):
     The mailbox intentionally does not persist peer question text, so an
     accepted sidecar cannot be replayed after a crash without inventing input.
     Startup therefore fails accepted nonterminal rows and releases legacy
-    detached-watcher delivery claims for explicit ``desk-msg wait`` pickup.
+    detached-watcher delivery claims for explicit ``caroline-msg wait`` pickup.
     Call this once before the HTTP server starts accepting requests.
     """
     root = _root(data_home)

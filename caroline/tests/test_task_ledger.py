@@ -11,7 +11,7 @@ import tasks
 
 
 def test_desk_task_all_includes_completed_for_duplicate_check(capsys):
-    module = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'bin' / 'desk-task'), run_name='test_desk_task')
+    module = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'bin' / 'caroline-task'), run_name='test_desk_task')
     module['main'].__globals__['_get'] = lambda _: {'items': [
         {'t':'a','state':'done','title':'已完成事项'}, {'t':'b','state':'doing','title':'未完成事项'}]}
     assert module['main'](['--domain','alpha','list']) == 0
@@ -287,7 +287,7 @@ def test_appended_steps_keep_existing_node_links(tmp_path):
 
 
 def test_desk_task_cli_passes_steps_and_shows_progress(capsys):
-    module = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'bin' / 'desk-task'), run_name='test_desk_task')
+    module = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'bin' / 'caroline-task'), run_name='test_desk_task')
     sent = {}
     def post(_, body):
         sent.update(body)

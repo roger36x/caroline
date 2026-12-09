@@ -30,7 +30,7 @@ Caroline 管理的 Pi 推理、Shepherd、recap、控制进程、模型探测和
 
 技能与使用手册的英文版分别是 `.claude/skills/<名称>/SKILL.en.md` 和 `desk-docs/en/`。原生技能加载器仍只读取 `SKILL.md`，英文工作环境说明会要求模型优先读取同目录的 `SKILL.en.md`。中文正文仍是参照版本；修改中文规则、技能或手册时，同时修改英文版。
 
-运行中产生、会交给模型的文字同样跟随会话语言。Caroline 启动引擎进程时写入环境变量 `CAROLINE_PROMPT_LOCALE`（`cli_turn` 主回合、Pi 离线控制进程与 recap 支线都会设置），审批拒绝说明、记忆与知识准入闸（`memory_engine/gate.py` 的模板经 `gate_text` 选择语言）、Pi 扩展的循环提醒、压缩提示和子代理报错、App Control 工具描述、网页工具报错（`web_tools/messages.mjs`）以及 `desk-task` 报错（`task_messages.py`）都按它输出。跨会话信封由 `desk-msg` 以中文生成，接收会话为英文时由 `peer_message.localize_peer_message` 改写固定说明，解析方和前端两种语言都认；Pi 子代理结果信封同理。附件路径说明、飞书上下文说明、长任务复核提示按会话语言生成。Shepherd 公共投影中的 `[用户中断]`、`[工具执行失败]` 等历史标记属于存储格式，参与哈希，保持中文不变。
+运行中产生、会交给模型的文字同样跟随会话语言。Caroline 启动引擎进程时写入环境变量 `CAROLINE_PROMPT_LOCALE`（`cli_turn` 主回合、Pi 离线控制进程与 recap 支线都会设置），审批拒绝说明、记忆与知识准入闸（`memory_engine/gate.py` 的模板经 `gate_text` 选择语言）、Pi 扩展的循环提醒、压缩提示和子代理报错、App Control 工具描述、网页工具报错（`web_tools/messages.mjs`）以及 `caroline-task` 报错（`task_messages.py`）都按它输出。跨会话信封由 `caroline-msg` 以中文生成，接收会话为英文时由 `peer_message.localize_peer_message` 改写固定说明，解析方和前端两种语言都认；Pi 子代理结果信封同理。附件路径说明、飞书上下文说明、长任务复核提示按会话语言生成。Shepherd 公共投影中的 `[用户中断]`、`[工具执行失败]` 等历史标记属于存储格式，参与哈希，保持中文不变。
 
 后台生成跟随界面语言（`prompt_locale.default_locale()`），不跟随单个会话：自动标题、recap 工作日志与 EVENT 提示，以及项目模型重建。项目模型在英文界面下使用 `prompts/style.en.md` 与英文标题（`Project context` 等，校验与界面已把它们视为同一组标题）；文风正文进入输入指纹，切换界面语言后下一轮会按新语言重写。英文标题的长度上限为 48 个字符，中文仍为 24 字。
 
@@ -61,7 +61,7 @@ Claude、Codex、Pi 三个引擎分别有普通运行与 Shepherd 运行，共�
 ## 验证
 
 ```bash
-caroline/bin/desk-prompt --root . --check
+caroline/bin/caroline-prompt --root . --check
 python3 -m pytest -q \
   caroline/tests/test_prompt_governance.py \
   caroline/tests/test_grounding_documents.py \

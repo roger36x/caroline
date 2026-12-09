@@ -11,7 +11,7 @@ Recap 属于公开 Conversation，不属于当前 Producer。沿用公共回合�
 ## 隔离执行
 
 - Pi 统一归档的普通 recap：使用主回合的扩展、工具定义、系统提示和会话号，以 `pi_memory_rpc.mjs` 内存宿主执行。`CAROLINE_PI_RECAP=1` 让 gate 拒绝全部工具并禁止压缩；收到第一条助手完成帧即结束，不写归档。只接受正常结束、无工具调用、无服务端错误且有正文的完成帧。
-- Pi 旧协议的模型型 peer 问询及旧私有来源：使用临时上下文与 no-tools fork；不将此路径泛化为所有 Pi recap，也不适用于当前 `desk-msg ask` 的只读历史检索。
+- Pi 旧协议的模型型 peer 问询及旧私有来源：使用临时上下文与 no-tools fork；不将此路径泛化为所有 Pi recap，也不适用于当前 `caroline-msg ask` 的只读历史检索。
 - Claude：SQLite backup 创建一致性副本，由托管 SDK 从副本恢复；工具和设置来源关闭，写入仅留在临时 SessionStore。统一存储的 Claude 绑定不展开全量归档：以只读方式复用正常回合的工作检查点、准入尾部和降级检查点，写入临时 SessionStore 时按不超过 8 MB 分批，单批上限仍为 16 MB。曾因整段历史一次写入而报“Claude SessionStore 批次过大”。
 - Codex：仅连接对应 Binding 的私有 HOME，使用临时 thread fork；覆写为只读沙箱和 untrusted 审批，工具请求拒绝，工具事件触发终止。
 

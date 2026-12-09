@@ -139,7 +139,7 @@ class Admission(unittest.TestCase):
                 ad.requests.claim(sid, 'outstanding', {})
                 ad.requests.update(sid, 'outstanding', status)
                 before = Path(ad.requests.path(sid)).read_bytes()
-                # Match desk-msg send: no peer_request_id/client_request_id.
+                # Match caroline-msg send: no peer_request_id/client_request_id.
                 h = Handler(sid, {'parts': [{'type': 'text', 'text': 'notification',
                                             'peer_head': 'fixture source'}]})
                 with mock.patch.object(Handler, '_adapter_owning', return_value=ad), \

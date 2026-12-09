@@ -33,8 +33,9 @@ DATA_HOME = os.environ.get("CAROLINE_DATA_HOME") or os.path.join(SHARE, "data")
 WORKSPACE = os.environ.get("CAROLINE_WORKSPACE") or os.path.join(SHARE, "workspace")
 SECRETS = os.path.join(HOME, ".config", "caroline", "env")
 # 产品命令行工具。Git Bash(Claude Code 的 Bash 工具)与 PowerShell/cmd(Codex)各用一套入口。
-TOOLS = ("caroline", "curator", "kbkit", "desk-artifact", "desk-msg", "desk-session",
-         "desk-task", "shepherd")
+# desk-* 是改名前的旧名，转发到对应的 caroline-* 并提示已改名。
+TOOLS = ("caroline", "curator", "kbkit", "caroline-artifact", "caroline-events", "caroline-msg",
+         "caroline-session", "caroline-task", "desk-artifact", "desk-msg", "desk-session", "desk-task", "shepherd")
 _PYTHON_MODULE_TOOLS = {"shepherd": "shepherd.cli", "curator": "curator.cli"}
 _STARTED = time.monotonic()
 

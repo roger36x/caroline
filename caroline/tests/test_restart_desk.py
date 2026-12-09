@@ -1,4 +1,4 @@
-"""restart-desk is a thin client of the native host supervisor."""
+"""caroline-restart is a thin client of the native host supervisor."""
 import io
 import json
 import os
@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-SCRIPT = os.path.join(ROOT, "caroline", "bin", "restart-desk")
+SCRIPT = os.path.join(ROOT, "caroline", "bin", "caroline-restart")
 
 
 def load():
@@ -98,7 +98,7 @@ class RestartCLI(unittest.TestCase):
 
     def test_model_convention_keeps_authorized_entry_but_not_launchd(self):
         agents = open(os.path.join(ROOT, 'AGENTS.md'), encoding='utf-8').read()
-        self.assertIn('restart-desk" --detach --yes', agents)
+        self.assertIn('caroline-restart" --detach --yes', agents)
         self.assertIn('盘点共享工作树的全部改动', agents)
 
 
