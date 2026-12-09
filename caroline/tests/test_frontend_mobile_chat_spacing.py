@@ -47,10 +47,10 @@ def test_mobile_phone_typography_is_scoped_to_coarse_pointer_non_windows():
     assert 'html:not(.os-windows) #panel .side-fixed .side-fx {' in phone
     assert 'font-size: 16.5px; padding: 10px 12px; gap: 12px;' in phone
     assert 'html:not(.os-windows) #panel #asst-list .asst-item {' in phone
-    assert 'width: 24px; height: 24px; flex: 0 0 24px; font-size: 13.5px;' in phone
+    assert 'width: 22px; height: 22px; flex: 0 0 22px; font-size: 13.5px;' in phone
     assert 'html:not(.os-windows) #panel .proj-fold .pf-name { font-size: 16.5px; }' in phone
     assert 'html:not(.os-windows) #panel .side-foot #engine-pick {' in phone
-    assert 'html:not(.os-windows) #panel #settings-btn .settings-icon { width: 20px; height: 20px; }' in phone
+    assert 'html:not(.os-windows) #panel #settings-btn .settings-icon { width: 19px; height: 19px; }' in phone
     assert 'html:not(.os-windows) .hs-page .hs-u-body,' in phone
     assert 'html:not(.os-windows) .hs-page .hs-execution-body { font-size: 16.5px; line-height: 24px; }' in phone
     assert 'html:not(.os-windows) .hs-page .hs-status { font-size: 15.5px; }' in phone
@@ -88,8 +88,13 @@ def test_native_webkit_phone_typography_without_affecting_desktop_or_windows(web
     <div class="proj-fold"><span id="proj-name" class="pf-name">Caroline</span></div>
     <div id="sess-item" class="term-item"><span class="ti-label">UI</span></div>
   </div>
-  <div class="side-foot"><div class="foot-row"><button id="engine-pick" class="side-fx"><span class="fx-ic"><svg id="eng-ic" class="brand-shepherd" viewBox="0 0 24 24"></svg></span><span>Shepherd</span></button><button id="settings-btn" class="foot-ic"><span id="set-ic" class="settings-icon"></span></button></div></div>
+  <div class="side-foot"><div class="foot-row"><button id="engine-pick" class="side-fx"><span class="fx-ic"><svg id="eng-ic" viewBox="0 0 24 24"></svg><span id="shepherd-ic" class="brand-shepherd img-ic" style="display:none"></span></span><span>Shepherd</span></button><button id="settings-btn" class="foot-ic"><span id="set-ic" class="settings-icon"></span></button></div></div>
 </aside>
+<div id="engine-menu" class="float-menu">
+  <div id="eng-group" class="fm-head">独立引擎</div>
+  <div class="fm-row"><span class="fm-icon"><svg id="menu-eng-ic" viewBox="0 0 24 24"></svg></span><span class="fm-main"><span id="menu-eng-title" class="fm-title">Antigravity</span></span></div>
+  <div class="fm-row fm-shepherd on"><span class="fm-icon"><span id="menu-shepherd-ic" class="brand-shepherd img-ic"></span></span><span class="fm-main"><span id="menu-shepherd-title" class="fm-title">Shepherd</span></span><span class="fm-check">●</span></div>
+</div>
 <main class="overlay-content hs-page">
   <div class="hs-stream">
     <div class="hs-u"><div id="user-bubble" class="hs-bubble"><div id="user-plain" class="hs-u-body">用户消息 <code id="user-code">cmd</code></div></div></div>
@@ -116,24 +121,30 @@ def test_native_webkit_phone_typography_without_affecting_desktop_or_windows(web
 async function run() {
   const css = document.querySelector('style').textContent;
   const markup = [...document.body.children].filter(el => el.tagName !== 'SCRIPT').map(el => el.outerHTML).join('');
-  const ids = ['conv-head','brand','search-ic','nav-item','nav-ic','asst-item','asst-av','asst-child','proj-name','sess-item','engine-pick','eng-ic','set-ic','user-bubble','user-plain','user-code','h2','h3','h4','inline-code','tbl-th','tbl-td','tbl-code','block-code','proc-status','dur','st-next','step-head','step-arg','think-body','lead','activity','foot-time','foot-gen','hs-comp','hs-box','inp','clip-ic','mode-pill','mode-ic','m1','m2','send-btn','send-ic'];
-  const measure = async (platform, width, height, coarse) => {
+  const ids = ['conv-head','brand','search-ic','nav-item','nav-ic','asst-item','asst-av','asst-child','proj-name','sess-item','engine-pick','eng-ic','set-ic','eng-group','menu-eng-ic','menu-eng-title','menu-shepherd-ic','menu-shepherd-title','user-bubble','user-plain','user-code','h2','h3','h4','inline-code','tbl-th','tbl-td','tbl-code','block-code','proc-status','dur','st-next','step-head','step-arg','think-body','lead','activity','foot-time','foot-gen','hs-comp','hs-box','inp','clip-ic','mode-pill','mode-ic','m1','m2','send-btn','send-ic'];
+  const measure = async (platform, width, height, coarse, theme = 'cyan') => {
     const f = document.createElement('iframe');
     f.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px;border:0;`;
     document.body.appendChild(f);
     const d = f.contentDocument;
     d.open();
-    d.write('<!doctype html><html class="' + platform + '"><head><style>'
+    d.write('<!doctype html><html class="' + platform + '" data-theme="' + theme + '"><head><style>'
       + (coarse ? css.replaceAll('(pointer: coarse)', '(min-width: 0px)') : css)
       + '</style></head><body>' + markup + '</body></html>');
     d.close();
     await new Promise(r => setTimeout(r, 20));
-    const out = Object.fromEntries(ids.map(id => {
+    const styles = id => {
       const el = d.getElementById(id);
       const s = f.contentWindow.getComputedStyle(el);
       const r = el.getBoundingClientRect();
-      return [id, { size: s.fontSize, weight: s.fontWeight, line: s.lineHeight, width: s.width, height: s.height, rectH: Math.round(r.height), padTop: s.paddingTop, padBottom: s.paddingBottom, wrap: s.overflowWrap }];
-    }));
+      return { size: s.fontSize, weight: s.fontWeight, line: s.lineHeight, width: s.width, height: s.height, rectH: Math.round(r.height), padTop: s.paddingTop, padBottom: s.paddingBottom, wrap: s.overflowWrap, color: s.color };
+    };
+    const out = Object.fromEntries(ids.map(id => [id, styles(id)]));
+    // The engine picker shows either the SVG or the Shepherd image, never both.
+    d.getElementById('eng-ic').style.display = 'none';
+    d.getElementById('shepherd-ic').style.removeProperty('display');
+    out['shepherd-ic'] = styles('shepherd-ic');
+    out.navGlyph = f.contentWindow.getComputedStyle(d.getElementById('nav-ic'), '::before').width;
     out._vw = f.contentWindow.innerWidth;
     f.remove();
     return out;
@@ -143,14 +154,28 @@ async function run() {
   const narrowMac = await measure('', 390, 844, false);
   const desktop = await measure('', 1280, 800, false);
   const winPhone = await measure('os-windows', 390, 844, true);
+  const lightPhone = await measure('', 390, 844, true, 'light');
+  const lightDesktop = await measure('', 1280, 800, false, 'light');
 
   if (phone['conv-head'].size !== '17px') throw Error('phone conv-head ' + phone['conv-head'].size);
-  if (phone['brand'].size !== '21px' || phone['search-ic'].width !== '20px') throw Error('phone brand ' + JSON.stringify(phone['brand']) + JSON.stringify(phone['search-ic']));
-  if (phone['nav-item'].size !== '16.5px' || phone['nav-item'].weight !== '450' || phone['nav-ic'].width !== '22px') throw Error('phone nav ' + JSON.stringify(phone['nav-item']) + JSON.stringify(phone['nav-ic']));
-  if (phone['asst-item'].size !== '16.5px' || phone['asst-av'].width !== '24px' || phone['asst-av'].size !== '13.5px' || phone['asst-child'].size !== '16px') throw Error('phone asst ' + JSON.stringify([phone['asst-item'], phone['asst-av'], phone['asst-child']]));
+  if (phone['brand'].size !== '21px' || phone['search-ic'].width !== '19px') throw Error('phone brand ' + JSON.stringify(phone['brand']) + JSON.stringify(phone['search-ic']));
+  if (phone['nav-item'].size !== '16.5px' || phone['nav-item'].weight !== '450' || phone['nav-item'].rectH < 40 || phone['nav-ic'].width !== '22px' || phone.navGlyph !== '19px') throw Error('phone nav ' + JSON.stringify([phone['nav-item'], phone['nav-ic'], phone.navGlyph]));
+  if (phone['asst-item'].size !== '16.5px' || phone['asst-item'].rectH < 44 || phone['asst-av'].width !== '22px' || phone['asst-av'].size !== '13.5px' || phone['asst-child'].size !== '16px') throw Error('phone asst ' + JSON.stringify([phone['asst-item'], phone['asst-av'], phone['asst-child']]));
   if (phone['proj-name'].size !== '16.5px' || phone['proj-name'].weight !== '450') throw Error('phone proj ' + JSON.stringify(phone['proj-name']));
   if (phone['sess-item'].size !== '16px' || phone['sess-item'].weight !== '400') throw Error('phone sess ' + JSON.stringify(phone['sess-item']));
-  if (phone['engine-pick'].size !== '16px' || phone['engine-pick'].weight !== '450' || phone['eng-ic'].width !== '22px' || phone['set-ic'].width !== '20px') throw Error('phone foot ' + JSON.stringify([phone['engine-pick'], phone['eng-ic'], phone['set-ic']]));
+  if (phone['engine-pick'].size !== '16px' || phone['engine-pick'].weight !== '450' || phone['eng-ic'].height !== '16px' || phone['shepherd-ic'].width !== '20px' || phone['set-ic'].width !== '19px') throw Error('phone foot ' + JSON.stringify([phone['engine-pick'], phone['eng-ic'], phone['shepherd-ic'], phone['set-ic']]));
+  for (const [layout, font, svg, shepherd] of [[phone, '16px', '18px', '20px'], [phoneKb, '16px', '18px', '20px'], [narrowMac, '13.5px', '16px', '18px'], [desktop, '13.5px', '16px', '18px'], [winPhone, '13.5px', '16px', '18px']]) {
+    const metrics = [layout['menu-eng-title'].size, layout['menu-shepherd-title'].size, layout['menu-eng-ic'].height, layout['menu-shepherd-ic'].height, layout['eng-group'].size];
+    if (metrics.join('/') !== [font, font, svg, shepherd, '14px'].join('/')) throw Error('engine menu ' + metrics.join('/'));
+  }
+  const menuColors = layout => [layout['menu-eng-title'].color, layout['menu-shepherd-title'].color].join('/');
+  for (const layout of [phone, narrowMac, desktop]) {
+    if (menuColors(layout) !== 'rgb(225, 225, 225)/rgb(237, 237, 237)') throw Error('dark menu ' + menuColors(layout));
+  }
+  for (const layout of [lightPhone, lightDesktop]) {
+    if (menuColors(layout) !== 'rgb(13, 13, 13)/rgb(13, 13, 13)') throw Error('light menu ' + menuColors(layout));
+  }
+  if (menuColors(winPhone) !== 'rgb(251, 251, 251)/rgb(251, 251, 251)') throw Error('Windows menu ' + menuColors(winPhone));
   if (phone['user-plain'].size !== '16.5px' || phone['user-plain'].line !== '24px' || phone['user-plain'].weight !== '400') throw Error('phone user ' + JSON.stringify(phone['user-plain']));
   if (phone['user-bubble'].padTop !== '7.5px' || phone['user-bubble'].padBottom !== '8.5px') throw Error('phone bubble pad ' + JSON.stringify(phone['user-bubble']));
   if (phone['user-code'].size !== '14px' || phone['inline-code'].size !== '14px') throw Error('phone inline code ' + phone['user-code'].size + '/' + phone['inline-code'].size);
@@ -176,8 +201,11 @@ async function run() {
   if (narrowMac['proc-status'].size !== '14.5px' || narrowMac['step-head'].size !== '14px') throw Error('narrow mac proc changed ' + narrowMac['proc-status'].size + '/' + narrowMac['step-head'].size);
   if (narrowMac['nav-item'].size !== '15px' || narrowMac['asst-item'].size !== '14.5px' || narrowMac['asst-av'].width !== '20px' || narrowMac['engine-pick'].size !== '14.5px') throw Error('narrow mac nav changed ' + JSON.stringify([narrowMac['nav-item'], narrowMac['asst-item'], narrowMac['asst-av'], narrowMac['engine-pick']]));
   if (desktop['user-plain'].weight !== '350' || desktop['inp'].size !== '15px' || desktop['asst-av'].width !== '20px' || desktop['hs-comp'].padBottom !== '20px') throw Error('desktop changed vw=' + desktop._vw + ' ' + JSON.stringify(desktop['inp']));
+  for (const layout of [narrowMac, desktop, winPhone]) {
+    if (layout.navGlyph !== '17px' || layout['search-ic'].height !== '17px' || layout['asst-av'].width !== '20px' || layout['eng-ic'].height !== '14px' || layout['shepherd-ic'].width !== '18px' || layout['set-ic'].width !== '17px') throw Error('non-phone icons changed ' + JSON.stringify([layout.navGlyph, layout['search-ic'], layout['asst-av'], layout['eng-ic'], layout['shepherd-ic'], layout['set-ic']]));
+  }
   // Windows keeps its own typography rules untouched by phone coarse-pointer block
-  if (winPhone['user-plain'].size === '16.5px' || winPhone['inp'].size === '16.5px' || winPhone['asst-av'].width === '24px' || winPhone['hs-comp'].padBottom === '32px') throw Error('windows changed ' + JSON.stringify(winPhone['user-plain']));
+  if (winPhone['user-plain'].size === '16.5px' || winPhone['inp'].size === '16.5px' || winPhone['hs-comp'].padBottom === '32px') throw Error('windows changed ' + JSON.stringify(winPhone['user-plain']));
 }
 ''', 1280, 800)
 

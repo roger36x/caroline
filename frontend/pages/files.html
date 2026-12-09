@@ -12,6 +12,8 @@
     if (!mode) mode = new URLSearchParams(location.search).get("theme") || "";
     if (!mode && matchMedia("(prefers-color-scheme: light)").matches) mode = "light";
     document.documentElement.dataset.theme = mode === "light" ? "light" : "dark";
+    const platform = navigator.userAgentData?.platform || navigator.userAgent;
+    if (/Windows/i.test(platform)) document.documentElement.classList.add("os-windows");
   })();
 </script>
 <link rel="stylesheet" href="/app-assets/files/vendor/app.bundle.css">
@@ -295,6 +297,20 @@
     #results .row { min-height: 44px; padding-top: 9px; padding-bottom: 9px; }
     /* 差异视图仍是 Monaco；它的真实输入节点保持 16px，避免 iOS 聚焦缩放。 */
     .monaco-editor textarea.inputarea { font-size: 16px !important; }
+
+    /* 文件工具界面跟随手机字号；编辑器、行号和差异共用的代码度量不变。 */
+    html:not(.os-windows) #search-field { height: 40px; }
+    html:not(.os-windows) #search-icon { width: 16px; height: 16px; }
+    html:not(.os-windows) #q { width: 100%; height: 100%; transform: none; }
+    html:not(.os-windows) .row { min-height: 34px; font-size: 15px; }
+    html:not(.os-windows) #results .row { min-height: 44px; }
+    html:not(.os-windows) .row .tw { flex-basis: 14px; width: 14px; height: 14px; }
+    html:not(.os-windows) .row .tw svg { width: 14px; height: 14px; }
+    html:not(.os-windows) .row :is(.ic, .seti-file-icon) { width: 18px; }
+    html:not(.os-windows) .row .seti-file-icon { font-size: 18px; }
+    html:not(.os-windows) :is(.grp, .hit-p, .hit-t, .tip, #msg) { font-size: 13px; }
+    html:not(.os-windows) :is(.tab, #crumb),
+    html:not(.os-windows) #bar :is(#btn-diff, #btn-save, #btn-cancel) { font-size: 14px; }
   }
 </style>
 </head>

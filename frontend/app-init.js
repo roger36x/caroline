@@ -490,11 +490,32 @@ async function onAppsChanged(rev) {
   // 文件浏览左树与右内容同时可见、各自独立滚动位置,必须分开。容器从 DOM 摘除(切页/关窗/会话被
   // LRU 淘汰)后由轮询清扫回收对应滑块,不会无界累积。
   const thumbs = new Map();
-  // 手机侧栏和聊天正文只随滚动亮起；触摸后的模拟悬停不能让滑块常驻。
+  // 手机侧栏、聊天正文及正文内横向滚动块（表格/代码块）只随滚动亮起；
+  // 触摸后的模拟悬停或无关 DOM 变动不能让滑块常驻或凭空弹出。
   // 与侧栏抽屉的 CSS 断点一致，也覆盖横屏手机。
+  const MOBILE_MQ = "(max-width: 820px), (max-height: 520px) and (pointer: coarse)";
+  function isMobileViewport() {
+    return typeof window !== "undefined" && !!window.matchMedia?.(MOBILE_MQ).matches;
+  }
   function scrollOnly(key) {
-    return (key.id === "panel-list" || key.matches?.(".hs-body")) && typeof window !== "undefined" &&
-      window.matchMedia?.("(max-width: 820px), (max-height: 520px) and (pointer: coarse)").matches;
+    return isMobileViewport() && (
+      key.id === "panel-list" || key.id === "asst-list" ||
+      key.matches?.(".hs-body") ||
+      ((key.tagName === "TABLE" || key.tagName === "PRE") && !!key.closest?.(".md"))
+    );
+  }
+  function drawerCovered(key, frame) {
+    if (!document.body?.classList?.contains("mo-drawer") || !isMobileViewport()) return false;
+    const target = frame || key;
+    if (!target || target.closest?.("#panel")) return false;
+    // 手机抽屉 #panel 的层级为 60（遮罩 55）；其下方的主区、浮层、表格和代码块滑块
+    // 不得借 body 上的 z-index:500 压到抽屉之上。高于抽屉的独立菜单/弹窗仍正常显示。
+    let maxZ = 0;
+    for (let p = target; p && p !== document.body; p = p.parentElement) {
+      const value = Number.parseInt(getComputedStyle(p).zIndex, 10);
+      if (Number.isFinite(value)) maxZ = Math.max(maxZ, value);
+    }
+    return maxZ <= 60;
   }
   // 正文的聚焦、键盘布局和自动贴底也会产生 scroll，不能误当手指滑动。
   const chatScrollIntent = new WeakMap();
@@ -543,7 +564,8 @@ async function onAppsChanged(rev) {
     const r = key.getBoundingClientRect();
     if (key.tagName === "IFRAME")
       return { el: scrollerOf(key), top: r.top, right: r.right, left: r.left,
-               bottom: r.bottom, height: r.height, width: r.width, visible: shown(key) };
+               bottom: r.bottom, height: r.height, width: r.width,
+               visible: shown(key) && !drawerCovered(key, null) };
     if (!t._frame) {
       // #term-host 限宽居中(大窗口下会话页边距很宽,详见其 CSS 注释),滑块车道要贴 #terminal 真实右缘,
       // 不能跟着居中窄栏的 right 走,否则宽屏下滑块会缩在页面中间一截,不贴窗口边框；
@@ -557,12 +579,12 @@ async function onAppsChanged(rev) {
       return { el: key, top: r.top + (key.clientTop || 0), right,
                left: r.left || 0, bottom: r.top + (key.clientTop || 0) + key.clientHeight,
                height: key.clientHeight, width: key.clientWidth,
-               visible: shown(key) };
+               visible: shown(key) && !drawerCovered(key, null) };
     }
     const fr = t._frame.getBoundingClientRect();
     return { el: key, top: r.top + fr.top, right: r.right + fr.left, left: r.left + fr.left,
              bottom: r.bottom + fr.top, height: r.height, width: r.width,
-             visible: shown(key) && shown(t._frame) };
+             visible: shown(key) && shown(t._frame) && !drawerCovered(key, t._frame) };
   }
   function dragListeners(t, move, up) {
     t._cancelDrag?.();
@@ -730,7 +752,15 @@ async function onAppsChanged(rev) {
     t._hideT = setTimeout(() => { t.classList.remove("sb-show"); t._x?.classList.remove("sb-show"); }, 800);
   }
   function reveal(key, frame, fromScroll = false) {
-    if (!key || !shown(key)) return;
+    if (!key || !shown(key) || drawerCovered(key, frame)) {
+      const stale = key && thumbs.get(key);
+      if (stale) {
+        clearTimeout(stale._hideT);
+        stale.classList.remove("sb-show");
+        stale._x?.classList.remove("sb-show");
+      }
+      return;
+    }
     const t = thumbs.get(key) || makeThumb(key, frame);
     if (!layout(t)) return;
     // 注册、打开、聚焦、DOM 更新和悬停不点亮手机侧栏或正文。
@@ -847,6 +877,15 @@ async function onAppsChanged(rev) {
   // 只扫描初始文档和新增子树；流式正文变动不逐帧遍历整个文档。
   function discover(root, frame) {
     if (root?.closest?.(".sb-thumb")) return;
+    if (root === document.body && isMobileViewport() && document.body.classList?.contains("mo-drawer")) {
+      for (const t of thumbs.values()) {
+        if (!drawerCovered(t._key, t._frame)) continue;
+        clearTimeout(t._hideT);
+        t._listHover = false;
+        t.classList.remove("sb-show");
+        t._x?.classList.remove("sb-show");
+      }
+    }
     const candidates = [root, ...(root?.querySelectorAll?.("*") || [])];
     for (const key of candidates) if (scrollable(key) || thumbs.has(key)) {
       const t = thumbs.get(key);

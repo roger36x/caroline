@@ -712,8 +712,8 @@ body.panel-resizing iframe { pointer-events: none; }   /* 拖动经过 iframe �
 
 /* Markdown 渲染(助手消息富文本:表格/代码/列表/引用) */
 .md { line-height: var(--line-height-large); }
-.md > :first-child { margin-top: 0; }
-.md > :last-child { margin-bottom: 0; }
+.md > :first-child, .md > .asset-reading > :first-child { margin-top: 0; }
+.md > :last-child, .md > .asset-reading > :last-child { margin-bottom: 0; }
 .md p { margin: 0 0 12px; }
 .md h1, .md h2, .md h3, .md h4 {
   color: var(--text-strong); font-weight: var(--font-weight-medium);
@@ -3722,6 +3722,9 @@ body.app-side-open #overlay.hs-head #ov-close { display: none; }
   display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: 13.5px; font-weight: var(--font-weight-medium); line-height: 20px;
 }
+/* 手机与 Mac 的深色菜单降低标题亮度；选中项仍比普通项亮一档。 */
+html:not(.os-windows, [data-theme="light"]) #engine-menu .fm-title { color: var(--ink-85); }
+html:not(.os-windows, [data-theme="light"]) #engine-menu .fm-row.on .fm-title { color: var(--ink-91); }
 /* 当前引擎的标记与模型菜单里那一枚同形同色:一颗实心圆点(RP_CHECK),中性亮灰。
    原来是绿色对勾——绿在这里读作「校验通过」,而它要说的只是「现在停在这一项」。 */
 #engine-menu .fm-check {
@@ -6536,27 +6539,27 @@ html.os-windows .brand { font-weight: 600; }
   }
   /* 资产与设置页顶栏对齐会话顶栏 17px；会话顶栏本身已是 17px / 44px，不再放大。 */
   html:not(.os-windows) #conv-head { font-size: 17px; }
-  /* 侧边栏抽屉：对齐 16.5px 手机正文体量，同步放大文字、图标、助理头像与触控行高。
-     三列文字左缘仍对齐 46px：固定入口 12+22+12，助理 12+24+10，子助理竖线 23+1+10+12。 */
+  /* 侧边栏抽屉：保留文字和触控区尺寸，图标和头像比调整前放大 2px。
+     三列文字左缘仍对齐 46px：固定入口和助理均为 12+22+12，子助理竖线 23+1+10+12。 */
   html:not(.os-windows) #panel .side-brand { padding: 16px 14px 12px; }
   html:not(.os-windows) #panel .side-brand .brand { font-size: 21px; }
   html:not(.os-windows) #panel #side-search-btn { width: 34px; height: 34px; }
-  html:not(.os-windows) #panel #side-search-btn svg { width: 20px; height: 20px; }
+  html:not(.os-windows) #panel #side-search-btn svg { width: 19px; height: 19px; }
   html:not(.os-windows) #panel .side-search input { font-size: 16px; }
   html:not(.os-windows) #panel .side-fixed .side-fx {
-    font-size: 16.5px; padding: 10px 12px; gap: 12px;
+    font-size: 16.5px; padding: 10px 12px; gap: 12px; min-height: 40px;
   }
   html:not(.os-windows) #panel .side-fixed .fx-ic { width: 22px; }
   html:not(.os-windows) #panel .side-fixed .fx-ic::before,
-  html:not(.os-windows) #panel .side-fixed .fx-ic svg { width: 20px; height: 20px; }
+  html:not(.os-windows) #panel .side-fixed .fx-ic svg { width: 19px; height: 19px; }
   html:not(.os-windows) #panel #asst-list .asst-item {
-    font-size: 16.5px; padding: 10px 12px; gap: 10px;
+    font-size: 16.5px; padding: 10px 12px; gap: 12px; min-height: 44px;
   }
   html:not(.os-windows) #panel #asst-list .asst-child-item {
     font-size: 16px; padding: 9px 12px;
   }
   html:not(.os-windows) #panel #asst-list .asst-av {
-    width: 24px; height: 24px; flex: 0 0 24px; font-size: 13.5px;
+    width: 22px; height: 22px; flex: 0 0 22px; font-size: 13.5px;
   }
   html:not(.os-windows) #panel #asst-list .asst-children {
     margin-inline-start: 23px; padding-inline-start: 10px;
@@ -6577,12 +6580,16 @@ html.os-windows .brand { font-weight: 600; }
     font-size: 16px; padding: 9px 12px; gap: 11px;
   }
   html:not(.os-windows) #panel .side-foot #engine-pick .fx-ic { width: 22px; }
-  html:not(.os-windows) #panel .side-foot #engine-pick .fx-ic svg { height: 17px; }
+  html:not(.os-windows) #panel .side-foot #engine-pick .fx-ic svg { height: 16px; }
   html:not(.os-windows) #panel .side-foot #engine-pick .fx-ic .brand-shepherd {
-    width: 22px; height: 22px;
+    width: 20px; height: 20px;
   }
   html:not(.os-windows) #panel #settings-btn { width: 36px; height: 36px; }
-  html:not(.os-windows) #panel #settings-btn .settings-icon { width: 20px; height: 20px; }
+  html:not(.os-windows) #panel #settings-btn .settings-icon { width: 19px; height: 19px; }
+  /* 菜单打开时移到 body，不能用 #panel 限定。条目字号跟底栏一致，品牌图标比菜单基线大 2px。 */
+  html:not(.os-windows) #engine-menu .fm-title { font-size: 16px; }
+  html:not(.os-windows) #engine-menu .fm-icon svg { width: 18px; height: 18px; }
+  html:not(.os-windows) #engine-menu .fm-icon .brand-shepherd { width: 20px; height: 20px; }
   /* 会话用户气泡、输入框、标题与行内代码对齐 16.5px 正文节奏。 */
   html:not(.os-windows) .hs-page .hs-u:not(.hs-u-peer) > .hs-bubble {
     padding: 8px 14px; border-radius: 18px;
@@ -6599,6 +6606,9 @@ html.os-windows .brand { font-weight: 600; }
   html:not(.os-windows) .hs-page .hs-u-file { font-size: 13.5px; }
   html:not(.os-windows) .hs-page .hs-u-peer-head,
   html:not(.os-windows) .hs-page .hs-execution-head { font-size: 13px; font-weight: 400; }
+  /* 子代理页任务名对齐正文；状态以自身文字宽度参与分配，避免被长标题完全挤掉。 */
+  html:not(.os-windows) .hs-page .hs-agv-t { font-size: 16.5px; }
+  html:not(.os-windows) .hs-page .hs-agv-st { flex-basis: auto; }
   /* 过程信息与底部元信息同步提 0.5–1px，仍比 16.5px 正文轻一档。 */
   html:not(.os-windows) .hs-page .hs-proc-bar,
   html:not(.os-windows) .hs-page .hs-status { font-size: 15.5px; }
@@ -8500,4 +8510,80 @@ html[data-theme="light"] .asst-err { color: #aa3333; }
 .asst-actions .arr-primary { min-width: 66px; min-height: 34px; border-radius: 7px; }
 @media (max-width: 540px) and (pointer: coarse) {
   .asst-field :is(input, textarea), .asst-engine select, .asst-engine select:focus { font-size: 16px; }
+}
+
+/* 手机工作台阅读层级：不缩放页面、不改桌面；代码、统计图和状态徽标保留独立度量。 */
+@media (pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px) {
+  html:not(.os-windows) {
+    --phone-reading: 16.5px;
+    --phone-control: 16px;
+    --phone-list: 15px;
+    --phone-support: 14px;
+    --phone-meta: 13px;
+  }
+
+  /* 右侧信息栏：制品、任务、项目、变更、记忆、回顾、待审批与历史。 */
+  html:not(.os-windows) .hs-sit h2 { font-size: var(--phone-control); }
+  html:not(.os-windows) .hs-sit-records :is(.hs-sit-head h2, .hs-sit-change-title) { font-size: var(--phone-list); }
+  html:not(.os-windows) .hs-sit :is(.hs-sit-artifact, .hs-sit-project, .hs-sit-task-row) {
+    font-size: var(--phone-list); line-height: 1.4; min-height: 34px;
+  }
+  html:not(.os-windows) .hs-sit :is(.hs-sit-artifact-head, .hs-sit-tasks-head, .hs-sit-memory-head, .hs-sit-approval-head) {
+    min-height: 30px;
+  }
+  html:not(.os-windows) .hs-sit :is(.hs-sit-tasks-count, .hs-sit-task-meta, .hs-sit-branch,
+    .hs-sit-memory-open, .hs-sit-memory-retry, .hs-sit-project-more, .hs-sit-artifact-more,
+    .hs-sit-recap-time, .hs-sit-change-stat, .hs-sit-approval-clear, .hs-sit-task-status, .appr-load-state) {
+    font-size: var(--phone-meta);
+  }
+  html:not(.os-windows) .hs-sit-tooltip { font-size: var(--phone-support); }
+  html:not(.os-windows) .hs-sit :is(.hs-sit-memory-body, .hs-sit-recap-text) { font-size: var(--phone-support); }
+  html:not(.os-windows) .hs-sit .hs-sit-memory-body :is(h1, h2, h3, h4) { font-size: var(--phone-list); }
+  html:not(.os-windows) .hs-sit .appr-copy b { font-size: var(--phone-meta); }
+  html:not(.os-windows) .hs-sit :is(.appr-copy small, .appr-age, .appr-state) { font-size: 11px; }
+  html:not(.os-windows) .hs-sit .appr-what { font-size: var(--phone-meta); }
+  html:not(.os-windows) .hs-sit .appr-actions button { font-size: var(--phone-meta); min-height: 30px; }
+
+  /* 信息栏打开的审阅、飞书引用、项目记忆完整阅读和任务详情。 */
+  html:not(.os-windows) .hs-page :is(.hs-rv-t, .hs-lr-t, .hs-rv-fp, .hs-current-task-title, .hs-task) { font-size: var(--phone-list); }
+  html:not(.os-windows) .hs-page.hs-sit-compact :is(.hs-rv-back, .hs-lr-back) { font-size: var(--phone-support); }
+  html:not(.os-windows) .hs-page :is(.hs-rv-undo, .hs-rv-s, .hs-rv-fn, .hs-rv-fs, .hs-rv-empty,
+    .hs-lr-meta span, .hs-lr-meta em, .hs-lr-mode, .hs-lr-open, .hs-current-task-meta) { font-size: var(--phone-meta); }
+  html:not(.os-windows) .hs-page .hs-rv-filter { font-size: var(--phone-control); }
+  html:not(.os-windows) .hs-page .hs-lr-content { font-size: var(--phone-reading); }
+  html:not(.os-windows) .wf-memory-view .wf-memory-meta { font-size: var(--phone-meta); }
+  html:not(.os-windows) .wf-memory-view .hs-text.md:not(.hs-lead) {
+    font-size: var(--phone-reading); line-height: 24px; font-weight: 400; gap: 14.5px;
+  }
+  html:not(.os-windows) .wf-memory-view .hs-text.md :is(p, li) { font-weight: 400; }
+  html:not(.os-windows) #asset-body > .asset-reading { font-size: var(--phone-reading); line-height: 24px; }
+  html:not(.os-windows) .appr-notice-done b { font-size: var(--phone-list); }
+  html:not(.os-windows) .appr-notice-done span { font-size: var(--phone-meta); }
+  html:not(.os-windows) .wf-task-markdown .md { font-size: var(--phone-reading); line-height: 1.5; }
+  html:not(.os-windows) .wf-task-markdown .md h2 { font-size: 18px; }
+  html:not(.os-windows) .wf-task-markdown .md h3 { font-size: var(--phone-control); }
+  html:not(.os-windows) :is(.tp-task-n, .tp-wf-n, .wf-sheet-title, .wf-node-row) { font-size: var(--phone-list); }
+  html:not(.os-windows) .wf-sheet .wf-node-row { font-size: var(--phone-list); }
+  html:not(.os-windows) .wf-sheet :is(.wf-note-ed, .wf-chat-in),
+  html:not(.os-windows) .arr-field :is(input, textarea, select) { font-size: var(--phone-control); }
+  html:not(.os-windows) #task-dock :is(.td-row, .td-add) { font-size: var(--phone-control); }
+  html:not(.os-windows) :is(.fa-tab, .br-tab, .tm-tab) { font-size: var(--phone-list); }
+
+  /* 设置、引擎配置、应用目录、安排及系统安排。 */
+  html:not(.os-windows) .settings-center-live :is(.sm-nav-row, .sm-card, .sm-engine-entry-copy b),
+  html:not(.os-windows) .sm-engine-config > .sm-card { font-size: var(--phone-control); }
+  html:not(.os-windows) .settings-center-live :is(.sm-view-head p, .sm-section > .sm-hint, .sm-sub,
+    .sm-link-btn, .sm-flabel, .sm-engine-list-head p, .sm-engine-entry-action),
+  html:not(.os-windows) .sm-engine-config :is(.sm-save, .sm-del, .sm-link-btn) { font-size: var(--phone-support); }
+  html:not(.os-windows) .settings-center-live :is(.sm-engine-entry-state, .sm-prov-models) { font-size: var(--phone-meta); }
+  html:not(.os-windows) .settings-center-live :is(.sm-input, .sm-card select),
+  html:not(.os-windows) .sm-engine-config :is(.sm-input, .sm-card select),
+  html:not(.os-windows) :is(.ap-launcher-search, .ap-search) .ap-q { font-size: var(--phone-control); }
+  html:not(.os-windows) .resource-center :is(.ap-cat-title, .ap-rname, .arr-list-head b),
+  html:not(.os-windows) :is(.arr-sys-name, .arr-copy b) { font-size: var(--phone-control); }
+  html:not(.os-windows) :is(.ap-tname, .resource-center .ap-rdesc, .arr-copy span, .arr-sys-desc,
+    .arr-sys-job-name, .arr-field > span, .arr-field > label, .arr-sheet-head p, .setup-intro p,
+    .setup-focus-body > p, .setup-detail-name) { font-size: var(--phone-support); }
+  html:not(.os-windows) :is(.arr-when b, .arr-when span, .arr-schedule-hint, .arr-agent-hint,
+    .arr-repeat-summary, .arr-sys-run-details > summary, .arr-sys-detail-note) { font-size: var(--phone-meta); }
 }

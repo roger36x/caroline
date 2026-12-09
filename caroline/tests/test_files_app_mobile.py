@@ -28,12 +28,12 @@ class MobileFilesApp(unittest.TestCase):
         self.assertIn("body.side-collapsed #side, body.side-collapsed #divider { display: none; }", HTML)
         self.assertIn("st.sideCollapsed = !on", ENTRY)
 
-    def test_手机目录树与搜索框紧凑而按钮保留触控高度(self):
+    def test_手机目录树与搜索框字号适配而搜索结果保留触控高度(self):
         self.assertIn("gap: 5px; min-height: 27px; padding: 0 7px", HTML)
-        self.assertNotIn("\n    .row { min-height: 44px", HTML)
-        self.assertIn("#search-field { height: 36px; }", HTML)
+        self.assertIn("html:not(.os-windows) .row { min-height: 34px; font-size: 15px; }", HTML)
+        self.assertIn("html:not(.os-windows) #search-field { height: 40px; }", HTML)
+        self.assertIn("html:not(.os-windows) #q { width: 100%; height: 100%; transform: none; }", HTML)
         self.assertIn("height: calc(100% * 16 / 13); font-size: 16px", HTML)
-        self.assertIn("transform: scale(.8125); transform-origin: left top", HTML)
         self.assertIn('role="searchbox" aria-label="搜索文件与内容"', HTML)
         self.assertIn('id="search-icon"', HTML)
         self.assertIn("#results .row { min-height: 44px", HTML)

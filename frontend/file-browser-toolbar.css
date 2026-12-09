@@ -113,4 +113,7 @@
 }
 @media (pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px) {
   #fbr-toolbar { --fbr-inset: max(8px, env(safe-area-inset-left), env(safe-area-inset-right)); }
+  html:not(.os-windows) #fbr-toolbar { font-size: 15px; }
+  html:not(.os-windows) #fbr-toolbar #open-app { font-size: 13px; }
+  html:not(.os-windows) #fbr-toolbar .open-app-option { min-height: 34px; }
 }
