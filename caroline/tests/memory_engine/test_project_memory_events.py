@@ -1,7 +1,7 @@
 """底图切换到流水（规划 4.4）：游标分批、长期约束的保持、迁移行的用法和采纳记录。"""
 import os
 
-from curator.note import read_note, write_note
+from memory_engine.frontmatter import read_note, write_note
 from memory_engine import event_input, project_memory as pm
 from memory_engine.providers import Host
 

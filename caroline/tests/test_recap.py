@@ -115,7 +115,7 @@ class ArmAndGuards(unittest.TestCase):
             '"task_id":"' + item['t'] + '",'
             '"title":"实现任务账本","done":"核心完成","next":"接前端","confidence":"high"}],'
             '"memory_candidates":[{"kind":"decision","statement":"任务保存当前态，journal 保存流水",'
-            '"reason":"跨任务边界"}]}')
+            '"reason":"跨任务边界"}]}')   # 旧提示下模型可能仍输出候选；它不再落盘
         self.ad._recap_arm(self.sid, _complete(self.ad, self.sid, 20)); self._wait()
         path = os.path.join(self.tmp.name, "domains", "desk-iter", "TASKS.md")
         items = __import__("tasks").read_tasks(path)
@@ -125,8 +125,9 @@ class ArmAndGuards(unittest.TestCase):
         def ledger():
             with open(ledger_path, encoding="utf-8") as stream:
                 return json.load(stream)
-        self.assertTrue(self._wait_for(lambda: "memory_candidates" in ledger()), "记忆候选没有落盘")
-        self.assertEqual(len(ledger()["memory_candidates"]), 1)
+        journal_path = os.path.join(self.tmp.name, ".memory", "desk-iter", "journal", "journal.md")
+        self.assertTrue(self._wait_for(lambda: os.path.exists(journal_path)), "journal 没有落盘")
+        self.assertFalse(ledger().get("memory_candidates"), "认知候选不应再写入候选池")
         journal = open(os.path.join(self.tmp.name, ".memory", "desk-iter", "journal", "journal.md"), encoding="utf-8").read()
         self.assertIn("完成任务账本核心。", journal)
         self.assertNotIn("EVENT:", journal)

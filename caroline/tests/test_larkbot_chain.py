@@ -15,7 +15,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "lib"))
 
 from larkbot import context, handler, outbound, store  # noqa: E402
-from curator.note import write_note  # noqa: E402
+from memory_engine.frontmatter import write_note  # noqa: E402
 
 
 class Store(unittest.TestCase):
@@ -274,8 +274,8 @@ class Sealed(unittest.TestCase):
         with open(os.path.join(self.d, ".memory", "_sealed", "x.md"), "w", encoding="utf-8") as f:
             f.write("这是封存内容,任何情况下都不该出现在给模型的上下文里\n")
 
-    def test_白名单只有_sot_与_notes(self):
-        self.assertEqual(set(context.TIERS), {"sot", "notes"})
+    def test_白名单只有_notes(self):
+        self.assertEqual(set(context.TIERS), {"notes"})
         self.assertNotIn("_sealed", context.TIERS)
         self.assertNotIn("journal", context.TIERS)
 
@@ -366,43 +366,36 @@ class Build(unittest.TestCase):
             got = context._pick(self.d, "gpubox 扩容", ("sot",), 5)
         self.assertEqual([i["id"] for i in got], ["m-risk", "m-inc"])
 
-    def test_记忆与知识共用同一批_sot_检索(self):
-        """memory=sot+notes，knowledge=sot；共同开启时 sot 每个词只能搜一次。"""
+    def test_知识开关不再产出内容也不增加检索(self):
+        """sot 随 curator 下线后,knowledge 开关仍被接受,但只检索 notes 一层。"""
         a = self._agent(memory=True, knowledge=True, memory_max=20, knowledge_max=10)
         with mock.patch.object(context, "_search", return_value=[]) as search:
-            context.build(self.d, a, "caroline gpubox", "chat:A")
+            prompt, used = context.build(self.d, a, "caroline gpubox", "chat:A")
         terms = context._terms("caroline gpubox")
-        self.assertEqual(search.call_count, len(terms) * len(context.TIERS))
-        for term in terms:
-            self.assertEqual(sum(1 for c in search.call_args_list
-                                 if c.args[1] == term and c.args[2] == "sot"), 1)
+        self.assertEqual(search.call_count, len(terms))
+        self.assertEqual({c.args[2] for c in search.call_args_list}, {"notes"})
+        self.assertEqual(used["knowledge"], [])
+        self.assertNotIn("## 领域事实", prompt)
 
-    def test_mixed_sot_按_kind_与确认状态分流(self):
-        base = os.path.join(self.d, ".memory", "wf")
-        os.makedirs(os.path.join(base, "sot"), exist_ok=True)
-        os.makedirs(os.path.join(base, "notes"), exist_ok=True)
-        rows = [
-            ("pinned-one", "sot", "judgment", True),
-            ("legacy-one", "sot", "judgment", None),
-            ("fact-one", "sot", "fact", None),
-            ("note-one", "notes", "judgment", None),
-        ]
-        hits = {"sot": [], "notes": []}
-        for nid, tier, kind, confirmed in rows:
-            rel = f"wf/{tier}/{nid}.md"
-            fm = {"id": nid, "tier": tier, "kind": kind, "summary": nid}
-            if confirmed is not None:
-                fm["user_confirmed"] = confirmed
-            write_note(os.path.join(self.d, ".memory", rel), fm, nid + " body")
-            hits[tier].append({"id": nid, "where": "body", "path": rel, "desc": nid})
-        with mock.patch.object(context, "_search", side_effect=lambda _r, _t, tier: hits[tier]):
-            prompt, used = context.build(
-                self.d, self._agent(memory=True, knowledge=True), "specific-term", "chat:A")
-        self.assertEqual(used["memory"], ["pinned-one", "legacy-one", "note-one"])
-        self.assertEqual(used["knowledge"], ["fact-one"])
-        self.assertIn("[pinned/pinned-one]", prompt)
-        self.assertIn("[legacy-unconfirmed/legacy-one]", prompt)
-        self.assertIn("## 领域事实", prompt)
+    def test_同进程检索只取_notes(self):
+        """不打桩:真实文件上,notes 里的条目进上下文,sot 与 _sealed 里同词的条目不进。"""
+        root = os.path.join(self.d, ".memory")
+        for rel, nid in (("wf/notes/note-one.md", "note-one"), ("wf/sot/sot-one.md", "sot-one"),
+                         ("_sealed/sealed-one.md", "sealed-one")):
+            write_note(os.path.join(root, rel), {"id": nid, "summary": nid + " 摘要"},
+                       f"gpubox 扩容 {nid} body")
+        self.assertEqual(context._search(self.d, "gpubox", "sot"), [])
+        self.assertEqual(context._search(self.d, "gpubox", "sealed"), [])
+        self.assertEqual(context._search(self.d, "gpubox", "_sealed"), [])
+        got = context._search(self.d, "gpubox", "notes")
+        self.assertEqual([(i["id"], i["path"], i["desc"]) for i in got],
+                         [("note-one", os.path.join("wf", "notes", "note-one.md"), "note-one 摘要")])
+        prompt, used = context.build(self.d, self._agent(memory=True, knowledge=True),
+                                     "gpubox 扩容", "chat:A")
+        self.assertEqual(used["memory"], ["note-one"])
+        self.assertIn("[notes/note-one]", prompt)
+        self.assertNotIn("sot-one", prompt)
+        self.assertNotIn("sealed-one", prompt)
 
     def test_角色排在第0段之后其余各段之前(self):
         """2026-08-27 起最前面是第 0 段(它在哪儿工作)——role 是「你是谁」,
@@ -437,7 +430,7 @@ class Build(unittest.TestCase):
         self.assertEqual(context._terms("的了是在和与"), [])
 
     def test_剥掉前后挂着的虚词(self):
-        """「上的」这种切出来很常见,剥完只剩一个字就该丢——单字在 curator 里是子串匹配,
+        """「上的」这种切出来很常见,剥完只剩一个字就该丢——单字按子串匹配,
         会捞回一大片(实测「上的」命中 11 条,而「gpubox」1 条)。"""
         self.assertNotIn("上的", context._terms("看看 gpubox 上的配置"))
 
@@ -451,19 +444,6 @@ class Build(unittest.TestCase):
         few = many[:2]
         with mock.patch.object(context, "_search", return_value=few):
             self.assertEqual(len(context._pick(self.d, "某个具体词", ("sot",), 5)), 2)
-
-    def test_解析_curator_输出(self):
-        out = ("devtools  (keywords/body)  _desktop/sot/common-kb/glossary/devtools.md\n"
-               "    研发协作工具链速查\n"
-               "bp-framework  (body)  _desktop/sot/sre-kb/governance/bp-framework.md\n"
-               "    BP机制框架\n")
-        items = context._parse(out)
-        self.assertEqual([i["id"] for i in items], ["devtools", "bp-framework"])
-        self.assertEqual(items[0]["desc"], "研发协作工具链速查")
-
-    def test_解析时跳过格式不合的行(self):
-        """curator 报错时 stdout 里可能是一句人话。把它当记忆塞进上下文比少几条更糟。"""
-        self.assertEqual(context._parse("✗ 不像 curator 实例\n请先 init\n"), [])
 
 
 class Outbound(unittest.TestCase):

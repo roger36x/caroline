@@ -26,4 +26,4 @@ Project memory is rewritten periodically by the memory engine, using Caroline's 
 
 When something must be kept explicitly, have the Agent request a recap through the journal skill; the current session does not draft the log text. To correct an append-only record, append a new entry that names the content being corrected; withdrawn judgments should keep the reason for withdrawal.
 
-Do not edit memory's physical files directly or copy them into release packages. The lower layer still supports old pinned / fact entries in `sot`: confirmed judgments keep their original priority, unconfirmed judgments are not promoted automatically, and facts are used only for knowledge search; this is not an entry point that asks the main session to add pinned entries. Existing records are not deleted just because this guide narrows memory to three kinds of content.
+Do not edit memory's physical files directly or copy them into release packages. The old pinned and fact tiers are retired: their write commands return a retirement notice, and existing records in the `sot` directory stay where they are; they are no longer read and are not deleted.

@@ -153,13 +153,10 @@ RECAP_PROMPT = (
     "第二行以 EVENT: 开头,后接严格 JSON 对象："
     "{\"task_changes\":[{\"task_id\":\"本会话已关联的稳定任务id\",\"title\":\"任务标题\","
     "\"intent\":\"progress|block|complete|release\",\"done\":\"已验证结果\","
-    "\"next\":\"下一步\",\"blocker\":\"阻碍\",\"confidence\":\"high|low\"}],"
-    "\"memory_candidates\":[{\"kind\":\"decision|constraint|rejection|lesson|context|open_question|pinned_candidate\","
-    "\"statement\":\"跨任务仍有价值的认知\",\"reason\":\"为何应保留\"}]}。"
+    "\"next\":\"下一步\",\"blocker\":\"阻碍\",\"confidence\":\"high|low\"}]}。"
     "task_changes 只更新本轮有新证据的已关联任务，不创建、不认领、不重开已完成任务；"
     "不知道稳定 id 则留空数组，不猜测。complete 必须有验收结果且 next、blocker 都为空；"
     "待部署或待验收仍写 next，不能算完成。done、next、blocker 合计至多两句、120 字。"
-    "临时状态不进 memory；用户长期约束只能标 pinned_candidate，不能自行确认。"
 )
 # 流水条目：与 LOG、任务变更同一次输出，写进 DATA_HOME/events（event_store）。
 # recap 是“会话到目前为止”的全量日志，流水却只追加，所以把本会话已记录的条目一并给出，
@@ -1269,11 +1266,7 @@ class RecapMixin:
                     # Journal success stays independent, but a rejected task projection must be
                     # observable instead of looking like an accepted automatic close.
                     deskcfg.log("recap", f"{self.name} {sid[:12]} 任务 {binding['task_id']} 未投影:{err[:120]}")
-            import event_store
-            # 候选池只在双写期间写入；停写后底图只读流水（规划第二阶段）。
-            if event_store.legacy_writes_enabled(deskcfg.DATA_HOME):
-                task_ledger.store_memory_candidates(
-                    deskcfg.DATA_HOME, event.get("memory_candidates") or [], f"recap-{base}", ws, session)
+            # 认知候选不再输出，也不再写候选池（规划第三阶段）；跨任务的认知由流水条目承载。
         except Exception as exc:
             try:
                 import deskcfg

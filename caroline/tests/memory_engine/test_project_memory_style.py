@@ -2,7 +2,7 @@
 import os
 
 import pytest
-from curator.note import read_note, write_note
+from memory_engine.frontmatter import read_note, write_note
 from memory_engine import project_memory as pm
 from memory_engine.providers import Host
 
@@ -173,7 +173,6 @@ def test_style_change_during_generation_remains_due(tmp_path, mem_root, monkeypa
               else pm.build_prompt(host, [("demo", item)]))
     assert "规范 A" in prompt
     style.write_text("规范 B：删除固定开场。", encoding="utf-8")
-    monkeypatch.setattr(pm, "_reindex", lambda *_: True)
     state = {}
     pm._record_success(host, state, [("demo", item)])
     assert [ws for ws, _ in pm.candidates(host, state=state, workspaces=["demo"])] == ["demo"]
@@ -195,7 +194,6 @@ def test_event_arriving_during_generation_remains_due(tmp_path, mem_root, monkey
         pm.build_prompt(host, [("demo", item)])
     rows.append({"id": "ev_0000000000200000001", "type": "entry", "workflow": "demo", "kind": "决定",
                  "text": "生成期间的新流水，尚未进入提示", "ts": "2026-12-09T10:05:00+08:00"})
-    monkeypatch.setattr(pm, "_reindex", lambda *_: True)
     state = {}
     pm._record_success(host, state, [("demo", item)])
     assert state["event_cursors"]["demo"] == "ev_0000000000100000001"
@@ -215,7 +213,6 @@ def test_success_accounts_only_output_change_and_consumed_memos(tmp_path, mem_ro
     model(path)
     fm, body = read_note(path)
     write_note(path, fm, body.replace("第0段内容", "生成后更新的稳定背景"))
-    monkeypatch.setattr(pm, "_reindex", lambda *_: True)
     state = {}
     pm._record_success(host, state, [("demo", item)])
     assert pm.candidates(host, state=state, workspaces=["demo"]) == []

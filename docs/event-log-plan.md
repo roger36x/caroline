@@ -406,6 +406,12 @@ N1 至 N8 已于第 178、179 轮定下，结果见 2.4 节。其中 N3、N5、N
   - **在本机数据副本上通过的验收：** 第 3、6 条，使用运行目录的代码和实际的模型通道。追加 205 行后一次重建分两批读完并追平；让第二批失败时，游标停在第 200 行，总表显示“否，剩 5 行”；加入带 `replaces` 的“决定”后，对应约束按新决定更新，其余不变。这两条要向流水写构造数据，因此没有在真实流水上执行。
   - **退出条件：** 第 1、2 项在运行版本上通过。第 3 项用运行目录的代码对临时只读目录注入，失败行写到标准错误；后端的标准错误指向 `/tmp/caroline-web.log`。没有在运行中的后端进程内注入。
 
+- **第三阶段：** 代码与自动化测试已完成，尚未在运行版本上线。
+  - **内容：** 新增 `memory_engine/frontmatter.py`、`store.py`，重写 `commands.py`；`project_memory.py`、`memory_store.py`、`larkbot/context.py` 和 `.claude/skills/memory/scripts/` 已切到新模块；`domains.py` 删除 `_cap_index_desc`、`_slim_index_rows`；recap 提示不再要求输出认知候选。
+  - **验收第 1 条：** `test_no_curator.py` 在子进程中经 `sitecustomize` 禁止导入 curator，重跑底图生成、界面记忆读取与编辑、memory 技能脚本和 `larkbot/context.py` 的 8 个测试文件，全部通过。
+  - **验收第 2、3 条：** 自动化测试通过。界面编辑 `_sealed` 被拒绝且文件不变；`larkbot/context.py` 与 `project_memory.py` 读不到 `_sealed` 下的测试文件；`mem_add.py --tier pinned|fact|sot` 与 `--scope area` 返回退役提示，退出码 2，数据目录下没有新增文件。
+  - **全量测试：** 在两个临时工作树中分别运行未改动的 `76662d8` 和加上本阶段改动的代码，失败的 20 个文件、43 个用例完全相同，均与本阶段无关。
+
 ### 8.2 与正文不同的做法
 
 | 编号 | 正文 | 实际做法 | 原因 |
@@ -417,6 +423,12 @@ N1 至 N8 已于第 178、179 轮定下，结果见 2.4 节。其中 N3、N5、N
 | I5 | 只有 `replaces` 能放开一条约束（4.4） | 指向该行的 `fix` 也可以 | 原记录本身记错时用的是 `fix`，不放开就无法改正 |
 | I6 | 退出条件满足后停止写旧链路（第二阶段） | 用 `caroline-events legacy-writes --off` 放标记文件来停写 | 停写不需要改代码和重启，可以在运行版本验证通过后立即执行，也可以恢复 |
 | I7 | `tick()` 不调用任何 curator 命令（第二阶段验收 5） | 调度器已不调用；`project_memory` 落盘后仍调用 `curator reindex` | `mem_read.py` 在第三阶段替换前仍可能依赖索引 |
+| I8 | `store.py` 替换 `show`、`list`、`search`，输出格式与原命令兼容（5.1） | `search` 的输出逐字兼容；`list` 的方括号内只剩层名；`show` 只输出路径行与笔记原文，不再附反向引用、就近覆盖、访问次数和新鲜度 | 置信度、访问计数和新鲜度随 curator 下线，没有数据来源 |
+| I9 | `commands.update` 供界面编辑调用（5.2） | `update` 只改 `_sealed` 条目，对项目模型的编号返回拒绝；界面编辑改用 `commands.replace_body`，按路径替换正文 | 主会话不应经命令改写项目模型；界面按路径定位，不需要按编号查找 |
+| I10 | `mem_lint.py` 的去留正文没有说到 | 保留，改为只校验 `_sealed`：frontmatter、编号与文件名一致、编号唯一、摘要与正文非空、正文不含 emoji | 验收第 1 条要求它在禁止导入 curator 时仍通过；表达黑名单依赖 `rules.yaml`，不再保留 |
+| I11 | `larkbot/context.py` 白名单改为 `("notes",)`（5.2） | 同时去掉“领域事实”一段；声明里的 knowledge 开关和 `/knowledge` 命令仍被接受，但不产出内容 | 该段只取 `sot` 中的 `kind=fact`，`sot` 不再读取后恒为空 |
+| I12 | `project_memory` 落盘后调用 `curator reindex`（I7） | 第三阶段已移除，`INDEX.md` 不再更新 | 读取不再依赖索引 |
+| I13 | `common/memory-convention.md` 等文档在第四阶段更新（5.2） | `common/memory-convention.md`、`common/knowledge-convention.md`、`desk-docs/knowledge-memory.md` 已在第三阶段改写 | 这些文档给出的 `--tier pinned`、`--tier fact` 和 `graph` 命令在第三阶段后已不可用 |
 
 ### 8.3 新增的限制
 
@@ -426,4 +438,8 @@ N1 至 N8 已于第 178、179 轮定下，结果见 2.4 节。其中 N3、N5、N
 4. **recap 提示仍要求输出认知候选。** 停写后这部分输出被丢弃，提示的清理留到第三阶段。
 5. **`ref` 的轮次可能偏后。** 一次 recap 覆盖多轮时（例如中间有被中断的回合），各条目的 `ref` 都指向 recap 运行的那一轮。会话号是对的，原话要在该会话内按关键词检索。
 6. **验收 5 的接口路径有误。** 正文写的 `/workbench/agents-status` 不存在，实际路径是 `/workbench/agents/status`。
+7. **`legacy-writes --on` 只能恢复 `journal.md`。** recap 提示自第三阶段起不再要求输出认知候选，候选池的写入点已删除。
+8. **拦截提示仍指向已退役的入口。** `memory_engine/gate.py` 与 `prompt_locale.py` 中的提示还写着 `mem_add.py --tier fact --kind fact` 和 `curator show`，按提示执行会得到退役提示。这些文案随宿主钩子在第四阶段一并收敛。
+9. **其他机器上的 `sot` 存量不再可读。** 读取命令、检索、界面编辑和飞书上下文都不再进入 `sot` 目录，文件留在原处。本机没有 `sot` 文件，这一点没有用真实存量验证。
+10. **英文 recap 提示的译文按原文整句匹配。** 修改 `RECAP_PROMPT` 时须同步修改 `prompt_locale.py` 中对应的键，否则英文界面退回中文提示。
 
