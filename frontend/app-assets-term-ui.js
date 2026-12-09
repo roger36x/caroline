@@ -410,10 +410,23 @@ function _toast(msg) {
   const vv = window.visualViewport;
   if (!vv) return;
   let timer = null;
+  let lastW = 0;
+  let maxH = 0;
   const apply = () => {
     const root = document.documentElement;
-    if (!isMobileView()) { root.style.removeProperty("--vvh"); return; }
-    root.style.setProperty("--vvh", Math.round(vv.height) + "px");
+    if (!isMobileView()) {
+      root.style.removeProperty("--vvh");
+      root.classList.remove("kb-open");
+      lastW = 0; maxH = 0;
+      return;
+    }
+    const w = Math.round(vv.width || window.innerWidth);
+    const h = Math.round(vv.height);
+    if (w !== lastW) { lastW = w; maxH = 0; }
+    maxH = Math.max(maxH, h, Math.round(window.innerHeight));
+    root.style.setProperty("--vvh", h + "px");
+    // 软键盘弹出时可视视口高度会比常规高度骤降 >120px；同时兼容 iOS Safari 与主屏 PWA。
+    root.classList.toggle("kb-open", maxH - h > 120);
     if (window.scrollY) window.scrollTo(0, 0);
     clearTimeout(timer);
     timer = setTimeout(() => {   // 防抖:键盘动画期间会连发十几次 resize

@@ -37,6 +37,151 @@ def test_mobile_box_and_context_rail_share_rounder_corners():
     assert 'border-radius: 28px 28px 0 0;' in desktop
 
 
+def test_mobile_phone_typography_is_scoped_to_coarse_pointer_non_windows():
+    marker = '/* 手机触屏排版统一：'
+    phone = CSS[CSS.index(marker):CSS.index('/* ---- 终端应用的手机布局')]
+    assert '@media (pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px)' in phone
+    assert '--font-weight-regular: 400;' in phone
+    assert 'html:not(.os-windows) #conv-head { font-size: 17px; }' in phone
+    assert 'html:not(.os-windows) #panel .side-brand .brand { font-size: 21px; }' in phone
+    assert 'html:not(.os-windows) #panel .side-fixed .side-fx {' in phone
+    assert 'font-size: 16.5px; padding: 10px 12px; gap: 12px;' in phone
+    assert 'html:not(.os-windows) #panel #asst-list .asst-item {' in phone
+    assert 'width: 24px; height: 24px; flex: 0 0 24px; font-size: 13.5px;' in phone
+    assert 'html:not(.os-windows) #panel .proj-fold .pf-name { font-size: 16.5px; }' in phone
+    assert 'html:not(.os-windows) #panel .side-foot #engine-pick {' in phone
+    assert 'html:not(.os-windows) #panel #settings-btn .settings-icon { width: 20px; height: 20px; }' in phone
+    assert 'html:not(.os-windows) .hs-page .hs-u-body,' in phone
+    assert 'html:not(.os-windows) .hs-page .hs-execution-body { font-size: 16.5px; line-height: 24px; }' in phone
+    assert 'html:not(.os-windows) .hs-page .hs-status { font-size: 15.5px; }' in phone
+    assert 'html:not(.os-windows) .hs-page .hs-step-h { --hs-step-font-size: 15px; }' in phone
+    assert ':is(.hs-page .hs-turn, body) .md :is(th, td) {' in CSS
+    assert 'overflow-wrap: normal; word-break: normal;' in CSS
+    assert 'html:not(.os-windows) .md table { font-size: 14.5px; }' in phone
+    assert 'html:not(.os-windows) .hs-page .hs-composer {' in phone
+    assert 'padding-bottom: calc(32px + env(safe-area-inset-bottom));' in phone
+    assert 'html.kb-open:not(.os-windows) .hs-page .hs-composer {' in phone
+    assert 'padding-bottom: 8px;' in phone
+    term_ui = (ROOT / 'frontend/app-assets-term-ui.js').read_text(encoding='utf-8')
+    assert 'root.classList.toggle("kb-open", maxH - h > 120);' in term_ui
+    assert 'html:not(.os-windows) .hs-page .hs-send { width: 32px; height: 32px; }' in phone
+    assert 'html:not(.os-windows) .hs-page .hs-clip svg { width: 18px; height: 18px; }' in phone
+    assert 'html:not(.os-windows) .hs-composer-icon { width: 14px; height: 14px; }' in phone
+    assert 'html:not(.os-windows) .hs-page .hs-inp,' in phone
+    assert 'html:not(.os-windows) .frw-input { font-size: 16.5px !important; line-height: 24px; }' in phone
+    assert '.hs-page .hs-u-peer-head, .hs-page .hs-execution-head,\n}' not in CSS
+
+
+@pytest.mark.desktop
+@_native_webkit
+def test_native_webkit_phone_typography_without_affecting_desktop_or_windows(webkit):
+    webkit('''
+<div id="conv-head">设置</div>
+<aside id="panel">
+  <div class="side-brand"><span id="brand" class="brand">Caroline</span><button id="side-search-btn"><svg id="search-ic" viewBox="0 0 24 24"></svg></button></div>
+  <div class="side-fixed"><button id="nav-item" class="side-fx"><span id="nav-ic" class="fx-ic fx-ic-chat"></span><span>助理</span></button></div>
+  <div id="asst-list">
+    <div class="asst-row"><button id="asst-item" class="side-fx asst-item"><span id="asst-av" class="asst-av">C</span><span class="asst-name">Caroline</span></button></div>
+    <div class="asst-children"><div class="asst-child-row"><button id="asst-child" class="side-fx asst-child-item"><span class="asst-name">子助理</span></button></div></div>
+  </div>
+  <div id="panel-list">
+    <div class="proj-fold"><span id="proj-name" class="pf-name">Caroline</span></div>
+    <div id="sess-item" class="term-item"><span class="ti-label">UI</span></div>
+  </div>
+  <div class="side-foot"><div class="foot-row"><button id="engine-pick" class="side-fx"><span class="fx-ic"><svg id="eng-ic" class="brand-shepherd" viewBox="0 0 24 24"></svg></span><span>Shepherd</span></button><button id="settings-btn" class="foot-ic"><span id="set-ic" class="settings-icon"></span></button></div></div>
+</aside>
+<main class="overlay-content hs-page">
+  <div class="hs-stream">
+    <div class="hs-u"><div id="user-bubble" class="hs-bubble"><div id="user-plain" class="hs-u-body">用户消息 <code id="user-code">cmd</code></div></div></div>
+    <div class="hs-text md">
+      <h2 id="h2">章节</h2><h3 id="h3">小节</h3><h4 id="h4">子节</h4>
+      <p>正文 <code id="inline-code">sync-home</code></p>
+      <table><thead><tr><th>区域</th><th id="tbl-th">手机端（非 Windows）</th><th>Mac 桌面端</th></tr></thead>
+      <tbody><tr><td>基础字重（<code>--font-weight-regular</code>：用户气泡、输入框）</td><td><code>400</code></td><td id="tbl-td"><code id="tbl-code">350</code></td></tr></tbody></table>
+      <div class="cd-code"><pre class="hljs"><code id="block-code">echo hi</code></pre></div>
+    </div>
+    <div id="proc-status" class="hs-status st-done"><span class="hs-st-t">已中断</span><span id="dur" class="hs-st-d">5.2s</span><span id="st-next" class="hs-st-next">查看步骤</span></div>
+    <div class="hs-proc-body">
+      <div id="step-head" class="hs-step-h"><span class="hs-step-n">已执行</span><span id="step-arg" class="hs-step-a">git status</span></div>
+      <div id="think-body" class="hs-think-body">思考过程</div>
+      <div id="lead" class="hs-text hs-lead">过程引子</div>
+      <div id="activity" class="hs-activity">等待返回</div>
+    </div>
+    <div class="hs-foot"><span id="foot-time" class="hs-time">12月10日 00:50</span><span id="foot-gen" class="hs-gen">Gemini</span></div>
+  </div>
+  <div id="hs-comp" class="hs-composer"><div id="hs-box" class="hs-box"><div id="inp" class="hs-inp" contenteditable="true">草稿</div>
+    <div class="hs-row"><button class="hs-clip"><svg id="clip-ic" viewBox="0 0 24 24"></svg></button><span id="mode-pill" class="hs-mode"><span id="mode-ic" class="hs-composer-icon is-lock"></span>全部自动放行</span><span class="hs-model"><span id="m1" class="hs-m1">Antigravity</span><span id="m2" class="hs-m2">high</span></span><button id="send-btn" class="hs-send"><svg id="send-ic" viewBox="0 0 24 24"></svg></button></div>
+  </div></div>
+</main>''', '''
+async function run() {
+  const css = document.querySelector('style').textContent;
+  const markup = [...document.body.children].filter(el => el.tagName !== 'SCRIPT').map(el => el.outerHTML).join('');
+  const ids = ['conv-head','brand','search-ic','nav-item','nav-ic','asst-item','asst-av','asst-child','proj-name','sess-item','engine-pick','eng-ic','set-ic','user-bubble','user-plain','user-code','h2','h3','h4','inline-code','tbl-th','tbl-td','tbl-code','block-code','proc-status','dur','st-next','step-head','step-arg','think-body','lead','activity','foot-time','foot-gen','hs-comp','hs-box','inp','clip-ic','mode-pill','mode-ic','m1','m2','send-btn','send-ic'];
+  const measure = async (platform, width, height, coarse) => {
+    const f = document.createElement('iframe');
+    f.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px;border:0;`;
+    document.body.appendChild(f);
+    const d = f.contentDocument;
+    d.open();
+    d.write('<!doctype html><html class="' + platform + '"><head><style>'
+      + (coarse ? css.replaceAll('(pointer: coarse)', '(min-width: 0px)') : css)
+      + '</style></head><body>' + markup + '</body></html>');
+    d.close();
+    await new Promise(r => setTimeout(r, 20));
+    const out = Object.fromEntries(ids.map(id => {
+      const el = d.getElementById(id);
+      const s = f.contentWindow.getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return [id, { size: s.fontSize, weight: s.fontWeight, line: s.lineHeight, width: s.width, height: s.height, rectH: Math.round(r.height), padTop: s.paddingTop, padBottom: s.paddingBottom, wrap: s.overflowWrap }];
+    }));
+    out._vw = f.contentWindow.innerWidth;
+    f.remove();
+    return out;
+  };
+  const phone = await measure('', 390, 844, true);
+  const phoneKb = await measure('kb-open', 390, 460, true);
+  const narrowMac = await measure('', 390, 844, false);
+  const desktop = await measure('', 1280, 800, false);
+  const winPhone = await measure('os-windows', 390, 844, true);
+
+  if (phone['conv-head'].size !== '17px') throw Error('phone conv-head ' + phone['conv-head'].size);
+  if (phone['brand'].size !== '21px' || phone['search-ic'].width !== '20px') throw Error('phone brand ' + JSON.stringify(phone['brand']) + JSON.stringify(phone['search-ic']));
+  if (phone['nav-item'].size !== '16.5px' || phone['nav-item'].weight !== '450' || phone['nav-ic'].width !== '22px') throw Error('phone nav ' + JSON.stringify(phone['nav-item']) + JSON.stringify(phone['nav-ic']));
+  if (phone['asst-item'].size !== '16.5px' || phone['asst-av'].width !== '24px' || phone['asst-av'].size !== '13.5px' || phone['asst-child'].size !== '16px') throw Error('phone asst ' + JSON.stringify([phone['asst-item'], phone['asst-av'], phone['asst-child']]));
+  if (phone['proj-name'].size !== '16.5px' || phone['proj-name'].weight !== '450') throw Error('phone proj ' + JSON.stringify(phone['proj-name']));
+  if (phone['sess-item'].size !== '16px' || phone['sess-item'].weight !== '400') throw Error('phone sess ' + JSON.stringify(phone['sess-item']));
+  if (phone['engine-pick'].size !== '16px' || phone['engine-pick'].weight !== '450' || phone['eng-ic'].width !== '22px' || phone['set-ic'].width !== '20px') throw Error('phone foot ' + JSON.stringify([phone['engine-pick'], phone['eng-ic'], phone['set-ic']]));
+  if (phone['user-plain'].size !== '16.5px' || phone['user-plain'].line !== '24px' || phone['user-plain'].weight !== '400') throw Error('phone user ' + JSON.stringify(phone['user-plain']));
+  if (phone['user-bubble'].padTop !== '7.5px' || phone['user-bubble'].padBottom !== '8.5px') throw Error('phone bubble pad ' + JSON.stringify(phone['user-bubble']));
+  if (phone['user-code'].size !== '14px' || phone['inline-code'].size !== '14px') throw Error('phone inline code ' + phone['user-code'].size + '/' + phone['inline-code'].size);
+  if (phone['block-code'].size !== desktop['block-code'].size) throw Error('phone block code changed ' + phone['block-code'].size);
+  if (phone['h2'].size !== '19.5px' || phone['h3'].size !== '17.5px' || phone['h4'].size !== '16.5px') throw Error('phone headings ' + phone['h2'].size + '/' + phone['h3'].size + '/' + phone['h4'].size);
+  if (phone['proc-status'].size !== '15.5px' || phone['dur'].weight !== '400') throw Error('phone proc status ' + JSON.stringify(phone['proc-status']));
+  if (phone['st-next'].size !== '15px' || phone['step-head'].size !== '15px' || phone['think-body'].size !== '15px') throw Error('phone proc detail ' + phone['st-next'].size + '/' + phone['step-head'].size + '/' + phone['think-body'].size);
+  if (phone['step-arg'].size !== '14px' || phone['lead'].size !== '14px') throw Error('phone proc arg/lead ' + phone['step-arg'].size + '/' + phone['lead'].size);
+  if (phone['activity'].size !== '13.5px' || phone['activity'].weight !== '400') throw Error('phone activity ' + JSON.stringify(phone['activity']));
+  if (phone['foot-time'].size !== '13px' || phone['foot-gen'].size !== '13px') throw Error('phone foot ' + phone['foot-time'].size + '/' + phone['foot-gen'].size);
+  if (phone['hs-comp'].padBottom !== '32px') throw Error('phone composer padBottom ' + phone['hs-comp'].padBottom);
+  if (phoneKb['hs-comp'].padBottom !== '8px') throw Error('phone kb composer padBottom ' + phoneKb['hs-comp'].padBottom);
+  if (phone['tbl-td'].wrap !== 'normal' || phone['tbl-code'].rectH > 26 || phone['tbl-th'].rectH > 40) throw Error('phone table wrapped ' + JSON.stringify([phone['tbl-th'], phone['tbl-td'], phone['tbl-code']]));
+  if (phone['clip-ic'].width !== '18px' || phone['mode-pill'].size !== '13.5px' || phone['mode-ic'].width !== '14px' || phone['m1'].size !== '14px' || phone['send-btn'].width !== '32px' || phone['send-ic'].width !== '16px') throw Error('phone composer controls ' + JSON.stringify([phone['clip-ic'], phone['mode-pill'], phone['mode-ic'], phone['m1'], phone['send-btn'], phone['send-ic']]));
+  if (phone['inp'].size !== '16.5px' || phone['inp'].line !== '24px' || phone['inp'].weight !== '400') throw Error('phone inp ' + JSON.stringify(phone['inp']));
+
+  // Narrow Mac keeps 350 weight and desktop process/bubble sizes (not coarse phone rules),
+  // while shared table anti-crush rules still keep short table cells/headers from splitting.
+  if (narrowMac['tbl-td'].wrap !== 'normal' || narrowMac['tbl-code'].rectH > 26 || narrowMac['tbl-th'].rectH > 40) throw Error('narrow mac table wrapped ' + JSON.stringify([narrowMac['tbl-th'], narrowMac['tbl-td'], narrowMac['tbl-code']]));
+  if (narrowMac['tbl-th'].size !== '12.5px') throw Error('narrow mac table font changed ' + narrowMac['tbl-th'].size);
+  if (narrowMac['hs-comp'].padBottom !== '20px' || narrowMac['send-btn'].width !== '28px') throw Error('narrow mac composer changed ' + JSON.stringify([narrowMac['hs-comp'], narrowMac['send-btn']]));
+  if (narrowMac['user-plain'].size !== '15px' || narrowMac['user-plain'].weight !== '350') throw Error('narrow mac changed ' + JSON.stringify(narrowMac['user-plain']));
+  if (narrowMac['proc-status'].size !== '14.5px' || narrowMac['step-head'].size !== '14px') throw Error('narrow mac proc changed ' + narrowMac['proc-status'].size + '/' + narrowMac['step-head'].size);
+  if (narrowMac['nav-item'].size !== '15px' || narrowMac['asst-item'].size !== '14.5px' || narrowMac['asst-av'].width !== '20px' || narrowMac['engine-pick'].size !== '14.5px') throw Error('narrow mac nav changed ' + JSON.stringify([narrowMac['nav-item'], narrowMac['asst-item'], narrowMac['asst-av'], narrowMac['engine-pick']]));
+  if (desktop['user-plain'].weight !== '350' || desktop['inp'].size !== '15px' || desktop['asst-av'].width !== '20px' || desktop['hs-comp'].padBottom !== '20px') throw Error('desktop changed vw=' + desktop._vw + ' ' + JSON.stringify(desktop['inp']));
+  // Windows keeps its own typography rules untouched by phone coarse-pointer block
+  if (winPhone['user-plain'].size === '16.5px' || winPhone['inp'].size === '16.5px' || winPhone['asst-av'].width === '24px' || winPhone['hs-comp'].padBottom === '32px') throw Error('windows changed ' + JSON.stringify(winPhone['user-plain']));
+}
+''', 1280, 800)
+
+
 @pytest.mark.desktop
 @_native_webkit
 @pytest.mark.parametrize('width, radius, padding', [

@@ -31,13 +31,13 @@ def test_reading_tuning_is_scoped_and_preserves_desktop_metrics():
     for forbidden in ('letter-spacing:', 'font-family:', 'opacity:'):
         assert forbidden not in declarations
     assert re.findall(r'(?<![\w-])width:\s*', declarations) == []
-    assert re.findall(r'\bfont-size:\s*([^;]+);', declarations) == ['15px', '17px']
+    assert re.findall(r'\bfont-size:\s*([^;]+);', declarations) == ['15px', '16.5px']
     mobile = re.search(r'@media ([^{}]+)\{\s*([^{}]+)\{([^{}]+)\}\s*\}', declarations)
     assert mobile
     assert mobile[1].strip() == '(pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px)'
     assert mobile[2].strip() == ':where(html:not(.os-windows)) .hs-page .hs-text:not(.hs-lead)'
     assert [s.strip() for s in mobile[3].split(';') if s.strip()] == [
-        'font-size: 17px', '--hs-mobile-read-line-height: 24.5px']
+        'font-size: 16.5px', '--hs-mobile-read-line-height: 24px', '--hs-mobile-read-gap: 14.5px']
     assert re.findall(r'\bfont-weight:\s*([^;]+);', declarations) == ['400']
     assert re.findall(r'\bcolor:\s*([^;]+);', declarations) == ['#e4e4e4', '#242424']
     assert '--hs-read-leading: 1.5;' in declarations
@@ -45,7 +45,7 @@ def test_reading_tuning_is_scoped_and_preserves_desktop_metrics():
     assert '--hs-leading-trim: .05;' in declarations
     assert 'grid-template-columns: minmax(0, 1fr);' in declarations
     assert 'gap: .75rem;' in declarations
-    assert 'gap: 11.25px;' in declarations
+    assert 'gap: var(--hs-mobile-read-gap, 11.25px);' in declarations
     assert 'li > ul' in declarations
     html = (FRONT / 'index.html').read_text(encoding='utf-8')
     assert html.index('href="/chat-reading-spacing.css"') > html.index('href="/vendor/github-dark.min.css"')
@@ -114,7 +114,7 @@ window.onload=()=>{
                 assert after[id][key] == before[id][key], (case['theme'], case['width'], id, key)
             assert after[id]['color'] == (expected if id in softened else before[id]['color']), id
         for id in ('answer', 'paragraph', 'following', 'link', 'bold', 'item', 'streaming', 'agent'):
-            assert after[id]['size'] == ('17px' if mobile else '15px'), id
+            assert after[id]['size'] == ('16.5px' if mobile else '15px'), id
         for id in ('heading', 'inline-code', 'memory'):
             assert after[id]['size'] == before[id]['size'], id
         for id in ('answer', 'paragraph', 'following', 'link', 'item', 'loose', 'streaming', 'agent'):
@@ -131,16 +131,17 @@ window.onload=()=>{
         for id in ('answer','paragraph','agent','streaming','memory','small-heading'):
             unchanged = id in ('memory', 'small-heading')
             ratio = baseline if unchanged else baseline - .05
-            expected_line = 24.5 if mobile and not unchanged else float(after[id]['size'][:-2]) * ratio
+            expected_line = 24 if mobile and not unchanged else float(after[id]['size'][:-2]) * ratio
             assert float(after[id]['line'][:-2]) == pytest.approx(expected_line, abs=.01), id
         line_advance = after['line-second']['y'] - after['line-first']['y']
         assert line_advance == pytest.approx(float(after['following']['line'][:-2]), abs=1)
         assert after['answer']['width'] == before['answer']['width']
         assert after['answer']['display'] == 'grid'
-        assert after['answer']['gap'] == after['agent']['gap'] == '11.25px'
+        expected_gap = 14.5 if mobile else 11.25
+        assert after['answer']['gap'] == after['agent']['gap'] == f'{expected_gap}px'
         assert after['memory']['gap'] == '12px'
-        assert after['following']['y'] - after['paragraph']['end'] == pytest.approx(11.25, abs=.02)
-        assert after['list']['y'] - after['following']['end'] == pytest.approx(11.25, abs=.02)
+        assert after['following']['y'] - after['paragraph']['end'] == pytest.approx(expected_gap, abs=.02)
+        assert after['list']['y'] - after['following']['end'] == pytest.approx(expected_gap, abs=.02)
         assert after['list']['display'] == 'flex'
         assert after['list']['gap'] == '4px'
         assert after['list']['bottom'] == '12px'
