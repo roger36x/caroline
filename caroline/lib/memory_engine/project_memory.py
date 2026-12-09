@@ -1,8 +1,11 @@
 """记忆引擎的项目记忆生成器。
 
-每个工作区只维护一份可重写的项目模型 ``notes/rollup-current.md``，完整正文直接进入
-会话上下文，不再生成独立摘要。输入是上一版项目模型、新增 journal、任务备忘，
-以及人工维护的 SOT；不再把事件拆成越来越多的历史 notes。
+每个工作区只维护一份可重写的项目模型（底图）``notes/rollup-current.md``，完整正文直接进入
+会话上下文，不再生成独立摘要。输入是上一版底图、游标之后的流水（``Host.events``）、任务账本
+当前状态（``Host.tasks``）和任务备忘；不再读 journal.md、认知候选池和 SOT。
+
+流水按游标分批读入：每批最多 ``event_input.BATCH`` 行，一批生成并通过校验后游标才前移。
+最后一节“已定方案与长期约束”中带来源标记的条目，没有被新的“决定”取代时必须原文保留。
 
 env(MEMORY_ENGINE_* 优先，CAROLINE_* 兼容)：
   PROJECT_MEMORY=off 关闭。
@@ -29,7 +32,7 @@ import cli_path
 
 from curator.note import read_note
 
-from . import journal, layout
+from . import event_input, layout
 
 
 MAX_WS = 2
@@ -53,19 +56,31 @@ PI_SYSTEM_EN = ("You are the text generator of the Caroline memory engine. Outpu
 MODEL_FILE = "rollup-current.md"
 RECOVERABLE_OUTPUT_REASONS = {"invalid-output"}
 ROLE = "rollup"
-BODY_CHAR_LIMIT = 2500
-HEADINGS = ("项目概况", "已定方案", "长期约束", "待确认问题")
+# 六节底图的上限。规划 4.4 的五节之外保留了“项目概况”：界面右侧记忆区和会话开头的项目正文都靠它
+# 说明背景。4,000 是初值，按真实内容实测后调整。
+BODY_CHAR_LIMIT = 4000
+HEADINGS = ("项目概况", "等你决定", "等你操作", "各事项的进展与下一步", "风险与问题", "已定方案与长期约束")
 LEGACY_HEADINGS = (
-    "Project context", "Decisions & rejections", "Constraints & principles", "Open questions",
+    "Project context", "Awaiting your decision", "Awaiting your action", "Progress and next steps",
+    "Risks and issues", "Decisions and constraints",
 )
-HEADING_ALIASES = dict(zip(LEGACY_HEADINGS, HEADINGS))
+# 切换到流水之前的四节结构；只用于识别旧底图并在首次切换时保留其中的约束。
+OLD_HEADINGS = ("项目概况", "已定方案", "长期约束", "待确认问题")
+OLD_EN_HEADINGS = ("Project context", "Decisions & rejections", "Constraints & principles", "Open questions")
+HEADING_ALIASES = {**dict(zip(OLD_EN_HEADINGS, OLD_HEADINGS)), **dict(zip(LEGACY_HEADINGS, HEADINGS))}
 # 英文界面生成英文项目模型；校验与界面已把 LEGACY_HEADINGS 视为同一组标题。
 EN_HEADINGS = LEGACY_HEADINGS
+STATUSES = ("正常", "需关注", "受阻")
+STATUS_ALIASES = {"ok": "正常", "normal": "正常", "attention": "需关注", "needs attention": "需关注",
+                  "blocked": "受阻"}
+# 一次重建内连续分批的上限；超出的积压留给下一轮调度，底图的“是否追平”如实记为否。
+MAX_BATCHES = 10
+ADOPTED_KEEP = 2000
 STYLE_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../..", "prompts/style.md"))
 STYLE_FILE_EN = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../..", "prompts/style.en.md"))
 # prompts/style.en.md 的首行；提示是否为英文由文风正文判定，一次生成内不会混用两种语言。
 EN_STYLE_MARKER = "# Writing Requirements"
-FORMAT_VERSION = "project-memory-full-context-v2"
+FORMAT_VERSION = "project-memory-events-v1"
 
 
 def _interface_english():
@@ -170,104 +185,58 @@ def _coverage_snapshot(mem_root):
     return done, pending
 
 
-def _sot_judgments(mem_root, ws):
-    """Return confirmed pinned and legacy unconfirmed judgment inputs.
+def _events_of(host, ws):
+    """本工作流的全部流水行；读取失败按输入错误处理，不当作“没有新流水”。"""
+    getter = getattr(host, "events", None)
+    if not callable(getter):
+        return []
+    try:
+        return event_input.usable(getter(ws), ws)
+    except Exception as exc:
+        raise ValueError(f"{ws} 的流水读取失败：{exc}") from exc
 
-    The physical sot directory also contains kind=fact records. Those are queried
-    as knowledge and must never inherit pinned authority merely from their path.
+
+def _tasks_of(host, ws):
+    getter = getattr(host, "tasks", None)
+    if not callable(getter):
+        return []
+    try:
+        return [dict(t) for t in getter(ws) or () if isinstance(t, dict)]
+    except Exception as exc:
+        raise ValueError(f"{ws} 的任务账本读取失败：{exc}") from exc
+
+
+def _previous(mem_root, ws):
+    """上一版底图的结构，以及其中受保持校验保护的约束条目。
+
+    ``current`` 为真表示已是现行六节结构；``legacy`` 为真表示仍是旧四节结构，首次切换时
+    其中“已定方案”“长期约束”的每一条都须原文保留。
     """
-    lay = layout.workspace_layout(mem_root, ws)
-    confirmed, legacy = [], []
+    out = {"exists": False, "current": False, "legacy": False, "items": [], "frontmatter": {}}
     try:
-        names = sorted(os.listdir(lay["sot"]))
-    except OSError:
-        return confirmed, legacy
-    for name in names:
-        path = os.path.join(lay["sot"], name)
-        if not name.endswith(".md") or not os.path.isfile(path):
-            continue
-        try:
-            fm, _body = read_note(path)
-        except Exception:
-            # Pre-frontmatter SOT files remain visible as low-authority legacy
-            # input. Skipping them would silently erase historical constraints.
-            legacy.append(path)
-            continue
-        if fm.get("kind", "judgment") != "judgment":
-            continue
-        (confirmed if fm.get("user_confirmed") is True else legacy).append(path)
-    return confirmed, legacy
+        fm, body = read_note(model_path(mem_root, ws))
+    except Exception:
+        return out
+    out.update(exists=True, frontmatter=dict(fm or {}))
+    parts = _sections(body)
+    names = tuple(name for name, _text in parts)
+    if names == HEADINGS:
+        out.update(current=True, items=event_input.bullets(parts[-1][1]))
+    elif names == OLD_HEADINGS:
+        out.update(legacy=True, items=event_input.legacy_items(parts[1][1], parts[2][1]))
+    return out
 
 
-def _source_files(mem_root, ws):
-    lay = layout.workspace_layout(mem_root, ws)
-    paths = []
-    jp = journal.path_of(mem_root, ws)
-    if os.path.isfile(jp):
-        paths.append(jp)
-    try:
-        names = sorted(os.listdir(lay["notes"]))
-    except OSError:
-        names = []
-    for name in names:
-        path = os.path.join(lay["notes"], name)
-        if name.endswith(".md") and os.path.isfile(path):
-            paths.append(path)
-    confirmed, legacy = _sot_judgments(mem_root, ws)
-    return paths + confirmed + legacy
-
-
-def _source_material_revision(mem_root, ws, memos=(), memory_candidates=(), style_contract=None):
-    """输入材料独立于生成结果；生成前捕获，不在成功时吸收迟到材料。"""
+def source_fingerprint(mem_root, ws, memos=(), memory_candidates=(), style_contract=None):
+    """流水之外的输入指纹：格式版本、表达规范和任务备忘。流水的新旧由游标判断，不进指纹。"""
     version, style = style_contract if style_contract is not None else (FORMAT_VERSION, _style_text())
     h = hashlib.sha256()
     h.update(version.encode())
     h.update(style.encode())
-    base = os.path.realpath(mem_root) + os.sep
-    target = os.path.realpath(model_path(mem_root, ws))
-    for path in _source_files(mem_root, ws):
-        if os.path.realpath(path) == target:
-            continue
-        rel = os.path.realpath(path).removeprefix(base)
-        h.update(rel.encode("utf-8", "replace"))
-        try:
-            with open(path, "rb") as f:
-                for chunk in iter(lambda: f.read(65536), b""):
-                    h.update(chunk)
-        except OSError:
-            continue
     for memo in sorted(memos or (), key=lambda x: str(x.get("nid") or "")):
         h.update(str(memo.get("nid") or "").encode())
         h.update(str(memo.get("hash") or memo.get("content") or "").encode())
-    for candidate in sorted(memory_candidates or (), key=lambda x: str(x.get("statement") or "")):
-        h.update(str(candidate.get("kind") or "").encode())
-        h.update(str(candidate.get("statement") or "").encode())
-        h.update("|".join(candidate.get("receipts") or []).encode())
-        h.update(str(bool(candidate.get("confirmed"))).encode())
-    return h.hexdigest()
-
-
-def _with_model_revision(mem_root, ws, material_revision):
-    h = hashlib.sha256(material_revision.encode())
-    try:
-        with open(model_path(mem_root, ws), "rb") as f:
-            for chunk in iter(lambda: f.read(65536), b""):
-                h.update(chunk)
-    except FileNotFoundError:
-        pass
     return h.hexdigest()[:24]
-
-
-def source_fingerprint(mem_root, ws, memos=(), memory_candidates=(), style_contract=None):
-    """内容指纹；输出模型可更新，但成功记账的输入必须来自生成前。"""
-    return _with_model_revision(mem_root, ws, _source_material_revision(
-        mem_root, ws, memos, memory_candidates, style_contract))
-
-
-def _capture_material_revision(host, ws, item):
-    # 本轮备忘成功后会被消费；新备忘及新候选仍会改变下一轮的输入指纹。
-    item["material_revision"] = _source_material_revision(
-        host.mem_root, ws, (), item.get("memory_candidates") or (), item.get("style_contract"))
 
 
 def _memo_candidates(host):
@@ -279,25 +248,39 @@ def _memo_candidates(host):
         return {}
 
 
+def _state_map(state, key):
+    value = state.get(key)
+    return value if isinstance(value, dict) else {}
+
+
 def candidates(host, state=None, force=False, workspaces=None):
-    """返回 ``[(ws, item)]``。item 带当前输入指纹和备忘，不依赖老化阈值。"""
+    """返回 ``[(ws, item)]``。item 带本批流水、任务账本状态和上一版底图的约束。
+
+    需要重建的条件：强制、没有现行结构的底图、游标之后有未读入的流水，或流水之外的输入
+    （格式版本、表达规范、任务备忘）有变化。
+    """
     state = state or load_state(state_path(host.mem_root))
     memos = _memo_candidates(host)
     wanted = list(workspaces) if workspaces is not None else _workspace_names(host.mem_root)
-    done = state.get("fingerprints") if isinstance(state.get("fingerprints"), dict) else {}
+    done = _state_map(state, "fingerprints")
+    cursors, recents = _state_map(state, "event_cursors"), _state_map(state, "event_recent")
     out = []
     for ws in wanted:
         ms = memos.get(ws) or []
-        try:
-            mc = host.memory_candidates(ws) if getattr(host, "memory_candidates", None) else []
-        except Exception:
-            mc = []
-        fp = source_fingerprint(host.mem_root, ws, ms, mc)
-        if force or not os.path.isfile(model_path(host.mem_root, ws)) or done.get(ws) != fp:
-            marks = state.get("journal_marks") if isinstance(state.get("journal_marks"), dict) else {}
-            out.append((ws, {"fingerprint": fp, "memos": ms, "memory_candidates": mc,
-                             "staging": _staging_path(host.mem_root, ws),
-                             "journal_since": marks.get(ws)}))
+        cursor = str(cursors.get(ws) or "")
+        waiting = event_input.pending(_events_of(host, ws), cursor, recents.get(ws) or ())
+        previous = _previous(host.mem_root, ws)
+        material = source_fingerprint(host.mem_root, ws, ms)
+        if not (force or not previous["current"] or waiting or done.get(ws) != material):
+            continue
+        batch = waiting[:event_input.BATCH]
+        # 失败预算绑定本次输入：材料或本批流水变了，就允许重新尝试。
+        mark = batch[-1]["id"] if batch else cursor
+        out.append((ws, {
+            "fingerprint": hashlib.sha256(f"{material}\0{mark}".encode()).hexdigest()[:24],
+            "memos": ms, "staging": _staging_path(host.mem_root, ws),
+            "batch": batch, "backlog": len(waiting) - len(batch), "cursor": cursor,
+            "tasks": _tasks_of(host, ws), "previous": previous}))
     return out
 
 
@@ -311,7 +294,7 @@ def _ws_context(host, ws):
 
 
 def _input_lines(item, en=False):
-    """备忘与 Work Event 候选：两种通道共用的内联输入。"""
+    """备忘、本批流水和任务账本：两种通道共用的内联输入。"""
     lines = []
     memos = item.get("memos") or []
     if memos:
@@ -321,17 +304,19 @@ def _input_lines(item, en=False):
             body = _IMG_RE.sub("[image]" if en else "[图]", str(memo.get("content") or ""))[:MEMO_LIMIT]
             task = memo.get('task') or ("workspace note" if en else "工作流散记")
             lines += [f"  - {memo.get('nid') or '-'} / {task}", "```", body, "```"]
-    mc = item.get("memory_candidates") or []
-    if mc:
-        lines.append("- Work Event candidates (promote only with a receipt; ignore an unconfirmed "
-                     "pinned_candidate):" if en else
-                     "- Work Event 认知候选（有 receipt 才可提升；pinned_candidate 未确认只能忽略）：")
-        for candidate in mc[:64]:
-            receipts = ("、" if not en else ", ").join(candidate.get("receipts") or []) or ("none" if en else "无")
-            if en:
-                lines.append(f"  - [{candidate.get('kind')}] {candidate.get('statement')} (receipt: {receipts}; confirmed: {bool(candidate.get('confirmed'))})")
-            else:
-                lines.append(f"  - [{candidate.get('kind')}] {candidate.get('statement')}（receipt:{receipts}；confirmed:{bool(candidate.get('confirmed'))}）")
+    batch = item.get("batch") or []
+    backlog = int(item.get("backlog") or 0)
+    if en:
+        lines.append(f"- New event log rows since the previous model ({len(batch)} rows; columns: "
+                     "row id | time | kind | topic | text):")
+    else:
+        lines.append(f"- 上一版底图之后新增的流水（{len(batch)} 行；各列为 行编号 | 时间 | 类别 | 事项短名 | 内容）：")
+    lines += event_input.render(batch, en) or [("  - (none)" if en else "  - （没有新增）")]
+    if backlog:
+        lines.append(f"  - {backlog} later rows are not included in this batch; do not guess their content."
+                     if en else f"  - 之后还有 {backlog} 行留待下一批读入，不要猜测其内容。")
+    lines.append("- Task ledger, current state:" if en else "- 任务账本的当前状态：")
+    lines += event_input.render_tasks(item.get("tasks"), en)
     return lines
 
 
@@ -344,8 +329,8 @@ def _intro_lines_en(done, pending, inline=False):
         "of date; keep rejected approaches and the reasons, so they are not discussed again.",
         f"Produce only one current project memory for {target}; do not keep producing more "
         "history notes.",
-        "The previous model only supplies facts and evidence; do not reuse its headings, "
-        "phrasing or long paragraphs.",
+        "The previous model is the starting point: update it from the new event log rows and the "
+        "task ledger, and keep the last section under the keeping rule below.",
     ]
     if inline:
         lines.append("No file reading or command tools are available this time. Rely only on the "
@@ -370,8 +355,8 @@ def _intro_lines(done, pending, inline=False, en=False):
     lines = [
         f"你是 Caroline 记忆引擎。请整理{target}的当前项目情况，供以后会话查阅。",
         "这不是历史摘要：删除被推翻、完成或过期的内容；保留已排除的做法及原因，避免重复讨论。",
-        f"{target}只生成一份当前项目记忆，不要再生成越来越多的历史 notes。",
-        "上一版模型只提供事实和依据，不沿用它的标题、句式或冗长段落。",
+        f"{target}只生成一份当前项目记忆（底图），不要再生成越来越多的历史 notes。",
+        "上一版底图是本次改写的起点：按新增流水和任务账本更新，最后一节按下面的保持规则保留。",
     ]
     if inline:
         lines.append("本次不提供文件读取或命令工具，只依据下面附上的材料；不要声称核对过代码仓或其他文件。")
@@ -400,41 +385,61 @@ def _contract_lines_en(style, inline=False):
         "   id: project-memory-<workspace> (replace characters other than letters, digits, "
         "underscores and hyphens with hyphens)",
         "   type: project / tier: notes / kind: judgment / confidence: reported / role: rollup",
-        "   summary: the project name or one short title (display name only, not a memory "
-        "summary); created and updated: today. Do not produce a capsule field or a separate "
-        "summary.",
-        "3. The body keeps only project facts that will still affect later judgment; never write "
-        "active tasks, owners, next steps, temporary versions/PIDs, uncommitted files, command "
-        "logs or directory listings. Current work is read from the task ledger.",
-        f"4. The body allows exactly four level-2 headings in this fixed order: {heads}. Project "
-        "context holds stable background; Decisions & rejections holds current choices plus the "
-        "rejected approaches and reasons; Constraints & principles holds limits and lessons that "
-        "still apply; Open questions holds only questions that lack evidence and still affect "
-        "the project. Use these English headings exactly.",
-        "5. Promote only content with an event receipt or a confirmed pinned source. A recap "
-        "pinned_candidate does not count as a constraint without explicit user confirmation.",
-        "6. Only a judgment whose frontmatter has user_confirmed: true is pinned; it outranks "
-        "explicit agent records, recap candidates and the old model. Old unconfirmed judgments "
-        "are only leads. On conflict, keep the current conclusion and briefly note what it "
-        "replaced; do not let historical versions pile up side by side.",
-        "7. The journal is only for spotting changes; do not move execution logs into the project "
-        "model. Task memos are input for long-term requirements or acceptance criteria, not "
-        "progress logs.",
-        "8. Old unconfirmed judgments are read-only compatibility input and must not be promoted "
-        "to pinned automatically; kind=fact is consumed by knowledge retrieval and does not enter "
-        "the project model. sealed always stays separate.",
-        "9. The current consumption design: conversations receive the full project body and the "
-        "retrieval id directly; no separate memory summary is produced or consumed; original "
+        "   summary: the project name or one short title (display name only, not a memory summary)",
+        "   status: one of ok, needs attention, blocked - the overall state of this workspace",
+        "   adopted: a YAML list of the event log row ids whose content you wrote into the body; "
+        "use only ids from the new rows above, and write [] when there are none",
+        "   Dates and coverage fields are filled in by the program; do not output generated, "
+        "covered_event, covered_ts, covered_tasks, caught_up or backlog.",
+        f"3. The body allows exactly six level-2 headings in this fixed order: {heads}. Use these "
+        "English headings exactly.",
+        "   - Project context: stable background in one or two short paragraphs.",
+        "   - Awaiting your decision: a table with the columns No., Item, Options, My preference, "
+        "Consequence if undecided. List only what the user still has to decide. Write \"None.\" "
+        "when there is nothing.",
+        "   - Awaiting your action: a table with the columns Item, Action needed, Related task. "
+        "List only what the user has to do in person. Write \"None.\" when there is nothing.",
+        "   - Progress and next steps: one level-3 heading per topic in the form "
+        "\"### Topic name (`topic`): state\", where state is ok, needs attention or blocked; under "
+        "it a list with Progress, Next step and Unverified (omit a line that has nothing). Reuse "
+        "the topic short names from the event log; do not invent new ones. Remove topics that "
+        "have ended and no longer affect later work.",
+        "   - Risks and issues: a table with the columns No., Type, Content, Impact, Next step, "
+        "Status. Type is risk or issue. Write \"None.\" when there is nothing.",
+        "   - Decisions and constraints: a list, one item per line, holding choices in force "
+        "(with the rejected approaches and reasons) and limits that still apply. Every item ends "
+        "with its source mark: the event log row id it rests on, such as (ev_0123456789abcdef012), "
+        "or (source: previous model).",
+        "   Numbers such as D1 and R1 keep their value from the previous model; new rows continue "
+        "the numbering.",
+        "4. Keeping rule for Decisions and constraints: every item of the previous model stays "
+        "word for word together with its source mark; do not rephrase, merge or delete it. An "
+        "item may be rewritten, with the new row id, only when a new row of kind decided says it "
+        "replaces that row id or a correction row targets it. When the previous model still has "
+        "the old four headings, turn every paragraph or list item of its Decisions & rejections "
+        "and Constraints & principles sections into one list item word for word and append "
+        "(source: previous model); sort the content of Open questions into Awaiting your decision "
+        "or Risks and issues.",
+        "5. Using the new rows: a row of kind decided may enter Decisions and constraints. A row "
+        "marked unconfirmed old candidate may only enter Awaiting your decision or the Unverified "
+        "line of a topic, never the last section. Task change rows only update the progress of a "
+        "topic.",
+        "6. The task ledger is the authority for the current state of tasks; when the body and "
+        "the ledger disagree, follow the ledger. Do not write temporary versions, PIDs, command "
+        "logs or directory listings.",
+        "7. Write what has not been verified under Unverified; do not state it as a conclusion. "
+        "Delete content that was overturned, completed or is out of date in the first five "
+        "sections.",
+        "8. sealed always stays separate. Conversations receive the full body directly; original "
         "history is searched on demand.",
-        "10. The memory coverage scan is only for scheduling; do not write it into the body, and "
+        "9. The memory coverage scan is only for scheduling; do not write it into the body, and "
         "do not treat maintenance as a project conclusion.",
-        f"11. The Markdown body (excluding frontmatter) has a hard limit of {BODY_CHAR_LIMIT:,} "
-        "characters. When over the limit, drop low-value, duplicated, stale, unsourced and "
-        "single-task content by future decision value; never truncate mechanically.",
-        "12. Each paragraph or list item states one thing; write no scheduling records or fixed "
-        "openings, and do not chain layered conditions with semicolons. Keep necessary commands, "
-        "names and evidence boundaries; use no emoji.",
-        "13. The style.md text below is the writing standard; old style in the materials does not "
+        f"10. The Markdown body (excluding frontmatter) has a hard limit of {BODY_CHAR_LIMIT:,} "
+        "characters. When over the limit, shorten the first five sections by future decision "
+        "value; never truncate mechanically and never shorten kept items of the last section.",
+        "11. Each paragraph, list item or table cell states one thing; write no scheduling records "
+        "or fixed openings. Keep necessary commands, names and evidence boundaries; use no emoji.",
+        "12. The style.md text below is the writing standard; old style in the materials does not "
         "replace it. The file output contract and the length limit still apply.",
         "", "## Writing standard (style.md)", style,
     ]
@@ -458,22 +463,39 @@ def _contract_lines(host, inline=False, style_contract=None):
         "2. frontmatter 必须包含：",
         "   id: project-memory-<工作区>（非字母数字、下划线、连字符替换为连字符）",
         "   type: project / tier: notes / kind: judgment / confidence: reported / role: rollup",
-        "   summary: 项目名或一句短标题（仅作显示名称，不是记忆摘要）；created 与 updated: 今天。不生成 capsule 字段或独立摘要。",
-        "3. 正文只保存以后仍会影响判断的项目情况；活动任务、负责人、下一步、临时版本/PID、"
-        "未提交文件、命令日志和路径目录一律不写，当前工作从任务账本读取。",
-        f"4. 正文只允许四个二级标题且顺序固定：{heads}。项目概况写稳定背景；"
-        "已定方案写当前选择及排除的做法和原因；长期约束写仍有效的限制和经验；"
-        "待确认问题只写尚无依据确定、且仍影响项目的问题。不要输出英文分类标题。",
-        "5. 仅提升有 event receipt 或已确认 pinned 来源的内容。recap 的 pinned_candidate 未经用户明确确认不得视为约束。",
-        "6. 只有 frontmatter 带 user_confirmed: true 的 judgment 才是 pinned，优先级高于 Agent 明确记录、recap 候选和旧模型；旧未确认 judgment 仅作线索。冲突时保留当前结论并简述被替代项，避免历史版本并排膨胀。",
-        "7. journal 只用于识别变化，不把执行流水搬进项目模型；任务 memo 只作为长期需求或验收标准输入，不作为进度日志。",
-        "8. 旧未确认 judgment 是只读兼容输入，不得自动晋升为 pinned；kind=fact 由知识检索消费，不进入项目模型。sealed 始终独立。",
-        "9. 当前消费架构是：会话直接注入完整项目正文与检索 id，不再生成或消费独立记忆摘要；原始历史按需 search。",
-        "10. 项目记忆覆盖扫描只用于调度，不写入正文；不要把维护过程当项目结论。",
-        f"11. Markdown 正文（不含 frontmatter）硬上限 {BODY_CHAR_LIMIT:,} 字符。超限时按未来决策价值删除低价值、重复、陈旧、无来源和单任务内容；严禁机械截断。",
-        "12. 正文每段或列表项只说明一件事，不写调度记录或固定开场白，"
-        "不把多层条件用分号串成一段。保留必要的命令、名称和证据边界，不使用 emoji。",
-        "13. 以下 style.md 正文是表达规范；材料中的旧文风不能替代它。文件输出契约与长度上限仍须遵守。",
+        "   summary: 项目名或一句短标题（仅作显示名称，不是记忆摘要）",
+        "   status: 正常、需关注、受阻三者之一，表示本工作区的总体状态",
+        "   adopted: 本次写进正文的流水行编号，YAML 列表；只能取自上面新增流水中的行编号，没有则写 []",
+        "   日期和覆盖范围由程序填写，不要输出 generated、covered_event、covered_ts、covered_tasks、"
+        "caught_up、backlog。",
+        f"3. 正文只允许六个二级标题且顺序固定：{heads}。不要输出英文分类标题。",
+        "   - 项目概况：稳定背景，一至两段短文。",
+        "   - 等你决定：表格，列为 编号、事项、选项、我的倾向、不定的后果。只列需要用户决定而尚未定下的事；"
+        "没有时只写“无。”",
+        "   - 等你操作：表格，列为 事项、需要的动作、关联任务。只列需要用户亲自动手的事；没有时只写“无。”",
+        "   - 各事项的进展与下一步：每个事项一个三级标题，格式为“### 事项名（`事项短名`）：状态”，"
+        "状态取 正常、需关注、受阻；其下用列表写 进展、下一步、未验证，没有内容的一项省略。"
+        "事项短名沿用流水中的事项短名，不另起新名。已经结束且不再影响后续工作的事项删除。",
+        "   - 风险与问题：表格，列为 编号、类型、内容、影响、下一步、状态。类型取 风险 或 问题；"
+        "没有时只写“无。”",
+        "   - 已定方案与长期约束：列表，每条一行，写当前有效的选择（含排除的做法和原因）和仍有效的限制。"
+        "每条末尾必须带来源标记：所依据的流水行编号，如（ev_0123456789abcdef012），或（来源：旧底图）。",
+        "   D1、R1 这类编号沿用上一版，新增的行接着编号。",
+        "4. “已定方案与长期约束”的保持规则：上一版中的每一条必须连同来源标记逐字保留，不得改写、合并或删除。"
+        "只有新增流水中有一条“决定”写明取代该行编号，或有一条修正指向该行编号时，才按新内容改写并换成新的"
+        "行编号。上一版仍是四节旧结构时，把“已定方案”“长期约束”两节的每一段或每个列表项逐字改成一条列表项，"
+        "末尾加（来源：旧底图）；“待确认问题”中的内容按性质放进“等你决定”或“风险与问题”。",
+        "5. 新增流水的用法：类别为“决定”的行可以进入“已定方案与长期约束”。标为“未确认的旧候选”的行只能进入"
+        "“等你决定”或某个事项的“未验证”，不得写进最后一节。任务变更行只用于更新事项的进展。",
+        "6. 任务当前状态以任务账本为准；正文与账本不一致时按账本写。不写临时版本号、PID、命令日志和目录清单。",
+        "7. 没有验证过的内容写进“未验证”，不写成结论。前五节中被推翻、已完成或过期的内容删除。",
+        "8. sealed 始终独立。会话直接注入完整正文，原始历史按需检索。",
+        "9. 项目记忆覆盖扫描只用于调度，不写入正文；不要把维护过程当项目结论。",
+        f"10. Markdown 正文（不含 frontmatter）硬上限 {BODY_CHAR_LIMIT:,} 字符。超限时按未来决策价值压缩前五节；"
+        "严禁机械截断，也不得压缩最后一节中须保留的条目。",
+        "11. 每段、每个列表项或表格单元只说明一件事，不写调度记录或固定开场白。"
+        "保留必要的命令、名称和证据边界，不使用 emoji。",
+        "12. 以下 style.md 正文是表达规范；材料中的旧文风不能替代它。文件输出契约与长度上限仍须遵守。",
         "", "## 表达规范（style.md）", style,
     ]
 
@@ -486,91 +508,27 @@ def build_prompt(host, ws_items):
     lines = _intro_lines(done, pending, en=en)
     for ws, item in ws_items:
         item["style_contract"] = style_contract
-        _capture_material_revision(host, ws, item)
-        lay = layout.workspace_layout(host.mem_root, ws)
         context = _ws_context(host, ws)
-        confirmed, legacy = _sot_judgments(host.mem_root, ws)
+        current = model_path(host.mem_root, ws)
+        has_model = os.path.isfile(current)
         if en:
-            lines += [
-                f"## Workspace {ws}",
-                f"- Previous project model (facts and evidence only): {model_path(host.mem_root, ws)}",
-                f"- journal: {journal.path_of(host.mem_root, ws)}",
-                f"- Historical judgments (may be absorbed on the first rebuild; usually empty afterwards): {lay['notes']}",
-                "- Confirmed pinned input: " + (", ".join(confirmed) if confirmed else "none"),
-                "- Old unconfirmed judgment input (leads only, no pinned priority): "
-                + (", ".join(legacy) if legacy else "none"),
-                "- Domain facts do not enter the project model; the agent reads facts through the "
-                "memory retrieval entry when needed.",
-                f"- Output: {item['staging']}",
-            ]
-            if context.get("description"):
-                lines.append(f"- Workspace purpose: {context['description']}")
-            if context.get("workspace_dir"):
-                lines.append(f"- Current tasks and project material: {context['workspace_dir']}")
-            if context.get("repos"):
-                lines.append("- Current repositories (check them when implementation state matters): "
-                             + ", ".join(context["repos"]))
-            lines += _input_lines(item, en=True)
-            lines.append("")
-            continue
-        lines += [
-            f"## 工作区 {ws}",
-            f"- 上一版项目模型（只作事实与依据）：{model_path(host.mem_root, ws)}",
-            f"- journal：{journal.path_of(host.mem_root, ws)}",
-            f"- 历史判断（首次重建时可吸收，之后通常为空）：{lay['notes']}",
-            "- 已确认 pinned 输入：" + ("、".join(confirmed) if confirmed else "无"),
-            "- 旧未确认 judgment 输入（仅作线索，不具有 pinned 优先级）：" + ("、".join(legacy) if legacy else "无"),
-            "- 领域 fact 不进入项目模型；需要事实时由 Agent 通过 memory 检索入口读取。",
-            f"- 输出：{item['staging']}",
-        ]
+            lines += [f"## Workspace {ws}",
+                      "- Previous model (the starting point of this rewrite): "
+                      + (current if has_model else "none")]
+        else:
+            lines += [f"## 工作区 {ws}",
+                      "- 上一版底图（本次改写的起点）：" + (current if has_model else "无")]
+        lines.append(f"- Output: {item['staging']}" if en else f"- 输出：{item['staging']}")
         if context.get("description"):
-            lines.append(f"- 工作区定位：{context['description']}")
-        if context.get("workspace_dir"):
-            lines.append(f"- 当前任务与项目资料：{context['workspace_dir']}")
+            lines.append(f"- Workspace purpose: {context['description']}" if en
+                         else f"- 工作区定位：{context['description']}")
         if context.get("repos"):
-            lines.append("- 当前代码仓（涉及实现状态时必须核对）：" + "、".join(context["repos"]))
-        lines += _input_lines(item)
+            lines.append(("- Current repositories (check them when implementation state matters): "
+                          + ", ".join(context["repos"])) if en else
+                         "- 当前代码仓（涉及实现状态时必须核对）：" + "、".join(context["repos"]))
+        lines += _input_lines(item, en=en)
         lines.append("")
     return "\n".join(lines + _contract_lines(host, style_contract=style_contract))
-
-
-_JOURNAL_ENTRY_RE = re.compile(r"^\d{2}:\d{2} ")
-JOURNAL_MARK_MAX = 5000
-
-
-def _journal_entries(mem_root, ws):
-    """journal 的条目行（``HH:MM 正文``）。journal 在当天段落顶部插入，不能按字节位置截取。"""
-    try:
-        with open(journal.path_of(mem_root, ws), encoding="utf-8", errors="replace") as f:
-            return [line.rstrip("\n") for line in f if _JOURNAL_ENTRY_RE.match(line)]
-    except OSError:
-        return None
-
-
-def _entry_key(line):
-    return hashlib.sha256(line.encode("utf-8", "replace")).hexdigest()[:12]
-
-
-def _journal_mark(mem_root, ws):
-    """已被项目模型吸收的条目摘要；只存摘要，不存正文。"""
-    entries = _journal_entries(mem_root, ws)
-    if entries is None:
-        return None
-    return {"entries": [_entry_key(line) for line in entries][:JOURNAL_MARK_MAX]}
-
-
-def _journal_since(mem_root, ws, since, limit):
-    """返回上次重建之后新增的条目；没有可用记录时返回 None，由调用方送完整 journal。"""
-    entries = _journal_entries(mem_root, ws)
-    seen = since.get("entries") if isinstance(since, dict) else None
-    if entries is None or not isinstance(seen, list):
-        return None
-    seen = set(seen)
-    text = "\n".join(line for line in entries if _entry_key(line) not in seen)
-    if len(text) > limit:
-        cut = len(text) - limit
-        text = text[:limit] + f"\n[后 {cut} 字符因材料上限省略]"
-    return text
 
 
 def _read_material(mem_root, path, limit, keep_tail=False, en=False):
@@ -594,47 +552,11 @@ def _read_material(mem_root, path, limit, keep_tail=False, en=False):
     return text[:limit] + f"\n[后 {cut} 字符因材料上限省略]"
 
 
-_MATERIAL_TITLES_EN = {
-    "上一版项目模型（只作事实与依据）": "Previous project model (facts and evidence only)",
-    "已确认 pinned 输入": "Confirmed pinned input",
-    "journal（只用于识别变化）": "journal (only for spotting changes)",
-    "旧未确认 judgment（仅作线索，不具有 pinned 优先级）":
-        "Old unconfirmed judgment (leads only, no pinned priority)",
-    "历史判断（首次重建时可吸收）": "Historical judgment (may be absorbed on the first rebuild)",
-}
-
-
-def _inline_materials(mem_root, ws, include_journal=True):
-    """按优先级返回 ``[(标题, 路径, 保留尾部)]``。不含 sealed、fact 与工作区以外的文件。"""
-    lay = layout.workspace_layout(mem_root, ws)
-    current = model_path(mem_root, ws)
-    confirmed, legacy = _sot_judgments(mem_root, ws)
-    out = []
-    if os.path.isfile(current):
-        out.append(("上一版项目模型（只作事实与依据）", current, False))
-    out += [("已确认 pinned 输入", p, False) for p in confirmed]
-    jp = journal.path_of(mem_root, ws)
-    if include_journal and os.path.isfile(jp):
-        out.append(("journal（只用于识别变化）", jp, True))
-    out += [("旧未确认 judgment（仅作线索，不具有 pinned 优先级）", p, False) for p in legacy]
-    try:
-        names = sorted(os.listdir(lay["notes"]))
-    except OSError:
-        names = []
-    for name in names:
-        path = os.path.join(lay["notes"], name)
-        if (name.endswith(".md") and os.path.isfile(path)
-                and os.path.realpath(path) != os.path.realpath(current)):
-            out.append(("历史判断（首次重建时可吸收）", path, False))
-    return out
-
-
 def build_inline_prompt(host, ws, item, coverage=None):
     """Pi 通道的单工作区提示：材料全部内联，模型不需要也不能读文件。"""
     done, pending = coverage or _coverage_snapshot(host.mem_root)
     item["style_contract"] = (FORMAT_VERSION, _style_text())
     en = _is_english(item["style_contract"][1])
-    _capture_material_revision(host, ws, item)
     context = _ws_context(host, ws)
     lines = _intro_lines(done, pending, inline=True, en=en) + [
         f"## Workspace {ws}" if en else f"## 工作区 {ws}"]
@@ -644,46 +566,15 @@ def build_inline_prompt(host, ws, item, coverage=None):
     lines += _input_lines(item, en=en)
     lines += ["", "## Materials" if en else "## 材料", ""]
     open_mark, close_mark = ("<<<material start", "material end>>>") if en else ("<<<材料开始", "材料结束>>>")
-    sep = ": " if en else "："
-
-    def title_of(title):
-        return _MATERIAL_TITLES_EN.get(title, title) if en else title
-    budget = INLINE_TOTAL_LIMIT
-    skipped = []
-    # 已有上一版模型时只送上次成功重建之后新增的 journal；之前的内容已经吸收进上一版模型。
-    item["journal_mark"] = _journal_mark(host.mem_root, ws)
-    since = None
-    if os.path.isfile(model_path(host.mem_root, ws)):
-        since = _journal_since(host.mem_root, ws, item.get("journal_since"), INLINE_FILE_LIMIT)
-    item["journal_incremental"] = since is not None
-    materials = _inline_materials(host.mem_root, ws, include_journal=since is None)
-    if since is not None:
-        # 上一版模型排第一；新增 journal 紧随其后，保证在预算内。
-        head, rest = materials[:1], materials[1:]
-        for title, path, tail in head:
-            text = _read_material(host.mem_root, path, min(INLINE_FILE_LIMIT, budget), keep_tail=tail, en=en)
-            budget -= len(text)
-            lines += [f"### {title_of(title)}{sep}{os.path.basename(path)}", open_mark, text.strip(), close_mark, ""]
-        body = since.strip() or ("(No new journal entries since the last rebuild)" if en
-                                 else "（上次重建后 journal 没有新增内容）")
-        budget -= len(body)
-        lines += ["### New journal entries since the last rebuild (only for spotting changes)" if en
-                  else "### 上次重建后新增的 journal（只用于识别变化）", open_mark, body, close_mark, ""]
-        materials = rest
-    for title, path, tail in materials:
-        if budget <= 0:
-            skipped.append(os.path.basename(path))
-            continue
-        text = _read_material(host.mem_root, path, min(INLINE_FILE_LIMIT, budget), keep_tail=tail, en=en)
-        budget -= len(text)
-        lines += [f"### {title_of(title)}{sep}{os.path.basename(path)}", open_mark, text.strip(), close_mark, ""]
-    if not any(line.startswith("### ") for line in lines):
-        lines += ["(This workspace has no file materials yet; rely only on the memos and candidates "
-                  "above.)" if en else "（本工作区暂无文件材料，只依据上面的备忘与候选。）", ""]
-    if skipped:
-        lines += [("These materials were not attached because they exceed this round's limit: "
-                   + ", ".join(skipped)) if en else
-                  "以下材料因超出本次上限未附上：" + "、".join(skipped), ""]
+    current = model_path(host.mem_root, ws)
+    if os.path.isfile(current):
+        text = _read_material(host.mem_root, current, INLINE_FILE_LIMIT, en=en)
+        title = ("Previous model (the starting point of this rewrite)" if en
+                 else "上一版底图（本次改写的起点）")
+        lines += [f"### {title}", open_mark, text.strip(), close_mark, ""]
+    else:
+        lines += ["(This workspace has no previous model; rely only on the inputs above.)" if en
+                  else "（本工作区还没有底图，只依据上面的输入。）", ""]
     return "\n".join(lines + _contract_lines(host, inline=True, style_contract=item["style_contract"]))
 
 
@@ -691,11 +582,9 @@ def _section_matches(body):
     return list(re.finditer(r"(?m)^## ([^#\n].*?)\s*$", body))
 
 
-def _section_bodies(body):
-    """解析固定四段；返回 ``[(heading, content)]``，结构不合法时返回 None。"""
+def _sections(body):
+    """按二级标题切分正文，标题换成中文名。返回 ``[(标题, 内容)]``。"""
     matches = _section_matches(body)
-    if tuple(HEADING_ALIASES.get(m.group(1), m.group(1)) for m in matches) != HEADINGS:
-        return None
     out = []
     for i, match in enumerate(matches):
         end = matches[i + 1].start() if i + 1 < len(matches) else len(body)
@@ -703,9 +592,20 @@ def _section_bodies(body):
     return out
 
 
-def _validate(path, ws):
+def _section_bodies(body):
+    """解析固定六节；返回 ``[(heading, content)]``，结构不合法时返回 None。"""
+    parts = _sections(body)
+    return parts if tuple(name for name, _text in parts) == HEADINGS else None
+
+
+def _status(value):
+    word = str(value or "").strip()
+    return word if word in STATUSES else STATUS_ALIASES.get(word.lower(), "")
+
+
+def _validate(path, ws, item=None):
+    """校验一份生成结果。给出 ``item`` 时同时核对长期约束的保持（规划 4.4）。"""
     try:
-        from curator.note import read_note
         fm, body = read_note(path)
     except Exception as exc:
         return False, f"frontmatter 无效：{exc}"
@@ -716,38 +616,62 @@ def _validate(path, ws):
                      "confidence": "reported", "role": ROLE}
     if any(fm.get(key) != value for key, value in expected_meta.items()):
         return False, "type/tier/kind/confidence/role 不符合项目记忆契约"
+    if not _status(fm.get("status")):
+        return False, "status 须为 正常、需关注、受阻 之一"
+    if fm.get("adopted") is not None and not isinstance(fm.get("adopted"), list):
+        return False, "adopted 须为列表"
     sections = _section_bodies(body)
     if sections is None:
-        return False, "四段标题缺失、顺序错误或存在额外二级标题"
+        return False, "六节标题缺失、顺序错误或存在额外二级标题"
     if len(body) > BODY_CHAR_LIMIT:
         return False, f"正文超过 {BODY_CHAR_LIMIT} 字符：{len(body)}；必须按决策价值重写，不能机械截断"
+    if item is not None and isinstance(item.get("previous"), dict):
+        ok, why = event_input.check_constraints(sections[-1][1], item["previous"], item.get("batch"))
+        if not ok:
+            return False, why
     return True, ""
 
 
-def _stamp_dates(staging, target):
-    """日期由宿主填写，不采用模型给的值。
+def _stamp(staging, target, item=None):
+    """日期、覆盖范围和是否追平由宿主填写，不采用模型给的值。
 
     模型不知道当天日期，2026-10-03 的重建把 updated 写成了 2026-06-26，界面据此显示的
     “更新于”会误导人。updated 取今天；created 沿用上一版模型，首次生成取今天。
+    “生成时间”晚不代表内容新：读取方看的是“覆盖到”和“是否追平”。
     """
-    from datetime import date
+    from datetime import date, datetime
     from curator.note import write_note
     fm, body = read_note(staging)
     today = date.today().isoformat()
-    created = today
+    created, old = today, {}
     try:
         old, _ = read_note(target)
         value = str(old.get("created") or "")
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value) and value <= today:
             created = value
     except Exception:
-        pass
+        old = {}
     fm["created"], fm["updated"] = created, today
     # 只清理已通过正文校验的新成品；旧模型在成功重建前保持原样。
     fm.pop("capsule", None)
-    # 仅规范化通过校验的生成暂存文件；不直接修改旧模型、流水或 pinned。
+    fm["status"] = _status(fm.get("status")) or STATUSES[0]
+    claimed = fm.pop("adopted", None)
+    # 仅规范化通过校验的生成暂存文件；不直接修改旧模型或流水。
     body = re.sub(r"(?m)^## ([^#\n].*?)[ \t]*$",
                   lambda m: "## " + HEADING_ALIASES.get(m.group(1), m.group(1)), body)
+    if item is not None:
+        batch = item.get("batch") or []
+        last = batch[-1] if batch else {}
+        fm["generated"] = datetime.now().astimezone().isoformat(timespec="seconds")
+        fm["covered_event"] = str(last.get("id") or item.get("cursor") or old.get("covered_event") or "")
+        fm["covered_ts"] = str(last.get("ts") or old.get("covered_ts") or "")
+        fm["covered_tasks"] = len(item.get("tasks") or [])
+        fm["caught_up"] = not item.get("backlog")
+        fm["backlog"] = int(item.get("backlog") or 0)
+        ids = {row["id"] for row in batch}
+        named = {str(i) for i in claimed or () if str(i) in ids}
+        # 采纳记录：模型申报的行编号，加上正文里实际引用到的行编号。
+        item["adopted"] = sorted(named | set(event_input.cited(body, batch)))
     write_note(staging, fm, body)
 
 
@@ -990,7 +914,7 @@ def _run_pi_engine(host, ws_items, models):
                     os.makedirs(os.path.dirname(item["staging"]), exist_ok=True)
                     with open(item["staging"], "w", encoding="utf-8") as f:
                         f.write(text)
-                    ok, why = _validate(item["staging"], ws)
+                    ok, why = _validate(item["staging"], ws, item)
                     if ok:
                         _record_usage(host, model, usage, "ok")
                         if attempts:
@@ -1008,7 +932,7 @@ def _run_pi_engine(host, ws_items, models):
         for ws, item in ws_items:
             target = model_path(host.mem_root, ws)
             os.makedirs(os.path.dirname(target), exist_ok=True)
-            _stamp_dates(item["staging"], target)
+            _stamp(item["staging"], target, item)
             os.replace(item["staging"], target)
         if not _reindex(host.mem_root):
             return False, "reindex", "项目记忆已生成，但索引重建失败"
@@ -1066,7 +990,7 @@ def run_engine(host, ws_items):
                 detail = (result.stderr or result.stdout or "").strip()[-ERR_KEEP:]
                 return False, _tag("no-sentinel", t_wall, t_mono), detail
             for ws, item in ws_items:
-                ok, why = _validate(item["staging"], ws)
+                ok, why = _validate(item["staging"], ws, item)
                 if not ok:
                     last = f"{ws}: {why}"
                     last_reason = "invalid-output"
@@ -1076,7 +1000,7 @@ def run_engine(host, ws_items):
                 for ws, item in ws_items:
                     target = model_path(host.mem_root, ws)
                     os.makedirs(os.path.dirname(target), exist_ok=True)
-                    _stamp_dates(item["staging"], target)
+                    _stamp(item["staging"], target, item)
                     os.replace(item["staging"], target)
                 if not _reindex(host.mem_root):
                     return False, "reindex", "项目记忆已生成，但索引重建失败"
@@ -1107,7 +1031,7 @@ def run_engine(host, ws_items):
 
 
 def _reset_workspace(mem_root, ws):
-    """成功生成后清旧 notes/journal；旧 SOT 与 sealed 都保持只读，不自动删除。"""
+    """成功生成后清理旧的历史 notes。journal.md、旧 SOT 与 sealed 都留在原处，不自动删除。"""
     lay = layout.workspace_layout(mem_root, ws)
     target = os.path.realpath(model_path(mem_root, ws))
     try:
@@ -1118,47 +1042,77 @@ def _reset_workspace(mem_root, ws):
         path = os.path.join(lay["notes"], name)
         if name.endswith(".md") and os.path.isfile(path) and os.path.realpath(path) != target:
             os.remove(path)
-    jp = journal.path_of(mem_root, ws)
-    if os.path.isfile(jp):
-        os.makedirs(os.path.dirname(jp), exist_ok=True)
-        tmp = jp + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write(journal.TPL.format(ws=ws))
-        os.replace(tmp, jp)
 
 
 def _record_success(host, state, due, reset_legacy=False):
+    """记账：游标前移到本批最后一行，写采纳记录。只在成品替换成功后调用。"""
     now = int(time.time())
-    fingerprints = state.get("fingerprints") if isinstance(state.get("fingerprints"), dict) else {}
-    last_ws = state.get("last_run_ws") if isinstance(state.get("last_run_ws"), dict) else {}
-    marks = state.get("journal_marks") if isinstance(state.get("journal_marks"), dict) else {}
+    fingerprints, last_ws = _state_map(state, "fingerprints"), _state_map(state, "last_run_ws")
+    cursors, recents = _state_map(state, "event_cursors"), _state_map(state, "event_recent")
+    adopted, last_adopted = _state_map(state, "adopted"), _state_map(state, "last_adopted")
     for ws, item in due:
         if reset_legacy:
             _reset_workspace(host.mem_root, ws)
-            marks[ws] = _journal_mark(host.mem_root, ws)
-        elif item.get("journal_mark"):
-            # 只记构造提示那一刻的位置；生成期间新追加的流水留给下一次。
-            marks[ws] = item["journal_mark"]
+        batch = item.get("batch") or []
+        if batch:
+            # 只前移到构造提示时读入的最后一行；生成期间新追加的流水留给下一次。
+            cursors[ws] = batch[-1]["id"]
+            recents[ws] = event_input.recent_after(batch, cursors[ws], recents.get(ws) or ())
+        ids = list(item.get("adopted") or [])
+        last_adopted[ws] = {"ts": now, "covered_event": cursors.get(ws) or "", "ids": ids}
+        if ids:
+            adopted[ws] = (list(adopted.get(ws) or []) + ids)[-ADOPTED_KEEP:]
         memos = item.get("memos") or []
         if memos and getattr(host, "memos_done", None):
             try:
                 host.memos_done(ws, memos)
             except Exception:
                 pass
-        if reset_legacy:
-            fingerprints[ws] = source_fingerprint(
-                host.mem_root, ws, (), item.get("memory_candidates") or (), item.get("style_contract"))
-        elif item.get("material_revision"):
-            fingerprints[ws] = _with_model_revision(host.mem_root, ws, item["material_revision"])
-        else:
-            # 无生成前回执不能把当前材料当作已吸收；保留旧指纹，下一轮继续核对。
-            fingerprints[ws] = item.get("fingerprint")
+        # 本轮备忘成功后已被消费；指纹按“没有待处理备忘”记，新备忘会让它再次变化。
+        fingerprints[ws] = source_fingerprint(host.mem_root, ws, (), style_contract=item.get("style_contract"))
         last_ws[ws] = now
     _clear_workspace_errors(state, due)
-    state.update({"fingerprints": fingerprints, "last_run_ws": last_ws, "journal_marks": marks,
+    state.pop("journal_marks", None)
+    state.update({"fingerprints": fingerprints, "last_run_ws": last_ws, "event_cursors": cursors,
+                  "event_recent": recents, "adopted": adopted, "last_adopted": last_adopted,
                   "last_ok": now, "fails": 0, "last_error": None})
     save_state(state_path(host.mem_root), state)
     _reindex(host.mem_root)
+
+
+def _drain(host, sp, done):
+    """一次重建内连续分批读完积压。某一批失败时停在上一批的结果，游标不动。
+
+    返回附在调度报告后的说明；没有积压时返回空串。
+    """
+    waiting = [ws for ws, item in done if item.get("backlog")]
+    batches = 0
+    while waiting and batches < MAX_BATCHES:
+        batches += 1
+        state = load_state(sp)
+        try:
+            due = candidates(host, state=state, workspaces=waiting)
+        except (OSError, ValueError) as exc:
+            return f"；积压分批中断（input：{str(exc)[:120]}）"
+        due = [(ws, item) for ws, item in due if item.get("batch")]
+        if not due:
+            break
+        ok, reason, detail = run_engine(host, due)
+        if not ok:
+            state["last_error"] = {"ts": int(time.time()), "reason": reason, "detail": str(detail)[:ERR_KEEP],
+                                   "ws": [ws for ws, _ in due]}
+            if _recoverable_output_reason(reason):
+                _mark_workspace_error(state, due, reason, detail)
+            elif not str(reason).startswith("host-slept"):
+                state["fails"] = int(state.get("fails") or 0) + 1
+            save_state(sp, state)
+            return (f"；积压分批在第 {batches + 1} 批失败（{reason}），游标停在上一批末尾，"
+                    f"未追平的工作区：{'、'.join(ws for ws, _ in due)}")
+        _record_success(host, state, due)
+        waiting = [ws for ws, item in due if item.get("backlog")]
+    if waiting:
+        return f"；{'、'.join(waiting)} 仍有积压，下一轮继续"
+    return f"；积压另分 {batches} 批读完" if batches else ""
 
 
 def refresh(host, workspaces=None, force=False, reset_legacy=False):
@@ -1208,7 +1162,8 @@ def _refresh(host, workspaces=None, force=False, reset_legacy=False):
     ok, reason, detail = run_engine(host, due)
     if ok:
         _record_success(host, state, due, reset_legacy=reset_legacy)
-        return f"记忆引擎：已更新 {len(due)} 个工作区（{'、'.join(ws for ws, _ in due)}）"
+        return (f"记忆引擎：已更新 {len(due)} 个工作区（{'、'.join(ws for ws, _ in due)}）"
+                + _drain(host, sp, due))
     if _recoverable_output_reason(reason):
         successes, failures = [], []
         if len(due) > 1:
@@ -1239,7 +1194,7 @@ def _refresh(host, workspaces=None, force=False, reset_legacy=False):
             save_state(sp, state)
         if successes:
             return (f"记忆引擎：已更新 {len(successes)} 个工作区（{'、'.join(ws for ws, _ in successes)}）；"
-                    f"{len(failures)} 个工作区输出无效已跳过，不计全局停机")
+                    f"{len(failures)} 个工作区输出无效已跳过，不计全局停机" + _drain(host, sp, successes))
         return f"记忆引擎：本轮输出无效已丢弃（invalid-output，不计全局停机，工作区 {'、'.join(one[0] for one, _d in failures)}）"
     state["last_error"] = {"ts": now, "reason": reason, "detail": detail,
                            "ws": [ws for ws, _ in due]}
@@ -1267,7 +1222,7 @@ def project_context(mem_root, ws):
     """仅供应本工作流项目模型的完整正文，不读流水、原始对话或 sealed。
 
     旧模型的 capsule 忽略，不能作为正文缺失时的替代。保留原文，不机械截断，
-    2500 字符上限由新成品生成校验保证；只读消费不改写旧模型。
+    字符上限由新成品生成校验保证；只读消费不改写旧模型。
     """
     try:
         fm, body = read_note(model_path(mem_root, ws))
@@ -1276,4 +1231,10 @@ def project_context(mem_root, ws):
     if not body.strip():
         return ""
     updated = str(fm.get("updated") or fm.get("created") or "未记录")
-    return f"项目模型：`{model_id(ws)}`；更新时间：{updated}\n\n" + body.strip()
+    head = f"项目模型：`{model_id(ws)}`；更新时间：{updated}"
+    if fm.get("covered_ts"):
+        # 生成时间晚不代表内容新；是否过时看覆盖到哪一行流水、之后还有没有未读入的行。
+        backlog = int(fm.get("backlog") or 0)
+        head += f"；覆盖到 {fm['covered_ts']} 的流水，" + (
+            "已追平" if fm.get("caught_up") is True else f"之后还有 {backlog} 行未读入")
+    return head + "\n\n" + body.strip()

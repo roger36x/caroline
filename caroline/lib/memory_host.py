@@ -3,7 +3,9 @@
 - memos:备忘候选(memory_inputs.collect_candidates;notepad / TASKS 是 Caroline 数据,引擎不认识)
 - log:deskcfg.log(统一 [模块] 前缀,进日志悬浮窗)
 
-会话流水由各引擎适配器的 recap 路径直接写 journal,不再经 Host 注入离线会话源。
+- events / tasks:流水(event_store)与任务账本当前状态,底图重建的输入
+
+会话流水由各引擎适配器的 recap 路径写入 event_store,不再经 Host 注入离线会话源。
 
 引擎不 import Caroline;依赖方向自此单向(Caroline → engine → curator)。
 deskcfg 在 import 时读 sys.argv(ui_server 进程形状),故本模块也只能惰性构造。
@@ -24,13 +26,27 @@ def build_host():
         import memory_inputs
         memory_inputs.mark_done(REPO_ROOT, ws, memos)
 
-    def _memory_candidates(ws):
-        try:
-            import task_ledger
-            rows = task_ledger.read(DATA_HOME).get("memory_candidates", {}).values()
-            return [dict(x) for x in rows if isinstance(x, dict) and x.get("workflow") == ws]
-        except Exception:
+    def _events(ws):
+        # 读取失败向上抛：底图重建把它当作输入错误，不当作“没有新流水”。
+        import event_store
+        return [row for row in event_store.scan(DATA_HOME) if row.get("workflow") == ws]
+
+    def _tasks(ws):
+        import task_ledger
+        import tasks
+        path = tasks.tasks_md_path(ws, REPO_ROOT)
+        if not path:
             return []
+        out = []
+        for item in task_ledger.enrich(DATA_HOME, ws, tasks.tasks_summary(path)).get("items") or []:
+            ledger = item.get("ledger") if isinstance(item.get("ledger"), dict) else {}
+            steps = tasks.task_steps(item)
+            out.append({
+                "t": item.get("t") or "", "title": item.get("title") or "",
+                "state": item.get("state") or "", "done": ledger.get("done") or "",
+                "next": ledger.get("next") or "", "blocker": ledger.get("blocker") or "",
+                "steps": "%d/%d" % (sum(1 for s in steps if s.get("done")), len(steps)) if steps else ""})
+        return out
 
     def _workspace_context(ws):
         import domains
@@ -53,7 +69,8 @@ def build_host():
         knowledge_root=os.path.join(REPO_ROOT, "knowledge"),
         memos=_memos,
         memos_done=_memos_done,
-        memory_candidates=_memory_candidates,
+        events=_events,
+        tasks=_tasks,
         workspace_context=_workspace_context,
         record_usage=_record_usage,
         log=log,

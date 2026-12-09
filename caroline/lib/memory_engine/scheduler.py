@@ -1,46 +1,24 @@
-"""记忆引擎调度：定期刷新项目记忆，并产出两轴人审报告。
+"""记忆引擎调度：定期刷新项目记忆（底图），并写运行状态。
 
-会话自动采集不在本调度器里做:Caroline 引擎适配器在回合收尾后用 recap 直接写 journal。
-旧版离线扫描会话文件并写 `[capture]` 指针的链路已于 2026-08-28 退役。
+会话自动采集不在本调度器里做:Caroline 引擎适配器在回合收尾后用 recap 写入流水。
+旧版离线扫描会话文件并写 `[capture]` 指针的链路已于 2026-08-28 退役；两轴 GC 分析与
+经 journal 的候选通知随 curator 下线停用（规划第二阶段），本模块不再调用任何 curator 命令。
 
-自动边界:机械分析与免闸区内蒸馏自动;SOT 合入与淘汰一律人审(记忆轴报 SOT 合入提名,
-不给 gc --yes 指令;知识轴照旧)。有候选且候选集有变才通知(免闸 journal,指纹去重),
-无候选整轮静默。可观测契约:tick 成功刷 last-run 清 last-error;失败写 last-error(带栈)
+可观测契约:tick 成功刷 last-run 清 last-error;失败写 last-error(带栈)
 且按 RETRY 短间隔重试;首轮延后 START_GRACE 避宿主启动期竞态;status() 一条命令查死活。
 
 env(MEMORY_ENGINE_* 优先,CAROLINE_* 兼容):DREAM=off 关;DREAM_INTERVAL 秒(默认 1800)。
 """
-import hashlib
-import json
 import os
 import threading
 import time
 from datetime import datetime
 
-from . import journal, layout, project_memory
+from . import layout, project_memory
 from .project_memory import env_get
 
-KEEP_DAYS = 7        # journal 蒸馏窗口(与 journal.stale_days 默认一致)
 START_GRACE = 90     # 首轮延后(秒):宿主启动期可能在做布局迁移/供给,即刻 tick 会竞态失败
 RETRY = 300          # tick 失败后的重试间隔(秒)
-
-
-def _curator_call(argv):
-    """同进程调 curator(并仓后不再 spawn),返回 stdout;失败返回 None。"""
-    import contextlib
-    import io
-
-    try:
-        from curator.cli import main as curator_main
-    except Exception:
-        return None
-    buf = io.StringIO()
-    try:
-        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
-            rc = curator_main(argv)
-    except Exception:
-        return None
-    return buf.getvalue() if not rc else None
 
 
 def _dream_dir(mem_root):
@@ -49,111 +27,46 @@ def _dream_dir(mem_root):
     return d
 
 
-def gc_scan(root):
-    """curator gc dry-run --json → dict;实例不存在/命令失败 → None(报告里如实标)。"""
-    if not os.path.isfile(os.path.join(root, "ontology.yaml")):
-        return None
-    out = _curator_call(["--root", root, "gc", "--dry-run", "--json"])
-    if not out or not out.strip():
-        return None
-    try:
-        return json.loads(out.strip().splitlines()[-1])
-    except ValueError:
-        return None
-
-
-def _fmt_gc_section(label, root_rel, scan, sot_nominate=False):
-    lines = [f"## {label}({root_rel})"]
-    if scan is None:
-        lines.append("- 扫描不可用(实例缺失或 curator 失败),无数据")
-        return lines, 0
-    n = len(scan.get("promote") or []) + len(scan.get("evict") or []) + len(scan.get("review_due") or [])
-    lines.append(f"- 免闸区 {scan.get('total', 0)} 项,保留 {scan.get('keep', 0)}")
-    if scan.get("promote"):
-        if sot_nominate:   # 记忆轴:promote=人审把成熟笔记结论合入 SOT 文档(编辑动作),不再 gc 挪文件
-            lines.append(f"- SOT 合入提名({len(scan['promote'])}),审后人工编辑 <ws>/sot/ 对应主题文档:")
-        else:
-            lines.append(f"- 晋升候选 → {scan.get('promote_to')}({len(scan['promote'])}),审后执行:`curator --root {root_rel} gc --yes`")
-        lines += [f"  - {r.get('id') or r.get('rel')}(质量 {r.get('quality')},{r.get('reason')},topic={r.get('topic') or '-'})"
-                  for r in scan["promote"]]
-    if scan.get("evict"):
-        lines.append(f"- 淘汰候选({len(scan['evict'])},删除不可逆,须人审):")
-        lines += [f"  - {r.get('id') or r.get('rel')}(质量 {r.get('quality')},{r.get('reason')})" for r in scan["evict"]]
-    if scan.get("review_due"):
-        lines.append(f"- 复验到期({len(scan['review_due'])}):" + "、".join(x.get("id") or x.get("rel") for x in scan["review_due"]))
-    if not n:
-        lines.append("- 无候选")
-    return lines, n
-
-
 def tick(host, verbose=False):
-    """跑一轮：刷新项目记忆 → 两轴 GC 分析 → 报告/通知。返回候选总数。"""
-    mem_scan = gc_scan(host.mem_root)
-    kn_scan = gc_scan(host.knowledge_root)
+    """跑一轮：刷新项目记忆并写运行状态。返回待人审的候选数，现恒为 0。
+
+    两轴 GC 分析和经 journal 的候选通知随 curator 下线停用；``candidates=0`` 保留在
+    last-run 中，供 ``agents_status`` 按原格式读取。
+    """
     engine_line = project_memory.refresh(host)
 
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     lines = [f"# dreaming 报告 {stamp}", "",
-             "> 记忆引擎维护每个工作区的一份当前项目模型；SOT 合入与淘汰仍须人审。",
+             "> 记忆引擎维护每个工作区的一份当前项目模型（底图）。",
              "",
              "## 自动采集(recap)",
-             "- 回合收尾后由引擎适配器直接写 journal；记忆引擎读取流水并整篇重写项目模型",
+             "- 回合收尾后由引擎适配器写入流水；记忆引擎按游标读入新增流水并整篇重写项目模型",
              f"- {engine_line}"]
-    sec, n1 = _fmt_gc_section("记忆轴", host.mem_root, mem_scan, sot_nominate=True)
-    lines += [""] + sec
-    sec, n2 = _fmt_gc_section("知识轴", host.knowledge_root, kn_scan)
-    lines += [""] + sec
     state = project_memory.load_state(project_memory.state_path(host.mem_root))
-    pending = project_memory.candidates(host, state=state)
     lines += ["", "## 项目记忆"]
-    if pending:
-        lines.append("- 待刷新：" + "、".join(ws for ws, _ in pending))
-    else:
-        lines.append("- 全部工作区已是最新")
-    # 项目记忆待刷新由引擎自行处理，不是人审候选；若把它计入通知，通知本身写入
-    # _desktop journal 又会制造一次项目记忆变化，形成自触发循环。
-    total = n1 + n2
+    try:
+        pending = project_memory.candidates(host, state=state)
+        if pending:
+            lines.append("- 待刷新：" + "、".join(ws for ws, _ in pending))
+        else:
+            lines.append("- 全部工作区已是最新")
+    except (OSError, ValueError) as exc:
+        lines.append(f"- 输入读取失败：{str(exc)[:200]}")
+    total = 0
     dd = _dream_dir(host.mem_root)
     with open(os.path.join(dd, "latest.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
-    # 候选集指纹:内容不变不重复通知(候选滞留是常态,重复刷会淹掉 journal)
-    fp_src = json.dumps({
-        "p": sorted(r.get("id") or r.get("rel") for r in ((mem_scan or {}).get("promote") or []) + ((kn_scan or {}).get("promote") or [])),
-        "e": sorted(r.get("id") or r.get("rel") for r in ((mem_scan or {}).get("evict") or []) + ((kn_scan or {}).get("evict") or [])),
-    }, ensure_ascii=False, sort_keys=True)
-    fp = hashlib.sha256(fp_src.encode()).hexdigest()[:16]
-    fp_path = os.path.join(dd, "notified-fp")
-    last_fp = ""
-    if os.path.exists(fp_path):
-        try:
-            with open(fp_path, encoding="utf-8") as f:
-                last_fp = f.read().strip()
-        except Exception:
-            pass
     with open(os.path.join(dd, "last-run"), "w", encoding="utf-8") as f:
-        f.write(f"{int(time.time())} candidates={total} fp={fp}\n")
+        f.write(f"{int(time.time())} candidates={total}\n")
     err_p = os.path.join(dd, "last-error")
     if os.path.exists(err_p):
         try:
             os.remove(err_p)   # 本轮成功,清旧失败痕:last-error 只表示「最近一轮失败」
         except OSError:
             pass
-
-    if total and fp != last_fp:   # 有候选且集合有变才通知;经免闸 journal
-        note = (f"dreaming:{total} 项候选待审(SOT 提名 {len((mem_scan or {}).get('promote') or [])}"
-                f"、知识晋升 {len((kn_scan or {}).get('promote') or [])}、淘汰 {len((mem_scan or {}).get('evict') or [])}"
-                f"+{len((kn_scan or {}).get('evict') or [])}),"
-                f"清单:{os.path.join(dd, 'latest.md')}")
-        if _curator_call(["--root", host.mem_root, "journal", "append",
-                        "--topic", "_desktop", "--title", "dreaming", "--text", note]) is not None:
-            try:
-                with open(fp_path, "w", encoding="utf-8") as f:
-                    f.write(fp + "\n")
-            except OSError:
-                pass
     if verbose:
         print("\n".join(lines))
-        print(f"\n候选合计 {total};报告 {os.path.join(dd, 'latest.md')}")
+        print(f"\n报告 {os.path.join(dd, 'latest.md')}")
     return total
 
 

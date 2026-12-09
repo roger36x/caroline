@@ -23,7 +23,7 @@ def dream_tick(verbose=False):
 def start_background():
     """ui_server 调用:daemon 线程按间隔 tick(首轮延后、失败落 last-error 短间隔重试)。
 
-    备忘经 Host.memos 注入，与 journal、上一版项目模型一起生成新的完整项目模型。"""
+    备忘经 Host.memos 注入，与新增流水、任务账本状态和上一版项目模型一起生成新的完整项目模型。"""
     from memory_engine import scheduler
     import self_update
     return scheduler.start_background(
@@ -38,7 +38,7 @@ if __name__ == "__main__":
     ap.add_argument("--once", action="store_true", help="手动跑一轮并打印报告")
     ap.add_argument("--status", action="store_true", help="查调度器工作状态(上次 tick/失败痕/报告)")
     ap.add_argument("--rebuild", action="store_true", help="全量重建各工作区项目记忆")
-    ap.add_argument("--reset-legacy", action="store_true", help="重建成功后清理该工作区旧 notes/SOT/journal")
+    ap.add_argument("--reset-legacy", action="store_true", help="重建成功后清理该工作区旧的历史 notes")
     ap.add_argument("--workspace", action="append", help="仅重建指定工作区，可重复")
     ap.add_argument("--root", help="数据根(默认 CAROLINE_REPO_ROOT 或 cwd)")
     a = ap.parse_args()

@@ -273,10 +273,16 @@ async function _loadContainerMemory(cid, host, emptyHint, flat) {
 function projectMemoryBodyHtml(text, overviewOnly = false) {
   const holder = document.createElement("div");
   holder.innerHTML = md.render(_stripFm(String(text || "")));
-  const headings = new Map([["Project context", "项目概况"], ["Decisions & rejections", "已定方案"],
-    ["Constraints & principles", "长期约束"], ["Open questions", "待确认问题"]]);
+  // 六节底图的标题，以及切换到流水之前的四节旧标题；文件中可能是中文或英文写法。
+  const headings = new Map([["Project context", "项目概况"], ["Awaiting your decision", "等你决定"],
+    ["Awaiting your action", "等你操作"], ["Progress and next steps", "各事项的进展与下一步"],
+    ["Risks and issues", "风险与问题"], ["Decisions and constraints", "已定方案与长期约束"],
+    ["Decisions & rejections", "已定方案"], ["Constraints & principles", "长期约束"],
+    ["Open questions", "待确认问题"]]);
+  const known = new Set(headings.values());
   holder.querySelectorAll("h2").forEach((node) => {
-    const title = headings.get(node.textContent.trim());
+    const text = node.textContent.trim();
+    const title = headings.get(text) || (known.has(text) ? text : "");
     if (title) node.textContent = DeskI18n.tx(title);
   });
   if (overviewOnly) {

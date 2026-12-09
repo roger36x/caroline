@@ -45,6 +45,32 @@ def root(data_home):
     return os.path.join(str(data_home), "events")
 
 
+LEGACY_OFF = "legacy-writes.off"
+
+
+def legacy_writes_enabled(data_home):
+    """recap 是否仍向 journal.md 和认知候选池双写（规划第二阶段的退出条件）。
+
+    三项退出条件在运行版本上验证通过后，用 ``caroline-events legacy-writes --off`` 放一个标记
+    文件来停写；读取不到目录时按“仍双写”处理，不因为流水目录故障而丢掉旧链路。
+    """
+    return not os.path.exists(os.path.join(root(data_home), LEGACY_OFF))
+
+
+def set_legacy_writes(data_home, enabled):
+    path = os.path.join(root(data_home), LEGACY_OFF)
+    if enabled:
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        return True
+    os.makedirs(root(data_home), mode=0o700, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("stopped %s\n" % now())
+    return False
+
+
 def new_id():
     """按时间可排序：毫秒时间戳加随机后缀。"""
     return "ev_%011x%s" % (int(time.time() * 1000), secrets.token_hex(4))
