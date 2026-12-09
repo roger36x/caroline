@@ -566,7 +566,7 @@ class AsideRendering(unittest.TestCase):
 
     FNS = ("hsAsideRow", "hsAsideMark", "hsAsideHost", "hsAsideMid",
            "hsAsideOwn", "hsIsAside", "hsAsideLine", "hsAsideStat",
-           "hsAsideFill", "hsAsideFoot",
+           "hsAsideFill", "hsAsideFoot", "hsCloseToolStep",
            "hsNewTurn", "hsTrimDom", "hsHidden", "hsTurnFor", "hsPart",
            "hsProcBox", "hsProcTrim", "hsProcOpenKey", "hsStatus", "hsStatusClear",
            "hsStatusPaint", "hsActivityPaint", "hsStatsText", "hsCompacting",

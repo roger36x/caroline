@@ -359,9 +359,10 @@ function hsPour(v, msgs) {
       v.roles.set(info.id, info.role || "assistant");
       if (v.mobileDroppedMids) v.mobileDroppedMids.delete(info.id);
     }
+    const interrupted = !!info.interrupted || info.terminal?.status === "interrupted";
     if (info.aside) {
       hsAsideRow(v, Object.assign({}, info.aside,
-                                 { parts: m.parts || [], msgId: info.id, at: info.at }), true);
+                                 { parts: m.parts || [], msgId: info.id, at: info.at, interrupted }), true);
       continue;
     }
     if (info.role === "user") {
@@ -416,6 +417,7 @@ function hsPour(v, msgs) {
       if (info.usage) t.usage = info.usage;
       Object.assign(part, q);
       part.done = true;   // 历史一律 markdown
+      if (!info.running) hsCloseToolStep(part, interrupted);
       hsPaint(v, part);
     }
     if (info.role === "tool") continue;  // 返回卡不附带主代理的分支、评价或处理状态条。
@@ -456,7 +458,7 @@ function hsPour(v, msgs) {
         + ` 类型=${[...t.parts.values()].map((x) => x.type).join(",")}`
         + ` 过程区在文档=${!!(t.procEl && t.procEl.isConnected)}`
         + ` 步骤=${body ? body.children.length : 0}`);
-    } else if (info.interrupted) {
+    } else if (interrupted) {
       if (t.parts.size) hsFoot(v, t);
       hsProcInterrupted(t, info.ms);
     } else if (info.failed) {

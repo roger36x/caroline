@@ -453,7 +453,7 @@ function hsAsideRow(v, ev, replay) {
   if (ev.presentation === "continuation") {
     const mid = hsAsideMid(ev);
     hsAsideOwn(v, mid, host);
-    hsAsideFill(v, host, mid, ev.parts);
+    hsAsideFill(v, host, mid, ev.parts, ev.interrupted);
     hsAsideFoot(host);
     return host.el;
   }
@@ -465,7 +465,7 @@ function hsAsideRow(v, ev, replay) {
   const mid = hsAsideMid(ev);
   hsAsideOwn(v, mid, host);
   hsAsideStat(el, 0, Math.max(0, (ev && ev.ms) || 0));   // 这一轮早就跑完了,直接给结果
-  hsAsideFill(v, host, mid, ev.parts);
+  hsAsideFill(v, host, mid, ev.parts, ev.interrupted);
   hsAsideFoot(host);
   if (!replay) hsScroll(v);
   return el;
@@ -617,7 +617,7 @@ function hsAsideStat(el, started, ms) {
 // 线下面的内容。走的是普通回合那条路(hsPart + hsPaint):正文进正文,思考与工具进这一
 // 回合的过程区,与用户发起的一轮同一套渲染,不为它另写一份。
 // 一个回合只有一个过程区,自续轮的步骤并进去——「并进上一个回合」在数据上就是这个意思。
-function hsAsideFill(v, host, msgId, parts) {
+function hsAsideFill(v, host, msgId, parts, interrupted) {
   const list = ((parts || []).filter(
     (q) => !hsSkipPart(q) && !(q.type === "text" && (!q.text || isInjected(q.text)))));
   if (!list.length) return;
@@ -630,6 +630,7 @@ function hsAsideFill(v, host, msgId, parts) {
     part.buf = "";
     Object.assign(part, q);
     part.done = true;
+    hsCloseToolStep(part, interrupted);
     hsPaint(v, part);
   }
 }
@@ -931,7 +932,9 @@ function hsFlush(v) {
 }
 
 // 回合收尾:流式期间为了快只写纯文本,这里统一升成 markdown 富文本(标题、列表、加粗、代码块)
-function hsFinalize(v) {
+function hsFinalize(v, interrupted = null) {
+  // null 表示只定稿文字（如中断请求尚未确认），不改变工具运行状态。
+  const terminalTurn = interrupted === null ? null : v.turns[v.turns.length - 1];
   // 定稿是一次成片的节点替换(流式排版的尾巴换成完整 markdown),放进布局事务:事务收尾
   // 会立刻把贴底位置写回去。原来裸跑,替换途中位置被夹小,要等下一次 scroll 事件才拉回,
   // 人看到的就是收尾那一下先上跳再回底(2026-09-07 视口取证:67px,紧跟 busy 归零之后)。
@@ -941,6 +944,8 @@ function hsFinalize(v) {
       for (const part of t.parts.values()) {
         if (part.type === "text" || part.type === "reasoning") {
           part.done = true; hsPaintDone(part); hsPaint(v, part); any = true;
+        } else if (t === terminalTurn && hsCloseToolStep(part, interrupted)) {
+          hsPaint(v, part); any = true;
         }
       }
       if (any) hsFoot(v, t);

@@ -522,8 +522,17 @@ const HS_GIST = [
   [/interrupted|aborted by user|cancell?ed/i, "tool.interrupted"],
   [/timed? ?out/i, "tool.timedOut"],
 ];
+// 回合已收尾，但工具没留下结束帧。仅收口这份显示副本，保留原记录与已收到的部分输出。
+function hsCloseToolStep(part, interrupted) {
+  if (part.type !== "tool" || part.state?.status !== "running") return false;
+  part.state = { ...part.state, status: interrupted ? "interrupted" : "unconfirmed" };
+  return true;
+}
+
 function hsToolOutcome(part, running) {
   const st = part.state || {};
+  if (st.status === "interrupted") return DeskI18n.t("tool.stepInterrupted");
+  if (st.status === "unconfirmed") return DeskI18n.t("tool.stepUnconfirmed");
   if (st.status === "error") return DeskI18n.t(st.failure?.kind === "validation" ? "tool.invalid" : "tool.failed");
   return hsToolVerb(part.tool, running);
 }
