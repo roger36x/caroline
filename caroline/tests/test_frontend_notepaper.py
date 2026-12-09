@@ -33,6 +33,13 @@ def test_page_fallback_names_change_but_registry_and_task_routes_do_not():
     assert '>TaskPaper<' not in page
 
 
+def test_dark_iframe_declares_dark_color_scheme_for_transparent_backdrop():
+    page = (FRONT / 'pages/taskpaper.html').read_text(encoding='utf-8')
+    assert '<meta name="color-scheme" content="dark">' in page
+    assert 'html { color-scheme:dark; }' in page
+    assert 'color-scheme:light;' in page
+
+
 def test_new_and_legacy_names_use_adopted_small_red_checks_without_red_t():
     source = (FRONT / 'app-assets-apps.js').read_text(encoding='utf-8')
     snippet = source[source.index('const _APP_COLORS'):source.index('const _APP_RECENT_MAX')]
