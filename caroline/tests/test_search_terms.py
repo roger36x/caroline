@@ -21,11 +21,9 @@ def test_first_hit_uses_earliest_matching_term():
 
 
 def test_memory_deduplication_preserves_multiword_phrase(tmp_path):
-    from memory_engine import commands, layout
+    from memory_engine import commands
     mem_root = str(tmp_path / 'memory')
-    layout.ensure_instance(mem_root)
-    commands.add(mem_root, 'example', 'fact', 'spaced', 'alpha beta', 'example body',
-                 kind='fact', doc_type='glossary')
-    commands.add(mem_root, 'example', 'fact', 'separated', 'alpha other beta', 'other body',
-                 kind='fact', doc_type='glossary', force=True)
-    assert commands._search_ids(mem_root, 'alpha beta', fields='summary') == ['spaced']
+    commands.add(mem_root, 'example', 'sealed', 'spaced', 'alpha beta', 'example body')
+    commands.add(mem_root, 'example', 'sealed', 'separated', 'alpha other beta', 'other body',
+                 force=True)
+    assert commands._search_ids(mem_root, 'alpha beta', fields=('summary',)) == ['spaced']

@@ -30,7 +30,7 @@ import time
 
 import cli_path
 
-from curator.note import read_note
+from .frontmatter import read_note, write_note
 
 from . import event_input, layout
 
@@ -640,7 +640,6 @@ def _stamp(staging, target, item=None):
     “生成时间”晚不代表内容新：读取方看的是“覆盖到”和“是否追平”。
     """
     from datetime import date, datetime
-    from curator.note import write_note
     fm, body = read_note(staging)
     today = date.today().isoformat()
     created, old = today, {}
@@ -734,21 +733,6 @@ def _command():
     cmd = [claude, "--dangerously-skip-permissions", "-p"]
     model = env_get("MODEL", "").strip()
     return cmd + (["--model", model] if model else [])
-
-
-def _reindex(mem_root):
-    try:
-        # 新装环境的 .memory 只有工作区目录，没有 curator 实例配置；reindex 会以
-        # “不像 curator 实例”失败，把已经生成的项目模型记成失败并反复重建
-        # （2026-10-03 实见）。按种子补齐缺失配置，已有文件不动。
-        layout.ensure_instance(mem_root)
-        import contextlib
-        import io
-        from curator.cli import main as curator_main
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            return curator_main(["--root", mem_root, "reindex"]) == 0
-    except Exception:
-        return False
 
 
 def pi_models(mem_root):
@@ -934,8 +918,6 @@ def _run_pi_engine(host, ws_items, models):
             os.makedirs(os.path.dirname(target), exist_ok=True)
             _stamp(item["staging"], target, item)
             os.replace(item["staging"], target)
-        if not _reindex(host.mem_root):
-            return False, "reindex", "项目记忆已生成，但索引重建失败"
         return True, "", ""
     finally:
         try:
@@ -1002,8 +984,6 @@ def run_engine(host, ws_items):
                     os.makedirs(os.path.dirname(target), exist_ok=True)
                     _stamp(item["staging"], target, item)
                     os.replace(item["staging"], target)
-                if not _reindex(host.mem_root):
-                    return False, "reindex", "项目记忆已生成，但索引重建失败"
                 return True, "", ""
             time.sleep(3)
             continue
@@ -1077,7 +1057,6 @@ def _record_success(host, state, due, reset_legacy=False):
                   "event_recent": recents, "adopted": adopted, "last_adopted": last_adopted,
                   "last_ok": now, "fails": 0, "last_error": None})
     save_state(state_path(host.mem_root), state)
-    _reindex(host.mem_root)
 
 
 def _drain(host, sp, done):

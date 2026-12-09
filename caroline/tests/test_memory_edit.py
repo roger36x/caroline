@@ -79,8 +79,8 @@ with tempfile.TemporaryDirectory() as root:
             f.write(text)
         return full
 
-    def test_notes_fallback_keeps_confidence(self):
-        # curator 对 tmp root 无实例会失败 → 免闸层(notes)直改回退
+    def test_notes_edit_keeps_other_fields(self):
+        # 正文整体替换,其余字段不动,只刷新 updated
         full = self._write("incident/notes/memo-abc12345.md")
         res = memory_store._memory_edit("incident/notes/memo-abc12345.md", "新正文,已人工确认。", by="tester")
         self.assertTrue(res["ok"], res)
@@ -92,17 +92,21 @@ with tempfile.TemporaryDirectory() as root:
         self.assertNotIn("旧正文", txt)
         self.assertNotIn("updated: 2026-07-20", txt)   # updated 已刷为今天
 
-    def test_sot_does_not_bypass_gate(self):
+    def test_sot_not_editable(self):
         self._write("incident/sot/ops.md")
         res = memory_store._memory_edit("incident/sot/ops.md", "x")
         self.assertFalse(res["ok"])
-        self.assertIn("过闸", res["error"])
+        self.assertIn("不可在界面编辑", res["error"])
+        with open(os.path.join(self.root, "incident/sot/ops.md"), encoding="utf-8") as f:
+            self.assertIn("旧正文", f.read())
 
     def test_sealed_rejected(self):
         self._write("_sealed/red.md")
         res = memory_store._memory_edit("_sealed/red.md", "x")
         self.assertFalse(res["ok"])
         self.assertIn("_sealed", res["error"])
+        with open(os.path.join(self.root, "_sealed/red.md"), encoding="utf-8") as f:
+            self.assertIn("旧正文", f.read())
 
     def test_path_guards(self):
         self.assertFalse(memory_store._memory_edit("../evil.md", "x")["ok"])
@@ -110,7 +114,7 @@ with tempfile.TemporaryDirectory() as root:
         self.assertFalse(memory_store._memory_edit("incident/notes/not-md.txt", "x")["ok"])
 
     def test_missing_confidence_line_left_alone(self):
-        # 没有 confidence 行也不补:档位由 curator 按 source 推导,直改回退不代它决定
+        # 没有 confidence 行也不补
         note = NOTE.replace("confidence: reported\n", "")
         self._write("thinking/notes/memo-x.md", note.replace("memo-abc12345", "memo-x"))
         res = memory_store._memory_edit("thinking/notes/memo-x.md", "正文")

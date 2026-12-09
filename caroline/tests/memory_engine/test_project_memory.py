@@ -3,7 +3,7 @@ import json
 import os
 import sys
 
-from curator.note import read_note, write_note
+from memory_engine.frontmatter import read_note, write_note
 from memory_engine import journal, project_memory
 from memory_engine.providers import Host
 
@@ -413,17 +413,6 @@ def test_clean_inline_output_restores_missing_frontmatter_close():
     assert out.startswith("---\nid: x\ncapsule: y\n---\n\n## Project context")
     fenced = "```markdown\n---\nid: x\n---\n\n## Project context\n```"
     assert project_memory._clean_inline_output(fenced) == "---\nid: x\n---\n\n## Project context\n"
-
-
-def test_reindex_seeds_missing_instance_files(tmp_path):
-    root = tmp_path / "fresh-memory"
-    (root / "ws-a" / "notes").mkdir(parents=True)
-    assert project_memory._reindex(str(root)) is True
-    assert (root / "ontology.yaml").is_file() and (root / "rules.yaml").is_file()
-    custom = "# 用户改过的规则\n"
-    (root / "rules.yaml").write_text(custom, encoding="utf-8")
-    project_memory._reindex(str(root))
-    assert (root / "rules.yaml").read_text(encoding="utf-8") == custom
 
 
 def test_host_stamps_dates_instead_of_model(tmp_path, mem_root, monkeypatch):

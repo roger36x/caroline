@@ -16,7 +16,7 @@ def handle(h, p, q, method):
         params = urllib.parse.parse_qs(q)
         name = (params.get("name") or [""])[0]
         if name:
-            txt = _memory_read(name, count=True)   # 界面点开单条正文 = 一次访问(口径同 curator show)
+            txt = _memory_read(name, count=True)
             if txt is None:
                 return h._send_json({"error": "not found"}, 404)
             data = txt.encode("utf-8")

@@ -1,15 +1,12 @@
 """caroline 记忆命令的共享工具。
 
-写入侧包一层 curator:纪律(三档派生、verify 绑正文 hash、表达黑名单、索引、访问计数)全部
-复用 curator 引擎,不在 desk 重写。mem_* 命令是本地入口(命令面保留),映射成对一个 desk 本地
-curator 实例的 add/update/verify/lint 调用。
+mem_* 命令是本地入口：这里解析数据根和工作流，判定与读写在 memory_engine.commands
+（直接读写 `.memory/<工作流>/notes` 与 `.memory/_sealed`，不经 curator）。
 
-工作层布局取自会话 1 冻结的契约 `memory_store._workspace_layout(ws)`(键 temp/private/shared/
-imports),实例根取自 `memory_store._memory_root()`,不自拼路径。band 名 temp/private/shared
-(dir:temp + local/{private,shared};旧扁平 temp/local/private 与 area/shared/journal 退役)。记忆笔记 kind=judgment。
+实例根取自 `memory_store._memory_root()`，工作层布局取自 `memory_store._workspace_layout(ws)`，
+不自拼路径。
 
-历史 frontmatter 工具(read_md/write_md)供 mem_migrate 复用;表达黑名单与置信度纪律已全归
-curator 引擎(读各实例 rules.yaml),不在 desk 重复。
+历史 frontmatter 工具(read_md/write_md)供 mem_migrate 复用。
 """
 import os
 import re
@@ -40,7 +37,7 @@ _ENGINE_LIB = str(REPO_ROOT / "caroline" / "lib")
 if _ENGINE_LIB not in sys.path:
     sys.path.insert(0, _ENGINE_LIB)
 
-# 契约常量与纪律(tier 别名/查重/emoji 预检/curator 调用)单一源在 memory-engine,此处 re-export。
+# 契约常量与纪律(tier 别名/查重/emoji 预检)单一源在 memory-engine,此处 re-export。
 from memory_engine.commands import (TYPES, TIERS, TIER_ALIAS, SCOPE_ALIAS, ID_RE, EMOJI_RE,  # noqa: E402,F401
                                     EngineError)
 from memory_engine import commands as _eng_cmd, layout as _eng_layout  # noqa: E402
@@ -131,7 +128,7 @@ def _load_session1():
 
 
 def work_root():
-    """工作层 curator 实例根 = memory_store._memory_root()。"""
+    """记忆实例根 = memory_store._memory_root()。"""
     return _load_session1()._memory_root()
 
 
@@ -158,16 +155,6 @@ def ensure_instance(root):
     _eng_layout.ensure_instance(str(root))
 
 
-def curator_target(ws, tier):
-    """(ws, tier) → (root, band, topic)。判定在 memory_engine.commands,root 解析在本模块(宿主职责)。"""
-    root = work_root()
-    try:
-        band, topic = _eng_cmd.curator_target(str(root), ws, tier)
-    except EngineError as e:
-        die(str(e))
-    return root, band, topic
-
-
 def check_emoji(body):
     """emoji / 装饰符号预检(委托 engine;返回旧接口的问题清单形态)。"""
     try:
@@ -185,10 +172,10 @@ def dup_check(root, terms, self_id, force):
         die(str(e))
 
 
-def run_curator(root, sub, args, body=None):
-    """调 curator(委托 engine;失败按 engine 给的退出码退出)。"""
+def run_engine(fn, *args, **kwargs):
+    """调 memory_engine.commands 的函数；失败时打印原因并按它给的退出码退出。"""
     try:
-        return _eng_cmd.run_curator(str(root), sub, args, body=body)
+        return fn(*args, **kwargs)
     except EngineError as e:
         print("✗ " + str(e), file=sys.stderr)
         sys.exit(e.rc)

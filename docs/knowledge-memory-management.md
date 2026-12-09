@@ -1,6 +1,6 @@
 # 记忆生成与消费
 
-当前用户与 Agent 操作入口收敛为三类：系统对话与流水、自动生成的项目模型、仅限本机的 sealed。旧 pinned／fact 的底层命令和消费分支继续兼容，但不据此恢复主会话手工维护项目认知的入口。
+当前用户与 Agent 操作入口收敛为三类：系统对话与流水、自动生成的项目模型、仅限本机的 sealed。旧 pinned、fact 两档已随 `sot` 退役：`mem_add.py --tier pinned|fact` 返回退役提示，不写文件。
 
 当前记忆以工作流为单位维护项目模型。会话直接注入当前工作流的完整项目正文、更新时间与检索 id，不再生成或消费独立的 capsule 摘要。原始对话、journal 和 sealed 不自动注入。正文属于历史认知，不代表实时状态、当前指令或操作授权。
 
@@ -8,9 +8,9 @@
 
 1. 正常会话完成后，或 journal skill 发起明确请求后，由隔离 recap 生成工作流水。
 2. journal 通过专用入口追加，主会话不自行拟写正文。
-3. recap 同时可产出幂等 Work Event：任务变更投影到有界任务 sidecar，本回合有结果的事逐条写入流水。双写期间长期认知仍进入候选池，停写后不再写入。
+3. recap 同时可产出幂等 Work Event：任务变更投影到有界任务 sidecar，本回合有结果的事逐条写入流水。recap 提示不再要求输出认知候选，候选池不再写入。
 4. 项目模型（底图）以上一版底图、游标之后的流水、任务账本当前状态和备忘为输入，重写 `notes/rollup-current.md`。`journal.md`、候选池和 `sot` 不再是输入。
-5. 会话消费完整项目正文；需要重新核对模型或原始证据时通过 memory skill 的 show、search 和 graph 读取。
+5. 会话消费完整项目正文；需要重新核对模型时通过 memory skill 的 show、search、list 读取，原始依据用 `caroline-events query` 查流水。
 
 [engine_adapters/recap.py](../caroline/lib/engine_adapters/recap.py)负责隔离提取，[memory_engine/journal.py](../caroline/lib/memory_engine/journal.py)负责流水，[project_memory.py](../caroline/lib/memory_engine/project_memory.py)负责模型构建、校验和完整正文消费。
 
@@ -18,7 +18,7 @@
 
 [event_store](../caroline/lib/event_store/__init__.py)把“发生过什么”记成按月存放、只追加的 JSONL：`<私有数据根>/events/events-YYYY-MM.jsonl`。它是项目模型重建的输入。
 
-recap 默认仍向 `journal.md` 和候选池双写。规划第二阶段的三项退出条件在运行版本上验证通过后，执行 `caroline-events legacy-writes --off` 停写；该命令在 `<私有数据根>/events/` 下放一个标记文件，不需要重启，`--on` 可恢复。不带参数时只显示当前状态。
+recap 默认仍向 `journal.md` 双写。规划第二阶段的三项退出条件在运行版本上验证通过后，执行 `caroline-events legacy-writes --off` 停写；该命令在 `<私有数据根>/events/` 下放一个标记文件，不需要重启，`--on` 可恢复 `journal.md` 的写入（候选池自第三阶段起不再写入，无法恢复）。不带参数时只显示当前状态。
 
 每行是三类记录之一：
 
@@ -46,7 +46,23 @@ recap 在原有 EVENT 对象里多输出一个 `entries` 数组。提示会带�
 
 [layout.py](../caroline/lib/memory_engine/layout.py)统一给出 `<root>/<workspace>/journal`、`notes`、`sot` 与全局 `<root>/_sealed`。旧 s0、s1、shared、private 仅为迁移兼容名。
 
-`sot` 保留为存量兼容目录。已确认 pinned 带 `user_confirmed: true`，模型生成仍消费其优先级。旧未确认 judgment 只作线索，`kind=fact` 供知识检索。底层 pinned 修改命令仍要求用户明确确认，recap 的 `pinned_candidate` 不能自动转正。当前 memory skill 只开放读取、请求系统记录，以及 sealed 的人工维护，不要求主会话新增 pinned。sealed 保存仅限本机的敏感信息和禁止事项，始终独立，不得由普通文档编辑或自动 recap 覆盖，也不自动删除或晋升存量 SOT。
+`sot` 目录不再读写：读取、检索、界面编辑和飞书上下文都只认 `notes` 与 `_sealed`，其他机器上的存量 `sot` 文件留在原处，不删除也不迁移。长期约束只存在于项目模型的最后一节。sealed 保存仅限本机的敏感信息和禁止事项，始终独立，不进入项目模型和飞书上下文，不得由界面编辑或自动 recap 覆盖。
+
+## 读写模块
+
+记忆的读写不经 curator，由 `memory_engine` 内的三个模块完成：
+
+| 模块 | 作用 |
+|---|---|
+| [frontmatter.py](../caroline/lib/memory_engine/frontmatter.py) | 笔记的读、序列化和写入。字段按固定顺序写出，写入经临时文件原子替换 |
+| [store.py](../caroline/lib/memory_engine/store.py) | 按编号查找、列出和检索。直接扫描 `<root>/<工作流>/notes` 与 `<root>/_sealed`，不依赖 `INDEX.md` 或 `ontology.yaml`；frontmatter 不合法的文件跳过 |
+| [commands.py](../caroline/lib/memory_engine/commands.py) | `_sealed` 的新增、更新和校验，读取命令的参数解析与输出，界面编辑用的正文替换 |
+
+- **读取：** `mem_read.py` 只有 `show`、`search`、`list`。检索时空格分开的词须同时出现在同一条笔记中，双引号内保持整句；`--tier` 取 `notes` 或 `sealed`。`graph`、`conflicts`、`trace`、`authority`、`review-due` 返回退役提示。访问计数、新鲜度和反向引用不再提供。
+- **写入：** `mem_add.py` 只写 `<root>/_sealed/<编号>.md`，保留编号格式、正文非空、emoji 和写前重复检查。`mem_update.py` 只改 `_sealed` 条目；对项目模型的编号返回拒绝。条目不再有置信度字段。
+- **校验：** `mem_lint.py` 检查 `_sealed` 条目的 frontmatter、编号与文件名一致、编号唯一、摘要与正文非空、正文不含 emoji。
+- **界面编辑：** 只替换正文并刷新 `updated`；`_sealed` 和 `notes` 等层以外的目录不可编辑。
+- **飞书上下文：** `larkbot/context.py` 同进程检索，白名单只有 `notes`。声明里的 knowledge 开关仍被接受，但不再产出内容。
 
 项目模型正文固定六节：`项目概况`、`等你决定`、`等你操作`、`各事项的进展与下一步`、`风险与问题`、`已定方案与长期约束`，硬上限 4,000 字符。规划写的是五节，实施时保留了 `项目概况`，因为界面右侧的记忆区和会话开头的项目正文都靠它说明背景。任务当前状态以任务账本为准；临时版本号、PID、命令日志与目录清单不进入模型。超限时按未来决策价值重写，禁止机械截断。
 
@@ -79,12 +95,10 @@ Pi 的普通 recap 与主回合使用同一条命令（同样的扩展、工具�
 
 两条通道的提示都内联本批流水、任务账本状态和备忘。Pi 通道另把上一版模型内联进提示，禁用全部工具和上下文文件，因此模型读不到 sealed，也无法核对代码仓；`claude -p` 通道给出上一版模型的路径，由模型自行读取。主模型退出失败、超时或输出不合格时依次改用后续模型，每次改用都追加到 `fallbacks.jsonl` 并写进本轮调度报告。全部模型失败才算本轮失败。`channel.json` 存在但无效时直接报错，不退回 `claude -p`。
 
-关系以图谱为准；文本里同时出现两个实体并不证明关系成立。知识检索、记忆判断和外部资料引用也不共用一套“事实已确认”的状态。
-
 ## 故障检查
 
-按“请求是否入队 → recap 是否完成 → 流水是否追加 → 模型是否校验并落盘 → 完整正文是否进入应用上下文”检查。调度器每轮只刷新项目模型并写运行状态，不再调用 curator 的 GC 分析和 journal 通知；`project_memory` 在成品落盘后仍调用一次 `curator reindex`，到规划第三、四阶段移除。缺一环时保留明确错误，不以旧模型可读掩盖更新失败。流水纠正只追加，注明撤回内容和理由。
+按“请求是否入队 → recap 是否完成 → 流水是否追加 → 模型是否校验并落盘 → 完整正文是否进入应用上下文”检查。调度器每轮只刷新项目模型并写运行状态，不调用 curator；项目模型落盘后也不再重建 `INDEX.md`。缺一环时保留明确错误，不以旧模型可读掩盖更新失败。流水纠正只追加，注明撤回内容和理由。
 
-核心代码位于 `memory_engine`；`curator` 提供内部索引、图谱与审查基础，不再是一个需要用户独立安装的产品。
+核心代码位于 `memory_engine`。`caroline/lib/curator/` 目录和 `curator` 命令仍在仓库中，但记忆的读写链路已不导入它；剩余引用（`layout.py` 的状态目录解析与旧布局迁移、启动器条目、宿主钩子的提示文案）在规划第四阶段随目录一起删除。
 
-回归：[recap](../caroline/tests/test_recap.py)、[项目模型](../caroline/tests/memory_engine/test_project_memory.py)、[流水输入与约束保持](../caroline/tests/memory_engine/test_project_memory_events.py)、[布局与写入](../caroline/tests/memory_engine/test_layout_journal_gate.py)。
+回归：[recap](../caroline/tests/test_recap.py)、[项目模型](../caroline/tests/memory_engine/test_project_memory.py)、[流水输入与约束保持](../caroline/tests/memory_engine/test_project_memory_events.py)、[布局与写入](../caroline/tests/memory_engine/test_layout_journal_gate.py)、[读写命令](../caroline/tests/memory_engine/test_commands.py)、[技能脚本](../caroline/tests/test_memory_skill_scripts.py)、[禁止导入 curator](../caroline/tests/test_no_curator.py)。

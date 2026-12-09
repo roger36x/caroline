@@ -7,7 +7,7 @@
 - _sealed     红线封存:什么不能出本机。用户全局、与分层正交(旧名 private)
 promote=把成熟笔记的结论合入 SOT 文档(人审编辑动作),不再是挪文件。
 
-单入口模型:agent 不持有工作层文件路径(cwd 不再软链 memory/),读写全部经 curator 命令。
+单入口模型:agent 不持有工作层文件路径(cwd 不再软链 memory/),读写全部经 mem_* 命令。
 布局契约、懒迁移(v2→v3 链)、band 名单一源都在 memory-engine(memory_engine.layout);
 本模块是 Caroline 侧薄层:deskcfg 根解析 + imports 挂载点 + gitignore/软链退役 + UI 服务端直读。
 """
@@ -73,7 +73,7 @@ def _ensure_worklayer_gitignore(repo_root):
 
 
 def _provision_memory(d, domain):
-    """单入口模型:cwd 不再软链 memory/(agent 读写全部经 curator 命令,不持有工作层路径)。
+    """单入口模型:cwd 不再软链 memory/(agent 读写全部经 mem_* 命令,不持有工作层路径)。
     本函数只剩两件事:清掉旧软链挂点(存量升级),补工作层 gitignore pattern。"""
     mem = os.path.join(d, "memory")
     try:
@@ -115,27 +115,9 @@ def _memory_tree():
     return walk(root, "")
 
 
-def _record_access(full):
-    """人在界面点开单条正文时记一次访问。
-
-    口径与 agent 侧的 curator show 一致——取用了正文才算,目录树浏览与列表渲染不计。
-    两条通道落同一份 `.curator/access.json`,让生命周期与 GC 的可达性判定拿到全量,
-    不再只看得见 agent 那一半。打点失败不影响读取。"""
-    try:
-        from curator.config import Instance
-        from curator.note import read_note
-        from curator.state import record_access
-        fm, _body = read_note(full)
-        nid = fm.get("id")
-        if nid:
-            record_access(Instance(root=_memory_root()), nid)
-    except Exception:
-        pass
-
-
 def _memory_read(rel, count=False):
     """rel = .memory/ 下的相对路径(可多级,如 area/incident/foo.md)。限定在根内、限 .md。
-    count=True 时记一次访问(只有「界面点开单条」这一个入口传)。"""
+    count 是旧参数:访问计数已随 curator 下线,传入不再有作用。"""
     root = _memory_root()
     if not rel or not rel.endswith(".md") or ".." in rel.split("/"):
         return None
@@ -148,24 +130,15 @@ def _memory_read(rel, count=False):
             text = f.read()
     except Exception:
         return None
-    if count:
-        _record_access(full)
     return text
 
 
 def _memory_edit(rel, body, by="user"):
-    """用户在 UI 编辑记忆:正文整体替换。路径纪律:限 .memory 内 .md;_sealed(红线封存)不可编辑。
-    走 curator 闸(update --body-stdin),confidence 由内核按 source 的独立来源数重算。
-    2026-08-21 起不再「编辑即核实」——#75 当时把用户编辑等同 verified,而顶档已改为
-    corroborated,判据是引用了几个独立来源;编辑正文不产生新来源,不该动档位。
-    id 不在索引时(机器写的 memo-* 等,curator 索引未收编)仅对免闸层(notes/journal/staging)
-    直改文件并刷 updated;过闸层(sot/_sealed)绝不绕闸,直接报错。"""
-    import subprocess as _sp
-    # 用 Caroline 自带的入口,不赖 PATH:2026-08-13 由 kbkit 更名为 curator 后,PATH 上的
-    # ~/.local/bin/curator 要等装机(caroline doctor)才出现,期间按名字找会落空。
-    exe = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "curator")
-    if not os.path.isfile(exe):
-        exe = "curator"
+    """用户在界面编辑记忆:正文整体替换,其余字段不动,只刷新 updated。
+
+    路径纪律:限 .memory 内的 .md;_sealed 不可在界面编辑;只有系统自己维护的层
+    (notes / journal / staging / temp)可改,其余目录(如已退役的 sot)不提供编辑。
+    写入经 memory_engine.commands.replace_body 同进程完成。"""
     root = _memory_root()
     if not rel or not rel.endswith(".md") or ".." in rel.split("/"):
         return {"ok": False, "error": "路径非法"}
@@ -175,58 +148,23 @@ def _memory_edit(rel, body, by="user"):
     rootr = os.path.realpath(root)
     if not full.startswith(rootr + os.sep) or not os.path.isfile(full):
         return {"ok": False, "error": "记忆不存在"}
-    try:
-        with open(full, encoding="utf-8") as f:
-            txt = f.read()
-    except Exception as e:
-        return {"ok": False, "error": f"读取失败:{str(e)[:80]}"}
-    m = re.match(r"\A(---\n.*?\n---\n)(.*)\Z", txt, re.S)
-    if not m:
-        return {"ok": False, "error": "缺 frontmatter,不像记忆笔记"}
-    fm_text = m.group(1)
-    idm = re.search(r"^id:\s*(\S+)\s*$", fm_text, re.M)
-    nid = idm.group(1) if idm else ""
-    body = str(body or "").rstrip() + "\n"
-    if nid:   # 走闸:update 改正文,confidence 由内核按 source 重算
-        try:
-            r1 = _sp.run([exe, "--root", root, "update", "--id", nid, "--body-stdin"],
-                         input=body, capture_output=True, text=True, timeout=30)
-            if r1.returncode == 0:
-                # Caroline 有全局 SIGCHLD 回收器；它先于 subprocess.waitpid 收走状态时，
-                # Python 可能把实际退出 2 的 curator 误记成 0。不能只信 returncode：
-                # 复读目标文件确认正文真的落下，避免 sot 闸失败被误报成成功、notes
-                # 也因此跳过直改回退（全量测试与真实常驻进程都会遇到）。
-                try:
-                    with open(full, encoding="utf-8") as f:
-                        after = f.read()
-                    am = re.match(r"\A---\n.*?\n---\n(.*)\Z", after, re.S)
-                    if am and am.group(1).rstrip() == body.rstrip():
-                        return {"ok": True, "method": "curator"}
-                except Exception:
-                    pass
-        except Exception:
-            pass
     parts = rel.split("/")
-    free_tier = any(seg in ("notes", "journal", "s0", "staging", "temp") for seg in parts[:-1])
-    if not free_tier:
-        return {"ok": False, "error": "该层过闸(sot),curator 不可用时不绕闸;先修索引或用命令行处理"}
-    import datetime as _d
-    today = _d.date.today().isoformat()
-    # 不动 confidence:它由 source 的独立来源数决定,改正文不产生新来源。
-    fm2, n_upd = re.subn(r"^updated:.*$", f"updated: {today}", fm_text, count=1, flags=re.M)
-    if not n_upd:
-        fm2 = fm2.rstrip()[:-3].rstrip() + f"\nupdated: {today}\n---\n"
-    tmp = full + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(fm2 + body)
-    os.replace(tmp, full)
+    if not any(seg in ("notes", "journal", "s0", "staging", "temp") for seg in parts[:-1]):
+        return {"ok": False, "error": "该层不可在界面编辑:只有项目模型所在的 notes 等层可改"}
+    from memory_engine import commands as _cmd
+    try:
+        _cmd.replace_body(full, body)
+    except _cmd.EngineError as e:
+        return {"ok": False, "error": str(e)[:160]}
+    except Exception as e:
+        return {"ok": False, "error": f"写入失败:{str(e)[:80]}"}
     return {"ok": True, "method": "direct"}
 
 
 def _fm(path):
     """读取 Markdown frontmatter；项目摘要可能被 YAML 折成多行，不能按单行截断。"""
     try:
-        from curator.note import read_note
+        from memory_engine.frontmatter import read_note
         fm, _body = read_note(path)
         return fm
     except Exception:

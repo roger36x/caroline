@@ -141,53 +141,7 @@ def _domain_for_cwd(cwd):
 
 
 
-INDEX_DESC_LIMIT = 60   # 索引行描述的上限:够判断要不要拉全文即可
-
-
-def _cap_index_desc(line, limit=INDEX_DESC_LIMIT):
-    """索引行的描述截断。
-
-    curator 的 INDEX.md 每条描述长度不设限,实测单条最长 861 字、中位 180 字,58 条就压进
-    AGENTS.md 一万六千字——索引被写成了摘要,而这一段的说明本来就要求「按需 read 全文、别全读」。
-    每条留一句提示足够判断要不要拉全文,全文走 curator show。只截描述,id 与路径原样保留。"""
-    i = line.find(" — ")
-    if i < 0:
-        return line
-    desc = line[i + 3:]
-    return line if len(desc) <= limit else line[:i + 3] + desc[:limit].rstrip() + "…"
-
-
-_INDEX_ROW_RE = re.compile(r"^- \[([^\]]+)\]\([^)]+\)\(([^)]*)\)(.*)$")
-
-
-def _slim_index_rows(rows):
-    """索引行去掉可推导的两截:笔记路径,以及整段共用的 kind。
-
-    路径形如 `incident/notes/<id>.md`——band 与工作区在段头就写着,id 本身又是行首那一段,
-    这一截在上下文里不带新信息;`curator show --id` 按 id 查,也用不到它。kind 同理:notes
-    整段都是 judgment 时,逐条重复不如在段头说一次。58 条索引实测省下约三分之一(2026-08-16)。
-
-    返回 (瘦身后的行, 整段共用的 kind);后者为空表示段内 kind 不止一种,仍逐条标。"""
-    parsed, kinds = [], set()
-    for r in rows:
-        m = _INDEX_ROW_RE.match(r)
-        if not m:
-            parsed.append((None, r))
-            continue
-        bits = [x.strip() for x in m.group(2).split("·")]
-        kind = bits[0] if len(bits) > 1 else ""
-        parsed.append(((m.group(1), kind, bits[-1] if bits else "", m.group(3)), r))
-        kinds.add(kind)
-    one = next(iter(kinds)) if len(kinds) == 1 else ""
-    out = []
-    for p, raw in parsed:
-        if not p:
-            out.append(raw)
-            continue
-        rid, kind, conf, rest = p
-        tag = conf if one else " · ".join(x for x in (kind, conf) if x)
-        out.append(f"- {rid}({tag}){rest}" if tag else f"- {rid}{rest}")
-    return out, one
+INDEX_DESC_LIMIT = 60   # 用户信息段摘要的上限:够判断要不要读全文即可
 
 
 def _station_segment(mem_root, locale="zh"):
@@ -283,9 +237,7 @@ def _grounding_index(domain, mode="all", skip_ids=(), locale="zh"):
     want_scene = mode in ("all", "scene")
     parts = []
     # 分层、置信度与写入流程由 memory skill 在实际使用时提供；这里不重复教程。
-    # 记忆索引:读 curator 维护的工作层根 INDEX.md(`.memory/INDEX.md`),按 band 段切。
-    # v3 布局:sot(当前权威态)/notes(判断档案)条目 path 形如 <ws>/<band>/<id>.md,按前缀留本工作区;
-    # sealed 用户全局,整段取。旧段名 shared 归入 notes(迁移期 INDEX 未重建时兼容)。
+    # 项目记忆取自本工作流的项目模型(notes/rollup-current.md),不读索引文件。
     mem_root = os.path.join(REPO_ROOT, ".memory")
     if want_scene:
         try:
