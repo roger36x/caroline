@@ -22,22 +22,22 @@ except Exception:
 try:   # 归档回读闸同源于 memory_engine/gate.py;engine 缺失时降级为不拦
     from memory_engine.gate import (SNAPSHOT_MSG, ARCHIVE_MSG,
                                     snapshot_blocked_target,
-                                    archive_bulk_blocked_target)   # noqa: E402
+                                    archive_bulk_blocked_target,
+                                    shell_read_operands)   # noqa: E402
 except Exception:
     SNAPSHOT_MSG = ARCHIVE_MSG = ""
     def snapshot_blocked_target(value, cwd=""):
         return False
     def archive_bulk_blocked_target(value, cwd=""):
         return None
+    def shell_read_operands(cmd, bulk=False):
+        return []
 
 # Bash 写:重定向 > / >>;tee / sed -i / cp / mv / dd of= 的目标(捕获从宽,真假由准入闸判定过滤)
 _SH_WRITE = re.compile(
     r"(?:>>?|\btee\b|\bsed\b[^|;&\n]*?-[a-z]*i[a-z]*|\bcp\b|\bmv\b|\bdd\b[^|;&\n]*?\bof=)"
     r"[\s=]*([\"']?)([^\s\"';|&>()]+)\1")
-# Bash 读:读类命令的路径参数
-_SH_READ = re.compile(r"\b(?:cat|head|tail|less|more|bat|nl|xxd|od)\b\s+((?:-[^\s]+\s+)*)([\"']?)([^\s\"';|&]+)\2")
-# 整份读回归档只认真正会吐出全文的命令;head/tail/less 自带截断,不算放大。
-_SH_BULK_READ = re.compile(r"\b(?:cat|bat|nl|xxd|od)\b\s+((?:-[^\s]+\s+)*)([\"']?)([^\s\"';|&]+)\2")
+# Bash 读:读类命令的操作数由 memory_engine.gate.shell_read_operands 统一取出。
 # 重定向读入(`cmd < file`)同样把全文带进上下文。
 _SH_STDIN = re.compile(r"<\s*([\"']?)([^\s\"';|&<>()]+)\1")
 
@@ -88,13 +88,12 @@ def main():
             _deny(gate_text(BASH_KN_WRITE_MSG, path=raw))
 
     # 请求快照:任何读法都拒,包括 head/tail 这类截断读和 `cmd < file` 重定向读入。
-    for raw in ([m.group(3) for m in _SH_READ.finditer(cmd)]
+    for raw in (shell_read_operands(cmd)
                 + [m.group(2) for m in _SH_STDIN.finditer(cmd)]):
         if not _skip(_abs(raw, cwd)) and snapshot_blocked_target(raw, cwd):
             _deny(SNAPSHOT_MSG)
 
-    for m in _SH_BULK_READ.finditer(cmd):
-        raw = m.group(3)
+    for raw in shell_read_operands(cmd, bulk=True):
         if _skip(_abs(raw, cwd)):
             continue
         hit = archive_bulk_blocked_target(raw, cwd)

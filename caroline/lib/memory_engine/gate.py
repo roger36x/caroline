@@ -216,3 +216,53 @@ def archive_bulk_blocked_target(value, cwd=""):
         if archive_bulk_blocked(path):
             return path, archive_size(path)
     return None
+
+
+# ── shell 读命令的操作数 ──────────────────────────────────────────────────────
+# 各宿主的 Bash 闸此前各带一条正则,只取读命令后第一个不以 - 开头的词。`head -n 5 <文件>`
+# 的 5 被当成路径,`cat a.txt <文件>` 的第二个文件不被检查,快照回读因此漏过。
+# 这里改为取出一段命令里的全部操作数:选项的独立取值(5)也会作为操作数返回,它不指向
+# 归档,判定时自然落空;漏掉真实路径才是问题,多判一个数字不是。
+READ_CMDS = ("cat", "head", "tail", "less", "more", "bat", "nl", "xxd", "od")
+# 整份读回归档只认真正会吐出全文的命令;head/tail/less 自带截断,不算放大。
+BULK_READ_CMDS = ("cat", "bat", "nl", "xxd", "od")
+# 带长度上限的读法(xxd -l 64 / od -N 64)是定位读,不算整份读回。
+_BULK_LIMIT_FLAGS = {"xxd": ("-l", "-len"), "od": ("-N",)}
+_SH_READ_CMD = re.compile(r"(?<![\w.-])(" + "|".join(READ_CMDS) + r")(?=\s)([^|;&\n()]*)")
+_SH_TOKEN = re.compile(r"\"([^\"]*)\"|'([^']*)'|(\S+)")
+
+
+def shell_read_operands(cmd, bulk=False):
+    """取出 shell 命令里读类命令的全部路径操作数。
+
+    bulk=True 时只看会吐出全文的命令,并跳过带长度上限的调用。重定向(> < 及其后的词)
+    不算操作数:`<` 读入由各闸的重定向规则另行判定。
+    """
+    out = []
+    for match in _SH_READ_CMD.finditer(cmd or ""):
+        name = match.group(1)
+        if bulk and name not in BULK_READ_CMDS:
+            continue
+        operands, limited, skip_next, options_done = [], False, False, False
+        for token in _SH_TOKEN.finditer(match.group(2)):
+            quoted = token.group(1) is not None or token.group(2) is not None
+            word = next(g for g in token.groups() if g is not None)
+            if skip_next:
+                skip_next = False
+                continue
+            if not quoted and re.match(r"\d*[<>]", word):
+                # `> out`、`2>` 后面的词是重定向目标;`>out` 连写时没有后续词要跳过。
+                skip_next = not re.sub(r"^\d*[<>]+&?", "", word)
+                continue
+            if not quoted and not options_done and word.startswith("-") and word != "-":
+                if word == "--":
+                    options_done = True
+                elif any(word == flag or (len(flag) == 2 and word.startswith(flag))
+                         for flag in _BULK_LIMIT_FLAGS.get(name, ())):
+                    limited = True
+                continue
+            if word:
+                operands.append(word)
+        if not (bulk and limited):
+            out.extend(operands)
+    return out
