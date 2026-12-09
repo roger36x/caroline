@@ -14,7 +14,10 @@ import os
 import re
 import unittest
 
+import pytest
+
 import _srcmap
+from frontend_context_webkit import pytestmark as _native_webkit, webkit  # noqa: F401
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 JS = _srcmap.chat_src()
@@ -70,6 +73,58 @@ class 返回钮的语义(unittest.TestCase):
         pick = re.search(r"function hsAgentPick\(v, anchor\)[\s\S]+?\n}", JS).group(0)
         self.assertIn('label: DeskI18n.t("ctx.main")', pick)
         self.assertIn("hsAgentClose(v)", pick)
+
+
+@pytest.mark.desktop
+@_native_webkit
+def test_native_webkit_phone_agent_title_keeps_status_and_back_button_visible(webkit):
+    webkit('''<main class="overlay-content hs-page" style="width:100%"><div class="hs-wrap">
+      <div class="hs-body"><div class="hs-stream hs-col">正文</div></div>
+      <div class="hs-agview"><div class="hs-agv-h"><div class="hs-agv-hin">
+        <i class="rp-dot rp-dot-run"></i>
+        <span class="hs-agv-t">集中盘点手机工作台与内置应用的字号和界面布局规则</span>
+        <span class="hs-agv-st">运行中 · 19 秒前</span>
+        <button class="hs-agv-x"><span class="ui-arrow-icon is-left" aria-hidden="true"></span><span>主线</span></button>
+      </div></div></div>
+    </div></main>''', '''
+async function run() {
+  const css = document.querySelector('style').textContent;
+  const markup = document.querySelector('.hs-page').outerHTML;
+  for (const [w, h, coarse, platform, size] of [
+    [320, 640, true, '', '16.5px'], [390, 844, true, '', '16.5px'],
+    [860, 400, true, '', '16.5px'], [390, 844, false, '', '14px'],
+    [860, 400, false, '', '14px'], [390, 844, true, 'os-windows', '14px']
+  ]) {
+    const frame = document.createElement('iframe');
+    frame.style.cssText = `position:fixed;left:0;top:0;width:${w}px;height:${h}px;border:0;`;
+    document.body.appendChild(frame);
+    const d = frame.contentDocument;
+    d.open();
+    d.write('<!doctype html><html class="' + platform + '"><head><meta charset="utf-8"><style>' +
+      (coarse ? css.replaceAll('(pointer: coarse)', '(min-width: 0px)') : css) +
+      '</style></head><body>' + markup + '</body></html>');
+    d.close();
+    await new Promise(r => setTimeout(r, 20));
+    if (frame.contentWindow.innerWidth !== w) throw Error(`unready ${w}px fixture`);
+    const [head, title, status, back] = ['.hs-agv-hin', '.hs-agv-t', '.hs-agv-st', '.hs-agv-x']
+      .map(sel => d.querySelector(sel));
+    const style = el => frame.contentWindow.getComputedStyle(el);
+    const rect = el => el.getBoundingClientRect();
+    if (style(title).fontSize !== size) throw Error(`title ${w}/${h}/${platform}: ${style(title).fontSize}`);
+    if (style(status).fontSize !== '12.5px' || style(back).fontSize !== '12.5px')
+      throw Error('changed secondary type');
+    if (size === '16.5px') {
+      if (Math.abs(rect(title).left - rect(head).left) > 0.5 || rect(back).right > rect(head).right + 0.5)
+        throw Error(`header alignment at ${w}: title ${rect(title).left}, back ${rect(back).right}, head ${rect(head).left}–${rect(head).right}`);
+      if (rect(status).width < 3 * 12.5 || rect(status).right > rect(back).left + 0.5)
+        throw Error(`long title hides status or back button at ${w}: status width ${rect(status).width}`);
+      if (w <= 390 && (style(title).textOverflow !== 'ellipsis' || title.scrollWidth <= title.clientWidth))
+        throw Error('long title is not truncated');
+    }
+    frame.remove();
+  }
+}
+''')
 
 
 if __name__ == "__main__":

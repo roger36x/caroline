@@ -128,6 +128,103 @@ panel.remove();intervals.forEach(fn=>fn());assert(!bar.isConnected,'removed side
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.skipif(not shutil.which('node'), reason='需要 Node 执行事件回归')
+def test_mobile_drawer_hides_chat_table_horizontal_scrollbar():
+    script = r'''
+const assert=require('node:assert/strict');
+class Element {
+  constructor(id='', cls='', tag='DIV', zIndex='auto') {
+    this.id=id; this.className=cls; this.tagName=tag; this.zIndex=zIndex; this.children=[];
+    this.handlers={}; this.style={}; this.offsetParent={}; this.isConnected=true;
+    this.scrollHeight=200; this.clientHeight=200; this.scrollTop=0;
+    this.scrollWidth=200; this.clientWidth=200; this.scrollLeft=0;
+    this.classList={contains:c=>this.className.split(/\s+/).includes(c),
+      add:c=>{if(!this.classList.contains(c))this.className=(this.className+' '+c).trim();},
+      remove:c=>{this.className=this.className.split(/\s+/).filter(v=>v!==c).join(' ');}};
+  }
+  matches(s) {return s.split(',').some(v=>{v=v.trim();
+    if(v===':hover') return !!this.hover;
+    if(v==='.md table') return this.tagName==='TABLE' && !!this.closest('.md');
+    if(v==='.md pre') return this.tagName==='PRE' && !!this.closest('.md');
+    return v[0]==='#' ? this.id===v.slice(1) : this.classList.contains(v.slice(1));});}
+  closest(s) {return this.matches(s)?this:this.parentElement?.closest(s)||null;}
+  appendChild(el) {el.parentElement=this;this.children.push(el);}
+  contains(el) {return this===el||this.children.some(c=>c.contains(el));}
+  querySelectorAll() {return this.children.flatMap(c=>[c,...c.querySelectorAll()]);}
+  setAttribute() {}
+  addEventListener(n,fn) {(this.handlers[n]??=[]).push(fn);}
+  dispatchEvent(e) {for(const fn of this.handlers[e.type]||[])fn(e);}
+  getBoundingClientRect() {return {top:100,bottom:300,left:0,right:300,height:200,width:300};}
+  remove() {this.isConnected=false;}
+}
+let mobile=true, next=0, mutation;
+const timers=new Map(), handlers={};
+global.setTimeout=(fn,delay)=>{timers.set(++next,{fn,delay});return next;};
+global.clearTimeout=id=>timers.delete(id);
+global.setInterval=()=>{};
+global.requestAnimationFrame=fn=>setTimeout(fn,0);
+global.CustomEvent=class {constructor(type){this.type=type;}};
+global.MutationObserver=class {constructor(fn){mutation=fn;}observe(){}};
+global.window={matchMedia:()=>({matches:mobile}),addEventListener:()=>{}};
+global.getComputedStyle=el=>({overflowY:el.overflowY||'visible',overflowX:el.overflowX||'visible',zIndex:el.zIndex||'auto'});
+global.document={body:new Element(),createElement:()=>new Element(),
+  querySelectorAll:()=>[],contains:el=>el.isConnected,
+  addEventListener:(n,fn)=>{(handlers[n]??=[]).push(fn);},
+  removeEventListener:(n,fn)=>{handlers[n]=(handlers[n]||[]).filter(v=>v!==fn);}};
+const emit=(type,target)=>{for(const fn of handlers[type]||[])fn({target,deltaY:1});};
+const tick=delay=>{for(const [id,t]of [...timers])if(t.delay===delay){timers.delete(id);t.fn();}};
+
+const panel=new Element('panel','','ASIDE','60');
+const asst=new Element('asst-list','','DIV'); asst.overflowY='auto'; asst.scrollHeight=900;
+panel.appendChild(asst);
+const overlay=new Element('overlay','','DIV','50');
+const md=new Element('','md','DIV');
+const tbl=new Element('','','TABLE'); tbl.overflowX='auto'; tbl.scrollWidth=640; tbl.clientWidth=300; tbl.hover=true;
+md.appendChild(tbl); overlay.appendChild(md);
+const menu=new Element('engine-menu','float-menu','DIV','70'); menu.overflowY='auto'; menu.scrollHeight=600;
+document.body.appendChild(panel);
+document.body.appendChild(overlay);
+document.body.appendChild(menu);
+''' + SCROLLBARS + r'''
+const xBar=()=>document.body.children.find(el=>el._key===tbl && el.classList.contains('sb-horizontal'));
+const asstBar=()=>document.body.children.find(el=>el._key===asst && !el.classList.contains('sb-horizontal'));
+const menuBar=()=>document.body.children.find(el=>el._key===menu && !el.classList.contains('sb-horizontal'));
+
+// 1. Mobile table horizontal scrollbar must NOT pop up on discovery, hover, or body class mutation.
+assert(!xBar()?.classList.contains('sb-show'),'table scrollbar stays hidden before real scroll');
+emit('mouseover',tbl);
+assert(!xBar()?.classList.contains('sb-show'),'sticky hover on mobile table does not reveal scrollbar');
+
+// 2. Real horizontal scroll reveals it; opening mobile drawer immediately hides it and blocks re-reveal.
+tbl.scrollLeft=40; emit('scroll',tbl);
+assert(xBar()?.classList.contains('sb-show'),'actual horizontal scroll reveals table scrollbar');
+document.body.classList.add('mo-drawer');
+mutation([{target:document.body,type:'attributes'}]); tick(16);
+assert(!xBar()?.classList.contains('sb-show'),'opening mobile drawer hides chat table scrollbar');
+emit('scroll',tbl); emit('desk-scrollbar-refresh',tbl);
+assert(!xBar()?.classList.contains('sb-show'),'chat table scrollbar cannot paint over open drawer');
+
+// 3. Scrollbars inside #panel and overlays above z-index 60 still work while drawer is open.
+asst.scrollTop=30; emit('scroll',asst);
+assert(asstBar()?.classList.contains('sb-show'),'sidebar assistant list scrollbar still works in open drawer');
+emit('mouseover',menu);
+assert(menuBar()?.classList.contains('sb-show'),'engine menu above drawer keeps its scrollbar');
+
+// 4. Closing drawer restores mobile scroll behavior; desktop hover stays unaffected.
+document.body.classList.remove('mo-drawer');
+mutation([{target:document.body,type:'attributes'}]); tick(16);
+assert(!xBar()?.classList.contains('sb-show'),'closing drawer does not spuriously flash table scrollbar');
+emit('scroll',tbl);
+assert(xBar()?.classList.contains('sb-show'),'table scrollbar works again after drawer closes');
+mobile=false;
+emit('mouseover',tbl);
+assert(xBar()?.classList.contains('sb-show'),'desktop hover still reveals table scrollbar');
+'''
+    result = subprocess.run([shutil.which('node'), '-'], input=script,
+                            capture_output=True, text=True, encoding='utf-8', timeout=15)
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.mark.desktop
 @pytest.mark.parametrize('theme', ['dark', 'light'])
 @pytest.mark.parametrize('landscape', [False, True])

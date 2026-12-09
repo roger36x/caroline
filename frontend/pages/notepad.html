@@ -111,7 +111,17 @@ body.col-dragging { user-select:none; -webkit-user-select:none; cursor:col-resiz
 .app.stack-layout .search input, .app.stack-layout .editor { font-size:16px; }
 .app.stack-layout .editor { padding:10px 18px 40px; }
 .app.stack-layout .note-item { min-height:44px; }
+@media (pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px) {
+  html:not(.os-windows) :is(.ni-title, .list-empty) { font-size:15px; }
+  html:not(.os-windows) :is(.ni-sub, .editor-date) { font-size:13px; }
+  html:not(.os-windows) .text-btn { font-size:14px; }
+  html:not(.os-windows) .app .editor { font-size:16.5px; }
+}
 </style>
+<script>
+  if (/Windows/i.test(navigator.userAgentData?.platform || navigator.userAgent))
+    document.documentElement.classList.add("os-windows");
+</script>
 </head>
 <body>
 <div class="app" data-m="list">

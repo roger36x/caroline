@@ -460,7 +460,8 @@ async function openAsset(title, path) {
         const end = txt.indexOf("\n---", 3);
         if (end > 0) { fm = txt.slice(3, end).trim(); txt = txt.slice(end + 4); }
       }
-      body.innerHTML = (fm ? md.render("```yaml\n" + fm + "\n```") : "") + md.render(txt);
+      const markdown = (fm ? md.render("```yaml\n" + fm + "\n```") : "") + md.render(txt);
+      body.innerHTML = '<div class="asset-reading">' + markdown + '</div>';
     } else {
       body.innerHTML = renderCode(txt, path);   // 按扩展名语法高亮(命中语言且不超限),否则纯文本
     }

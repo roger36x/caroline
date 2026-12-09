@@ -64,7 +64,17 @@
     [contenteditable]:not([contenteditable="false"]) { font-size: 16px !important; }
     .cv-input { min-height: 40px; }
   }
+  /* 仅 Caroline 的画布列表；第三方工具栏和画布内文字仍由 Excalidraw 控制。 */
+  @media (pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px) {
+    html:not(.os-windows) .cv-name { font-size: 15px; }
+    html:not(.os-windows) .cv-meta { font-size: 13px; }
+    html:not(.os-windows) .cv-new { font-size: 14px; }
+  }
 </style>
+<script>
+  if (/Windows/i.test(navigator.userAgentData?.platform || navigator.userAgent))
+    document.documentElement.classList.add("os-windows");
+</script>
 </head>
 <body>
   <div id="app"></div>
