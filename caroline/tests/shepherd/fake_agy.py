@@ -68,6 +68,7 @@ def prompt(frame, session):
     text = ' '.join(block.get('text', '') for block in blocks if block.get('type') == 'text')
     history = [block['resource']['text'] for block in blocks if block.get('type') == 'resource']
     note(event='prompt', session=sid, text=text, history=history,
+         block_types=[block.get('type') for block in blocks],
          images=sum(block.get('type') == 'image' for block in blocks), config=session['config'],
          system=session.get('system', ''), prior=len(session['turns']),
          skip_permissions=SKIP_PERMISSIONS, pid=os.getpid())
