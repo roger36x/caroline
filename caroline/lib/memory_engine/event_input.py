@@ -1,4 +1,4 @@
-"""底图重建的流水输入（规划 4.4）：游标、分批、提示中的排版，以及长期约束的保持校验。
+"""底图重建的流水输入：游标、分批、提示中的排版，以及正文与长期约束的校验。
 
 本模块只做固定的数据处理，不读写文件，不调用模型。流水行由宿主经 ``Host.events`` 注入，
 每行是 ``event_store`` 写出的一条记录。
@@ -18,7 +18,18 @@ LEGACY_MARK = "来源：旧底图"
 LEGACY_MARK_EN = "source: previous model"
 _ID = re.compile(r"^ev_[0-9a-f]{19}$")
 _MARKER = re.compile(r"\s*[（(]\s*(ev_[0-9a-f]{19}|来源：旧底图|source: previous model)\s*[）)]\s*$")
+_INLINE_AUDIT = re.compile(r"[（(]\s*(?:ev_[0-9a-f]{19}|来源：旧底图|source:\s*previous model)\s*[）)]", re.IGNORECASE)
 _ID_ANY = re.compile(r"ev_[0-9a-f]{19}")
+_FENCE_BLOCK = re.compile(r"(?m)^([`~]{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$")
+_TABLE_SEP = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$|^\s*\|\s*:?-{3,}:?\s*\|\s*$")
+_EMPTY_VALUES = {"", "无", "无。", "暂无", "暂无。", "目前无", "目前无。", "none", "none.", "n/a", "-", "—"}
+_EMPTY_PHRASE = re.compile(
+    r"^(?:目前|当前)?(?:暂)?(?:没有|无)(?:已定方案|长期约束|相关约束|需要保留的|待决定|待操作).*$"
+    r"|^there are no (?:settled )?(?:decisions|constraints|items).*$"
+    r"|^no (?:settled )?(?:decisions|constraints) yet\.?$",
+    re.IGNORECASE,
+)
+_LOOKUP_CHARS = 120
 
 
 def _ms(event_id):
@@ -79,7 +90,35 @@ def _task_text(row, en=False):
     return head + ((" " if en else "　") + "; ".join(parts) if parts else "")
 
 
-def render(batch, en=False):
+def _lookup_text(lookup, event_id):
+    if not lookup or not event_id:
+        return ""
+    raw = lookup.get(event_id)
+    if isinstance(raw, dict):
+        raw = raw.get("text") or ""
+    text = " ".join(str(raw or "").split())
+    return text[:_LOOKUP_CHARS]
+
+
+def build_lookup(all_rows, batch):
+    """为本批中 replaces/target 指向的历史行提取原文，帮助模型无需内联编号也能定位旧结论。"""
+    refs = set()
+    for row in batch or ():
+        if row.get("type") == "entry" and row.get("replaces"):
+            refs.add(str(row["replaces"]))
+        elif row.get("type") == "fix" and row.get("target"):
+            refs.add(str(row["target"]))
+    if not refs:
+        return {}
+    out = {}
+    for row in all_rows or ():
+        row_id = str(row.get("id") or "")
+        if row_id in refs and row.get("text"):
+            out[row_id] = str(row["text"])
+    return out
+
+
+def render(batch, en=False, lookup=None):
     """提示里的流水行：编号、时间、类别、事项短名、内容。"""
     lines = []
     for row in batch:
@@ -88,7 +127,13 @@ def render(batch, en=False):
             word, topic, body = ("task change" if en else "任务变更"), "", _task_text(row, en)
         elif kind == "fix":
             word, topic = ("correction" if en else "修正"), ""
-            body = ("corrects %s: %s" if en else "修正 %s：%s") % (row.get("target", ""), row.get("text", ""))
+            target = str(row.get("target") or "")
+            origin = _lookup_text(lookup, target)
+            if origin:
+                body = (("corrects %s (was: %s): %s" if en else "修正 %s（原记录：%s）：%s")
+                        % (target, origin, row.get("text", "")))
+            else:
+                body = ("corrects %s: %s" if en else "修正 %s：%s") % (target, row.get("text", ""))
         else:
             topic, body = str(row.get("topic") or ""), str(row.get("text") or "")
             if row.get("migrated") and not row.get("kind"):
@@ -101,7 +146,12 @@ def render(batch, en=False):
             if row.get("excluded"):
                 body += " (excluded approach)" if en else "（已排除的做法）"
             if row.get("replaces"):
-                body += (" (replaces %s)" if en else "（取代 %s）") % row["replaces"]
+                rep = str(row["replaces"])
+                origin = _lookup_text(lookup, rep)
+                if origin:
+                    body += ((" (replaces %s: %s)" if en else "（取代 %s：%s）") % (rep, origin))
+                else:
+                    body += (" (replaces %s)" if en else "（取代 %s）") % rep
         lines.append("  - %s | %s | %s | %s | %s" % (row["id"], _clock(row), word, topic or "-", body))
     return lines
 
@@ -171,34 +221,112 @@ def released(batch):
     return out
 
 
-def check_constraints(section, previous, batch):
-    """核对最后一节。``previous`` 是 ``{"legacy": bool, "items": [...]}``，取自上一版底图。
+def strip_marker(text):
+    """去掉旧版末尾的来源标记，返回纯正文。"""
+    return split_marker(text)[0]
 
-    - 每条列表项必须带来源标记；行编号只能来自本批的非迁移条目或上一版已有的标记。
-    - 上一版带标记的约束，本批没有取代或修正它的行时，必须原文保留。
-    - 上一版是旧四节结构时，其中每条约束原文保留并标“来源：旧底图”。
-    """
-    items = [split_marker(text) for text in bullets(section)]
-    missing = [text for text, mark in items if not mark]
-    if missing:
-        return False, "最后一节有 %d 条没有来源标记，例如：%s" % (len(missing), missing[0][:60])
-    previous = previous or {}
-    old = [split_marker(text) for text in previous.get("items") or ()]
-    allowed = {row["id"] for row in batch or ()
-               if row.get("type") == "entry" and not (row.get("migrated") and not row.get("kind"))}
-    allowed |= {mark for _text, mark in old if mark and mark != LEGACY_MARK}
-    unknown = [mark for _text, mark in items if mark != LEGACY_MARK and mark not in allowed]
-    if unknown:
-        return False, "最后一节引用了不可用的流水行编号：%s" % unknown[0]
-    have = set(items)
-    free = released(batch)
-    for text, mark in old:
-        if previous.get("legacy"):
-            mark = LEGACY_MARK
-        elif not mark or mark in free:
+
+def _strip_code_fences(text):
+    return _FENCE_BLOCK.sub("", str(text or ""))
+
+
+def find_audit_marker(body):
+    """检查正文（代码块外）是否残留流水行编号或“来源：旧底图”尾缀；有则返回首处命中。"""
+    match = _INLINE_AUDIT.search(_strip_code_fences(body))
+    return match.group(0) if match else ""
+
+
+def has_markdown_table(body):
+    """检查正文（代码块外）是否包含 Markdown 管道表格。"""
+    lines = _strip_code_fences(body).splitlines()
+    for i in range(1, len(lines)):
+        if "|" in lines[i - 1] and _TABLE_SEP.match(lines[i]):
+            return True
+    return False
+
+
+def is_empty_placeholder(text):
+    cleaned = str(text or "").strip()
+    if cleaned.lower() in _EMPTY_VALUES:
+        return True
+    return bool(_EMPTY_PHRASE.match(cleaned))
+
+
+def constraint_items(section):
+    """提取一节中的有效约束条目（兼容按主题 ### 分组的列表与普通段落），忽略空占位句。"""
+    out = []
+    para = []
+
+    def flush_para():
+        if para:
+            text = strip_marker(" ".join(para))
+            if text and not is_empty_placeholder(text):
+                out.append(text)
+            para.clear()
+
+    for line in str(section or "").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            flush_para()
             continue
-        if (text, mark) not in have:
-            return False, "上一版的约束被改写或删除：%s" % text[:60]
+        if re.match(r"^#{1,6}\s+", stripped):
+            flush_para()
+            continue
+        if re.match(r"^[-*] ", stripped):
+            flush_para()
+            text = strip_marker(stripped[2:].strip())
+            if text and not is_empty_placeholder(text):
+                out.append(text)
+        elif out and not para and line[:1] in (" ", "\t"):
+            out[-1] = strip_marker(out[-1] + " " + stripped)
+        else:
+            para.append(stripped)
+    flush_para()
+    return [item for item in out if item and not is_empty_placeholder(item)]
+
+
+def check_constraints(section, previous, batch, has_memos=False):
+    """核对“已定方案与长期约束”一节。
+
+    新格式允许按主题分组、合并表达并移除已被取代的旧规则，不再强制逐字保留或挂内联编号，
+    同时守住三条底线：
+    1. 正文不残留内联审计标记（ev_ 编号或“来源：旧底图”）；
+    2. 上一版已有的长期约束不能在没有新决定取代的情况下被清空或大幅缩水；
+    3. 只有未确认的旧候选且上一版没有约束时，不能把未确认候选写成长期约束。
+    """
+    marker = find_audit_marker(section)
+    if marker:
+        return False, "已定方案与长期约束中不应保留内联来源标记：%s" % marker
+    new_items = constraint_items(section)
+    previous = previous or {}
+    old_raw = previous.get("items") or ()
+    old_items = [strip_marker(text) for text in old_raw if not is_empty_placeholder(strip_marker(text))]
+    free = released(batch)
+    if old_items and not new_items:
+        if not (free and len(free) >= len(old_items)):
+            return False, "已定方案与长期约束不得在没有新决定取代的情况下被清空"
+    if len(old_items) >= 4 and len(free) < len(old_items):
+        old_chars = sum(len(text) for text in old_items)
+        new_chars = sum(len(text) for text in new_items)
+        min_items = max(2, len(old_items) // 4)
+        if old_chars >= 120 and len(new_items) < min_items and new_chars < old_chars * 0.25:
+            return False, (
+                "已定方案与长期约束相对上一版缩水过多（原 %d 条/%d 字，现 %d 条/%d 字）；"
+                "允许按主题分组和合并表达，但不得删去仍有效的约束"
+                % (len(old_items), old_chars, len(new_items), new_chars)
+            )
+    if not old_items and new_items and batch and not has_memos:
+        has_confirmed = any(
+            (row.get("type") == "entry" and not (row.get("migrated") and not row.get("kind")))
+            or row.get("type") == "fix"
+            for row in batch
+        )
+        has_migrated = any(
+            row.get("type") == "entry" and row.get("migrated") and not row.get("kind")
+            for row in batch
+        )
+        if has_migrated and not has_confirmed:
+            return False, "未确认的旧候选不得写入已定方案与长期约束"
     return True, ""
 
 

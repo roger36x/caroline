@@ -1,21 +1,27 @@
-"""多助理总表（规划 4.7）：读各助理底图的 frontmatter 和表格行数，每个助理一行。
+"""多助理总表：读各助理底图的 frontmatter 汇总字段，每个助理一行。
 
 固定的格式提取，不调用模型，不落盘。只读 ``<助理>/notes/rollup-current.md``，不读 _sealed。
-frontmatter 只取本模块用到的单行标量字段，因此不依赖 YAML 解析库。
+frontmatter 只取本模块用到的单行标量字段，因此不依赖 YAML 解析库；兼容四节新格式与旧六节表格格式。
 """
 import os
 import re
 
 MODEL_FILE = "rollup-current.md"
-# 现行六节：规划 4.4 的五节之前保留“项目概况”。标题与 memory_engine.project_memory 一致；
+# 现行四节与旧六节/旧四节标题。标题与 memory_engine.project_memory 一致；
 # 本模块不导入它，命令行查询因此不依赖记忆引擎。
-HEADINGS = ("项目概况", "等你决定", "等你操作", "各事项的进展与下一步", "风险与问题", "已定方案与长期约束")
-EN_HEADINGS = ("Project context", "Awaiting your decision", "Awaiting your action",
-               "Progress and next steps", "Risks and issues", "Decisions and constraints")
+HEADINGS = ("项目概况", "待你处理", "当前进展与风险", "已定方案与长期约束")
+EN_HEADINGS = ("Project context", "Needs your input", "Progress and risks", "Decisions and constraints")
+V1_HEADINGS = ("项目概况", "等你决定", "等你操作", "各事项的进展与下一步", "风险与问题", "已定方案与长期约束")
+V1_EN_HEADINGS = ("Project context", "Awaiting your decision", "Awaiting your action",
+                  "Progress and next steps", "Risks and issues", "Decisions and constraints")
 OLD_HEADINGS = ("项目概况", "已定方案", "长期约束", "待确认问题")
 OLD_EN_HEADINGS = ("Project context", "Decisions & rejections", "Constraints & principles", "Open questions")
-_ALIASES = {**dict(zip(OLD_EN_HEADINGS, OLD_HEADINGS)), **dict(zip(EN_HEADINGS, HEADINGS))}
-# 底图 frontmatter 中由总表读取的字段（规划 4.4）。前六个由程序填写，status 由模型填写。
+_ALIASES = {
+    **dict(zip(OLD_EN_HEADINGS, OLD_HEADINGS)),
+    **dict(zip(V1_EN_HEADINGS, V1_HEADINGS)),
+    **dict(zip(EN_HEADINGS, HEADINGS)),
+}
+# 底图 frontmatter 中由总表读取的字段。前六个由程序填写，后四个由模型填写并经宿主规范化。
 FM_GENERATED = "generated"
 FM_COVERED_EVENT = "covered_event"
 FM_COVERED_TS = "covered_ts"
@@ -23,6 +29,9 @@ FM_COVERED_TASKS = "covered_tasks"
 FM_CAUGHT_UP = "caught_up"
 FM_BACKLOG = "backlog"
 FM_STATUS = "status"
+FM_PENDING_DECISIONS = "pending_decisions"
+FM_PENDING_ACTIONS = "pending_actions"
+FM_TOP_RISK = "top_risk"
 STATUSES = ("正常", "需关注", "受阻")
 STATUS_ALIASES = {"ok": "正常", "normal": "正常", "attention": "需关注", "needs attention": "需关注",
                   "blocked": "受阻"}
@@ -30,7 +39,9 @@ RISK_COLUMNS = ("内容", "content")
 RISK_CHARS = 80
 _FM = re.compile(r"^---[ \t]*\n(.*?)\n---[ \t]*\n?(.*)$", re.DOTALL)
 _HEADING = re.compile(r"(?m)^## ([^#\n].*?)\s*$")
-_SEPARATOR = re.compile(r"^\|?\s*:?-{3,}")
+_SUBHEADING = re.compile(r"(?m)^### ([^#\n].*?)\s*$")
+_SEPARATOR = re.compile(r"^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?$|^\|?\s*:?-{3,}:?\s*\|?$")
+_EMPTY_RISK = {"", "无", "无。", "暂无", "暂无。", "none", "none.", "-", "—"}
 
 
 def normalize_status(value):
@@ -85,13 +96,44 @@ def table_rows(text):
     return split(lines[0]), [split(line) for line in lines[2:] if not _SEPARATOR.match(line)]
 
 
+def _subsection(text, titles):
+    wanted = {t.lower() for t in titles}
+    matches = list(_SUBHEADING.finditer(str(text or "")))
+    for i, match in enumerate(matches):
+        if match.group(1).strip().lower() in wanted:
+            end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+            return text[match.end():end]
+    return ""
+
+
+def _bullets(text):
+    out = []
+    for line in str(text or "").splitlines():
+        stripped = line.strip()
+        if re.match(r"^[-*] ", stripped):
+            item = stripped[2:].strip()
+            if item:
+                out.append(item)
+    return out
+
+
+def _clean_risk(text):
+    plain = re.sub(r"\*\*([^*]+)\*\*", r"\1", " ".join(str(text or "").split())).strip("` ")
+    return "" if plain.lower() in _EMPTY_RISK else plain[:RISK_CHARS]
+
+
 def _first_risk(text):
     header, rows = table_rows(text)
     if not rows:
         return ""
     index = next((i for i, name in enumerate(header) if name.lower() in RISK_COLUMNS), 2)
     cell = rows[0][index] if index < len(rows[0]) else ""
-    return cell[:RISK_CHARS]
+    return _clean_risk(cell)
+
+
+def _int_field(fields, key, fallback):
+    raw = str((fields or {}).get(key, "")).strip()
+    return int(raw) if raw.isdigit() else fallback
 
 
 def row_of(mem_root, workflow):
@@ -107,11 +149,23 @@ def row_of(mem_root, workflow):
     fields, body = read_frontmatter(text)
     parts = sections(body)
     names = tuple(name for name, _text in parts)
-    if fields is None or names != HEADINGS:
+    if fields is None or names not in (HEADINGS, V1_HEADINGS):
         legacy = fields is not None and names == OLD_HEADINGS
         return dict(out, structure="legacy" if legacy else "invalid",
                     updated=(fields or {}).get("updated", ""))
-    text = dict(parts)
+    sec = dict(parts)
+    if names == HEADINGS:
+        decisions = _int_field(fields, FM_PENDING_DECISIONS,
+                               len(_bullets(_subsection(sec["待你处理"], ("待决定", "decisions")))))
+        actions = _int_field(fields, FM_PENDING_ACTIONS,
+                             len(_bullets(_subsection(sec["待你处理"], ("待操作", "actions")))))
+        risk_bullets = _bullets(_subsection(
+            sec["当前进展与风险"], ("风险与未解问题", "风险与问题", "risks and open issues", "risks and issues")))
+        first_risk = _clean_risk(fields.get(FM_TOP_RISK, "")) or (_clean_risk(risk_bullets[0]) if risk_bullets else "")
+    else:
+        decisions = _int_field(fields, FM_PENDING_DECISIONS, len(table_rows(sec["等你决定"])[1]))
+        actions = _int_field(fields, FM_PENDING_ACTIONS, len(table_rows(sec["等你操作"])[1]))
+        first_risk = _clean_risk(fields.get(FM_TOP_RISK, "")) or _first_risk(sec["风险与问题"])
     backlog = fields.get(FM_BACKLOG, "")
     return dict(
         out, structure="current", status=normalize_status(fields.get(FM_STATUS)),
@@ -119,8 +173,7 @@ def row_of(mem_root, workflow):
         covered_ts=fields.get(FM_COVERED_TS, ""), covered_tasks=fields.get(FM_COVERED_TASKS, ""),
         caught_up=fields.get(FM_CAUGHT_UP, "").lower() == "true",
         backlog=int(backlog) if backlog.isdigit() else 0,
-        decisions=len(table_rows(text["等你决定"])[1]), actions=len(table_rows(text["等你操作"])[1]),
-        first_risk=_first_risk(text["风险与问题"]))
+        decisions=decisions, actions=actions, first_risk=first_risk)
 
 
 def board(mem_root):

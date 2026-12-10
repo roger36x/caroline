@@ -18,6 +18,7 @@ def _write(path, ws):
         "id": project_memory.model_id(ws), "type": "project", "tier": "notes",
         "kind": "judgment", "confidence": "reported", "role": "rollup",
         "summary": f"{ws} 项目记忆", "status": "正常",
+        "pending_decisions": 0, "pending_actions": 0, "top_risk": "",
         "created": "2026-08-31", "updated": "2026-08-31",
     }, _body())
 
@@ -44,7 +45,8 @@ def test_prompt_is_one_current_model_not_note_fanout(tmp_path, mem_root):
     assert f"硬上限 {project_memory.BODY_CHAR_LIMIT:,} 字符" in prompt
     assert "严禁机械截断" in prompt
     assert "任务当前状态以任务账本为准" in prompt
-    assert "逐字保留" in prompt and "（来源：旧底图）" in prompt
+    assert "禁止使用 Markdown 表格" in prompt and "禁止出现内联来源标记" in prompt
+    assert "pending_decisions" in prompt and "pending_actions" in prompt and "top_risk" in prompt
     assert "已有 rollup：done" in prompt
     assert "尚无 rollup：risk" in prompt
     assert "覆盖扫描只用于调度，不写入正文" in prompt
@@ -77,14 +79,35 @@ def test_legacy_distill_switch_no_longer_disables_project_memory(monkeypatch):
     assert project_memory.enabled() is True
 
 
-def test_model_contract_requires_exact_six_sections_without_capsule(tmp_path):
+def test_model_contract_requires_exact_four_sections_and_clean_prose(tmp_path):
     path = str(tmp_path / "model.md")
     _write(path, "risk")
     assert project_memory._validate(path, "risk") == (True, "")
-    text = open(path, encoding="utf-8").read().replace("## 风险与问题", "## Extra")
+    text = open(path, encoding="utf-8").read().replace("## 当前进展与风险", "## Extra")
     open(path, "w", encoding="utf-8").write(text)
     ok, why = project_memory._validate(path, "risk")
-    assert ok is False and "六节标题" in why
+    assert ok is False and "四节标题" in why
+    # 正文中不应出现 Markdown 表格（含单横线压缩分隔线）或内联流水编号。
+    _write(path, "risk")
+    fm, body = read_note(path)
+    write_note(path, fm, body.replace("内容", "| 项 | 说明 |\n|---|---|\n| 甲 | 乙 |", 1))
+    ok, why = project_memory._validate(path, "risk")
+    assert ok is False and "Markdown 表格" in why
+    write_note(path, fm, body.replace("内容", "| 项 | 说明 |\n|-|-|\n| 甲 | 乙 |", 1))
+    ok, why = project_memory._validate(path, "risk")
+    assert ok is False and "Markdown 表格" in why
+    write_note(path, fm, body + "\n- 某条约束。（ev_1a25f5ccb49c8e6fd69）\n")
+    ok, why = project_memory._validate(path, "risk")
+    assert ok is False and "内联来源标记" in why
+    # 代码块中的示例表格或编号不应误报。
+    write_note(path, fm, body + "\n```text\n（ev_1a25f5ccb49c8e6fd69）\n| a | b |\n|---|---|\n```\n")
+    assert project_memory._validate(path, "risk") == (True, "")
+    # 缺少汇总计数或非法类型时报错。
+    bad_fm = dict(fm)
+    del bad_fm["pending_decisions"]
+    write_note(path, bad_fm, body)
+    ok, why = project_memory._validate(path, "risk")
+    assert ok is False and "pending_decisions" in why
 
 
 def test_legacy_capsule_is_ignored_and_removed_only_from_new_output(tmp_path):
@@ -127,7 +150,7 @@ def test_overlong_body_is_rejected_without_mechanical_truncation(tmp_path):
     fm, _ = read_note(path)
     body = []
     for heading in project_memory.HEADINGS:
-        content = ("重要内容。" * 1000) if heading == "项目概况" else f"{heading} 内容"
+        content = ("重要内容。" * 1500) if heading == "项目概况" else f"{heading} 内容"
         body.append(f"## {heading}\n\n{content}")
     original = "\n\n".join(body) + "\n"
     write_note(path, fm, original)
@@ -282,11 +305,11 @@ assert "--mode" in sys.argv and sys.argv[sys.argv.index("--mode") + 1] == "json"
 if behaviour == "bad":
     emit("这里没有 frontmatter")
 assert "--no-tools" in sys.argv and "--no-context-files" in sys.argv
-heads = ["Project context", "Awaiting your decision", "Awaiting your action", "Progress and next steps",
-         "Risks and issues", "Decisions and constraints"]
+heads = ["Project context", "Needs your input", "Progress and risks", "Decisions and constraints"]
 body = "\n\n".join(f"## {h}\n\n内容" for h in heads)
 text = ("```markdown\n---\nid: project-memory-risk\ntype: project\ntier: notes\nkind: judgment\n"
-        "confidence: reported\nrole: rollup\nsummary: risk\nstatus: ok\ncapsule: " + "当前项目摘要。" * 40 +
+        "confidence: reported\nrole: rollup\nsummary: risk\nstatus: ok\npending_decisions: 0\n"
+        "pending_actions: 0\ntop_risk: \"\"\ncapsule: " + "当前项目摘要。" * 40 +
         "\ncreated: 2026-10-02\nupdated: 2026-10-02\n---\n\n" + body + "\n```")
 emit(text)
 '''
