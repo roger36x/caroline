@@ -364,9 +364,12 @@ function browserCloseTab(id, source = "user") {
   const i = browserTabs.findIndex((x) => x.id === id);
   if (i < 0) return;
   const t = browserTabs[i];
-  // 关掉的标签留一份摘要,⌘⇧T 走 app-pages.js 的 reopenClosedTab,那边照旧调 openPage → 回到本应用
-  if (source !== "agent" && typeof _closedTabs !== "undefined") {
-    _closedTabs.push({ kind: "page", url: t.curUrl || t.url, title: t.title, glyph: "", appid: "", badge: "",
+  // 关掉的标签留一份摘要,⌘⇧T 由 app-pages.js 的 reopenClosedTab 按 kind:"browser" 直接回到本应用开标签,
+  // 不再经 openPage 按地址猜去处:地址不被 browserHandlesUrl 认领(空、about:、同源)时,
+  // openPage 会落到通用页分支,在浏览器外另开一页。空白新标签页没有可恢复的内容,不留摘要。
+  const closedUrl = t.curUrl || t.url;
+  if (source !== "agent" && typeof _closedTabs !== "undefined" && closedUrl) {
+    _closedTabs.push({ kind: "browser", url: closedUrl, title: t.title, glyph: "", appid: "", badge: "",
                        nativeMode: t.nativeMode, chatId: t.chatId, chatName: t.chatName, tagName: t.tagName });
     if (_closedTabs.length > 10) _closedTabs.shift();
   }

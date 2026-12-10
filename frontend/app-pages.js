@@ -832,10 +832,16 @@ function _tombstone(p) {
 }
 
 function reopenClosedTab() {
-  const d = _closedTabs.pop();
+  let d = _closedTabs.pop();
+  // 没有地址的摘要无从恢复,跳过它取更早的一条,不开空白通用页
+  while (d && (d.kind === "page" || d.kind === "browser") && !d.url) d = _closedTabs.pop();
   if (!d) return false;
   if (d.kind === "chat") {
     openHtmlSession(d.id, d.title);
+  } else if (d.kind === "browser" && typeof browserOpenTab === "function") {
+    // 浏览器标签只回浏览器,不经 openPage 按地址判断去处
+    browserOpenTab(d.url, d.title, { nativeMode: d.nativeMode, chatId: d.chatId,
+                                     chatName: d.chatName, tagName: d.tagName });
   } else {
     openPage(d.url, d.title, { glyph: d.glyph, app: false, appid: d.appid, badge: d.badge,
                                nativeMode: d.nativeMode, chatId: d.chatId,
