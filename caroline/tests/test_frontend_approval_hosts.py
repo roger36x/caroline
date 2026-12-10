@@ -389,10 +389,10 @@ class 信息卡分区(unittest.TestCase):
             self.assertIn(cls, inner)
 
     def test_允许拒绝沿用正文卡按钮形制(self):
-        allow = re.search(r"\.appr-actions \.appr-allow \{([^}]*)\}", CSS).group(1)
-        self.assertIn("border: 1px solid var(--ink-35)", allow)
-        self.assertIn("border-radius: 999px", allow)
-        self.assertIn("background: var(--ink-23)", allow)
+        allow = re.search(r"\.hs-page \.hs-pill, \.appr-actions \.appr-allow \{([^}]*)\}", CSS).group(1)
+        for rule in ('border: 0;', 'border-radius: 999px', 'background: #2d6cdb', 'color: #fff',
+                     'padding: 0 9px;', 'min-height: 21px;'):
+            self.assertIn(rule, allow)
         reject = re.search(r"\.appr-actions button \{([^}]*)\}", CSS).group(1)
         self.assertIn("background: transparent", reject)
 
