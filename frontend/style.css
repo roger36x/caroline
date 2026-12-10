@@ -5502,11 +5502,10 @@ html[data-theme="light"] .hs-page .hs-composer { --hs-notice-bg: var(--ink-7); }
 .hs-page .hs-env.review.open .hs-env-a { margin-left: 0; }
 /* 动作钮在时,关闭钮不再抢那个 auto——两个都取 auto 会把动作钮推到最右、盖住关闭钮 */
 .hs-page .hs-env-a:not([hidden]) ~ .hs-env-x { margin-left: 4px; }
-/* 钮高 18 而这一行的行高是 21,贴着行顶摆的话中心落在 9,比文字中线的 10.5 高 1.5px。
-   往下推半个差值即可。line-height 要先继承下来:钮自己的是 1,1lh 会按它算成 16px
-   (同 .hs-env-chev 那一处的坑)。× 的居中由 flex 管,不受 line-height 影响。 */
+/* 固定 18px 点击区与提示首行中线对齐，多行展开时不移到整段中间。
+   同时继承字号和行高：只继承 1.5 行高会按按钮默认字号计算 1lh，导致图标偏高。 */
 .hs-page .hs-env-x { display: none; flex: 0 0 auto; margin-left: auto; align-self: flex-start;
-  line-height: inherit; margin-top: calc((1lh - 18px) / 2);
+  font-size: inherit; line-height: inherit; margin-top: calc((1lh - 18px) / 2);
   border: 0; background: transparent; width: 18px; height: 18px; padding: 0; border-radius: 5px;
   color: var(--ink-47); cursor: pointer; align-items: center; justify-content: center; }
 .hs-page .hs-env-x svg { width: 14px; height: 14px; fill: none; stroke: currentColor;
