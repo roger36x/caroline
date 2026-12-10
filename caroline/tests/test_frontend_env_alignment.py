@@ -59,3 +59,36 @@ async function run(){
 }
 '''
     native_webkit(body, script, width, 900, theme)
+
+
+@pytest.mark.desktop
+@pytest.mark.skipif(sys.platform != 'darwin', reason='原生 WebKit 仅限 macOS')
+@pytest.mark.parametrize('width', [390, 1200])
+def test_native_env_aligns_with_composer_straight_edge(native_webkit, width):
+    body = '<section class="overlay-content hs-page"><div class="hs-composer">' \
+           '<div class="hs-env hs-col on warning has-detail"><div class="hs-env-bar">' \
+           '<span class="hs-env-t">部分运行信息暂不可用</span>' \
+           '<button type="button" class="hs-env-x"><svg viewBox="0 0 16 16"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button>' \
+           '</div></div>' \
+           '<div class="hs-box hs-col"><div class="hs-inp"></div></div>' \
+           '</div></section>'
+    script = r'''
+const assert=(ok,label)=>{if(!ok)throw Error(label);};
+const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+async function run(){
+ await frame();
+ const env=document.querySelector('.hs-env'),text=env.querySelector('.hs-env-t');
+ const close=env.querySelector('.hs-env-x'),box=document.querySelector('.hs-box');
+ const radius=parseFloat(getComputedStyle(box).borderTopLeftRadius);
+ const b=box.getBoundingClientRect(),t=text.getBoundingClientRect(),x=close.getBoundingClientRect();
+ assert(Math.abs(t.left-(b.left+radius))<.5,`text left ${t.left} != ${b.left+radius}`);
+ assert(Math.abs(x.right-(b.right-radius))<.5,`close right ${x.right} != ${b.right-radius}`);
+ env.classList.add('blocking');
+ await frame();
+ const eb=env.getBoundingClientRect();
+ assert(Math.abs(eb.left-(b.left+radius))<.5,'blocking box left aligns with straight edge');
+ assert(Math.abs(eb.right-(b.right-radius))<.5,'blocking box right aligns with straight edge');
+ assert(getComputedStyle(env).paddingLeft==='9px','blocking notice retains inner padding');
+}
+'''
+    native_webkit(body, script, width, 900, 'dark')

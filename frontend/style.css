@@ -2274,7 +2274,6 @@ body.reorder-active, body.reorder-active * {
 }
 
 /* ---- 设置按钮(rail 底)---- */
-#settings-btn { margin-top: auto; }
 #rail { justify-content: flex-start; }
 #rail-pages { margin-bottom: 0; }
 
@@ -3736,7 +3735,9 @@ body.app-side-open #overlay.hs-head #ov-close { display: none; }
 .foot-ic:hover { background: var(--surface-hover); color: var(--text-strong); }
 .foot-ic:disabled { color: var(--text-weaker); opacity: .45; cursor: default; background: none; }
 .foot-ic svg { width: 16px; height: 16px; }
+/* 齿轮轮廓对称；略微下移，使其与引擎图标和名称的可见中线对齐。 */
 #settings-btn .settings-icon { display: block; width: 17px; height: 17px; background: currentColor;
+  transform: translateY(2px);
   -webkit-mask: url("/icons/sidebar-settings.png") center / contain no-repeat;
   mask: url("/icons/sidebar-settings.png") center / contain no-repeat; }
 #ws-btn svg { width: 14.5px; height: 14.5px; }   /* 锤子墨迹对角贯穿视框,显大,收一档对齐齿轮 */
@@ -5065,11 +5066,6 @@ html[data-theme="light"] .hs-page .hs-find { background: var(--ink-7); }
 .hs-page .hs-acts { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; }
 .hs-page .hs-lnk { color: var(--ink-77); font-size: 13px; cursor: pointer; }
 .hs-page .hs-lnk:hover { color: var(--ink-100); }
-.hs-page .hs-pill { border: 1px solid var(--ink-35); background: var(--ink-23); color: var(--ink-100); border-radius: 999px;
-  padding: 4px 14px; font-size: 13px; cursor: pointer; font-family: inherit; }
-/* 同 .hs-mode:hover —— 静态 --ink-23、悬停 --ink-29 这一对在浅色色阶里跨 59 阶,
-   压出一块中灰。改成在自己底色上叠 --lift-07,两个主题都是「再深/再亮一档」。 */
-.hs-page .hs-pill:hover { background-image: linear-gradient(var(--lift-07), var(--lift-07)); }
 /* 目标条:贴在输入框上沿。它是这一段会话一直生效的约束,不是一条待发的消息,
    所以压得很暗、只占一行——常驻的东西要能被余光忽略,需要时再看得见。 */
 /* 字号跟会话正文一致(14.5px)。它是一句人写的话,不是附注——压到 12.5px 之后
@@ -5507,17 +5503,18 @@ html[data-theme="light"] .hs-page .hs-context-status-popover { background: #fff;
 /* 模型旁浮层使用灰底；输入框上方只有阻断提示使用淡底。 */
 .hs-page .hs-composer { --hs-notice-bg: var(--ink-16); }
 html[data-theme="light"] .hs-page .hs-composer { --hs-notice-bg: var(--ink-7); }
-/* 提示条仍跟随内容轨居中，两端各缩一个输入框圆角半径，对齐输入框顶边的直线段。 */
+/* 提示条仍跟随内容轨居中，两端各缩一个输入框圆角半径，对齐输入框顶边的直线段。
+   无底色的非阻断提示不额外留横向内距和透明边框，让文字与关闭钮直接落在圆角切点。 */
 .hs-page .hs-env { box-sizing: border-box; width: calc(100% - 2 * var(--hs-box-radius));
   max-width: calc(var(--hs-col) - 2 * var(--hs-box-radius));
-  margin: 0 var(--hs-col-mr) 5px var(--hs-col-ml); padding: 2px 9px;
-  border: 1px solid transparent; border-radius: 9px; background: transparent;
+  margin: 0 var(--hs-col-mr) 5px var(--hs-col-ml); padding: 2px 0;
+  border: 0 solid transparent; border-radius: 9px; background: transparent;
   font-size: 13px; line-height: 1.5; color: var(--ink-66);
   opacity: 0; transition: opacity .18s ease, margin .18s ease; }
 .hs-page .hs-env[hidden] { display: none; }
 .hs-page .hs-env.on { opacity: 1; }
 .hs-page .hs-env.out { opacity: 0; max-height: 0; overflow: hidden; margin-bottom: 0; }
-.hs-page .hs-env.blocking { padding-block: 4px; border-color: var(--lift-10);
+.hs-page .hs-env.blocking { padding: 4px 9px; border: 1px solid var(--lift-10);
   background: var(--hs-notice-bg); color: var(--ink-89); }
 .hs-page .hs-env-bar { display: flex; align-items: baseline; gap: 3px 8px; padding: 2px 0; }
 .hs-page .hs-env.blocking .hs-env-bar { flex-wrap: wrap; }
@@ -8136,9 +8133,10 @@ html[data-theme="light"] .appr-item { background: rgba(0,0,0,.035); }
   color: var(--ink-77); font: inherit; font-size: 10px; line-height: 1; cursor: pointer; }
 .appr-actions button:disabled { opacity: .55; cursor: default; }
 .appr-reject:hover { color: var(--ink-100); }
-.appr-actions .appr-allow { min-height: 23px; padding: 0 10px; border: 1px solid var(--ink-35);
-  border-radius: 999px; background: var(--ink-23); color: var(--ink-100); }
-.appr-actions .appr-allow:hover { background: var(--ink-28); }
+.hs-page .hs-pill, .appr-actions .appr-allow { padding: 0 9px; min-height: 21px; border: 0;
+  border-radius: 999px; background: #2d6cdb; color: #fff; font-family: inherit; cursor: pointer; }
+.hs-page .hs-pill { font-size: 12px; line-height: 18px; }
+.hs-page .hs-pill:not(:disabled):hover, .appr-actions .appr-allow:not(:disabled):hover { background: #3472e0; }
 
 /* 待审批移到首位时以短竖线提示；回到记录后不再强调。 */
 .hs-sit-approval-bar { position: relative; }
