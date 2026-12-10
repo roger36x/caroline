@@ -1342,10 +1342,14 @@ details.subarea-fold.sel > summary { background: var(--surface-active); border-r
 .wf-memory-chapters { display: flex; flex: 0 0 auto; gap: 4px; padding: 0 12px;
   overflow-x: auto; border-bottom: 1px solid var(--border-weak-base); }
 .wf-memory-chapters[hidden] { display: none; }
-.wf-memory-chapters button { flex: 0 0 auto; padding: 11px 9px; border: 0;
+.wf-memory-chapters button { position: relative; isolation: isolate; flex: 0 0 auto; padding: 11px 9px; border: 0;
   border-bottom: 2px solid transparent; border-radius: 0; background: transparent;
   color: var(--text-weak); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
-.wf-memory-chapters button:hover { color: var(--text-strong); background: var(--surface-hover); }
+/* 悬停底色在文字行盒两侧等距，保留当前章节底部的直线指示。 */
+.wf-memory-chapters button::before { content: ""; position: absolute; inset: 5px 0;
+  border-radius: 10px; z-index: -1; pointer-events: none; }
+.wf-memory-chapters button:hover { color: var(--text-strong); }
+.wf-memory-chapters button:hover::before { background: var(--surface-hover); }
 .wf-memory-chapters button[aria-current] { color: var(--text-strong); border-bottom-color: var(--text-weak); }
 .wf-memory-chapters button:focus-visible { outline: 1px solid var(--text-weak); outline-offset: -3px; }
 /* 仅正文纵向滚动，页头和章节导航不随长文滚走。 */
@@ -1353,7 +1357,7 @@ details.subarea-fold.sel > summary { background: var(--surface-active); border-r
   overscroll-behavior: contain; background: var(--surface-inset); }
 .wf-memory-view { box-sizing: border-box; max-width: 44rem; margin: 0 auto;
   padding: 28px clamp(16px, 4%, 32px) 36px; min-height: 100%;
-  background: var(--surface-base); border: 1px solid var(--border-weak-base);
+  background: var(--surface-base); border: 1px solid var(--border-weak-base); border-radius: 24px;
   overflow-wrap: anywhere; user-select: text; }
 /* 标题和正文复用会话 hs-text/md；这里只保留纸面布局与辅助信息。 */
 .wf-memory-view .hs-text { margin: 0; }

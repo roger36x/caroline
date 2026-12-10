@@ -89,6 +89,7 @@ def test_reader_layout_with_full_body_and_no_summary(page, theme, width, height)
     assert abs(state["right"] - state["x"] - width) <= 1
     assert abs(state["bottom"] - state["y"] - height) <= 1
     assert page.locator('.wf-memory-sheet').evaluate('node => getComputedStyle(node).borderRadius') == '0px'
+    assert page.locator('.wf-memory-view').evaluate('node => getComputedStyle(node).borderRadius') == '24px'
     assert page.locator('.wf-memory-chapters button').count() == 4
     assert state["font"] == 14.5 and state["line"] >= state["font"] * 1.6 - .1
     assert state["top"] < height / 2
@@ -151,11 +152,21 @@ async function run(){
   for(const key of ['x','y','width','height'])assert(Math.abs(a[key]-b[key])<1,'chat bounds '+key);
  };
  checkFit();
- assert(getComputedStyle(sheet).borderRadius==='0px','square corners');
+ assert(getComputedStyle(sheet).borderRadius==='0px','fullscreen shell unchanged');
+ assert(getComputedStyle(sheet.querySelector('.wf-memory-view')).borderRadius==='24px','rounded document');
  assert(getComputedStyle(sheet).backdropFilter==='none','opaque paper');
  assert(body.scrollHeight>body.clientHeight,'body scrolls');
  assert(body.scrollWidth<=body.clientWidth+1,'no horizontal overflow');
  assert(sheet.querySelectorAll('.wf-memory-chapters button').length===3,'all chapters');
+ const tab=sheet.querySelector('.wf-memory-chapters button'),highlight=getComputedStyle(tab,'::before');
+ assert(highlight.borderRadius==='10px','rounded chapter highlight');
+ assert(highlight.top==='5px'&&highlight.bottom==='5px','symmetric highlight insets');
+ const range=document.createRange();range.selectNodeContents(tab);
+ const textRect=range.getBoundingClientRect(),tabRect=tab.getBoundingClientRect();
+ const highlightCenter=tabRect.top+parseFloat(highlight.top)+parseFloat(highlight.height)/2;
+ assert(Math.abs(highlightCenter-(textRect.top+textRect.height/2))<.5,'text centered inside highlight');
+ assert(highlight.pointerEvents==='none','highlight does not intercept chapter clicks');
+ assert(getComputedStyle(tab).backgroundColor==='rgba(0, 0, 0, 0)','tab background stays transparent');
  assert(document.activeElement===sheet.querySelector('.wf-sheet-x'),'close focused');
  const nav=sheet.querySelector('.wf-memory-chapters'),navTop=nav.getBoundingClientRect().top;
  nav.lastElementChild.click();await frame();
@@ -231,6 +242,11 @@ def test_fullscreen_reader_has_scoped_layout_and_chapter_navigation():
     assert 'projectMemoryReaderNav(sheet, body)' in source
     assert '.wf-sheet-back.wf-memory-back { padding: 0;' in css
     assert '.wf-sheet.wf-memory-sheet { width: 100%; height: 100%; max-height: 100%;' in css
+    paper = re.search(r'\.wf-memory-view \{([^}]+)\}', css).group(1)
+    assert 'border-radius: 24px;' in paper
+    highlight = re.search(r'\.wf-memory-chapters button::before \{([^}]+)\}', css).group(1)
+    assert 'border-radius: 10px;' in highlight and 'inset: 5px 0;' in highlight
+    assert '.wf-memory-chapters button:hover::before { background: var(--surface-hover); }' in css
 
 
 @pytest.mark.desktop
