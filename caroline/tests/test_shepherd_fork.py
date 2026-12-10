@@ -189,6 +189,10 @@ class ForkFacade(unittest.TestCase):
         with mock.patch.object(term, '_shepherd', return_value=ad):
             rows = term._shepherd_space_sessions([], set(), static=True)
         assert next(r for r in rows if r['id'] == child)['assistant_child_name'] == '界面检查'
+        assert not ad.rename_assistant_child(child, 'as-other', '错父')
+        assert not ad.rename_assistant_child(sid, 'as-parent', '主会话')
+        assert ad.rename_assistant_child(child, 'as-parent', '图标')
+        assert json.loads(Path(ad.index_path).read_text())[child]['assistant_child_name'] == '图标'
         assert row['forked_at_message'] == 'assistant' and not row.get('shepherd_fork_pending')
         assert ad.selected_engine(child) == 'codex'
         assert ad.session_options(child)['model'] == 'fixture'

@@ -267,6 +267,8 @@ DeskI18n.register("en", {
     "assistant.childSession": "Temporary conversation",
     "assistant.childFrom": "Temporary conversation · From {name}",
     "assistant.createChildFailed": "Could not confirm creation. Check the sidebar first.",
+    "assistant.renameChildPrompt": "Rename child assistant \u201c{name}\u201d",
+    "assistant.renameChildFailed": "Could not rename child assistant",
     "assistant.clearChild": "Close and clear",
     "assistant.clearChildConfirm": "Close and clear this temporary conversation? It will stop first if still running. The main assistant is unaffected. Files already written and actions already sent will not be undone.",
     "assistant.clearChildFailed": "Could not confirm that the temporary conversation was cleared.",

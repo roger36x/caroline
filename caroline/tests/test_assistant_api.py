@@ -106,6 +106,29 @@ def test_temporary_assistant_api_uses_registered_parent_and_requires_owned_child
     assert events[1:] == [('stop', 'adp_child'), ('delete', 'adp_child')]
 
 
+def test_temporary_assistant_rename_validates_name_and_only_touches_owned_child():
+    path = '/workbench/domains/as-parent/assistant-children'
+    calls = []
+
+    def rename(sid, parent, name):
+        calls.append((sid, parent, name))
+        return sid == 'adp_child' and parent == 'as-parent'
+
+    owner = SimpleNamespace(name='shepherd', rename_assistant_child=rename)
+
+    def request(sid, body, own=owner):
+        return _assistant_request(f'{path}/{sid}', 'PUT', body=body, owner=lambda _: own)
+
+    for bad in (None, '', '  ', 123, 'A' * 41, '一\n二'):
+        assert request('adp_child', {'name': bad})[0] == 422
+    assert not calls
+    assert request('adp_child', {'name': '  图标  '}) == (
+        200, {'id': 'adp_child', 'assistant_parent': 'as-parent', 'assistant_child_name': '图标'})
+    assert request('adp_other', {'name': 'X'})[0] == 404
+    assert request('adp_child', {'name': 'X'}, own=SimpleNamespace(name='pi'))[0] == 404
+    assert calls == [('adp_child', 'as-parent', '图标'), ('adp_other', 'as-parent', 'X')]
+
+
 def test_assistant_links_and_unlinks_multiple_folders_without_replacing_cwd_or_session(tmp_path, monkeypatch):
     import domains
     primary = tmp_path / "domains" / "as-1"

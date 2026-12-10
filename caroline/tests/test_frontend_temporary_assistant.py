@@ -32,7 +32,8 @@ const localStorage = { setItem:(k,v)=>storage.set(k,v), getItem:k=>storage.get(k
 const HS_DRAFT_KEY = sid => 'desk-test-draft:' + sid;
 const HS_PAGE = sid => 'chat:' + sid;
 const invalidateSessionBuckets = () => {}, _syncOpenChatTitles = () => {};
-let lastChatPage = pActive, items, confirmed = false, clears = 0, creates = 0;
+let lastChatPage = pActive, items, confirmed = false, clears = 0, creates = 0, renames = 0, promptAnswer = null;
+window.prompt = () => promptAnswer;
 const childName = '界面 <检查> & "核对"';
 const navPush = () => {}, setTermHead = () => {};
 const _deskNotice = msg => { throw Error(msg); };
@@ -55,6 +56,10 @@ async function api(path, opts) {
     const {name} = JSON.parse(opts.body);
     if (name !== childName) throw Error('name not submitted or trimmed');
     return {id:'adp_child', assistant_parent:'as-main', assistant_child_name:name, domain:'as-main', engine:'pi', time:{created:1}};
+  }
+  if (path === '/workbench/domains/as-main/assistant-children/adp_child' && opts.method === 'PUT') {
+    renames++;
+    return {id:'adp_child', assistant_parent:'as-main', assistant_child_name:JSON.parse(opts.body).name};
   }
   if (path.endsWith('/adp_child?stop=1') && opts.method === 'DELETE') { clears++; return {ok:true}; }
   throw Error('unexpected request');
@@ -113,13 +118,22 @@ async function run() {
   if (activeTermId !== 'adp_main') throw Error('main did not open');
   $('.asst-child-item').click();
   if (activeTermId !== 'adp_child') throw Error('child did not reopen');
-  const clearFromMenu = () => {
+  const childMenu = (label) => {
     items = null;
     const nativeMenu = $('.asst-child-item').dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, button:2}));
-    if (nativeMenu || items?.length !== 1 || items[0].label !== DeskI18n.t('assistant.clearChild'))
-      throw Error('child right-click menu must expose Close and clear');
-    return items[0].fn();
+    if (nativeMenu || items?.map(i => i.label).join('|') !== [DeskI18n.t('menu.rename'), DeskI18n.t('assistant.clearChild')].join('|'))
+      throw Error('child right-click menu must expose Rename and Close and clear');
+    return items.find(i => i.label === label).fn();
   };
+  const clearFromMenu = () => childMenu(DeskI18n.t('assistant.clearChild'));
+  promptAnswer = '  ';
+  await childMenu(DeskI18n.t('menu.rename'));
+  if (renames) throw Error('blank rename was sent');
+  promptAnswer = '  图标 <新>  ';
+  await childMenu(DeskI18n.t('menu.rename'));
+  if (renames !== 1 || termById('adp_child').assistant_child_name !== '图标 <新>') throw Error('rename not applied');
+  if ($('.asst-child-item .asst-name').textContent !== '图标 <新>') throw Error('sidebar name not refreshed');
+  if ($('#overlay-title').textContent !== 'Caroline · 图标 <新>') throw Error('header not refreshed after rename');
   await clearFromMenu();
   if (clears || !$('.asst-child-row')) throw Error('cancel cleared the child');
   confirmed = true;

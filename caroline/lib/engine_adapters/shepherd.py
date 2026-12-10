@@ -263,6 +263,19 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         row = self.index.get(sid) or {}
         return not row.get('assistant_parent') and not row.get('shepherd_fork_pending')
 
+    def rename_assistant_child(self, sid, assistant_parent, name):
+        """Rename a temporary child assistant; only its sidebar/team name changes."""
+        with self._lock:
+            row = self.index.get(sid)
+            if (not row or row.get('assistant_parent') != assistant_parent
+                    or row.get('shepherd_fork_pending')):
+                return False
+            if row.get('assistant_child_name') != name:
+                row['assistant_child_name'] = name
+                self._save_index()
+        self.bus.publish({'type': 'session.updated', 'properties': {'sessionID': sid}})
+        return True
+
     def fork_session(self, sid, msg_id='', *, assistant_parent='', assistant_child_name=''):
         """Branch at a settled reply. Temporary assistants select the latest reply under the same locks."""
         from shepherd.fork import copy_history
