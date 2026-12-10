@@ -34,6 +34,7 @@ REGISTERED = {
     CodexAdapter.CHANNEL_RULE, CodexAdapter.INTENT_RULE, BASH_CWD_PROMPT, FOREGROUND_PROMPT,
     pi_module.PI_SAFETY_TEXT, pi_module.PI_DELTA_TEXT, pi_module.SUBAGENT_DELIVERY_NOTICE,
     shepherd_recap._RECAP_CONTEXT_NOTICE, builder.TASK_ENTRY, task_ledger.REVIEW_HINT_HEAD,
+    task_ledger.TEAM_HINT_HEAD,
     # Text produced at run time: denials, gate messages, envelopes and notices.
     claude_module.USER_DENIED, engine_recap.RECAP_TOOLS_DENIED, cli_turn.ATTACHMENT_PATHS_HEAD,
     attachment_context.REFERENCE_NOTICE, attachment_context.CONTEXT_NOTICE,

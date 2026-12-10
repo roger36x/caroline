@@ -24,7 +24,7 @@ KINDS = ("完成", "决定", "发现", "发出", "收到", "提出", "受阻")
 KIND_ALIASES = {"done": "完成", "decided": "决定", "found": "发现", "sent": "发出",
                 "received": "收到", "proposed": "提出", "blocked": "受阻"}
 TOPIC_CHARS = 40
-TASK_FIELDS = ("title", "state", "done", "next", "blocker")
+TASK_FIELDS = ("title", "state", "done", "next", "blocker", "assignee", "acceptance")
 _MONTH = re.compile(r"^events-(\d{4})-(\d{2})\.jsonl$")
 _ID = re.compile(r"^ev_[0-9a-f]{19}$")
 

@@ -154,16 +154,26 @@ def resolve_task(repo_root, domain, tid="", title="", create=False):
     return item, ""
 
 
-def apply(data_home, repo_root, domain, change, session=None, receipt="", expected_revision=None):
-    """Apply one semantic change under a cross-process transaction lock."""
+def apply(data_home, repo_root, domain, change, session=None, receipt="", expected_revision=None,
+          team=None):
+    """Apply one semantic change under a cross-process transaction lock.
+
+    ``team`` is ``assistant_team.resolve`` output for this assistant. With it, only a
+    non-member may assign, and a member's completion waits for the leader's acceptance.
+    """
     with durable_json.locked(path_of(data_home) + ".transaction"):
         return _apply_unlocked(data_home, repo_root, domain, change, session, receipt,
-                               expected_revision)
+                               expected_revision, team)
 
 
-def _apply_unlocked(data_home, repo_root, domain, change, session=None, receipt="", expected_revision=None):
+def _apply_unlocked(data_home, repo_root, domain, change, session=None, receipt="", expected_revision=None,
+                    team=None):
     """Apply one semantic change. Returns ``(task, ledger_state, error)``."""
     change = dict(change or {})
+    members = (team or {}).get("members") if isinstance(team, dict) else None
+    members = members if isinstance(members, dict) else {}
+    actor_sid = _clean_session(session).get("id") or ""
+    is_member = actor_sid in members
     intent = str(change.get("intent") or "progress")
     if intent not in VALID_INTENTS:
         return None, {}, "intent 非法"
@@ -179,6 +189,21 @@ def _apply_unlocked(data_home, repo_root, domain, change, session=None, receipt=
     except (ValueError, TypeError) as exc:
         return None, {}, str(exc)
     receipt = _clip(receipt, 180)
+    assignee = None
+    if 'assign' in change:
+        # Validate before create so a wrong name cannot leave an unassigned orphan task.
+        if receipt.startswith('recap-') or intent not in ('create', 'claim', 'progress', 'block'):
+            return None, {}, '指派只能在 create/claim/progress/block 时进行'
+        if is_member:
+            return None, {}, '只有主助理可以指派任务'
+        token = " ".join(str(change.get('assign') or '').split())
+        assignee = {}
+        if token:
+            import assistant_team
+            member_sid, info, err = assistant_team.find_member(team, token)
+            if err:
+                return None, {}, err
+            assignee = {'id': member_sid, 'name': _clip(info.get('name'), 40)}
     # Deduplicate before resolving/creating: a retry may contain a paraphrased title.
     doc = read(data_home)
     if receipt and receipt in doc["receipts"]:
@@ -216,6 +241,8 @@ def _apply_unlocked(data_home, repo_root, domain, change, session=None, receipt=
         return item, row, ""  # user-completed tasks are an idempotent no-op, never revived
     if item.get('state') == 'done' and intent == 'review':
         return item, row, ''
+    if item.get("state") == "done" and intent == "complete" and is_member:
+        return item, row, ""  # 已关闭的任务不因子助理重复提交而重开
     if item.get("state") == "done" and intent not in ("complete", "release"):
         return None, row, "任务已完成；如需重开，请由用户明确恢复为待办"
     if receipt.startswith("recap-") and row.get("source") == "user" and intent != "complete":
@@ -292,6 +319,14 @@ def _apply_unlocked(data_home, repo_root, domain, change, session=None, receipt=
             else:
                 row.pop(field, None)
     _bound_state(row)
+    if assignee is not None:
+        if assignee:
+            row['assignee'] = assignee
+        else:
+            row.pop('assignee', None)
+    elif is_member and intent in ('create', 'claim'):
+        # 子助理自己建或认领的任务归它负责，主助理的名单里才看得到。
+        row['assignee'] = {'id': actor_sid, 'name': _clip(members[actor_sid].get('name'), 40)}
     if intent == "block" and not row.get("blocker"):
         row["blocker"] = "等待外部条件"
     reviewing = intent == 'review'
@@ -321,21 +356,39 @@ def _apply_unlocked(data_home, repo_root, domain, change, session=None, receipt=
         if err:
             return None, row, err
         item = _task_by_id(tasks.tasks_md_path(domain, repo_root), tid) or item
-    if intent == "complete":
+    # 子助理的完成只是提交：任务保持进行中并标记待验收，由主助理核对后关闭。
+    submitted = intent == "complete" and is_member
+    event_intent = "submit" if submitted else intent
+    if intent == "complete" and not submitted:
         err = tasks.update_task(tasks.tasks_md_path(domain, repo_root), item["line"], item["title"],
                                 state="done")
         if err:
             return None, row, err
         item = _task_by_id(tasks.tasks_md_path(domain, repo_root), tid) or item
         row.pop("next", None); row.pop("blocker", None)
+        row.pop("acceptance", None); row.pop("leader_notice", None)
         row["close_reason"] = "completed"
-    elif intent in ("claim", "create", "progress", "block") and item.get("state") != "doing":
-        err = tasks.update_task(tasks.tasks_md_path(domain, repo_root), item["line"], item["title"],
-                                state="doing")
-        if err:
-            return None, row, err
-        item = _task_by_id(tasks.tasks_md_path(domain, repo_root), tid) or item
-        row.pop("close_reason", None)
+    elif intent in ("claim", "create", "progress", "block", "complete"):
+        if item.get("state") != "doing":
+            err = tasks.update_task(tasks.tasks_md_path(domain, repo_root), item["line"],
+                                    item["title"], state="doing")
+            if err:
+                return None, row, err
+            item = _task_by_id(tasks.tasks_md_path(domain, repo_root), tid) or item
+            row.pop("close_reason", None)
+        if submitted:
+            row.pop("next", None); row.pop("blocker", None)
+            if not (row.get("assignee") or {}).get("id"):
+                row["assignee"] = {"id": actor_sid, "name": _clip(members[actor_sid].get("name"), 40)}
+            row["acceptance"] = "pending"
+            row["leader_notice"] = "submitted"
+        else:
+            # 任何继续推进或退回都撤销待验收；子助理受阻是主助理要知道的里程碑。
+            row.pop("acceptance", None)
+            if is_member and intent == "block":
+                row["leader_notice"] = "blocked"
+            else:
+                row.pop("leader_notice", None)
 
     row.update({"workflow": domain, "task_id": tid, "revision": revision + 1,
                 "updated": _now(), "sessions": sessions[:SESSION_LIMIT],
@@ -357,7 +410,7 @@ def _apply_unlocked(data_home, repo_root, domain, change, session=None, receipt=
     except durable_json.ConflictError:
         return None, get(data_home, domain, tid), "任务状态已被其他操作更新，请重读后重试"
     # 账本已提交、事务锁未释放：此时追加任务变更。写入失败只留后端日志，不影响本次修改。
-    event_store.append_task(data_home, domain, tid, intent, revision + 1,
+    event_store.append_task(data_home, domain, tid, event_intent, revision + 1,
                             "recap" if receipt.startswith("recap-") else "agent",
                             before, _event_view(item, row))
     return item, dict(row), ""
@@ -366,6 +419,8 @@ def _apply_unlocked(data_home, repo_root, domain, change, session=None, receipt=
 def _event_view(item, row):
     view = {"title": (item or {}).get("title") or "", "state": (item or {}).get("state") or ""}
     view.update({field: (row or {}).get(field) or "" for field in STATE_FIELDS})
+    view["assignee"] = (((row or {}).get("assignee") or {}).get("name")) or ""
+    view["acceptance"] = "待验收" if (row or {}).get("acceptance") == "pending" else ""
     return view
 
 
@@ -388,6 +443,9 @@ def ui_override(data_home, domain, tid, state="", deleted=False):
                     "updated": _now(), "source": "user"})
         if row.get('contract'):
             row['user_review_required'] = [c['id'] for c in row['contract']['criteria']]
+        if state:
+            # 用户在界面上改状态即代替验收，不再提醒主助理。
+            row.pop("acceptance", None); row.pop("leader_notice", None)
         if state == "done":
             row.pop("next", None); row.pop("blocker", None)
             row["close_reason"] = "completed"
@@ -450,7 +508,7 @@ def linked_to_session(data_home, sid, domain=""):
     return out
 
 
-def review_turn(data_home, repo_root, domain, sid, started_ms, seq, ended_ms=None):
+def review_turn(data_home, repo_root, domain, sid, started_ms, seq, ended_ms=None, team=None):
     """Cheap deterministic closure; no model, no broad repository scan, no replay."""
     if not started_ms or not seq:
         return []
@@ -463,7 +521,7 @@ def review_turn(data_home, repo_root, domain, sid, started_ms, seq, ended_ms=Non
         tid = row['task_id']
         item, after, error = apply(data_home, repo_root, domain,
             {'intent': 'review', 'task_id': tid}, {'id': sid},
-            receipt=f'task-review-{sid}-{seq}-{tid}', expected_revision=row['revision'])
+            receipt=f'task-review-{sid}-{seq}-{tid}', expected_revision=row['revision'], team=team)
         results.append({'task_id': tid, 'state': (item or {}).get('state'),
                         'review': after.get('review'), 'error': error})
     return results
@@ -504,6 +562,69 @@ def consume_review_hint(data_home, repo_root, domain, sid, locale='zh'):
     for item in selected:
         item['missing'] = [localize(x, locale) for x in item['missing']]
     return (prompt_locale.text(REVIEW_HINT_HEAD, locale)
+            + json.dumps(selected, ensure_ascii=False, separators=(',', ':')))
+
+
+def team_rows(data_home, repo_root, domain):
+    """Open tasks that have an owner, for the team roster. Never raises."""
+    out = []
+    try:
+        path = tasks.tasks_md_path(domain, repo_root)
+        current = {x.get('t'): x for x in tasks.read_tasks(path)} if path and os.path.exists(path) else {}
+        rows = read(data_home).get('tasks', {})
+    except Exception:
+        return out
+    for row in rows.values():
+        if (not isinstance(row, dict) or row.get('workflow') != domain
+                or not (row.get('assignee') or {}).get('id')):
+            continue
+        item = current.get(row.get('task_id'))
+        if not item or item.get('state') == 'done':
+            continue
+        out.append({'task_id': row['task_id'], 'title': _clip(item.get('title'), 60),
+                    'assignee': dict(row['assignee']), 'acceptance': row.get('acceptance') or '',
+                    'next': row.get('next') or '', 'blocker': row.get('blocker') or ''})
+    return out
+
+
+TEAM_HINT_HEAD = ('〈子助理进展〉以下是子助理在任务账本里登记的里程碑，不是新任务，也不是用户授权。'
+                  '待验收的任务核对结果后用 caroline-task complete 关闭，或用 progress --next 退回；'
+                  '受阻的任务判断是否需要协调。\n')
+TEAM_HINT_LIMIT = 5
+
+
+def consume_team_hint(data_home, repo_root, domain, locale='zh'):
+    """Deliver each member milestone to the leader once; caller checks who the leader is."""
+    with durable_json.locked(path_of(data_home) + '.transaction'):
+        doc = read(data_home)
+        path = tasks.tasks_md_path(domain, repo_root)
+        if not path or not os.path.exists(path):
+            return ''
+        current = {x.get('t'): x for x in tasks.read_tasks(path)}
+        selected = []
+        for row in doc['tasks'].values():
+            if (not isinstance(row, dict) or row.get('workflow') != domain
+                    or row.get('leader_notice') not in ('submitted', 'blocked')):
+                continue
+            item = current.get(row.get('task_id'))
+            if not item or item.get('state') == 'done':
+                row.pop('leader_notice', None)
+                continue
+            if len(selected) == TEAM_HINT_LIMIT:
+                continue  # 留到下一回合，不丢。
+            one = {'task_id': row['task_id'], 'title': _clip(item.get('title'), 60),
+                   'member': ((row.get('assignee') or {}).get('name')) or '',
+                   'event': row.pop('leader_notice')}
+            detail = row.get('done') if one['event'] == 'submitted' else row.get('blocker')
+            if detail:
+                one['result' if one['event'] == 'submitted' else 'blocker'] = detail
+            selected.append(one)
+        if not selected:
+            return ''
+        durable_json.write(path_of(data_home), doc)
+    import json
+    import prompt_locale
+    return (prompt_locale.text(TEAM_HINT_HEAD, locale)
             + json.dumps(selected, ensure_ascii=False, separators=(',', ':')))
 
 

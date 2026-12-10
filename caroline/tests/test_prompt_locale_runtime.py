@@ -137,7 +137,8 @@ def test_task_ledger_errors_are_translated_at_the_edge():
     for zh, en in task_messages.EN.items():
         assert not CJK.search(en), zh
     sources = ''.join((LIB / name).read_text(encoding='utf-8')
-                      for name in ('task_ledger.py', 'task_evidence.py', 'tasks.py'))
+                      for name in ('task_ledger.py', 'task_evidence.py', 'tasks.py',
+                                   'assistant_team.py'))
     sources += (ROOT / 'caroline/bin/caroline-task').read_text(encoding='utf-8')
     for zh in task_messages.EN:
         assert zh in sources, zh

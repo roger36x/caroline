@@ -51,6 +51,11 @@ EN = {
     "步骤只能由主会话在 create/claim/progress/block/complete 时登记":
         "Steps can only be recorded by the main conversation with create/claim/progress/block/complete",
     "步骤名为空": "The step name is empty",
+    "指派只能在 create/claim/progress/block 时进行":
+        "Assignment is only possible with create/claim/progress/block",
+    "只有主助理可以指派任务": "Only the main assistant can assign tasks",
+    # assistant_team.py
+    "当前助理没有子助理，无法指派": "This assistant has no sub-assistants to assign to",
     # task_evidence.py
     "contract 只接受 criteria": "contract accepts only criteria",
     "完成条件须为 1–8 项": "Completion conditions must have 1 to 8 items",
@@ -83,6 +88,9 @@ EN = {
     "show 需要 --task-id": "show needs --task-id",
     "任务不存在": "The task does not exist",
     "JSON 文件超过 32KiB": "The JSON file exceeds 32 KiB",
+    "待验收": "awaiting acceptance",
+    "已提交，待主助理验收；任务保持进行中":
+        "Submitted; awaiting the main assistant's acceptance. The task stays in progress",
 }
 
 # Field names inside "<name> 必须是非空字符串，最多 <n> 字".
@@ -97,6 +105,10 @@ _ITEM_PATTERNS = (
                + (": " + m.group(1) if m.group(1) else "")),
     (re.compile(r"^还有未完成的步骤：(.*)；先用 --step-done 勾掉$", re.S),
      lambda m: "Steps still open: " + m.group(1).replace("、", ", ") + "; check them off with --step-done first"),
+    (re.compile(r"^子助理名称不唯一，请改用会话号：(.*)$", re.S),
+     lambda m: "Several sub-assistants have this name; use the session id: " + m.group(1).replace("、", ", ")),
+    (re.compile(r"^找不到这个子助理；现有：(.*)$", re.S),
+     lambda m: "No such sub-assistant; existing: " + m.group(1).replace("、", ", ")),
     (re.compile(r"^步骤已存在：(.*)$", re.S), lambda m: "Step already exists: " + m.group(1)),
     (re.compile(r"^步骤不存在：(.*)$", re.S), lambda m: "No such step: " + m.group(1)),
     (re.compile(r"^步骤超过 (\d+) 个；.*$", re.S),

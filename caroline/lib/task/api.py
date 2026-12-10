@@ -8,6 +8,20 @@ import task_ledger
 import durable_json
 
 
+def _team(h, did):
+    """本助理的主从关系；取不到时返回空，账本按没有子助理处理。"""
+    try:
+        import assistant_team
+        import domains
+        entry = domains._domain_entry(did.split(":")[0]) or {}
+        if entry.get("kind") != "assistant" or not entry.get("session"):
+            return {}
+        owner = h._adapter_owning(entry["session"])
+        return assistant_team.resolve(getattr(owner, "index", None), did, entry)
+    except Exception:
+        return {}
+
+
 def owns(p, method):
     return p.startswith("/workbench/domains/") and p.endswith("/tasks") and method in ("GET", "POST")
 
@@ -124,7 +138,7 @@ def handle(h, p, q, method):
             item, ledger, err = task_ledger.apply(
                 DATA_HOME, REPO_ROOT, did, change,
                 session=body.get("session"), receipt=body.get("receipt"),
-                expected_revision=body.get("revision"))
+                expected_revision=body.get("revision"), team=_team(h, did))
             if err:
                 return h._send_json({"error": err, "ledger": ledger}, 409)
             return h._send_json({"ok": True, "task": item, "ledger": ledger})
