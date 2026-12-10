@@ -1239,6 +1239,7 @@ details.subarea-fold.sel > summary { background: var(--surface-active); border-r
 .frw-engine-item:hover, .frw-engine-item.selected, .frw-engine-item:focus-visible,
 .rp-row:hover { background: var(--surface-hover); }
 .rp-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
+.rp-ctx .rp-model-percent-stale { color: var(--text-weaker); }
 .rp-desc { font-size: 11px; line-height: 1.4; color: var(--text-weaker); white-space: normal; }
 .rp-engine { flex: 0 0 auto; color: var(--text-weaker); font-size: 10.5px; }
 .rp-handoff { flex: 0 0 auto; padding: 2px 6px; border: 1px solid var(--border-base); border-radius: 5px;
