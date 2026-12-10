@@ -273,10 +273,11 @@ async function _loadContainerMemory(cid, host, emptyHint, flat) {
 function projectMemoryBodyHtml(text, overviewOnly = false) {
   const holder = document.createElement("div");
   holder.innerHTML = md.render(_stripFm(String(text || "")));
-  // 六节底图的标题，以及切换到流水之前的四节旧标题；文件中可能是中文或英文写法。
-  const headings = new Map([["Project context", "项目概况"], ["Awaiting your decision", "等你决定"],
-    ["Awaiting your action", "等你操作"], ["Progress and next steps", "各事项的进展与下一步"],
-    ["Risks and issues", "风险与问题"], ["Decisions and constraints", "已定方案与长期约束"],
+  // 现行四节底图标题，以及旧六节、旧四节标题；文件中可能是中文或英文写法。
+  const headings = new Map([["Project context", "项目概况"], ["Needs your input", "待你处理"],
+    ["Progress and risks", "当前进展与风险"], ["Decisions and constraints", "已定方案与长期约束"],
+    ["Awaiting your decision", "等你决定"], ["Awaiting your action", "等你操作"],
+    ["Progress and next steps", "各事项的进展与下一步"], ["Risks and issues", "风险与问题"],
     ["Decisions & rejections", "已定方案"], ["Constraints & principles", "长期约束"],
     ["Open questions", "待确认问题"]]);
   const known = new Set(headings.values());
@@ -304,9 +305,7 @@ function projectMemoryBodyHtml(text, overviewOnly = false) {
 }
 
 function projectMemoryReaderHtml(p, item, text) {
-  const updated = item.updated ? `<p class="wf-memory-meta">${DeskI18n.txh("更新于 {time}", { time: item.updated })}</p>` : "";
-  return `<header class="hs-text md wf-memory-heading"><h1>${escapeHtml(p.name || p.id)}</h1>${updated}</header>` +
-    `<div class="hs-text md wf-memory-body" aria-label="${DeskI18n.txh("项目详情")}">${projectMemoryBodyHtml(text)}</div>` +
+  return `<div class="hs-text md wf-memory-body" aria-label="${DeskI18n.txh("项目详情")}">${projectMemoryBodyHtml(text)}</div>` +
     `<p class="wf-memory-source">${DeskI18n.txh("检索编号")} <code>${escapeHtml(item.id || "")}</code></p>`;
 }
 
@@ -316,11 +315,19 @@ function projectMemoryReaderNav(sheet, body) {
   nav.className = "wf-memory-chapters";
   nav.setAttribute("aria-label", DeskI18n.tx("项目记忆"));
   const headings = Array.from(body.querySelectorAll(".wf-memory-body h2"));
+  const labels = new Map([
+    [DeskI18n.tx("项目概况"), DeskI18n.tx("概况")],
+    [DeskI18n.tx("当前进展与风险"), DeskI18n.tx("进展与风险")],
+    [DeskI18n.tx("已定方案与长期约束"), DeskI18n.tx("方案与约束")],
+  ]);
   let requested = null;
   headings.forEach((heading, index) => {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = heading.textContent;
+    const fullLabel = heading.textContent.trim();
+    button.textContent = labels.get(fullLabel) || fullLabel;
+    button.setAttribute("aria-label", fullLabel);
+    button.title = fullLabel;
     button.onclick = () => {
       body.scrollTop += heading.getBoundingClientRect().top - body.getBoundingClientRect().top - 24;
       heading.tabIndex = -1;
@@ -356,10 +363,19 @@ function projectMemoryReaderNav(sheet, body) {
 async function openWorkflowMemory(p) {
   const previousFocus = document.activeElement;
   let observer;
-  const { back, sheet, body } = openFloatSheet({ title: DeskI18n.tx("项目记忆"), onClose: () => {
-    if (observer) observer.disconnect();
-    if (previousFocus && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
-  } });
+  const projectName = p && (p.name || p.id) || "";
+  const titleKey = /[A-Za-z0-9]$/.test(projectName) ? "{name} 的记忆" : "{name}的记忆";
+  const title = projectName
+    ? DeskI18n.tx(titleKey, { name: projectName })
+    : DeskI18n.tx("项目记忆");
+  const { back, sheet, body } = openFloatSheet({
+    title,
+    act: `<span class="wf-memory-meta" hidden></span>`,
+    onClose: () => {
+      if (observer) observer.disconnect();
+      if (previousFocus && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
+    },
+  });
   sheet.classList.add("wf-memory-sheet");
   back.classList.add("wf-memory-back");
   // 覆盖左侧会话所在的面，而不是整个窗口；右侧应用和全局侧栏保持原状。
@@ -409,6 +425,11 @@ async function openWorkflowMemory(p) {
   try { txt = await api(`/workbench/memory?name=${encodeURIComponent(item.path)}`); }
   catch { view.innerHTML = '<div class="pv-hint">' + DeskI18n.txh("读取项目模型正文失败。") + '</div>'; return; }
   if (!back.isConnected) return;
+  const meta = sheet.querySelector(".wf-memory-meta");
+  if (meta) {
+    meta.textContent = item.updated ? DeskI18n.tx("更新于 {time}", { time: item.updated }) : "";
+    meta.hidden = !item.updated;
+  }
   view.innerHTML = projectMemoryReaderHtml(p, item, txt);
   projectMemoryReaderNav(sheet, body);
 }

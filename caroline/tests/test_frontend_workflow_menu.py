@@ -116,6 +116,8 @@ const input = "---\nid: demo\n---\n## Project context\n\n正文 Project context�
   "```md\n## Project context\n```\n\n### Open questions\n\n## constructor\n\n## 项目概况\n";
 const rendered = projectMemoryBodyHtml(input);
 for (const heading of ["项目概况", "已定方案", "长期约束", "待确认问题"]) assert(rendered.includes("<h2>" + heading + "</h2>"));
+const v2Rendered = projectMemoryBodyHtml("## Project context\n\n概述。\n\n## Needs your input\n\n待定。\n\n## Progress and risks\n\n进展。\n\n## Decisions and constraints\n\n约束。\n");
+for (const heading of ["项目概况", "待你处理", "当前进展与风险", "已定方案与长期约束"]) assert(v2Rendered.includes("<h2>" + heading + "</h2>"));
 assert(rendered.includes("正文 Project context。"));
 assert(rendered.includes("<code class=\"language-md\">## Project context"));
 assert(rendered.includes("<h3>Open questions</h3>"));
@@ -123,8 +125,7 @@ assert(rendered.includes("<h2>constructor</h2>"));
 assert(!rendered.includes("id: demo"));
 assert(input.includes("## Project context"));
 const reader = projectMemoryReaderHtml({name: '<标题>'}, {updated: '<日期>', id: '<编号>', summary: text}, input);
-assert(reader.includes('<h1>&lt;标题&gt;</h1>'));
-assert(reader.includes('更新于 &lt;日期&gt;'));
+assert(!reader.includes('wf-memory-heading'));
 assert(reader.includes('检索编号 <code>&lt;编号&gt;</code>'));
 assert(reader.indexOf('wf-memory-body') < reader.indexOf('wf-memory-source'));
 assert(!reader.includes('wf-memory-extras'));
