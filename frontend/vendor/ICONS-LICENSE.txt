@@ -50,12 +50,12 @@ Desktron 补充自绘图标（2026-10-19，V4 定稿）
   文件与 SHA-256 对应 frontend/icons/supplemental-original-manifest.json。
   本组保留原有 CSS 使用尺寸和对齐；下文 menu-move 和旧浏览器条目仅为替换前记录。
 
-Desktron 原创 Monaco IDE 应用图标（2026-10-19，极简代码定稿）
-  frontend/icons/app-monaco-ide-original-00700ed9f4c1.svg / .png
-  从本项目自绘试稿中的代码符号几何独立导出；白色超椭圆底板、灰色括号（#808080）、橘红色斜杠（#F26A3D）。
-  V7 外轮廓与应用共用 _AP_SQUIRCLE 一致；按用户要求将代码符号线宽从4.4加粗至5.4，路径与位置不变，素材及显示均不添加阴影。
-  无标题栏、侧栏、正文横杠或额外底板；512×512 PNG 与可编辑 SVG 随项目采用 Apache-2.0 许可。
-  文件及 SHA-256 对应 frontend/icons/monaco-ide-original-manifest.json。
+Desktron 原创 Monaco IDE 应用图标（2026-12-10，白底双蓝尖括号 D1）
+  frontend/icons/app-monaco-ide-original-e1a88b339d2f.svg / .png
+  本项目自绘的双尖括号，无斜杠；白色超椭圆底板（与 _AP_SQUIRCLE 一致），左括号 #007ACC、右括号 #1F9CF0，线宽 13（128 视框）。
+  两种蓝色按用户选择取自 VS Code 标志的色值，仅借用色值，未使用其图形。素材及显示均不添加阴影。
+  512×512 PNG 与可编辑 SVG 随项目采用 Apache-2.0 许可；文件及 SHA-256 对应 frontend/icons/monaco-ide-original-manifest.json。
+  旧版 app-monaco-ide-original-00700ed9f4c1（灰括号加橘红斜杠）仍留在仓库，已不再被引用。
   已替换 app-assets-apps.js 中旧文件轮廓与 IDE 标签图形，不改变旧图历史对象的权利状态。
 
 历史品牌试稿（当前文件已替换为台灯图标）— pencil 564229 (历史素材的品牌用途与再分发许可尚未确认)

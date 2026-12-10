@@ -98,6 +98,14 @@
       "reason": "Decoded PNG visually reviewed: white rounded IDE tile with gray angle brackets and an orange-red slash; no user content. Security review only; redistribution rights are not established."
     },
     {
+      "path": "frontend/icons/app-monaco-ide-original-e1a88b339d2f.png",
+      "sha256": "e1a88b339d2fa89ce5499f323529bc0e6492bd31fcd0b6c87e467d4710fbdb86",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded PNG visually reviewed: white rounded IDE tile with a dark-blue left angle bracket and a light-blue right angle bracket; no user content. Security review only; redistribution rights are not established."
+    },
+    {
       "path": "caroline/tests/test_launcher_path_order.py",
       "sha256": "d786b6e896211f5c2796f89c70dc1478f727d4ee0f837c19fb418f01aac0a2bf",
       "rules": [
