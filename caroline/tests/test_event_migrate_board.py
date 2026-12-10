@@ -13,6 +13,90 @@ from event_store import board, migrate
 
 BIN = Path(__file__).resolve().parents[1] / "bin"
 
+V2 = """---
+id: project-memory-delta
+updated: '2026-12-10'
+generated: '2026-12-10T19:50:00+08:00'
+covered_event: ev_1a25f79e492d60e7fde
+covered_ts: '2026-12-10T18:20:29+08:00'
+covered_tasks: 5
+caught_up: true
+backlog: 0
+status: 正常
+pending_decisions: 2
+pending_actions: 1
+top_risk: 会话首帧下跳 200px 尚未定位原因
+---
+
+## 项目概况
+
+正在改进项目记忆的可读性与结构。
+
+## 待你处理
+
+### 待决定
+
+- **记忆形态**：选择对象页加标签还是底图加节。
+- **审阅起点**：指定第一份要审阅的提示文件。
+
+### 待操作
+
+- **验收记忆阅读面**：打开新格式的项目记忆确认排版效果。
+
+## 当前进展与风险
+
+### 通用记忆重构
+
+正文改为四节自然语言，汇总计数已移入 frontmatter。
+
+### 风险与未解问题
+
+- **首帧下跳**：打开会话时首帧向下跳动约 200px，尚未稳定复现。
+
+## 已定方案与长期约束
+
+### 记录与记忆
+
+- 流水只追加，不建检索索引。
+"""
+
+V2_FALLBACK = """---
+id: project-memory-epsilon
+updated: '2026-12-10'
+generated: '2026-12-10T19:55:00+08:00'
+covered_ts: '2026-12-10T19:00:00+08:00'
+covered_tasks: 2
+caught_up: true
+backlog: 0
+status: 需关注
+---
+
+## 项目概况
+
+手工编辑后未填汇总计数的新格式底图。
+
+## 待你处理
+
+### 待决定
+
+- **发布时机**：确认本周还是下周发版。
+
+### 待操作
+
+- **更新原生壳**：安装新图标版本。
+- **验收备忘录**：确认两栏布局。
+
+## 当前进展与风险
+
+### 风险与未解问题
+
+- **测试基线失败**：全量回归中仍有既有失败未排查。
+
+## 已定方案与长期约束
+
+- 重启前必须先盘点共享工作树。
+"""
+
 FIVE = """---
 id: project-memory-alpha
 updated: '2026-12-09'
@@ -159,17 +243,30 @@ def _notes(mem, workflow, text):
         handle.write(text)
 
 
-def test_board_reads_frontmatter_and_table_counts(tmp_path):
+def test_board_reads_v2_frontmatter_v2_fallback_and_v1_tables(tmp_path):
     mem = _memory(tmp_path)
     _notes(mem, "alpha", FIVE)
     _notes(mem, "beta", FOUR)
+    _notes(mem, "delta", V2)
+    _notes(mem, "epsilon", V2_FALLBACK)
     os.makedirs(os.path.join(mem, "gamma"))
     sealed = os.path.join(mem, "_sealed")
     os.makedirs(sealed)
     with open(os.path.join(sealed, "secret.md"), "w", encoding="utf-8") as handle:
         handle.write("---\nid: s\n---\n\n不得外传的内容\n")
     rows = {row["workflow"]: row for row in board.board(mem)}
-    assert sorted(rows) == ["alpha", "beta", "gamma"]
+    assert sorted(rows) == ["alpha", "beta", "delta", "epsilon", "gamma"]
+    # 新四节格式直接读取 frontmatter 汇总字段。
+    delta = rows["delta"]
+    assert delta["structure"] == "current" and delta["status"] == "正常"
+    assert (delta["decisions"], delta["actions"]) == (2, 1)
+    assert delta["first_risk"] == "会话首帧下跳 200px 尚未定位原因"
+    assert delta["caught_up"] is True and delta["backlog"] == 0
+    # 新四节格式缺少 frontmatter 汇总字段时，从分组列表回退提取。
+    eps = rows["epsilon"]
+    assert eps["structure"] == "current" and (eps["decisions"], eps["actions"]) == (1, 2)
+    assert eps["first_risk"] == "测试基线失败：全量回归中仍有既有失败未排查。"
+    # 旧六节表格底图仍兼容显示。
     alpha = rows["alpha"]
     assert alpha["structure"] == "current" and alpha["status"] == "需关注"
     assert (alpha["decisions"], alpha["actions"]) == (1, 2)
@@ -180,6 +277,7 @@ def test_board_reads_frontmatter_and_table_counts(tmp_path):
     assert rows["gamma"]["structure"] == "none"
     text = board.render(list(rows.values()))
     assert "gamma | 无底图" in text and "beta | 旧结构 | 更新时间 2026-12-08" in text
+    assert "delta | 正常 | 2 | 1 | 会话首帧下跳 200px 尚未定位原因" in text
     assert "否，剩 12 行" in text and "不得外传" not in text
 
 

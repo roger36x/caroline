@@ -5,7 +5,8 @@
 当前状态（``Host.tasks``）和任务备忘；不再读 journal.md、认知候选池和 SOT。
 
 流水按游标分批读入：每批最多 ``event_input.BATCH`` 行，一批生成并通过校验后游标才前移。
-最后一节“已定方案与长期约束”中带来源标记的条目，没有被新的“决定”取代时必须原文保留。
+正文面向人阅读与后续会话消费，采用自然段落和分组列表；程序总表所需的计数与首要风险放在
+frontmatter，不再靠解析正文表格或内联流水编号。
 
 env(MEMORY_ENGINE_* 优先，CAROLINE_* 兼容)：
   PROJECT_MEMORY=off 关闭。
@@ -56,20 +57,26 @@ PI_SYSTEM_EN = ("You are the text generator of the Caroline memory engine. Outpu
 MODEL_FILE = "rollup-current.md"
 RECOVERABLE_OUTPUT_REASONS = {"invalid-output"}
 ROLE = "rollup"
-# 六节底图的上限。规划 4.4 的五节之外保留了“项目概况”：界面右侧记忆区和会话开头的项目正文都靠它
-# 说明背景。4,000 是初值，按真实内容实测后调整。
-BODY_CHAR_LIMIT = 4000
-HEADINGS = ("项目概况", "等你决定", "等你操作", "各事项的进展与下一步", "风险与问题", "已定方案与长期约束")
-LEGACY_HEADINGS = (
+# 四节通用项目记忆的硬上限；提示里引导常规项目保持在 1,500–3,500 字，避免被逼成电报体。
+BODY_CHAR_LIMIT = 6000
+TOP_RISK_CHARS = 80
+HEADINGS = ("项目概况", "待你处理", "当前进展与风险", "已定方案与长期约束")
+EN_HEADINGS = ("Project context", "Needs your input", "Progress and risks", "Decisions and constraints")
+LEGACY_HEADINGS = EN_HEADINGS
+# 上一代六节表格结构；仍可识别并在迁移到四节新格式时保留其中的约束基线。
+V1_HEADINGS = ("项目概况", "等你决定", "等你操作", "各事项的进展与下一步", "风险与问题", "已定方案与长期约束")
+V1_EN_HEADINGS = (
     "Project context", "Awaiting your decision", "Awaiting your action", "Progress and next steps",
     "Risks and issues", "Decisions and constraints",
 )
-# 切换到流水之前的四节结构；只用于识别旧底图并在首次切换时保留其中的约束。
+# 切换到流水之前的四节旧结构；只用于识别旧底图并在首次切换时保留其中的约束基线。
 OLD_HEADINGS = ("项目概况", "已定方案", "长期约束", "待确认问题")
 OLD_EN_HEADINGS = ("Project context", "Decisions & rejections", "Constraints & principles", "Open questions")
-HEADING_ALIASES = {**dict(zip(OLD_EN_HEADINGS, OLD_HEADINGS)), **dict(zip(LEGACY_HEADINGS, HEADINGS))}
-# 英文界面生成英文项目模型；校验与界面已把 LEGACY_HEADINGS 视为同一组标题。
-EN_HEADINGS = LEGACY_HEADINGS
+HEADING_ALIASES = {
+    **dict(zip(OLD_EN_HEADINGS, OLD_HEADINGS)),
+    **dict(zip(V1_EN_HEADINGS, V1_HEADINGS)),
+    **dict(zip(EN_HEADINGS, HEADINGS)),
+}
 STATUSES = ("正常", "需关注", "受阻")
 STATUS_ALIASES = {"ok": "正常", "normal": "正常", "attention": "需关注", "needs attention": "需关注",
                   "blocked": "受阻"}
@@ -80,7 +87,7 @@ STYLE_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../..",
 STYLE_FILE_EN = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../..", "prompts/style.en.md"))
 # prompts/style.en.md 的首行；提示是否为英文由文风正文判定，一次生成内不会混用两种语言。
 EN_STYLE_MARKER = "# Writing Requirements"
-FORMAT_VERSION = "project-memory-events-v1"
+FORMAT_VERSION = "project-memory-v2"
 
 
 def _interface_english():
@@ -207,10 +214,10 @@ def _tasks_of(host, ws):
 
 
 def _previous(mem_root, ws):
-    """上一版底图的结构，以及其中受保持校验保护的约束条目。
+    """上一版底图的结构，以及其中用于防清空校验的约束基线。
 
-    ``current`` 为真表示已是现行六节结构；``legacy`` 为真表示仍是旧四节结构，首次切换时
-    其中“已定方案”“长期约束”的每一条都须原文保留。
+    ``current`` 为真表示已是现行四节结构；``legacy`` 为真表示仍是旧六节或旧四节结构，
+    下一次重建会自动切换到新结构并保留仍有效的约束含义。
     """
     out = {"exists": False, "current": False, "legacy": False, "items": [], "frontmatter": {}}
     try:
@@ -221,7 +228,9 @@ def _previous(mem_root, ws):
     parts = _sections(body)
     names = tuple(name for name, _text in parts)
     if names == HEADINGS:
-        out.update(current=True, items=event_input.bullets(parts[-1][1]))
+        out.update(current=True, items=event_input.constraint_items(parts[-1][1]))
+    elif names == V1_HEADINGS:
+        out.update(legacy=True, items=event_input.constraint_items(parts[-1][1]))
     elif names == OLD_HEADINGS:
         out.update(legacy=True, items=event_input.legacy_items(parts[1][1], parts[2][1]))
     return out
@@ -268,7 +277,8 @@ def candidates(host, state=None, force=False, workspaces=None):
     for ws in wanted:
         ms = memos.get(ws) or []
         cursor = str(cursors.get(ws) or "")
-        waiting = event_input.pending(_events_of(host, ws), cursor, recents.get(ws) or ())
+        all_rows = _events_of(host, ws)
+        waiting = event_input.pending(all_rows, cursor, recents.get(ws) or ())
         previous = _previous(host.mem_root, ws)
         material = source_fingerprint(host.mem_root, ws, ms)
         if not (force or not previous["current"] or waiting or done.get(ws) != material):
@@ -280,6 +290,7 @@ def candidates(host, state=None, force=False, workspaces=None):
             "fingerprint": hashlib.sha256(f"{material}\0{mark}".encode()).hexdigest()[:24],
             "memos": ms, "staging": _staging_path(host.mem_root, ws),
             "batch": batch, "backlog": len(waiting) - len(batch), "cursor": cursor,
+            "event_lookup": event_input.build_lookup(all_rows, batch),
             "tasks": _tasks_of(host, ws), "previous": previous}))
     return out
 
@@ -311,7 +322,9 @@ def _input_lines(item, en=False):
                      "row id | time | kind | topic | text):")
     else:
         lines.append(f"- 上一版底图之后新增的流水（{len(batch)} 行；各列为 行编号 | 时间 | 类别 | 事项短名 | 内容）：")
-    lines += event_input.render(batch, en) or [("  - (none)" if en else "  - （没有新增）")]
+    lines += event_input.render(batch, en, lookup=item.get("event_lookup")) or [
+        ("  - (none)" if en else "  - （没有新增）")
+    ]
     if backlog:
         lines.append(f"  - {backlog} later rows are not included in this batch; do not guess their content."
                      if en else f"  - 之后还有 {backlog} 行留待下一批读入，不要猜测其内容。")
@@ -323,14 +336,13 @@ def _input_lines(item, en=False):
 def _intro_lines_en(done, pending, inline=False):
     target = "this workspace" if inline else "each workspace"
     lines = [
-        f"You are the Caroline memory engine. Organize the current project state of {target} for "
-        "later conversations to consult.",
-        "This is not a history summary: delete content that was overturned, completed or is out "
-        "of date; keep rejected approaches and the reasons, so they are not discussed again.",
-        f"Produce only one current project memory for {target}; do not keep producing more "
-        "history notes.",
-        "The previous model is the starting point: update it from the new event log rows and the "
-        "task ledger, and keep the last section under the keeping rule below.",
+        f"You are the Caroline memory engine. Write a clear, human-readable current project memory for {target}, "
+        "read directly by the user and by later conversations.",
+        "This is not a history log or database table: write in complete, natural sentences like a clear briefing from "
+        "a colleague; remove overturned, finished or stale items, while keeping rejected approaches and why.",
+        f"Produce only one current project memory for {target}; do not keep producing more history notes.",
+        "The previous model is the starting point: update it from the new event log rows and the task ledger, "
+        "preserving the meaning of still-valid decisions and constraints.",
     ]
     if inline:
         lines.append("No file reading or command tools are available this time. Rely only on the "
@@ -353,10 +365,11 @@ def _intro_lines(done, pending, inline=False, en=False):
         return _intro_lines_en(done, pending, inline)
     target = "这个工作区" if inline else "每个工作区"
     lines = [
-        f"你是 Caroline 记忆引擎。请整理{target}的当前项目情况，供以后会话查阅。",
-        "这不是历史摘要：删除被推翻、完成或过期的内容；保留已排除的做法及原因，避免重复讨论。",
+        f"你是 Caroline 记忆引擎。请为{target}写一份清晰、自然、便于人直接阅读的当前项目记忆，同时供后续会话使用。",
+        "这不是历史流水，也不是数据库报表：请用完整、通顺的句子来写，像一位熟悉全局的同事在交代现状；"
+        "删掉已被推翻、完成或过期的内容，保留已排除的做法及原因，避免重复讨论。",
         f"{target}只生成一份当前项目记忆（底图），不要再生成越来越多的历史 notes。",
-        "上一版底图是本次改写的起点：按新增流水和任务账本更新，最后一节按下面的保持规则保留。",
+        "上一版底图是本次改写的起点：结合新增流水、任务账本和备忘更新内容，保留仍有效的已定方案与长期约束的含义。",
     ]
     if inline:
         lines.append("本次不提供文件读取或命令工具，只依据下面附上的材料；不要声称核对过代码仓或其他文件。")
@@ -381,65 +394,68 @@ def _contract_lines_en(style, inline=False):
     return [
         "Output contract:",
         first,
-        "2. The frontmatter must contain:",
+        "2. Machine metadata goes ONLY in YAML frontmatter, never as prose noise. The frontmatter must contain:",
         "   id: project-memory-<workspace> (replace characters other than letters, digits, "
         "underscores and hyphens with hyphens)",
         "   type: project / tier: notes / kind: judgment / confidence: reported / role: rollup",
         "   summary: the project name or one short title (display name only, not a memory summary)",
         "   status: one of ok, needs attention, blocked - the overall state of this workspace",
-        "   adopted: a YAML list of the event log row ids whose content you wrote into the body; "
-        "use only ids from the new rows above, and write [] when there are none",
+        "   pending_decisions: non-negative integer count of unresolved decisions waiting on the user",
+        "   pending_actions: non-negative integer count of hands-on actions waiting on the user",
+        "   top_risk: one short phrase or sentence (at most 80 characters) naming the top open risk or issue, "
+        "or empty string \"\" when there is none",
+        "   adopted: a YAML list of the event log row ids from the new rows above whose content you used; "
+        "write [] when there are none",
         "   Dates and coverage fields are filled in by the program; do not output generated, "
         "covered_event, covered_ts, covered_tasks, caught_up or backlog.",
-        f"3. The body allows exactly six level-2 headings in this fixed order: {heads}. Use these "
+        f"3. The body allows exactly four level-2 headings in this fixed order: {heads}. Use these "
         "English headings exactly.",
-        "   - Project context: stable background in one or two short paragraphs.",
-        "   - Awaiting your decision: a table with the columns No., Item, Options, My preference, "
-        "Consequence if undecided. List only what the user still has to decide. Write \"None.\" "
-        "when there is nothing.",
-        "   - Awaiting your action: a table with the columns Item, Action needed, Related task. "
-        "List only what the user has to do in person. Write \"None.\" when there is nothing.",
-        "   - Progress and next steps: one level-3 heading per topic in the form "
-        "\"### Topic name (`topic`): state\", where state is ok, needs attention or blocked; under "
-        "it a list with Progress, Next step and Unverified (omit a line that has nothing). Reuse "
-        "the topic short names from the event log; do not invent new ones. Remove topics that "
-        "have ended and no longer affect later work.",
-        "   - Risks and issues: a table with the columns No., Type, Content, Impact, Next step, "
-        "Status. Type is risk or issue. Write \"None.\" when there is nothing.",
-        "   - Decisions and constraints: a list, one item per line, holding choices in force "
-        "(with the rejected approaches and reasons) and limits that still apply. Every item ends "
-        "with its source mark: the event log row id it rests on, such as (ev_0123456789abcdef012), "
-        "or (source: previous model).",
-        "   Numbers such as D1 and R1 keep their value from the previous model; new rows continue "
-        "the numbering.",
-        "4. Keeping rule for Decisions and constraints: every item of the previous model stays "
-        "word for word together with its source mark; do not rephrase, merge or delete it. An "
-        "item may be rewritten, with the new row id, only when a new row of kind decided says it "
-        "replaces that row id or a correction row targets it. When the previous model still has "
-        "the old four headings, turn every paragraph or list item of its Decisions & rejections "
-        "and Constraints & principles sections into one list item word for word and append "
-        "(source: previous model); sort the content of Open questions into Awaiting your decision "
-        "or Risks and issues.",
-        "5. Using the new rows: a row of kind decided may enter Decisions and constraints. A row "
-        "marked unconfirmed old candidate may only enter Awaiting your decision or the Unverified "
-        "line of a topic, never the last section. Task change rows only update the progress of a "
-        "topic.",
-        "6. The task ledger is the authority for the current state of tasks; when the body and "
+        "   - Project context: 1 to 2 short, complete paragraphs stating what this project works on, "
+        "its current focus or branch, and overall state.",
+        "   - Needs your input: everything currently waiting on the user, written as plain, self-contained "
+        "bullets with bold short titles. Use level-3 subheadings \"### Decisions\" and \"### Actions\" only "
+        "for groups that have items; if nothing waits on the user, write one plain sentence. For each pending "
+        "decision, explain the question, options, your recommendation (if any), and what it affects; for each "
+        "action, state what the user needs to check or do and why. Drop anything already decided or done.",
+        "   - Progress and risks: active workstreams under plain level-3 headings (\"### Topic name\", no raw "
+        "slug tags). Under each, summarize progress, next step and anything unverified in 1 to 3 complete "
+        "sentences or short bullets; remove finished threads that no longer affect upcoming work. If open risks "
+        "or unresolved bugs exist, add \"### Risks and open issues\" at the end with self-contained bullets "
+        "explaining the problem, impact and plan.",
+        "   - Decisions and constraints: durable choices in force (with rejected approaches and why) and active "
+        "rules or boundaries. When there are more than a handful of items, organize them under thematic level-3 "
+        "subheadings instead of one flat wall of bullets.",
+        "4. Human-readable prose rules (strict):",
+        "   - Never use Markdown tables in the body; use paragraphs and grouped bullet lists.",
+        "   - Never write inline event ids such as (ev_...) or (source: previous model) in the body; "
+        "record adopted row ids only in frontmatter.",
+        "   - Never rely on opaque internal reference codes (such as D1, R1 or bare 4-character task ids) to "
+        "cross-reference across sections; make every bullet understandable on its own.",
+        "   - Write complete, natural sentences; never compress prose into telegraphic fragments.",
+        "5. Keeping decisions and constraints accurate without verbatim lock: preserve the meaning of every "
+        "still-valid decision and constraint from the previous model and never drop them silently. Strip old "
+        "source markers, group related rules by theme, merge overlapping sentences cleanly, and remove or update "
+        "any old rule explicitly superseded by a newer decision or correction so contradictions do not remain.",
+        "6. Using the new rows: a row of kind decided may enter Decisions and constraints (replacing any earlier "
+        "rule it supersedes). A row marked unconfirmed old candidate may only enter Needs your input or "
+        "unverified notes under Progress and risks, never Decisions and constraints. Task change rows only "
+        "update active progress.",
+        "7. The task ledger is the authority for the current state of tasks; when the body and "
         "the ledger disagree, follow the ledger. Do not write temporary versions, PIDs, command "
         "logs or directory listings.",
-        "7. Write what has not been verified under Unverified; do not state it as a conclusion. "
-        "Delete content that was overturned, completed or is out of date in the first five "
-        "sections.",
-        "8. sealed always stays separate. Conversations receive the full body directly; original "
+        "8. Write what has not been verified explicitly as unverified; do not state it as a conclusion. "
+        "Remove overturned, completed or stale temporary content from the first three sections.",
+        "9. sealed always stays separate. Conversations receive the full body directly; original "
         "history is searched on demand.",
-        "9. The memory coverage scan is only for scheduling; do not write it into the body, and "
+        "10. The memory coverage scan is only for scheduling; do not write it into the body, and "
         "do not treat maintenance as a project conclusion.",
-        f"10. The Markdown body (excluding frontmatter) has a hard limit of {BODY_CHAR_LIMIT:,} "
-        "characters. When over the limit, shorten the first five sections by future decision "
-        "value; never truncate mechanically and never shorten kept items of the last section.",
-        "11. Each paragraph, list item or table cell states one thing; write no scheduling records "
+        f"11. Length budget: keep typical projects concise (around 1,500-3,500 characters); the Markdown body "
+        f"(excluding frontmatter) has a hard limit of {BODY_CHAR_LIMIT:,} characters. When tightening, merge "
+        "redundant details and drop finished temporary status; never truncate mechanically and never turn "
+        "sentences into telegraphic fragments.",
+        "12. Each paragraph or list item states one clear thing; write no scheduling records "
         "or fixed openings. Keep necessary commands, names and evidence boundaries; use no emoji.",
-        "12. The style.md text below is the writing standard; old style in the materials does not "
+        "13. The style.md text below is the writing standard; old style in the materials does not "
         "replace it. The file output contract and the length limit still apply.",
         "", "## Writing standard (style.md)", style,
     ]
@@ -460,42 +476,47 @@ def _contract_lines(host, inline=False, style_contract=None):
     return [
         "输出契约：",
         first,
-        "2. frontmatter 必须包含：",
+        "2. 机器汇总与审计字段只写在 YAML frontmatter，不混入正文。frontmatter 必须包含：",
         "   id: project-memory-<工作区>（非字母数字、下划线、连字符替换为连字符）",
         "   type: project / tier: notes / kind: judgment / confidence: reported / role: rollup",
         "   summary: 项目名或一句短标题（仅作显示名称，不是记忆摘要）",
         "   status: 正常、需关注、受阻三者之一，表示本工作区的总体状态",
+        "   pending_decisions: 非负整数，表示“待你处理”中尚未拍板的待决定事项数量（没有填 0）",
+        "   pending_actions: 非负整数，表示“待你处理”中需要用户亲自动手的事项数量（没有填 0）",
+        "   top_risk: 一句简短的话（不超过 80 字），概括当前最需要关注的风险或问题；没有时填空串 \"\"",
         "   adopted: 本次写进正文的流水行编号，YAML 列表；只能取自上面新增流水中的行编号，没有则写 []",
         "   日期和覆盖范围由程序填写，不要输出 generated、covered_event、covered_ts、covered_tasks、"
         "caught_up、backlog。",
-        f"3. 正文只允许六个二级标题且顺序固定：{heads}。不要输出英文分类标题。",
-        "   - 项目概况：稳定背景，一至两段短文。",
-        "   - 等你决定：表格，列为 编号、事项、选项、我的倾向、不定的后果。只列需要用户决定而尚未定下的事；"
-        "没有时只写“无。”",
-        "   - 等你操作：表格，列为 事项、需要的动作、关联任务。只列需要用户亲自动手的事；没有时只写“无。”",
-        "   - 各事项的进展与下一步：每个事项一个三级标题，格式为“### 事项名（`事项短名`）：状态”，"
-        "状态取 正常、需关注、受阻；其下用列表写 进展、下一步、未验证，没有内容的一项省略。"
-        "事项短名沿用流水中的事项短名，不另起新名。已经结束且不再影响后续工作的事项删除。",
-        "   - 风险与问题：表格，列为 编号、类型、内容、影响、下一步、状态。类型取 风险 或 问题；"
-        "没有时只写“无。”",
-        "   - 已定方案与长期约束：列表，每条一行，写当前有效的选择（含排除的做法和原因）和仍有效的限制。"
-        "每条末尾必须带来源标记：所依据的流水行编号，如（ev_0123456789abcdef012），或（来源：旧底图）。",
-        "   D1、R1 这类编号沿用上一版，新增的行接着编号。",
-        "4. “已定方案与长期约束”的保持规则：上一版中的每一条必须连同来源标记逐字保留，不得改写、合并或删除。"
-        "只有新增流水中有一条“决定”写明取代该行编号，或有一条修正指向该行编号时，才按新内容改写并换成新的"
-        "行编号。上一版仍是四节旧结构时，把“已定方案”“长期约束”两节的每一段或每个列表项逐字改成一条列表项，"
-        "末尾加（来源：旧底图）；“待确认问题”中的内容按性质放进“等你决定”或“风险与问题”。",
-        "5. 新增流水的用法：类别为“决定”的行可以进入“已定方案与长期约束”。标为“未确认的旧候选”的行只能进入"
-        "“等你决定”或某个事项的“未验证”，不得写进最后一节。任务变更行只用于更新事项的进展。",
-        "6. 任务当前状态以任务账本为准；正文与账本不一致时按账本写。不写临时版本号、PID、命令日志和目录清单。",
-        "7. 没有验证过的内容写进“未验证”，不写成结论。前五节中被推翻、已完成或过期的内容删除。",
-        "8. sealed 始终独立。会话直接注入完整正文，原始历史按需检索。",
-        "9. 项目记忆覆盖扫描只用于调度，不写入正文；不要把维护过程当项目结论。",
-        f"10. Markdown 正文（不含 frontmatter）硬上限 {BODY_CHAR_LIMIT:,} 字符。超限时按未来决策价值压缩前五节；"
-        "严禁机械截断，也不得压缩最后一节中须保留的条目。",
-        "11. 每段、每个列表项或表格单元只说明一件事，不写调度记录或固定开场白。"
+        f"3. 正文只允许四个二级标题且顺序固定：{heads}。不要输出英文分类标题。",
+        "   - 项目概况：一至两段完整、自然的短文，说明这个助理负责什么、当前所处阶段或分支，以及整体状态。",
+        "   - 待你处理：所有当前需要用户拍板或亲自动手的事。有内容时按需用“### 待决定”和“### 待操作”分组，"
+        "空分组省略；两者都没有时只写一句自然的话（如“目前没有需要你决定或操作的事项。”）。每条用列表项加粗短标题"
+        "起头，用完整句子说明白：待决定写清要决定的事、可选方案、你的倾向（如有）和影响；待操作写清要做什么以及目的。"
+        "已经定下或完成的事项直接删掉。",
+        "   - 当前进展与风险：正在推进的事项用自然的三级标题“### 事项名”分段（不要在标题里挂英文短名或状态标签），"
+        "每段用 1 至 3 句完整的话或简洁列表交代进展、下一步和尚未验证的部分；已结束且不影响后续工作的事项删掉。"
+        "存在未解决的风险或问题时，在末尾加“### 风险与未解问题”，用完整句子逐条写清问题、影响和计划；没有则省略。",
+        "   - 已定方案与长期约束：写清当前仍然有效的架构/产品选择（含已排除的做法及原因）与长期边界。"
+        "条目较多时，按主题加三级标题分组（如“### 界面与交互”“### 记录与记忆”），避免平铺几十条无序列表。",
+        "4. 正文可读性硬要求：",
+        "   - 正文中禁止使用 Markdown 表格，一律改用分段或分组列表。",
+        "   - 正文中禁止出现内联来源标记，如（ev_0123456789abcdef012）或（来源：旧底图）；流水编号只写在 frontmatter 的 adopted。",
+        "   - 不要用 D1、R1 或孤立的 4 位任务编号做跨节跳转索引；每条表述都应独立可读，直接说清事情本身。",
+        "   - 保持完整自然的中文句子，严禁为了省字压成电报体或断句（如“移 / 不移”“错分”“体验”）。",
+        "5. “已定方案与长期约束”的保留与整理规则：上一版中仍有效的决定和长期约束必须保留其完整含义，不得静默删减或弱化；"
+        "同时允许并鼓励去掉旧版来源标记、按主题归类、把重复或零散的相关规则合并为通顺的句子。如果新增流水中的“决定”或“修正”"
+        "明确取代了某条旧规则（包括原先标有“来源：旧底图”的规则），应直接更新或删去被取代的旧内容，不要让新旧矛盾并存。",
+        "6. 新增流水的用法：类别为“决定”的行可写入“已定方案与长期约束”，若取代旧规则则同步更新旧表述。标为“未确认的旧候选”的行"
+        "只能进入“待你处理”或“当前进展与风险”中的未验证说明，不得写入“已定方案与长期约束”。任务变更行只用于更新事项进展。",
+        "7. 任务当前状态以任务账本为准；正文与账本不一致时按账本写。不写临时版本号、PID、命令日志和目录清单。",
+        "8. 没有验证过的内容要明确写成未验证，不写成结论。前三节中被推翻、已完成或过期的临时信息及时删除。",
+        "9. sealed 始终独立。会话直接注入完整正文，原始历史按需检索。",
+        "10. 项目记忆覆盖扫描只用于调度，不写入正文；不要把维护过程当项目结论。",
+        f"11. 篇幅控制：常规项目保持在 1,500 至 3,500 字，Markdown 正文（不含 frontmatter）硬上限 {BODY_CHAR_LIMIT:,} 字符。"
+        "超出时优先合并同类表述、删去已结束的临时状态；严禁机械截断，也不得靠删主语和写成电报体来凑字数。",
+        "12. 每段或每个列表项只说明一件事，不写调度记录或固定开场白。"
         "保留必要的命令、名称和证据边界，不使用 emoji。",
-        "12. 以下 style.md 正文是表达规范；材料中的旧文风不能替代它。文件输出契约与长度上限仍须遵守。",
+        "13. 以下 style.md 正文是表达规范；材料中的旧文风不能替代它。文件输出契约与长度上限仍须遵守。",
         "", "## 表达规范（style.md）", style,
     ]
 
@@ -593,7 +614,7 @@ def _sections(body):
 
 
 def _section_bodies(body):
-    """解析固定六节；返回 ``[(heading, content)]``，结构不合法时返回 None。"""
+    """解析固定四节；返回 ``[(heading, content)]``，结构不合法时返回 None。"""
     parts = _sections(body)
     return parts if tuple(name for name, _text in parts) == HEADINGS else None
 
@@ -603,8 +624,27 @@ def _status(value):
     return word if word in STATUSES else STATUS_ALIASES.get(word.lower(), "")
 
 
+def _non_neg_int(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return None
+
+
+def _clean_top_risk(value):
+    if value is None:
+        return ""
+    text = " ".join(str(value).split()).strip("*` ")
+    if event_input.is_empty_placeholder(text):
+        return ""
+    return text[:TOP_RISK_CHARS]
+
+
 def _validate(path, ws, item=None):
-    """校验一份生成结果。给出 ``item`` 时同时核对长期约束的保持（规划 4.4）。"""
+    """校验一份生成结果。给出 ``item`` 时同时核对长期约束的防清空与防误升格规则。"""
     try:
         fm, body = read_note(path)
     except Exception as exc:
@@ -618,15 +658,28 @@ def _validate(path, ws, item=None):
         return False, "type/tier/kind/confidence/role 不符合项目记忆契约"
     if not _status(fm.get("status")):
         return False, "status 须为 正常、需关注、受阻 之一"
+    if _non_neg_int(fm.get("pending_decisions")) is None:
+        return False, "pending_decisions 须为非负整数"
+    if _non_neg_int(fm.get("pending_actions")) is None:
+        return False, "pending_actions 须为非负整数"
+    if fm.get("top_risk") is not None and not isinstance(fm.get("top_risk"), str):
+        return False, "top_risk 须为字符串"
     if fm.get("adopted") is not None and not isinstance(fm.get("adopted"), list):
         return False, "adopted 须为列表"
     sections = _section_bodies(body)
     if sections is None:
-        return False, "六节标题缺失、顺序错误或存在额外二级标题"
+        return False, "四节标题缺失、顺序错误或存在额外二级标题"
     if len(body) > BODY_CHAR_LIMIT:
         return False, f"正文超过 {BODY_CHAR_LIMIT} 字符：{len(body)}；必须按决策价值重写，不能机械截断"
+    marker = event_input.find_audit_marker(body)
+    if marker:
+        return False, f"正文中不应保留内联来源标记：{marker}；流水行编号只写在 frontmatter 的 adopted 列表中"
+    if event_input.has_markdown_table(body):
+        return False, "正文中不要使用 Markdown 表格，请改用完整句子的分段或列表表达"
     if item is not None and isinstance(item.get("previous"), dict):
-        ok, why = event_input.check_constraints(sections[-1][1], item["previous"], item.get("batch"))
+        ok, why = event_input.check_constraints(
+            sections[-1][1], item["previous"], item.get("batch"), has_memos=bool(item.get("memos"))
+        )
         if not ok:
             return False, why
     return True, ""
@@ -654,6 +707,15 @@ def _stamp(staging, target, item=None):
     # 只清理已通过正文校验的新成品；旧模型在成功重建前保持原样。
     fm.pop("capsule", None)
     fm["status"] = _status(fm.get("status")) or STATUSES[0]
+    dec = _non_neg_int(fm.get("pending_decisions"))
+    act = _non_neg_int(fm.get("pending_actions"))
+    fm["pending_decisions"] = dec if dec is not None else 0
+    fm["pending_actions"] = act if act is not None else 0
+    top_risk = _clean_top_risk(fm.get("top_risk"))
+    if top_risk:
+        fm["top_risk"] = top_risk
+    else:
+        fm.pop("top_risk", None)
     claimed = fm.pop("adopted", None)
     # 仅规范化通过校验的生成暂存文件；不直接修改旧模型或流水。
     body = re.sub(r"(?m)^## ([^#\n].*?)[ \t]*$",

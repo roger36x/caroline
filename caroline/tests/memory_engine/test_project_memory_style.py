@@ -13,6 +13,7 @@ def model(path, ws="demo", legacy=False, capsule=None):
     write_note(str(path), {"id": pm.model_id(ws), "type": "project", "tier": "notes",
         "kind": "judgment", "confidence": "reported", "role": "rollup",
         "summary": "测试项目", "status": "正常",
+        "pending_decisions": 0, "pending_actions": 0,
         "created": "2020-01-01", "updated": "2020-01-01"}, body)
     if capsule is not None:
         fm, _ = read_note(str(path))
