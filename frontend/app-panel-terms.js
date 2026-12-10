@@ -609,11 +609,13 @@ function openCtxMenu(x, y, items, cls) {
     const parts = raw.split(" · ");
     const stale = parts.some((part) => staleLabels.has(part));
     const text = parts.filter((part) => !staleLabels.has(part)).join(" · ");
-    if (!stale) return escapeHtml(text);
+    // 负载只显示数值：紧跟模型与档位的百分比即负载，额度保留字样以便区分。
     return text.split(/((?:负载|额度|Load|Quota)\s+\d+(?:\.\d+)?%)/).map((part, index) => {
       if (!(index % 2)) return escapeHtml(part);
-      const [, prefix, percent] = /^(.*?)(\d+(?:\.\d+)?%)$/.exec(part);
-      return escapeHtml(prefix) + `<span class="rp-model-percent-stale">${escapeHtml(percent)}</span>`;
+      const [, name, percent] = /^(\S+)\s+(\d+(?:\.\d+)?%)$/.exec(part);
+      const prefix = name === "负载" || name === "Load" ? "" : name + " ";
+      return escapeHtml(prefix) + (stale
+        ? `<span class="rp-model-percent-stale">${escapeHtml(percent)}</span>` : escapeHtml(percent));
     }).join("");
   };
   // 上一行是不是分组标题。标题本身就把这一组开了口,紧跟它的第一条动作不再画分隔线——

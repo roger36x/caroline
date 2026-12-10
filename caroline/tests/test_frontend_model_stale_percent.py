@@ -29,13 +29,13 @@ function escapeHtml(s) {
         self.run_node(r'''
 const raw='GPT · Standard · 负载 133% · 额度 0% · 状态待刷新';
 const html=labelHtml(raw,true);
-assert.equal(html,'GPT · Standard · 负载 <span class="rp-model-percent-stale">133%</span>'
+assert.equal(html,'GPT · Standard · <span class="rp-model-percent-stale">133%</span>'
   + ' · 额度 <span class="rp-model-percent-stale">0%</span>');
 assert(!html.includes('状态待刷新'));
-assert.equal(labelHtml('GPT · 负载 82.5%',true),'GPT · 负载 82.5%');
+assert.equal(labelHtml('GPT · 负载 82.5%',true),'GPT · 82.5%');
 assert.equal(labelHtml('GPT · 状态待刷新',true),'GPT');
 assert.equal(labelHtml('100% Model · 负载 82% · 状态待刷新',true),
-  '100% Model · 负载 <span class="rp-model-percent-stale">82%</span>');
+  '100% Model · <span class="rp-model-percent-stale">82%</span>');
 assert(raw.endsWith('状态待刷新'),'rendering must not mutate catalog metadata');
 ''')
 
@@ -43,10 +43,10 @@ assert(raw.endsWith('状态待刷新'),'rendering must not mutate catalog metada
         self.run_node(r'''
 DeskI18n.setLocale('en');
 assert.equal(labelHtml('GPT · Load 82% · Quota 20% · Status not refreshed',true),
-  'GPT · Load <span class="rp-model-percent-stale">82%</span>'
+  'GPT · <span class="rp-model-percent-stale">82%</span>'
   + ' · Quota <span class="rp-model-percent-stale">20%</span>');
 assert.equal(labelHtml('GPT · 负载 82% · 状态待刷新',true),
-  'GPT · 负载 <span class="rp-model-percent-stale">82%</span>');
+  'GPT · <span class="rp-model-percent-stale">82%</span>');
 assert.equal(labelHtml('Status not refreshed',false),'Status not refreshed');
 ''')
 
@@ -72,7 +72,7 @@ const menu={
 ''' + UPDATE + r'''
 };
 menu.setLabels(new Map([['model','GPT · 负载 82%']]));
-assert.equal(node.innerHTML,'GPT · 负载 82%');
+assert.equal(node.innerHTML,'GPT · 82%');
 assert.equal(entry.node,node);
 assert.equal(m.scrollTop,150);
 assert.equal(calls,1);
