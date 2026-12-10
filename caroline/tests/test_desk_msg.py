@@ -173,6 +173,27 @@ class Addressing(unittest.TestCase):
         self.assertEqual(self.m["headline"](row),
                          "desktop · desk-iter · Shepherd · Project Shepherd:")
 
+    def test_send_uses_registered_assistant_name_without_changing_addressing(self):
+        wb = os.path.join(self.d, ".workbench")
+        os.makedirs(wb, exist_ok=True)
+        with open(os.path.join(wb, "domains.json"), "w", encoding="utf-8") as f:
+            json.dump([{"id": "desk-iter", "kind": "assistant", "name": "桌面助理",
+                        "session": "adp_shep333"}], f)
+        self.m["ME"] = "adp_shep333"
+        args = type("A", (), {"to": "adp_bbb222", "text": ["只讨论正文"]})()
+        with mock.patch.object(self.m["urllib"].request, "urlopen") as post, \
+             mock.patch.dict(os.environ, {"CAROLINE_ROLE": "local"}):
+            self.assertEqual(self.m["cmd_send"](args), 0)
+        part = json.loads(post.call_args.args[0].data)["parts"][0]
+        self.assertEqual(part["peer_head"], "desktop · Shepherd · 桌面助理:")
+        self.assertNotIn("桌面助理", part["text"])
+        sender = next(r for r in self.m["sessions"]() if r["sid"] == "adp_shep333")
+        self.assertEqual(sender["title"], "Project Shepherd")
+        other = {**sender, "sid": "adp_unbound"}
+        with mock.patch.dict(os.environ, {"CAROLINE_ROLE": "local"}):
+            self.assertEqual(self.m["headline"](other),
+                             "desktop · 桌面助理 · Shepherd · Project Shepherd:")
+
     def test_shepherd_trial索引也参与离线发现(self):
         trial = os.path.join(self.d, "experiments", "shepherd-unified", "adapter")
         _mkdata(trial, {"shepherd": {"adp_trial_1": {
@@ -470,13 +491,12 @@ class Rendering(unittest.TestCase):
         跨机器,所以一条消息存在哪一份 Caroline 里,就是那一份上的 caroline-msg 发的——当前这一侧
         就是它的来路。改的只是显示,记录一个字节不动,模型读的仍是原文。
 
-        无头实测(同一条旧消息):本机看到 desktop,切到服务器那一侧看到 server;
-        新消息自带真实侧名、不经这条路;标题里含 Caroline 的不受影响(前缀锚在行首)。"""
+        本机省略 desktop，服务器仍显示 server；只改首段，不改标题里出现的同名词。"""
         js = os.path.join(ROOT, "frontend", "app-chat-model.js")
         with open(js, encoding="utf-8") as f:
             body = f.read()
         import re
-        fn = re.search(r"function hsPeerHeadText\(line\)[\s\S]+?\n}", body).group(0)
+        fn = re.search(r"function hsPeerHeadText\([^\n]+\)[\s\S]+?\n}", body).group(0)
         # 只认「Caroline · 」这个锚在行首的旧前缀,不做全串替换
         self.assertIn('const legacy = HS_PEER_LEGACY_SIDE + " · ";', fn)
         self.assertIn("line.startsWith(legacy)", fn)
