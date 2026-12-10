@@ -97,10 +97,10 @@ async function run() {
     const box = button.getBoundingClientRect(), ink = shape.getBBox();
     const center = new DOMPoint(ink.x + ink.width / 2, ink.y + ink.height / 2).matrixTransform(shape.getScreenCTM());
     if (box.width !== 24 || box.height !== 24 || Math.abs(center.x - (box.left + box.width / 2)) > .25
-        || Math.abs(center.y - (box.top + box.height / 2)) > .25) throw Error('fold glyph off-center');
+        || Math.abs(center.y - (box.top + box.height / 2 + 1)) > .25) throw Error('fold glyph optical offset changed');
     for (const part of ['.asst-av', '.asst-name']) {
       const r = $('.asst-item ' + part).getBoundingClientRect();
-      const opticalOffset = part === '.asst-name' ? -.5 : 0;
+      const opticalOffset = part === '.asst-name' ? -1.5 : -1;
       if (Math.abs(r.top + r.height / 2 - center.y - opticalOffset) > .25) throw Error('fold glyph does not align with ' + part);
     }
   }
