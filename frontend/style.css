@@ -5483,9 +5483,9 @@ html[data-theme="light"] .hs-page .hs-composer { --hs-notice-bg: var(--ink-7); }
 .hs-page .hs-env.blocking .hs-env-t { flex: 1 1 12ch; }
 /* 摊开时这一行自己变成完整那句:详情若只是同一句话的完整版,不另起一块摆第二遍。 */
 .hs-page .hs-env.open .hs-env-t { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
-/* 箭头贴着摘要并与首行居中，避免多行详情展开后漂到中间。 */
+/* 箭头继承摘要字号和行高，让 1lh 与首行同高；多行展开后仍对齐首行。 */
 .hs-page .hs-env-chev { display: none; flex: 0 0 auto; align-self: flex-start; margin-left: -4px;
-  line-height: inherit; height: 1lh; align-items: center;
+  font: inherit; height: 1lh; align-items: center;
   background: none; border: none; padding: 0 2px;
   color: var(--ink-44); cursor: pointer; }
 .hs-page .hs-env.has-detail .hs-env-chev { display: inline-flex; }
