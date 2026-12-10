@@ -296,8 +296,16 @@ class OpenPageCompat(unittest.TestCase):
 
     def test_reopen_closed_tab_still_goes_through_open_page(self):
         # ⌘⇧T 仍走 app-pages.js 的 reopenClosedTab,浏览器标签关掉时留同款摘要
-        self.assertIn('kind: "page"', _fn(BROWSER, "browserCloseTab"))
+        self.assertIn('kind: "browser"', _fn(BROWSER, "browserCloseTab"))
         self.assertIn("_closedTabs.push", _fn(BROWSER, "browserCloseTab"))
+
+    def test_reopen_browser_tab_goes_back_to_browser(self):
+        # ⌘⇧T 曾经 openPage 按地址判断去处,地址不被浏览器认领时在浏览器外另开一页。
+        # 现在浏览器标签的摘要标 kind:"browser",恢复时直接 browserOpenTab。
+        reopen = _fn(PAGES, "reopenClosedTab")
+        self.assertIn('d.kind === "browser"', reopen)
+        self.assertIn("browserOpenTab(d.url", reopen)
+        self.assertNotIn("browserHandlesUrl(closedUrl)", _fn(BROWSER, "browserCloseTab"))
 
 
 class NativePanelLifecycle(unittest.TestCase):
