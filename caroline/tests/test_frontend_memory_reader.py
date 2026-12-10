@@ -80,12 +80,13 @@ def test_reader_layout_with_full_body_and_no_summary(page, theme, width, height)
         font:parseFloat(style.fontSize),line:parseFloat(style.lineHeight),
         scroll:body.scrollHeight>body.clientHeight,overflow:body.scrollWidth>body.clientWidth+1,
         noSummary:!reader.querySelector('details, .wf-memory-capsule'),
-        article:reader.tagName,title:reader.querySelector('h1').textContent};
+        noDupHeading:!reader.querySelector('.wf-memory-heading'),
+        article:reader.tagName,title:sheet.querySelector('.wf-sheet-title').textContent};
     }''')
     assert state["x"] >= 0 and state["y"] >= 0
     assert state["right"] <= width + 1 and state["bottom"] <= height + 1
-    assert state["width"] <= 640 + 1
-    assert state["width"] >= (500 if width > 600 else width - 86)
+    assert state["width"] <= 896 + 1
+    assert state["width"] >= (760 if width >= 1000 else (500 if width > 600 else width - 86))
     assert abs(state["right"] - state["x"] - width) <= 1
     assert abs(state["bottom"] - state["y"] - height) <= 1
     assert page.locator('.wf-memory-sheet').evaluate('node => getComputedStyle(node).borderRadius') == '0px'
@@ -94,7 +95,7 @@ def test_reader_layout_with_full_body_and_no_summary(page, theme, width, height)
     assert state["font"] == 14.5 and state["line"] >= state["font"] * 1.6 - .1
     assert state["top"] < height / 2
     assert state["scroll"] and not state["overflow"]
-    assert state["noSummary"] and state["article"] == "ARTICLE" and state["title"] == "示例项目"
+    assert state["noSummary"] and state["noDupHeading"] and state["article"] == "ARTICLE" and state["title"] == "示例项目的记忆"
     assert page.locator('.wf-memory-body h2').first.inner_text() == "项目概况"
     # 长编号、代码块和表格仍不能制造整页横向滚动。
     assert page.locator('.wf-memory-source code').inner_text().startswith('project-memory-')
@@ -111,23 +112,24 @@ def test_reader_layout_with_full_body_and_no_summary(page, theme, width, height)
 @pytest.mark.desktop
 @pytest.mark.skipif(sys.platform != 'darwin', reason='原生 WebKit 仅限 macOS')
 @pytest.mark.parametrize('theme,width,height,split', [
-    ('dark', 1200, 900, True), ('light', 1200, 900, True),
+    ('dark', 1440, 900, False), ('dark', 1200, 900, True), ('light', 1200, 900, True),
     ('dark', 390, 844, False), ('light', 320, 640, False),
 ])
 def test_native_reader_fullscreen_chapters_and_resize(native_webkit, theme, width, height, split):
     markdown = (ROOT / 'frontend/vendor/markdown-it.min.js').read_text(encoding='utf-8')
     memory = (ROOT / 'frontend/app-settings-memory.js').read_text(encoding='utf-8')
+    panel = (ROOT / 'frontend/app-panel-task-memo.js').read_text(encoding='utf-8')
     strip = next(line for line in memory.splitlines() if line.startswith('function _stripFm('))
+    xmark = next(line for line in panel.splitlines() if line.startswith('const _WF_XMARK ='))
     production = ''.join(function(file, name) for file, names in [
         ('app-core.js', ['escapeHtml']),
         ('app-panel-task-memo.js', ['wfCloseTaskSheet', '_wfSheetFit', 'openFloatSheet']),
         ('app-settings-memory.js', ['projectMemoryBodyHtml', 'projectMemoryReaderHtml',
                                    'projectMemoryReaderNav', 'openWorkflowMemory']),
     ] for name in names)
-    script = markdown + '\n' + strip + '\n' + production + '\nconst split=' + json.dumps(split) + ';\n' + r'''
+    script = markdown + '\n' + strip + '\n' + xmark + '\n' + production + '\nconst split=' + json.dumps(split) + ';\n' + r'''
 const md=window.markdownit({html:false});
 let _wfSheet=null,_wfImgSel=null,pActive=null;
-const _WF_XMARK='×';
 let text='## 项目概况\n\n示例正文。\n\n'+('连续正文。\n\n'.repeat(30))+
  '## 等你决定\n\n等待选择。\n\n'+('长文。\n\n'.repeat(30))+
  '## 风险与问题\n\n最后一节。\n\n'+('尾段。\n\n'.repeat(25))+
@@ -154,25 +156,67 @@ async function run(){
  checkFit();
  assert(getComputedStyle(sheet).borderRadius==='0px','fullscreen shell unchanged');
  assert(getComputedStyle(sheet.querySelector('.wf-memory-view')).borderRadius==='24px','rounded document');
+ assert(!sheet.querySelector('.wf-memory-heading'),'no redundant heading inside paper');
+ assert(sheet.querySelector('.wf-sheet-title').textContent==='示例项目的记忆','assistant memory title in header');
+ assert(sheet.querySelector('.wf-memory-meta').textContent==='更新于 2026-12-10','updated meta in header');
+ if(!split&&window.innerWidth>=1200){
+  const paperRect=sheet.querySelector('.wf-memory-view').getBoundingClientRect();
+  const titleRect=sheet.querySelector('.wf-sheet-title').getBoundingClientRect();
+  const closeRect=sheet.querySelector('.wf-sheet-x').getBoundingClientRect();
+  const firstTab=sheet.querySelector('.wf-memory-chapters button');
+  const firstRange=document.createRange();firstRange.selectNodeContents(firstTab);
+  const firstTextRect=firstRange.getBoundingClientRect();
+  assert(Math.abs(paperRect.width-896)<=1,'wide paper is 56rem');
+  assert(Math.abs(titleRect.left-paperRect.left)<=1,'header left aligns with paper');
+  assert(Math.abs(closeRect.right-paperRect.right)<=1,'close right aligns with paper');
+  assert(Math.abs(firstTab.getBoundingClientRect().left-paperRect.left)<=1,'chapter hit area aligns with paper');
+  assert(Math.abs(firstTextRect.left-paperRect.left-16)<=1.5,'chapter label stays inside paper edge');
+ }
  assert(getComputedStyle(sheet).backdropFilter==='none','opaque paper');
  assert(body.scrollHeight>body.clientHeight,'body scrolls');
  assert(body.scrollWidth<=body.clientWidth+1,'no horizontal overflow');
  assert(sheet.querySelectorAll('.wf-memory-chapters button').length===3,'all chapters');
- const tab=sheet.querySelector('.wf-memory-chapters button'),highlight=getComputedStyle(tab,'::before');
- assert(highlight.borderRadius==='10px','rounded chapter highlight');
- assert(highlight.top==='5px'&&highlight.bottom==='5px','symmetric highlight insets');
- const range=document.createRange();range.selectNodeContents(tab);
- const textRect=range.getBoundingClientRect(),tabRect=tab.getBoundingClientRect();
- const highlightCenter=tabRect.top+parseFloat(highlight.top)+parseFloat(highlight.height)/2;
- assert(Math.abs(highlightCenter-(textRect.top+textRect.height/2))<.5,'text centered inside highlight');
- assert(highlight.pointerEvents==='none','highlight does not intercept chapter clicks');
- assert(getComputedStyle(tab).backgroundColor==='rgba(0, 0, 0, 0)','tab background stays transparent');
+ const tab=sheet.querySelector('.wf-memory-chapters button'),tabStyle=getComputedStyle(tab);
+ assert(tabStyle.borderRadius==='0px','rectangular Carbon chapters');
+ assert(tabStyle.height==='40px','chapter height');
+ assert(tabStyle.borderBottomWidth==='2px','straight chapter underline');
+ assert(tabStyle.borderBottomColor==='rgb(45, 108, 219)','underline matches send button blue');
+ assert(tabStyle.backgroundColor==='rgba(0, 0, 0, 0)','tab background stays transparent');
+ assert(tab.textContent==='概况'&&tab.getAttribute('aria-label')==='项目概况','short label with full accessible name');
+ const headerStyle=getComputedStyle(sheet.querySelector('.wf-sheet-head'));
+ assert(headerStyle.backgroundColor==='rgba(0, 0, 0, 0)','no full-width header panel');
+ assert(headerStyle.paddingTop==='12px'&&headerStyle.paddingBottom==='12px','compact header spacing');
+ assert(getComputedStyle(sheet.querySelector('.wf-memory-chapters')).backgroundColor==='rgba(0, 0, 0, 0)',
+   'no navigation panel');
+ assert(getComputedStyle(sheet).backgroundColor===getComputedStyle(body).backgroundColor,
+   'header canvas matches reading area');
+ const title=sheet.querySelector('.wf-sheet-title'),meta=sheet.querySelector('.wf-memory-meta');
+ const closeBtn=sheet.querySelector('.wf-sheet-x'),closeSvg=closeBtn.querySelector('svg');
+ const textCenter=node=>{
+  const range=document.createRange();range.selectNodeContents(node);
+  const r=range.getBoundingClientRect();return r.top+r.height/2;
+ };
+ const boxCenter=node=>{const r=node.getBoundingClientRect();return r.top+r.height/2;};
+ if(window.innerWidth>350){
+  assert(Math.abs(textCenter(title)-textCenter(meta))<=1.5,'title and update text center aligned');
+  assert(closeSvg,'close icon renders SVG');
+  assert(getComputedStyle(closeBtn).paddingLeft==='0px','close button has no UA horizontal padding');
+  assert(Math.abs(boxCenter(closeSvg)-boxCenter(closeBtn))<=0.25,'close icon centered in button');
+  assert(Math.abs(boxCenter(closeSvg)-textCenter(meta))<=0.75,'close icon and update text aligned');
+ }
  assert(document.activeElement===sheet.querySelector('.wf-sheet-x'),'close focused');
  const nav=sheet.querySelector('.wf-memory-chapters'),navTop=nav.getBoundingClientRect().top;
+ const checkJoin=()=>assert(Math.abs(body.getBoundingClientRect().top-nav.getBoundingClientRect().bottom-12)<1,
+  'persistent gap between navigation and scrolling paper');
+ checkJoin();
  nav.lastElementChild.click();await frame();
  assert(body.scrollTop>100,'chapter jumps');
  assert(nav.querySelector('[aria-current]').textContent==='风险与问题','active chapter');
  assert(Math.abs(nav.getBoundingClientRect().top-navTop)<1,'fixed navigation');
+ checkJoin();
+ const firstButton=nav.firstElementChild,paper=sheet.querySelector('.wf-memory-view');
+ assert(firstButton.getBoundingClientRect().left>=paper.getBoundingClientRect().left-1,'chapter hover never protrudes');
+ body.scrollTop+=60;await frame();checkJoin();
  assert(sheet.querySelectorAll('.wf-memory-body h2').length===3,'complete body retained');
  if(split){chat.style.width='45%';await frame();checkFit();}
  document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
@@ -196,7 +240,8 @@ async function run(){
  pending[2].resolve('## 项目概况\n\n新正文');await newLoad;
  pending[0].resolve({items:[{id:'old',path:'old.md'}]});await oldLoad;
  assert(pending.length===3,'closed reader does not fetch body');
- assert(document.querySelector('.wf-memory-heading h1').textContent==='新项目','late response isolated');
+ assert(document.querySelector('.wf-sheet-title').textContent==='新项目的记忆','late response isolated');
+ assert(document.querySelector('.wf-memory-body').textContent.includes('新正文'),'late body isolated');
  wfCloseTaskSheet();api=savedApi;
  text='## 第一节\n\n很短。\n\n## 最后一节\n\n很短。';
  const stage=document.createElement('div');stage.id='main-stage';
@@ -241,12 +286,26 @@ def test_fullscreen_reader_has_scoped_layout_and_chapter_navigation():
     assert 'if (!back.isConnected) return;' in source
     assert 'projectMemoryReaderNav(sheet, body)' in source
     assert '.wf-sheet-back.wf-memory-back { padding: 0;' in css
-    assert '.wf-sheet.wf-memory-sheet { width: 100%; height: 100%; max-height: 100%;' in css
+    sheet_rule = re.search(r'\.wf-sheet\.wf-memory-sheet \{([^}]+)\}', css).group(1)
+    assert 'width: 100%; height: 100%; max-height: 100%;' in sheet_rule
+    assert '--wf-memory-max: 56rem;' in sheet_rule
     paper = re.search(r'\.wf-memory-view \{([^}]+)\}', css).group(1)
     assert 'border-radius: 24px;' in paper
-    highlight = re.search(r'\.wf-memory-chapters button::before \{([^}]+)\}', css).group(1)
-    assert 'border-radius: 10px;' in highlight and 'inset: 5px 0;' in highlight
-    assert '.wf-memory-chapters button:hover::before { background: var(--surface-hover); }' in css
+    assert 'max-width: var(--wf-memory-max);' in paper
+    chapter = re.search(r'\.wf-memory-chapters button \{([^}]+)\}', css).group(1)
+    assert 'border-radius: 0;' in chapter and 'height: 40px;' in chapter
+    assert '--memory-header-accent: #2d6cdb;' in sheet_rule
+    assert 'border-bottom-color: var(--memory-header-accent);' in css
+    assert '.wf-memory-chapters button::before' not in css
+    assert '@container memory-reader (max-width: 350px)' in css
+    head_rule = re.search(r'\.wf-memory-sheet \.wf-sheet-head \{([^}]+)\}', css).group(1)
+    assert 'padding: 12px max(' in head_rule and 'background: transparent;' in head_rule
+    assert 'background: var(--surface-inset);' in sheet_rule
+    assert '--memory-header-bg' not in css
+    body_rule = re.search(r'\.wf-memory-sheet \.wf-sheet-body \{([^}]+)\}', css).group(1)
+    assert 'margin-top: 12px;' in body_rule and 'padding: 0 var(--wf-memory-gutter)' in body_rule
+    assert '/ 2 - 16px)' not in css
+    assert 'button.setAttribute("aria-label", fullLabel)' in source
 
 
 @pytest.mark.desktop
@@ -285,9 +344,9 @@ def test_closed_reader_does_not_take_over_new_reader(page):
     }''')
     page.wait_for_function('pendingMemory.length === 3')
     page.evaluate("pendingMemory[2].resolve('## 项目概况\\n\\n新正文')")
-    page.wait_for_function("document.querySelector('.wf-memory-heading h1')?.textContent==='新项目'")
+    page.wait_for_function("document.querySelector('.wf-sheet-title')?.textContent==='新项目的记忆' && document.querySelector('.wf-memory-body')?.textContent.includes('新正文')")
     page.evaluate('pendingMemory[0].resolve({items:[]})')
-    assert page.locator('.wf-memory-heading h1').inner_text() == '新项目'
+    assert page.locator('.wf-sheet-title').inner_text() == '新项目的记忆'
     assert page.locator('.wf-memory-chapters button').count() == 1
 
 

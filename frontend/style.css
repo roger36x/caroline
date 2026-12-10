@@ -1335,35 +1335,80 @@ details.subarea-fold.sel > summary { background: var(--surface-active); border-r
 /* C 版项目记忆：直角阅读面铺满左侧会话区域，保留右侧应用与全局侧栏。 */
 .wf-sheet-back.wf-memory-back { padding: 0; background: var(--surface-inset);
   -webkit-backdrop-filter: none; backdrop-filter: none; }
-.wf-sheet.wf-memory-sheet { width: 100%; height: 100%; max-height: 100%;
+.wf-sheet.wf-memory-sheet {
+  --wf-memory-max: 56rem;
+  --wf-memory-gutter: clamp(12px, 3%, 32px);
+  width: 100%; height: 100%; max-height: 100%;
   border: 0; border-radius: 0; box-shadow: none; transform: none;
-  background: var(--surface-base); }
-.wf-memory-sheet .wf-sheet-head { padding: 12px 20px; }
-.wf-memory-chapters { display: flex; flex: 0 0 auto; gap: 4px; padding: 0 12px;
-  overflow-x: auto; border-bottom: 1px solid var(--border-weak-base); }
+  background: var(--surface-inset);
+  --memory-header-text: #f4f4f4;
+  --memory-header-muted: #c6c6c6;
+  --memory-header-rule: #525252;
+  --memory-header-hover: #353535;
+  /* 与会话发送按钮同色；深浅主题不另换蓝色。 */
+  --memory-header-accent: #2d6cdb;
+  container: memory-reader / inline-size;
+}
+html[data-theme="light"] .wf-memory-sheet {
+  --memory-header-text: #161616;
+  --memory-header-muted: #525252;
+  --memory-header-rule: #c6c6c6;
+  --memory-header-hover: #e8e8e8;
+}
+/* 保留 Carbon 线型导航；取消横贯窗口的灰底，页头与阅读区同底色。 */
+.wf-memory-sheet .wf-sheet-head {
+  padding: 12px max(var(--wf-memory-gutter), calc((100% - var(--wf-memory-max)) / 2));
+  background: transparent; border-bottom: 0;
+}
+.wf-memory-sheet .wf-sheet-title {
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--memory-header-text); font-size: 24px; font-weight: 400; line-height: 1;
+  transform: translateY(-.5px);
+}
+.wf-memory-sheet .wf-sheet-title-group { min-height: 32px; align-items: center; }
+.wf-memory-sheet .wf-memory-meta {
+  margin: 0; flex: 0 0 auto; color: var(--memory-header-muted); font-size: 12px; line-height: 1;
+  white-space: nowrap; transform: translateY(-.25px);
+}
+/* 去掉 button 默认 UA 内边距，图标取偶数 16px 居中进 26px 槽位，避免奇数尺寸向下取整偏高 0.5px。 */
+.wf-memory-sheet .wf-sheet-x { padding: 0; color: var(--memory-header-muted); }
+.wf-memory-sheet .wf-sheet-x svg { width: 16px; height: 16px; display: block; }
+.wf-memory-chapters {
+  display: flex; flex: 0 0 auto; gap: 0; background: transparent;
+  /* 对齐按钮外沿而非文字，悬停底色和下划线不再突出纸面左边界。 */
+  padding: 0 max(var(--wf-memory-gutter), calc((100% - var(--wf-memory-max)) / 2));
+  overflow-x: auto; border-bottom: 0; scrollbar-width: none;
+}
+.wf-memory-chapters::-webkit-scrollbar { display: none; }
 .wf-memory-chapters[hidden] { display: none; }
-.wf-memory-chapters button { position: relative; isolation: isolate; flex: 0 0 auto; padding: 11px 9px; border: 0;
-  border-bottom: 2px solid transparent; border-radius: 0; background: transparent;
-  color: var(--text-weak); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
-/* 悬停底色在文字行盒两侧等距，保留当前章节底部的直线指示。 */
-.wf-memory-chapters button::before { content: ""; position: absolute; inset: 5px 0;
-  border-radius: 10px; z-index: -1; pointer-events: none; }
-.wf-memory-chapters button:hover { color: var(--text-strong); }
-.wf-memory-chapters button:hover::before { background: var(--surface-hover); }
-.wf-memory-chapters button[aria-current] { color: var(--text-strong); border-bottom-color: var(--text-weak); }
-.wf-memory-chapters button:focus-visible { outline: 1px solid var(--text-weak); outline-offset: -3px; }
-/* 仅正文纵向滚动，页头和章节导航不随长文滚走。 */
-.wf-memory-sheet .wf-sheet-body { padding: 24px clamp(12px, 3%, 32px) 32px;
+.wf-memory-chapters button { flex: 0 0 auto; height: 40px; padding: 0 16px; border: 0;
+  border-bottom: 2px solid var(--memory-header-rule); border-radius: 0; background: transparent;
+  color: var(--memory-header-muted); font: inherit; font-size: 14px; font-weight: 400; line-height: 20px;
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; white-space: nowrap; }
+.wf-memory-chapters button:hover { color: var(--memory-header-text); background: var(--memory-header-hover); }
+.wf-memory-chapters button[aria-current] {
+  color: var(--memory-header-text); border-bottom-color: var(--memory-header-accent); font-weight: 500;
+}
+.wf-memory-chapters button:focus-visible { outline: 2px solid var(--memory-header-accent); outline-offset: -2px; }
+@container memory-reader (max-width: 600px) {
+  .wf-memory-sheet .wf-sheet-title { font-size: 20px; }
+  .wf-memory-sheet .wf-sheet-title-group { min-height: 28px; }
+}
+@container memory-reader (max-width: 350px) {
+  .wf-memory-sheet .wf-sheet-head { flex-wrap: wrap; gap: 4px 8px; }
+  .wf-memory-sheet .wf-sheet-title-group { flex: 1 1 calc(100% - 40px); }
+  .wf-memory-sheet .wf-sheet-x { order: 1; }
+  .wf-memory-sheet .wf-memory-meta { order: 2; flex-basis: 100%; }
+}
+/* 间隔在滚动容器外，跳转章节后纸面也不会贴住导航底线。 */
+.wf-memory-sheet .wf-sheet-body { margin-top: 12px; padding: 0 var(--wf-memory-gutter) 32px;
   overscroll-behavior: contain; background: var(--surface-inset); }
-.wf-memory-view { box-sizing: border-box; max-width: 44rem; margin: 0 auto;
-  padding: 28px clamp(16px, 4%, 32px) 36px; min-height: 100%;
+.wf-memory-view { box-sizing: border-box; width: 100%; max-width: var(--wf-memory-max); margin: 0 auto;
+  padding: 28px clamp(16px, 4%, 36px) 36px; min-height: 100%;
   background: var(--surface-base); border: 1px solid var(--border-weak-base); border-radius: 24px;
   overflow-wrap: anywhere; user-select: text; }
 /* 标题和正文复用会话 hs-text/md；这里只保留纸面布局与辅助信息。 */
 .wf-memory-view .hs-text { margin: 0; }
-.wf-memory-view .wf-memory-heading { margin-bottom: 24px; padding-bottom: 18px;
-  border-bottom: 1px solid var(--border-weak-base); }
-.wf-memory-view .wf-memory-meta { margin: 0; color: var(--text-weak); font-size: 12.5px; }
 .wf-memory-body img { max-width: 100%; height: auto; }
 .wf-memory-source { margin: 28px 0 0; padding-top: 14px; border-top: 1px solid var(--border-weak-base);
   color: var(--text-weaker); font-size: 11px; }
@@ -8249,7 +8294,7 @@ html[data-theme="light"] .tu-host { --tu-a0: #eff2f5; --tu-a1: #aceebb; --tu-a2:
 :where(html.os-windows) .rp-grouped .rp-group-head { font-weight: 600; }
 :where(html.os-windows) .rp-ctx .rp-ctx-head { font-weight: 600; }
 :where(html.os-windows) .rp-ctx .rp-ctx-head .rp-value { font-weight: 400; }
-:where(html.os-windows) .wf-memory-heading h1 { font-weight: 600; }
+:where(html.os-windows) .wf-memory-sheet .wf-sheet-title { font-weight: 500; }
 :where(html.os-windows) .wf-memory-body h2 { font-weight: 600; }
 :where(html.os-windows) .fb-edit-ta { font-weight: 400; }
 :where(html.os-windows) .store-title { font-weight: 600; }
@@ -8566,7 +8611,7 @@ html[data-theme="light"] .asst-err { color: #aa3333; }
     .hs-lr-meta span, .hs-lr-meta em, .hs-lr-mode, .hs-lr-open, .hs-current-task-meta) { font-size: var(--phone-meta); }
   html:not(.os-windows) .hs-page .hs-rv-filter { font-size: var(--phone-control); }
   html:not(.os-windows) .hs-page .hs-lr-content { font-size: var(--phone-reading); }
-  html:not(.os-windows) .wf-memory-view .wf-memory-meta { font-size: var(--phone-meta); }
+  html:not(.os-windows) .wf-memory-sheet .wf-memory-meta { font-size: var(--phone-meta); }
   html:not(.os-windows) .wf-memory-view .hs-text.md:not(.hs-lead) {
     font-size: var(--phone-reading); line-height: 24px; font-weight: 400; gap: 14.5px;
   }

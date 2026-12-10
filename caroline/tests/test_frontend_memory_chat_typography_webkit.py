@@ -48,9 +48,7 @@ async function run(){
   assert(a&&b,'fixture '+selector);
   for(const prop of props)assert(getComputedStyle(a)[prop]===getComputedStyle(b)[prop],selector+' '+prop+': '+getComputedStyle(a)[prop]+' != '+getComputedStyle(b)[prop]);
  }
- const title=reader.querySelector('.wf-memory-heading h1');
- for(const prop of ['fontFamily','fontSize','fontWeight','lineHeight','color'])
-  assert(getComputedStyle(title)[prop]===getComputedStyle(chat.querySelector('h1'))[prop],'project heading '+prop);
+ assert(!reader.querySelector('.wf-memory-heading'),'no redundant heading inside paper');
  assert(prose.scrollWidth<=prose.clientWidth+1,'no horizontal overflow');
  assert(!reader.querySelector('[contenteditable],textarea'),'read only');
 }
