@@ -75,21 +75,58 @@ function hsFileLink(path, line, full) {
   return a;
 }
 
+const HS_LOCAL_IMAGE_RE = /\.(?:png|jpe?g|gif|webp|svg|bmp|ico)$/i;
+
 // 本机预览 URL 直接交给查看接口，不把查询参数当作磁盘路径。
 function hsOpenLocalPreviewHref(href, source) {
   if (!href.startsWith("/workbench/view?") && !/^https?:\/\//i.test(href)) return false;
   let url;
   try { url = new URL(href, location.origin); } catch { return false; }
-  if (url.origin !== location.origin || url.pathname !== "/workbench/view"
-      || ["1", "true"].includes(url.searchParams.get("download"))) return false;
-  const path = url.searchParams.get("path");
+  if (url.origin !== location.origin || url.pathname !== "/workbench/view") return false;
+  const path = (url.searchParams.get("path") || "").trim();
   if (!path) return false;
   const raw = ["1", "true"].includes(url.searchParams.get("raw"));
-  if (!raw && !/\.html?$/i.test(path)) return false;
-  const src = url.pathname + url.search + (raw ? "" : url.hash);
-  const name = path.split(/[\\/]/).pop() || (source?.textContent || "").trim();
-  openContentPage("hs-preview:" + src, name, "≡", (el) => {
+  const download = ["1", "true"].includes(url.searchParams.get("download"));
+  if (download) {
+    const dl = document.createElement("a");
+    dl.href = url.pathname + url.search;
+    dl.download = path.split(/[\\/]/).pop() || "";
+    dl.setAttribute?.("data-caroline-download", "1");
+    if (dl.style) dl.style.display = "none";
+    document.body?.appendChild?.(dl);
+    dl.click?.();
+    dl.remove?.();
+    return true;
+  }
+  const isImage = HS_LOCAL_IMAGE_RE.test(path);
+  if (raw || isImage) {
+    let src = url.pathname + url.search;
     if (!raw) {
+      const imgUrl = new URL(url.href);
+      imgUrl.searchParams.set("raw", "1");
+      src = imgUrl.pathname + imgUrl.search;
+    }
+    const name = path.split(/[\\/]/).pop() || (source?.textContent || "").trim();
+    openContentPage("hs-preview:" + src, name, "≡", (el) => {
+      // 原图（含 SVG）仍用 <img>，不打开成可以执行脚本的文档。
+      el.classList.add("hs-local-preview");
+      const image = document.createElement("img");
+      image.alt = name;
+      image.addEventListener("error", () => {
+        const note = document.createElement("p");
+        note.setAttribute("role", "status");
+        note.textContent = DeskI18n.tx("读取失败");
+        image.replaceWith(note);
+      }, { once: true });
+      image.src = src;
+      el.append(image);
+    });
+    return true;
+  }
+  if (/\.html?$/i.test(path)) {
+    const src = url.pathname + url.search + url.hash;
+    const name = path.split(/[\\/]/).pop() || (source?.textContent || "").trim();
+    openContentPage("hs-preview:" + src, name, "≡", (el) => {
       el.classList.add("hs-file-page");
       const frame = document.createElement("iframe");
       frame.className = "hs-fp-web";
@@ -98,21 +135,18 @@ function hsOpenLocalPreviewHref(href, source) {
       frame.setAttribute("sandbox", "allow-scripts allow-popups");
       frame.src = src;
       el.append(frame);
-      return;
-    }
-    // 原图（含 SVG）仍用 <img>，不打开成可以执行脚本的文档。
-    el.classList.add("hs-local-preview");
-    const image = document.createElement("img");
-    image.alt = name;
-    image.addEventListener("error", () => {
-      const note = document.createElement("p");
-      note.setAttribute("role", "status");
-      note.textContent = DeskI18n.tx("读取失败");
-      image.replaceWith(note);
-    }, { once: true });
-    image.src = src;
-    el.append(image);
-  });
+    });
+    return true;
+  }
+  // 其余同源 /workbench/view?path=...（如 .md / 代码 / 文本）按查询参数还原路径，
+  // 不把查询串当作磁盘路径查找。显式给出 root/base 时优先直达文件浏览器。
+  const rootParam = (url.searchParams.get("root") || url.searchParams.get("base") || "").trim();
+  const hashLine = (url.hash.match(/^#L(\d+)(?:-L?\d+)?$/i) || [])[1] || "";
+  if (rootParam && !path.startsWith("/") && !path.startsWith("~/") && typeof openFileBrowser === "function") {
+    openFileBrowser(rootParam, path.replace(/^\/+/, ""), hashLine, true);
+    return true;
+  }
+  hsOpenFile(path, hashLine, source);
   return true;
 }
 
@@ -124,7 +158,7 @@ function hsOpenLocalPreviewHref(href, source) {
 // 裸文件名带行号（README.md:12）也符合 URI scheme 的字面规则。
 // 仅放行已知文件扩展名 + 数字行号，其他自定义协议保留原路由。
 function hsIsFileLineHref(href) {
-  return new RegExp("^[\\w.@-]+\\.(?:" + HS_EXT + "):\\d+$", "i").test(href);
+  return new RegExp("^[\\w.@-]+\\.(?:" + HS_EXT + "):\\d+(?:[:-]\\d+)?$", "i").test(href);
 }
 
 function hsOpenFileHref(href, source) {
@@ -141,7 +175,7 @@ function hsOpenFileHref(href, source) {
     path = path.slice(0, hash.index);
   } else {
     path = path.split("#")[0];
-    const suffix = path.match(/^(.*\.(?:py|js|mjs|ts|tsx|jsx|rs|go|md|json|css|html|sh|bash|toml|yaml|yml|txt|c|cc|cpp|h|hpp|java|rb|swift|sql|ini|conf)):(\d+)$/i);
+    const suffix = path.match(/^(.*\.(?:py|js|mjs|ts|tsx|jsx|rs|go|md|json|css|html|sh|bash|toml|yaml|yml|txt|c|cc|cpp|h|hpp|java|rb|swift|sql|ini|conf)):(\d+)(?:[:-]\d+)?$/i);
     if (suffix) { path = suffix[1]; line = suffix[2]; }
   }
   // markdown-it 会把空格等字符编码进 href；文件接口接收的是本地路径，不是 URL。
@@ -233,7 +267,9 @@ async function hsResolveFile(path, source) {
   try { doms = await api("/workbench/domains"); } catch {}
   const cands = [];
   for (const d of doms || []) for (const r of d.repos || []) if (r.path) cands.push("abs:" + r.path);
-  for (const c of cands) {
+  // 兜底补查工作台根（_desktop）：domains/<id>/artifacts/... 等相对工作台根的路径也在这里。
+  const probeRoots = contextRoot === "_desktop" ? cands : [...cands, "_desktop"];
+  for (const c of probeRoots) {
     try {
       await api(`/workbench/fs?root=${encodeURIComponent(c)}&path=${encodeURIComponent(path)}&file=1`, { timeout: 5000 });
       _hsRootHit.set(rootKey, c);
@@ -244,9 +280,11 @@ async function hsResolveFile(path, source) {
   // frontend/style.css。退一步用文件名全仓搜一次,只认整名相同的命中;多处同名时取路径最短的,
   // 通常就是最外层那份。搜不到才认输。
   if (!path.includes("/")) {
-    if (_hsBareHit.has(path)) return _hsBareHit.get(path);
+    const bareKey = contextRoot + "\0" + path;
+    if (_hsBareHit.has(bareKey)) return _hsBareHit.get(bareKey);
     const want = path.toLowerCase();
-    for (const c of cands) {
+    const searchRoots = contextRoot && !cands.includes(contextRoot) ? [contextRoot, ...cands] : cands;
+    for (const c of searchRoots) {
       let r = null;
       try {
         r = await api(`/workbench/fs?root=${encodeURIComponent(c)}&q=${encodeURIComponent(path)}`,
@@ -255,7 +293,7 @@ async function hsResolveFile(path, source) {
       const hit = ((r || {}).items || [])
         .filter((x) => x.type === "file" && String(x.name || "").toLowerCase() === want)
         .sort((a2, b2) => String(a2.path).length - String(b2.path).length)[0];
-      if (hit) { _hsBareHit.set(path, { root: c, rel: hit.path }); return _hsBareHit.get(path); }
+      if (hit) { _hsBareHit.set(bareKey, { root: c, rel: hit.path }); return _hsBareHit.get(bareKey); }
     }
   }
   return null;

@@ -34,8 +34,8 @@ vm.createContext(ctx);
 vm.runInContext(REFS, ctx);
 vm.runInContext(ROUTER, ctx);
 ctx.hsOpenFile = (path, line, source) => opened.push({path, line, source});
-function click(href) {
-  const a = {getAttribute: () => href, textContent: 'link'};
+function click(href, attrs = {}) {
+  const a = {getAttribute: k => (k === 'href' ? href : (attrs[k] ?? null)), textContent: 'link'};
   const ev = {target: {closest: () => a}, prevented: false, stopped: false,
     preventDefault() {this.prevented = true;}, stopPropagation() {this.stopped = true;}};
   route(ev);
@@ -130,17 +130,93 @@ assert.equal(opened.length, 0);
 const externalHtml = 'https://example.com' + rel;
 click(externalHtml);
 assert.deepEqual(pages, [externalHtml]);
-for (const href of [rel + '&download=1', '/workbench/view?path=notes.md', '/workbench/view?path=',
+for (const href of ['/workbench/view?path=',
   rel.replace('/workbench/view?', '/workbench/view-other?')]) {
   assert.equal(ctx.hsOpenLocalPreviewHref(href), false);
 }
 assert.equal(previews.length, 0);
 ''')
 
+    def test_non_raw_workbench_view_links_open_without_literal_query_lookup(self):
+        self.run_js(r'''
+const previews = [], downloads = [], browsers = [];
+ctx.document.body = {appendChild(node) { this.last = node; }};
+ctx.document.createElement = tag => ({
+  tag, style: {}, attrs: {},
+  addEventListener(type, fn) { this[type] = fn; },
+  setAttribute(key, val) { this[key] = val; this.attrs[key] = val; },
+  getAttribute(key) { return this.attrs[key] ?? null; },
+  click() { downloads.push({href: this.href, download: this.download, flag: this.attrs['data-caroline-download']}); },
+  remove() { this.removed = true; },
+  replaceWith(node) { this.replacement = node; },
+});
+ctx.DeskI18n = {tx: text => text};
+ctx.openContentPage = (key, title, glyph, build) => {
+  const host = {classList: {add() {}}, append(child) { this.child = child; }};
+  build(host);
+  previews.push({key, title, child: host.child});
+};
+ctx.openFileBrowser = (root, path, line, show) => browsers.push({root, path, line, show});
+
+for (const name of ['示例-对照图.png', '图表.svg']) {
+  const href = '/workbench/view?path=domains/as-example01/artifacts/' + name;
+  const {ev} = click(href);
+  assert.ok(ev.prevented && ev.stopped);
+  const p = previews.pop();
+  assert.equal(p.title, name);
+  assert.equal(p.child.tag, 'img');
+  const parsed = new URL(p.child.src, 'http://127.0.0.1:7865');
+  assert.equal(parsed.pathname, '/workbench/view');
+  assert.equal(parsed.searchParams.get('raw'), '1');
+  assert.equal(parsed.searchParams.get('path'), 'domains/as-example01/artifacts/' + name);
+}
+assert.equal(opened.length, 0);
+
+const mdRel = '/workbench/view?path=domains/as-example01/artifacts/%E7%A4%BA%E4%BE%8B-%E8%AE%A1%E5%88%92.md#L12-L20';
+click(mdRel);
+const mdOpen = opened.pop();
+assert.equal(mdOpen.path, 'domains/as-example01/artifacts/示例-计划.md');
+assert.equal(mdOpen.line, '12');
+
+click('/workbench/view?root=as-example01&path=artifacts/notes.md#L7');
+assert.deepEqual(browsers.pop(), {root: 'as-example01', path: 'artifacts/notes.md', line: '7', show: true});
+assert.equal(opened.length, 0);
+
+click('/workbench/view?path=domains/as-example01/artifacts/示例-对照图.png&download=1');
+assert.equal(downloads.length, 1);
+assert.equal(downloads[0].download, '示例-对照图.png');
+assert.equal(downloads[0].flag, '1');
+assert.equal(opened.length, 0);
+const synthetic = click('/workbench/view?path=x.png&download=1', {'data-caroline-download': '1'});
+assert.equal(synthetic.ev.prevented, false);
+''')
+
+    def test_resolve_file_falls_back_to_desktop_workspace_root(self):
+        self.run_js(r'''
+const seen = [];
+ctx.api = async (url) => {
+  seen.push(url);
+  if (url === '/workbench/domains') return [{id: 'as-1', repos: [{path: '/repo/main'}]}];
+  if (url.includes('root=_desktop') && url.includes('domains%2Fas-1%2Fartifacts%2Fdoc.md')) return '# ok';
+  throw new Error('404');
+};
+(async () => {
+  const loc = await ctx.hsResolveFile('domains/as-1/artifacts/doc.md', null);
+  assert.equal(loc.root, '_desktop');
+  assert.equal(loc.rel, 'domains/as-1/artifacts/doc.md');
+  assert.ok(seen.some(u => u.includes('root=_desktop')));
+})().catch(e => { console.error(e); process.exit(1); });
+''')
+
+    def test_inline_cd_img_click_routes_through_local_preview(self):
+        self.assertIn('hsOpenLocalPreviewHref(src, im)', CORE)
+        self.assertIn('hsOpenFile(path, "", im)', CORE)
+
     def test_markdown_line_routes_and_protocols(self):
         self.run_js(r'''
 for (const [href, path, line] of [
-  ['README.md:12', 'README.md', '12'], ['app.ts:7', 'app.ts', '7'],
+  ['README.md:12', 'README.md', '12'], ['README.md:12-20', 'README.md', '12'],
+  ['app.ts:7', 'app.ts', '7'], ['app.py:42:8', 'app.py', '42'],
   ['docs/a.md:12', 'docs/a.md', '12'], ['./a.md#L5', 'a.md', '5'],
   ['./a.md#L5-L9', 'a.md', '5'],
   ['docs/a%20b.md#L8', 'docs/a b.md', '8'],
@@ -148,6 +224,7 @@ for (const [href, path, line] of [
   ['file:///Users/a/frontend/style.css#L7521-7540', '/Users/a/frontend/style.css', '7521'],
   ['file:///Users/a/my%20notes.md#L10', '/Users/a/my notes.md', '10'],
   ['file://localhost/Users/a/app.py:42', '/Users/a/app.py', '42'],
+  ['file://localhost/Users/a/app.py:42-50', '/Users/a/app.py', '42'],
   ['file:///C:/Users/a/notes.md#L3-L8', 'C:/Users/a/notes.md', '3'],
   ['file:///Users/a/README.md#intro', '/Users/a/README.md', ''],
 ]) {
