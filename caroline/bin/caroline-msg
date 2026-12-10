@@ -147,6 +147,9 @@ def sessions():
                 "title": resolve_title(rec, (rec.get("engine_sid"), sid), custom, automatic),
                 "domain": rec.get("domain") or "",
                 "updated": ((rec.get("time") or {}).get("updated")) or 0,
+                # 子助理:所属主助理的 id 与用户起的名字,列表据此标出主从。
+                "parent": rec.get("assistant_parent") or "",
+                "child_name": rec.get("assistant_child_name") or "",
             })
     out.sort(key=lambda r: r["updated"], reverse=True)
     return out
@@ -293,7 +296,8 @@ def matches(query, row):
     if not q:
         return True
     fields = (row.get("sid") or "", row.get("title") or "", row.get("engine") or "",
-              engine_label(row.get("engine")), domain_label(row.get("domain")))
+              engine_label(row.get("engine")), domain_label(row.get("domain")),
+              row.get("child_name") or "")
     return any(q in str(x).lower() for x in fields)
 
 
@@ -320,9 +324,14 @@ def cmd_list(a):
     shown = hits[:limit]
     print(f"本会话:{ME or '(未知)'} · {MY_ENGINE or '?'}\n")
     print(f"{'会话号':22} {'引擎':9} {'最近':10} {'助理':12} 标题")
+    leaders = {d.get("session"): d for d in read_domains()
+               if d.get("kind") == "assistant" and d.get("session")}
     for r in shown:
+        # 主从只在标题前加一个标记,列的位置不变。
+        mark = (f"[子助理 {r['child_name'] or '未命名'}] " if r.get("parent")
+                else "[主助理] " if r["sid"] in leaders else "")
         print(f"{r['sid']:22} {r['engine']:9} {_ago(r['updated']):10} "
-              f"{(r['domain'] or '—')[:12]:12} {r['title'][:44]}")
+              f"{(r['domain'] or '—')[:12]:12} {mark}{r['title'][:44]}")
     scope = f"匹配 {query!r} 的 {len(hits)} 个" if query else f"全部 {total} 个"
     if len(shown) < len(hits):
         print(f"\n显示 {len(shown)}/{len(hits)} 条({scope}会话)。"

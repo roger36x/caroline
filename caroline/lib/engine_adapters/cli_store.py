@@ -494,6 +494,29 @@ class SessionStoreMixin:
         """grounding 按哪种执行方式裁剪技能索引(见 grounding/builder.py)。普通引擎就是自身。"""
         return self.name
 
+    def assistant_team(self, sid):
+        """这段会话所在助理的主从关系(assistant_team.resolve);不是助理或取不到时为空。"""
+        try:
+            import assistant_team
+            return assistant_team.resolve(self.index, self.grounding_domain(sid),
+                                          engine_of=getattr(self, "session_engine", None))
+        except Exception:
+            return {}
+
+    def _team_segment(self, sid):
+        """主助理看到子助理名单,子助理看到自己负责的任务;只含里程碑状态,不含过程。"""
+        try:
+            team = self.assistant_team(sid)
+            if sid != team.get("leader") and sid not in (team.get("members") or {}):
+                return ""
+            import assistant_team
+            import task_ledger
+            from deskcfg import DATA_HOME
+            rows = task_ledger.team_rows(DATA_HOME, self.workspace, team["assistant"])
+            return assistant_team.segment(team, sid, rows, self.session_locale(sid))
+        except Exception:
+            return ""
+
     def grounding(self, sid, first_turn):
         """{"constant": 每回合, "scene": 仅首轮}。构造失败一律给空,不因此挡住回合。"""
         try:
@@ -501,6 +524,10 @@ class SessionStoreMixin:
             g = build(self.workspace, self.grounding_domain(sid),
                       first_turn=first_turn, engine=self.grounding_engine(sid),
                       locale=self.session_locale(sid))
+            if first_turn:
+                team_text = self._team_segment(sid)
+                if team_text:
+                    g["scene"] = "\n\n---\n\n".join(x for x in (g.get("scene"), team_text) if x)
             if (g.get("constant") or "").strip():
                 # 注入成功即刷新标记:合成 AGENTS.md 那条老路据它自动退休(domains._legacy_agents_md_off)。
                 # 不设人工开关——注入自己证明自己可用;坏掉时标记过期,老路自动恢复。

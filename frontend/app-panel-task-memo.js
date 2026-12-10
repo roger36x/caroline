@@ -128,7 +128,10 @@ function _wfTaskMdValue(value) {
 function _wfTaskLedgerMarkdown(t) {
   const ledger = (t && t.ledger) || {};
   const lines = ["## 当前进展", ""];
-  const fields = [["已完成", ledger.done], ["下一步", ledger.next], ["阻碍", ledger.blocker]];
+  // 负责人是子助理；它完成后任务先待主助理验收，清单状态仍是进行中。
+  const owner = (ledger.assignee && ledger.assignee.name) || "";
+  const fields = [["负责人", owner && (ledger.acceptance === "pending" ? owner + "（待验收）" : owner)],
+    ["已完成", ledger.done], ["下一步", ledger.next], ["阻碍", ledger.blocker]];
   for (const [label, value] of fields) {
     const text = _wfTaskMdValue(value);
     if (text) lines.push(`- **${label}** ${text}`);

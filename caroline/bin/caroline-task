@@ -78,6 +78,8 @@ def main(argv=None):
                     help="给任务追加一个步骤（可重复）；同一事项的步骤记在这里，不另建任务")
     ap.add_argument("--step-done", action="append", default=[], metavar="序号或步骤名",
                     help="勾掉一个步骤（可重复）；序号从 1 起，见 show 输出")
+    ap.add_argument("--assign", metavar="子助理名或会话号",
+                    help="指派给子助理（仅主助理；create/claim/progress/block 时可用）；空串取消指派")
     ap.add_argument("--all", action="store_true", help="list 包含已完成任务，用于新建前查重")
     ap.add_argument("action", choices=("create", "claim", "progress", "block", "complete", "release", "list", "show", "review"))
     ns = ap.parse_args(argv)
@@ -106,7 +108,12 @@ def main(argv=None):
             from tasks import task_steps
             steps = task_steps(item)
             prog = f"{sum(s['done'] for s in steps)}/{len(steps)}" if steps else "-"
-            print(f"{item.get('t','-')}\t{item.get('state')}\t{prog}\t{item.get('title')}\t{row.get('next','')}")
+            # 负责人和待验收并入末列，前四列的位置不变。
+            owner = (row.get('assignee') or {}).get('name')
+            tail = [_msg('待验收') if row.get('acceptance') == 'pending' else row.get('next', '')]
+            if owner:
+                tail.append('@' + owner)
+            print(f"{item.get('t','-')}\t{item.get('state')}\t{prog}\t{item.get('title')}\t{' '.join(x for x in tail if x)}")
         return 0
     change = {"intent": ns.action}
     for key in ("title", "done", "next", "blocker"):
@@ -128,6 +135,8 @@ def main(argv=None):
         change["step_add"] = ns.step_add
     if ns.step_done:
         change["step_done"] = ns.step_done
+    if ns.assign is not None:
+        change["assign"] = ns.assign
     if ns.task_id:
         change["task_id"] = ns.task_id
     body = {"op": "ledger", "change": change,
@@ -143,6 +152,10 @@ def main(argv=None):
     print(json.dumps({"ok": True, "domain": domain, "task_id": task.get("t"),
                       "title": task.get("title"), "state": task.get("state"),
                       "revision": state.get("revision"), "review": state.get('review'),
+                      **({"assignee": state["assignee"].get("name")} if state.get("assignee") else {}),
+                      **({"acceptance": "pending",
+                          "note": _msg("已提交，待主助理验收；任务保持进行中")}
+                         if state.get("acceptance") == "pending" else {}),
                       "steps": _steps_brief(task)}, ensure_ascii=False))
     return 0
 

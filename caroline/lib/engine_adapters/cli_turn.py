@@ -605,6 +605,13 @@ class TurnRunnerMixin:
                 task_hint = task_ledger.consume_review_hint(
                     DATA_HOME, self.workspace, self.grounding_domain(sid) or '_desktop', sid,
                     locale=getattr(self, 'session_locale', lambda _sid: 'zh')(sid))
+                # 子助理提交验收或受阻:只在主助理的下一回合提醒一次。
+                team = getattr(self, 'assistant_team', lambda _sid: {})(sid)
+                if team.get('leader') == sid and team.get('members'):
+                    team_hint = task_ledger.consume_team_hint(
+                        DATA_HOME, self.workspace, team['assistant'],
+                        locale=getattr(self, 'session_locale', lambda _sid: 'zh')(sid))
+                    task_hint = '\n\n'.join(x for x in (task_hint, team_hint) if x)
             except Exception as exc:
                 try:
                     self._trace(sid, {'ev': 'task.review.error', 'error': str(exc)[:160]})
@@ -1241,7 +1248,8 @@ class TurnRunnerMixin:
                 from deskcfg import DATA_HOME
                 reviewed = task_ledger.review_turn(DATA_HOME, self.workspace,
                     self.grounding_domain(sid) or '_desktop', sid,
-                    int(ctx.get('t0') or 0), int(ctx.get('seq') or 0), done_at)
+                    int(ctx.get('t0') or 0), int(ctx.get('seq') or 0), done_at,
+                    team=getattr(self, 'assistant_team', lambda _sid: {})(sid))
                 for result in reviewed:
                     self._trace(sid, {'ev': 'task.review', **result})
             except Exception as exc:

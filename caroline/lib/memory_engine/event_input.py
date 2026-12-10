@@ -10,7 +10,7 @@ BATCH = 200
 # 的行按“是否读过”判断，不只比较编号，避免晚到的行被跳过。
 RACE_MS = 5000
 TYPES = ("entry", "task", "fix")
-TASK_FIELDS = ("title", "state", "done", "next", "blocker")
+TASK_FIELDS = ("title", "state", "done", "next", "blocker", "assignee", "acceptance")
 # 流水中的结果词固定为中文；英文提示里换成英文词。
 KIND_EN = {"完成": "done", "决定": "decided", "发现": "found", "发出": "sent", "收到": "received",
            "提出": "proposed", "受阻": "blocked"}
