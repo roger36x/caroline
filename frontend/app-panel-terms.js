@@ -608,14 +608,16 @@ function openCtxMenu(x, y, items, cls) {
     const staleLabels = new Set(["状态待刷新", DeskI18n.t("model.stale")]);
     const parts = raw.split(" · ");
     const stale = parts.some((part) => staleLabels.has(part));
-    const text = parts.filter((part) => !staleLabels.has(part)).join(" · ");
+    const stamp = parts.find(part => /^快照时间 \d{13}$/.test(part));
+    const tooltip = stamp ? ` title="${escapeHtml(new Date(Number(stamp.slice(5))).toLocaleString())}"` : "";
+    const text = parts.filter((part) => !staleLabels.has(part) && part !== stamp).join(" · ");
     // 负载只显示数值：紧跟模型与档位的百分比即负载，额度保留字样以便区分。
     return text.split(/((?:负载|额度|Load|Quota)\s+\d+(?:\.\d+)?%)/).map((part, index) => {
       if (!(index % 2)) return escapeHtml(part);
       const [, name, percent] = /^(\S+)\s+(\d+(?:\.\d+)?%)$/.exec(part);
       const prefix = name === "负载" || name === "Load" ? "" : name + " ";
       return escapeHtml(prefix) + (stale
-        ? `<span class="rp-model-percent-stale">${escapeHtml(percent)}</span>` : escapeHtml(percent));
+        ? `<span class="rp-model-percent-stale"${tooltip}>${escapeHtml(percent)}</span>` : escapeHtml(percent));
     }).join("");
   };
   // 上一行是不是分组标题。标题本身就把这一组开了口,紧跟它的第一条动作不再画分隔线——

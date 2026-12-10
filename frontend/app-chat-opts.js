@@ -173,7 +173,7 @@ function hsCollapsedModelLabel(value) {
   // 折叠钮只回答“当前是什么模型”。负载、额度与快照新鲜度属于选择时的比较信息，
   // 继续保留在模型菜单里，避免常驻状态把模型名挤成省略号。
   return String(value || "").split(" · ").filter((part) =>
-    !/^(?:负载|额度)(?:\s|$)/.test(part) && part !== "状态待刷新" && part !== DeskI18n.t("model.stale")
+    !/^(?:负载|额度|快照时间)(?:\s|$)/.test(part) && part !== "状态待刷新" && part !== DeskI18n.t("model.stale")
   ).join(" · ");
 }
 function hsEngineLabel(v, engine) {
