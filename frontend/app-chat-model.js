@@ -25,9 +25,20 @@ const HS_PEER_LEGACY_SIDE = "Caroline";
 function hsPeerSide() {
   return (typeof deskRole === "function" && deskRole() === "remote") ? "server" : "desktop";
 }
-function hsPeerHeadText(line) {
+function hsPeerHeadText(line, message = "") {
   const legacy = HS_PEER_LEGACY_SIDE + " · ";
-  return line.startsWith(legacy) ? hsPeerSide() + line.slice(HS_PEER_LEGACY_SIDE.length) : line;
+  let label = line.startsWith(legacy) ? hsPeerSide() + line.slice(HS_PEER_LEGACY_SIDE.length) : line;
+  // 旧抬头只存了会话标题。用信封末尾的回信会话号查助理，不能按标题猜发件人。
+  const sender = /\n\n(?:——以上来自另一个 Caroline 会话[^\n]*要回话:|— The above comes from another Caroline conversation[^\n]*To reply: )(?:caroline|desk)-msg send (adp_[\w-]+) "…" ?$/.exec(message)?.[1];
+  const name = sender && typeof assistantNameForSession === "function"
+    && assistantNameForSession(sender).trim().replace(/\s+/g, " ");
+  const head = name && /^(desktop|server) · (?:(.*?) · )??(Shepherd|Claude Code|Codex|Pi Coding|Antigravity|\?) · .+:$/.exec(label);
+  if (head) {
+    const [, side, scope, engine] = head;
+    label = [side, scope === name ? "" : scope, engine, name].filter(Boolean).join(" · ") + ":";
+  }
+  // 本机是默认来路；只在界面省略 desktop，server 和存储抬头不变。
+  return label.replace(/^desktop · /, "");
 }
 
 function hsTurnFor(v, msgId) {
@@ -87,7 +98,7 @@ function hsUserBubbleText(v, bub, text, peerHead) {
   bub.textContent = "";
   bub.classList.remove("hs-u-foldable", "hs-u-open");
 
-  // 别的会话递来的消息:首行是来路(desktop|server · 工作流 · 引擎 · 会话),不是正文的
+  // 别的会话递来的消息:首行是来路(desktop|server · 工作流 · 引擎 · 助理或会话),不是正文的
   // 一部分,单独成行加灰加粗——它回答的是「谁说的」,与「说了什么」该分开读。
   let rest = String(text == null ? "" : text);
   const peerTailEn = typeof HS_PEER_TAIL_EN === "string" ? HS_PEER_TAIL_EN
@@ -125,7 +136,7 @@ function hsUserBubbleText(v, bub, text, peerHead) {
       : peerHead && !modelHeads.includes(peerHead) ? peerHead : (legacyHead ? first : "跨会话消息");
     const head = document.createElement("div");
     head.className = "hs-u-peer-head";
-    head.textContent = hsPeerHeadText(title);
+    head.textContent = hsPeerHeadText(title, peer ? rest : "");
     if (child) head.title = "run_id=" + child[1];
     bub.appendChild(head);
     if (child || childBatch) {

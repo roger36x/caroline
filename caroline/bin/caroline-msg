@@ -48,20 +48,23 @@ def engine_label(engine):
     return CONVERSATION_LABEL.get(engine, ENGINE_LABEL.get(engine, engine or "?"))
 
 
-def domain_label(did):
-    """工作流 id → 显示名。取不到就退回 id 本身:抬头少一个漂亮名字不影响寻址,
-    但整条消息发不出去就影响了。"""
+def read_domains():
+    try:
+        with open(os.path.join(WORKSPACE, ".workbench", "domains.json"), encoding="utf-8") as f:
+            rows = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
+def domain_label(did, domains=None):
+    """工作流 id → 显示名，取不到就退回 id。"""
     did = (did or "").split(":")[0]
     if not did:
         return ""
-    try:
-        with open(os.path.join(WORKSPACE, ".workbench", "domains.json"), encoding="utf-8") as f:
-            for r in json.load(f):
-                if isinstance(r, dict) and r.get("id") == did:
-                    return r.get("name") or did
-    except Exception:
-        pass
-    return did
+    if domains is None:
+        domains = read_domains()
+    return next((row.get("name") or did for row in domains if row.get("id") == did), did)
 
 
 #: 这一份 Caroline 跑在哪一侧。与 lib/remote_auth.role() 同源:环境变量优先,其次 SECRETS;
@@ -93,14 +96,16 @@ def side_label():
 
 
 def headline(row):
-    """抬头:<desktop|server> · <工作流> · <引擎> · <会话标题>:。没有工作流的会话省掉那一段。
-
-    末尾那个冒号是收话人要的:抬头与正文在气泡里是上下两行,不加标点时最后一段
-    (会话标题)读起来像正文的开头。
-    """
-    segs = [side_label(), domain_label(row.get("domain")),
-            engine_label(row.get("engine")),
-            " ".join((row.get("title") or "").split()) or "未命名会话"]
+    """只改展示：助理的长期会话用助理名，普通会话仍用会话标题。"""
+    domains = read_domains()
+    sid = row.get("sid")
+    did = (row.get("domain") or "").split(":")[0]
+    assistant = next((d for d in domains if sid and d.get("kind") == "assistant"
+                      and d.get("session") == sid), {})
+    name = assistant.get("name") or assistant.get("id") or row.get("title") or ""
+    scope = "" if assistant and assistant.get("id") == did else domain_label(did, domains)
+    segs = [side_label(), scope, engine_label(row.get("engine")),
+            " ".join(name.split()) or "未命名会话"]
     return " · ".join(x for x in segs if x) + ":"
 
 
