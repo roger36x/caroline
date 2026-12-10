@@ -281,15 +281,16 @@ def run_sidecar(*, binary, profile, cwd, env, system, session, history, prompt, 
                          {'sessionId': side, 'configId': 'mode', 'value': 'plan'})
         if _option(confirmed, 'mode').get('currentValue') != 'plan':
             raise Conflict('Antigravity 未确认只读模式，支线未发送')
-        content = [history_resource(history)] if history else []
         if history and (not isinstance(caps.get('promptCapabilities'), dict)
                         or caps['promptCapabilities'].get('embeddedContext') is not True):
             raise Conflict('Antigravity 未声明支持附带历史，支线未发送')
         if run.cancelled.is_set():
             return ''
         state['session'] = side
-        result = call('session/prompt', {'sessionId': side,
-                                         'prompt': content + [{'type': 'text', 'text': prompt}]})
+        prompt_blocks = [{'type': 'text', 'text': prompt}]
+        if history:
+            prompt_blocks.append(history_resource(history))
+        result = call('session/prompt', {'sessionId': side, 'prompt': prompt_blocks})
         if result.get('stopReason') != 'end_turn':
             return ''
         return ''.join(state['text'])
@@ -616,9 +617,8 @@ def run_agy(runner, prompt, rounds, checkpoint, dispatch, locate):
             actual = actual[:120] if isinstance(actual, str) else ''
             if runner.on_event and config_dirty and config_options:
                 runner.on_event({'type': 'agy_config', 'options': config_options})
-            content = [history_resource(history)] if history else []
             frame = runner.user_frame if isinstance(runner.user_frame, list) else None
-            blocks = frame if frame is not None else [{'type': 'text', 'text': prompt}]
+            blocks = list(frame) if frame is not None else [{'type': 'text', 'text': prompt}]
             if compact:
                 # agy's own slash command; verified to keep earlier facts answerable.
                 blocks = [{'type': 'text', 'text': '/compact'}]
@@ -629,7 +629,9 @@ def run_agy(runner, prompt, rounds, checkpoint, dispatch, locate):
             if history and (not isinstance(caps.get('promptCapabilities'), dict)
                             or caps['promptCapabilities'].get('embeddedContext') is not True):
                 raise Conflict('Antigravity 未声明支持附带历史，消息未发送')
-            content += blocks
+            # Place the user's current turn before attached history so agy's tail
+            # truncation can never amputate the user request itself.
+            content = blocks + ([history_resource(history)] if history else [])
         finally:
             setup_guard.cancel()
         if runner.cancelled.is_set():

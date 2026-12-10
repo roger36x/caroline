@@ -11,7 +11,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'caroline/lib'))
-from shepherd.agy_codec import agy_public, encode_round, history_resource
+from shepherd.agy_codec import (
+    MAX_HISTORY_BYTES, agy_public, encode_round, history_resource)
 from shepherd.agy_runner import PROFILE_ENV
 from shepherd.harness import ExecutionHarness
 from shepherd.service import Service
@@ -77,6 +78,56 @@ class Codec(unittest.TestCase):
         block = history_resource(rows)
         self.assertEqual(block['type'], 'resource')
         self.assertEqual(json.loads(block['resource']['text'])['rounds'], rows)
+
+    def test_history_resource_compacts_bulky_tools_within_byte_budget(self):
+        rows = [{'role': 'user', 'text': 'first question', 'seq': 1}]
+        for i in range(6):
+            rows.append({'role': 'tool_call', 'call_id': f'c{i}', 'name': 'bash',
+                         'input': 'a' * 8000, 'seq': 1})
+            rows.append({'role': 'tool_output', 'call_id': f'c{i}',
+                         'output': 'b' * 8000, 'seq': 1})
+        rows.append({'role': 'assistant', 'text': 'first answer', 'seq': 1})
+        block = history_resource(rows)
+        raw = block['resource']['text']
+        self.assertLessEqual(len(raw.encode('utf-8')), MAX_HISTORY_BYTES)
+        parsed = json.loads(raw)
+        self.assertTrue(parsed['truncated'])
+        self.assertEqual(parsed['rounds'][0]['text'], 'first question')
+        self.assertEqual(parsed['rounds'][-1]['text'], 'first answer')
+        self.assertIn('shepherd retrieve', parsed['notice'])
+
+    def test_history_resource_omits_tools_and_old_messages_under_heavy_load(self):
+        # 120 bulky tool calls (~240KB+) cannot fit even after compacting previews:
+        # drop tool rows while preserving all user/assistant messages.
+        rows = [{'role': 'user', 'text': 'keep user 1', 'seq': 1}]
+        for i in range(120):
+            rows.append({'role': 'tool_call', 'call_id': f't{i}', 'name': 'read',
+                         'input': 'x' * 2000, 'seq': 1})
+            rows.append({'role': 'tool_output', 'call_id': f't{i}',
+                         'output': 'y' * 2000, 'seq': 1})
+        rows.append({'role': 'assistant', 'text': 'keep assistant 1', 'seq': 1})
+        block = history_resource(rows)
+        raw = block['resource']['text']
+        self.assertLessEqual(len(raw.encode('utf-8')), MAX_HISTORY_BYTES)
+        parsed = json.loads(raw)
+        self.assertTrue(parsed['truncated'])
+        self.assertEqual(parsed['omitted_tool_items'], 240)
+        self.assertEqual([r['text'] for r in parsed['rounds']], ['keep user 1', 'keep assistant 1'])
+
+        # Huge multi-byte UTF-8 messages: keep newest and stay strictly under max_bytes.
+        big_msgs = [
+            {'role': 'user', 'text': '旧消息' * 3000, 'seq': 1},
+            {'role': 'assistant', 'text': '旧回复' * 3000, 'seq': 1},
+            {'role': 'user', 'text': '最新中文提问' * 2000, 'seq': 2},
+        ]
+        small = history_resource(big_msgs, max_bytes=4096)
+        raw_small = small['resource']['text']
+        self.assertLessEqual(len(raw_small.encode('utf-8')), 4096)
+        parsed_small = json.loads(raw_small)
+        self.assertTrue(parsed_small['truncated'])
+        self.assertEqual(parsed_small['omitted_items'], 2)
+        self.assertEqual(len(parsed_small['rounds']), 1)
+        self.assertTrue(parsed_small['rounds'][0]['text'].startswith('最新中文提问'))
 
 
 class ToolView(unittest.TestCase):
@@ -421,7 +472,10 @@ class Execution(unittest.TestCase):
             path.unlink()
         result, _ = self.turn('second', options={'_context_window': 0})
         self.assertEqual(result['terminal_state'], 'completed')
-        rows = json.loads(self.log('prompt')[-1]['history'][0])['rounds']
+        entry = self.log('prompt')[-1]
+        self.assertEqual(entry['block_types'], ['text', 'resource'])
+        self.assertLessEqual(len(entry['history'][0].encode('utf-8')), MAX_HISTORY_BYTES)
+        rows = json.loads(entry['history'][0])['rounds']
         self.assertEqual(len(rows), 1)
         self.assertIn('answer to: first', rows[0]['text'])
 
