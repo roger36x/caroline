@@ -310,10 +310,83 @@ function projectMemoryReaderHtml(p, item, text) {
     `<p class="wf-memory-source">${DeskI18n.txh("检索编号")} <code>${escapeHtml(item.id || "")}</code></p>`;
 }
 
+// 目录只定位到正文标题，不分割或折叠项目模型。
+function projectMemoryReaderNav(sheet, body) {
+  const nav = document.createElement("nav");
+  nav.className = "wf-memory-chapters";
+  nav.setAttribute("aria-label", DeskI18n.tx("项目记忆"));
+  const headings = Array.from(body.querySelectorAll(".wf-memory-body h2"));
+  let requested = null;
+  headings.forEach((heading, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = heading.textContent;
+    button.onclick = () => {
+      body.scrollTop += heading.getBoundingClientRect().top - body.getBoundingClientRect().top - 24;
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      // 末节较短或全文不足一屏时，标题可能无法贴顶，仍标记实际点击的章节。
+      requested = { index, top: body.scrollTop };
+      update();
+    };
+    button.dataset.chapter = String(index);
+    nav.appendChild(button);
+  });
+  const update = () => {
+    let current = 0;
+    headings.forEach((heading, index) => {
+      if (heading.getBoundingClientRect().top <= body.getBoundingClientRect().top + 48) current = index;
+    });
+    if (requested && Math.abs(requested.top - body.scrollTop) < 1) current = requested.index;
+    else {
+      requested = null;
+      if (body.scrollTop > 0 && body.scrollTop + body.clientHeight >= body.scrollHeight - 2) current = headings.length - 1;
+    }
+    nav.querySelectorAll("button").forEach((button, index) => {
+      if (index === current) button.setAttribute("aria-current", "location");
+      else button.removeAttribute("aria-current");
+    });
+  };
+  nav.hidden = !headings.length;
+  sheet.insertBefore(nav, body);
+  body.addEventListener("scroll", update, { passive: true });
+  update();
+}
+
 async function openWorkflowMemory(p) {
-  const { back, sheet, body } = openFloatSheet({ title: DeskI18n.tx("项目记忆") });
+  const previousFocus = document.activeElement;
+  let observer;
+  const { back, sheet, body } = openFloatSheet({ title: DeskI18n.tx("项目记忆"), onClose: () => {
+    if (observer) observer.disconnect();
+    if (previousFocus && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
+  } });
   sheet.classList.add("wf-memory-sheet");
-  _wfSheetFit(back);
+  back.classList.add("wf-memory-back");
+  // 覆盖左侧会话所在的面，而不是整个窗口；右侧应用和全局侧栏保持原状。
+  const candidate = typeof pActive !== "undefined" && pActive && pActive.el;
+  const rect = candidate && candidate.isConnected && candidate.getBoundingClientRect();
+  const page = candidate && candidate.classList.contains("hs-page") && rect && rect.width && rect.height ? candidate : null;
+  const host = page || document.getElementById("main-stage") || document.getElementById("main") || document.body;
+  const fit = () => {
+    const r = host.getBoundingClientRect();
+    if (!host.isConnected || !r.width || !r.height) {
+      if (_wfSheet === back) wfCloseTaskSheet();
+      return;
+    }
+    back.style.left = r.left + "px";
+    back.style.top = r.top + "px";
+    back.style.width = r.width + "px";
+    back.style.height = r.height + "px";
+    back.style.setProperty("--wf-sheet-shift-x", "0px");
+  };
+  window.removeEventListener("resize", back._fit);
+  back._fit = fit;
+  window.addEventListener("resize", fit);
+  observer = new ResizeObserver(fit);
+  observer.observe(host);
+  observer.observe(document.getElementById("main") || document.body);
+  fit();
+  sheet.querySelector(".wf-sheet-x").focus({ preventScroll: true });
   const view = document.createElement("article");
   view.className = "wf-memory-view";
   view.innerHTML = '<div class="pv-hint">' + DeskI18n.txh("正在读取…") + '</div>';
@@ -325,6 +398,7 @@ async function openWorkflowMemory(p) {
     view.innerHTML = '<div class="pv-hint">' + DeskI18n.txh("读取项目记忆失败。") + '</div>';
     return;
   }
+  if (!back.isConnected) return;
   if (!item) {
     view.innerHTML = '<div class="pv-hint">' + (p.kind === "assistant"
       ? escapeHtml(DeskI18n.t("assistant.memoryEmpty"))
@@ -334,7 +408,9 @@ async function openWorkflowMemory(p) {
   let txt = "";
   try { txt = await api(`/workbench/memory?name=${encodeURIComponent(item.path)}`); }
   catch { view.innerHTML = '<div class="pv-hint">' + DeskI18n.txh("读取项目模型正文失败。") + '</div>'; return; }
+  if (!back.isConnected) return;
   view.innerHTML = projectMemoryReaderHtml(p, item, txt);
+  projectMemoryReaderNav(sheet, body);
 }
 
 // 记忆卡改成弹浮层(2026-08-16,与任务详情同一套):就地展开会把下面的卡片顶下去半屏,

@@ -1,4 +1,4 @@
-"""项目记忆浮层：只保留自绘滑块，背景与工作流右键菜单共用。"""
+"""项目记忆文档纸面：保留自绘滑块，不再复用右键菜单毛玻璃。"""
 import re
 from pathlib import Path
 
@@ -26,11 +26,11 @@ def test_memory_sheet_does_not_reenable_native_scrollbar():
     assert "scrollbar-width" not in _rule(".wf-memory-sheet .wf-sheet-body")
 
 
-def test_memory_sheet_uses_workflow_context_menu_surface():
+def test_memory_sheet_uses_opaque_paper_without_changing_context_menu():
     body = _rule(".wf-sheet.wf-memory-sheet")
-    assert "border-color: var(--border-weak-base)" in body
-    assert "background:" not in body and "backdrop-filter:" not in body
-    shared = _rule(".wf-sheet.wf-memory-sheet,\n.frw-engine-menu, .rp-ctx, .resume-pop, #engine-menu")
+    assert "border: 0" in body and "border-radius: 0" in body
+    assert "background: var(--surface-base)" in body
+    shared = _rule(".frw-engine-menu, .rp-ctx, .resume-pop, #engine-menu")
     assert "background: rgba(var(--raise-rgb), .55)" in shared
     assert "-webkit-backdrop-filter: blur(26px) saturate(1.1)" in shared
     assert "backdrop-filter: blur(26px) saturate(1.1)" in shared
@@ -40,8 +40,9 @@ def test_memory_sheet_has_clean_surface_and_light_backdrop():
     body = _rule(".wf-sheet.wf-memory-sheet")
     assert "feTurbulence" not in body and "saturate(" not in body
     assert "inset 0 1px 0" not in body
-    back = _rule(".wf-sheet-back:has(> .wf-memory-sheet)")
-    assert "background: var(--shade-22)" in back
+    back = _rule(".wf-sheet-back.wf-memory-back")
+    assert "background: var(--surface-inset)" in back
+    assert "padding: 0" in back
     assert "backdrop-filter: none" in back
 
 
@@ -49,22 +50,24 @@ def test_memory_sheet_has_clean_surface_and_light_backdrop():
 @requires_webkit
 @pytest.mark.parametrize("theme", ["dark", "light"])
 @pytest.mark.parametrize("width", [390, 1200])
-def test_memory_surface_matches_context_menu_in_webkit(webkit, theme, width):
+def test_memory_surface_is_opaque_without_changing_context_menu(webkit, theme, width):
     webkit('''<main id="main"></main><div class="rp-ctx">Menu</div>
-<div class="wf-sheet-back"><section class="wf-sheet wf-memory-sheet">
+<div class="wf-sheet-back wf-memory-back"><section class="wf-sheet wf-memory-sheet">
 <div class="wf-sheet-body"><article class="wf-memory-view">示例记忆</article></div>
 </section></div><section id="regular" class="wf-sheet">Task</section>''', r'''
 async function run() {
  const assert=(ok,label)=>{if(!ok)throw Error(label);};
  const menu=getComputedStyle(document.querySelector('.rp-ctx'));
  const sheet=getComputedStyle(document.querySelector('.wf-memory-sheet'));
- for(const prop of ['backgroundColor','backgroundImage','backdropFilter','webkitBackdropFilter'])
-   assert(menu[prop]===sheet[prop],prop+': '+menu[prop]+' != '+sheet[prop]);
+ assert(menu.backgroundColor!==sheet.backgroundColor,'separate paper surface');
  assert(sheet.backgroundImage==='none','no grain image');
- assert((sheet.backdropFilter||sheet.webkitBackdropFilter).includes('26px'),'shared blur');
+ assert((menu.backdropFilter||menu.webkitBackdropFilter).includes('26px'),'menu blur unchanged');
+ assert(sheet.backdropFilter==='none'||sheet.webkitBackdropFilter==='none','opaque reader');
+ assert(sheet.borderRadius==='0px','square reader');
  const regular=getComputedStyle(document.querySelector('#regular'));
  assert(regular.backdropFilter==='none'||regular.webkitBackdropFilter==='none','task unchanged');
  const body=getComputedStyle(document.querySelector('.wf-memory-sheet .wf-sheet-body'));
- assert(body.paddingLeft===(innerWidth<=600?'20px':'32px'),'reader padding unchanged');
+ assert(body.overflowY==='auto','body scrolls independently');
+ assert(parseFloat(body.paddingLeft)>=12&&parseFloat(body.paddingLeft)<=32,'responsive paper margin');
 }
 ''', width, 844, theme)
