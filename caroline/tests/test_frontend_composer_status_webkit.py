@@ -29,6 +29,13 @@ class 模板顺序(unittest.TestCase):
     def test_来源与阶段分别展示(self):
         self.assertIn('<span class="hs-peer-main"></span><span class="hs-peer-phase"></span>', PAGE)
 
+    def test_关闭按钮继承提示字号与行高(self):
+        rule = CSS.split('.hs-page .hs-env-x {', 1)[1].split('}', 1)[0]
+        self.assertIn('font-size: inherit;', rule)
+        self.assertIn('line-height: inherit;', rule)
+        self.assertIn('margin-top: calc((1lh - 18px) / 2)', rule)
+        self.assertIn('align-self: flex-start;', rule)
+
 
 def composer_markup():
     # 直接取生产模板，避免夹具继续沿用旧版 DOM 顺序。
@@ -170,6 +177,48 @@ function run(){
 }
 '''
     script = f'DeskI18n.setLocale({json.dumps(locale)});\n' + script
+    webkit('<main class="hs-page overlay-content" style="height:844px">'
+           + composer_markup() + '</main>', script, width, 844, theme)
+
+
+@pytest.mark.skipif(sys.platform != 'darwin' or not shutil.which('swiftc')
+                    or os.environ.get('DESK_WEBKIT_TESTS') != '1', reason='需启用 WebKit 验收')
+@pytest.mark.desktop
+@pytest.mark.parametrize('theme,width', [('dark', 390), ('light', 390),
+                                         ('dark', 1100), ('light', 1100)])
+def test_notice_close_aligns_with_first_text_line(webkit, theme, width):
+    script = r'''
+function run(){
+ const q=s=>document.querySelector(s), env=q('.hs-env'), title=q('.hs-env-t');
+ const close=q('.hs-env-x'), action=q('.hs-env-a');
+ env.hidden=false;
+ for(const os of ['', 'os-windows']){
+  document.documentElement.className=os;
+  for(const fontSize of [13, 15]){
+   env.style.fontSize=fontSize+'px';
+   for(const state of ['error', 'warning', 'update']){
+    for(const multiline of [false,true]){
+     env.className='hs-env hs-col on '+state+(multiline?' open':'');
+     title.textContent=multiline?'连接异常，需要检查网络后再继续。'.repeat(12):'连接异常（诊断 frame-output）';
+     for(const withAction of [false,true]){
+      action.hidden=!withAction; action.textContent='查看';
+      const t=title.getBoundingClientRect(), x=close.getBoundingClientRect();
+      const svg=close.querySelector('svg').getBoundingClientRect();
+      const lineHeight=parseFloat(getComputedStyle(title).lineHeight);
+      const textCenter=t.top+lineHeight/2;
+      const error=Math.abs((svg.top+svg.bottom)/2-textCenter);
+      if(error>0.1)throw Error(JSON.stringify({os,fontSize,state,multiline,withAction,
+       textCenter,iconCenter:(svg.top+svg.bottom)/2,error,
+       titleLineHeight:lineHeight,buttonLineHeight:getComputedStyle(close).lineHeight}));
+      if(x.width!==18||x.height!==18)throw Error('close hit area changed');
+      if(multiline&&t.height<=lineHeight)throw Error('multiline fixture did not wrap');
+     }
+    }
+   }
+  }
+ }
+}
+'''
     webkit('<main class="hs-page overlay-content" style="height:844px">'
            + composer_markup() + '</main>', script, width, 844, theme)
 
