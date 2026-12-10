@@ -65,10 +65,10 @@ function renderTokenUsageSettings(host) {
       + '<section class="tu-card tu-heat-card"><header><div><h3>每日用量</h3><p>点击日期，筛选下方归因列表。</p></div></header>'
       + '<div class="tu-heat-scroll"><div class="tu-heat-grid"><div class="tu-months"></div><div class="tu-heat-body"><div class="tu-weekdays"><span></span><span>周一</span><span></span><span>周三</span><span></span><span>周五</span><span></span></div><div class="tu-heatmap"></div></div></div></div>'
       + '<footer><span class="tu-heat-meta"><span class="tu-active-days"></span><span class="tu-date-chip" hidden>已筛选 <b></b><button type="button" aria-label="清除日期筛选">×</button></span></span><span class="tu-legend">少 <i></i><i></i><i></i><i></i><i></i> 多</span></footer></section>'
-      + '<section class="tu-card tu-breakdown"><header><div class="tu-crumbs"><button type="button" hidden><span class="ui-arrow-icon is-left" aria-hidden="true"></span><span>工作流</span></button><b>按工作流归因</b></div>'
+      + '<section class="tu-card tu-breakdown"><header><div class="tu-crumbs"><button type="button" hidden><span class="ui-arrow-icon is-left" aria-hidden="true"></span><span>助理</span></button><b>按助理归因</b></div>'
       + '<div class="tu-controls"><select class="tu-engine" aria-label="筛选引擎"><option value="all">全部引擎</option></select>'
       + '<select class="tu-sort" aria-label="排序方式"><option value="tokens">Token 最多</option><option value="cache">缓存占比最低</option></select></div></header>'
-      + '<div class="tu-columns"><span>工作流</span><span>口径</span><span>Token</span><span></span></div><div class="tu-rows"></div>'
+      + '<div class="tu-columns"><span>助理</span><span>口径</span><span>Token</span><span></span></div><div class="tu-rows"></div>'
       + '<div class="tu-empty" hidden><b>没有匹配的用量</b><span>请调整日期或引擎筛选。</span></div></section>'
       + '<p class="tu-method">可信统计只包含新版逐回合 Provider usage；旧记录作为历史参考单列，异常跳变会隔离且不计入总量。查询读取本机增量账本，不扫描聊天正文。</p>'
       + '<div class="tu-drawer" hidden><button class="tu-drawer-backdrop" type="button" aria-label="关闭详情"></button><aside role="dialog" aria-modal="true" aria-label="会话用量详情"><header><div><span>会话用量</span><h3></h3><p></p></div><button class="tu-drawer-close" type="button" aria-label="关闭详情">×</button></header><div class="tu-detail-total"><span>总 Token</span><strong></strong></div><div class="tu-detail-grid"></div><dl></dl><p class="tu-detail-note">不同引擎与套餐的计费口径不同，因此这里不把 Token 直接换算为金额。</p></aside></div>';
@@ -183,9 +183,9 @@ function renderTokenUsageSettings(host) {
     const isSession = Boolean(state.workflow);
     const workflow = state.data.workflows.find((row) => row.id === state.workflow)
       || state.data.sessions.find((row) => row.domain === state.workflow);
-    host.querySelector(".tu-crumbs b").textContent = workflow?.name || DeskI18n.tx("按工作流归因");
+    host.querySelector(".tu-crumbs b").textContent = workflow?.name || DeskI18n.tx("按助理归因");
     host.querySelector(".tu-crumbs button").hidden = !isSession;
-    host.querySelector(".tu-columns span").textContent = isSession ? DeskI18n.tx("会话") : DeskI18n.tx("工作流");
+    host.querySelector(".tu-columns span").textContent = isSession ? DeskI18n.tx("会话") : DeskI18n.tx("助理");
     const list = host.querySelector(".tu-rows");
     list.innerHTML = rows.map((row) => {
       const name = isSession ? row.title : row.name;
@@ -212,7 +212,7 @@ function renderTokenUsageSettings(host) {
     drawer.querySelector("header p").textContent = `${row.engine}${row.model ? " · " + row.model : ""}`;
     drawer.querySelector(".tu-detail-total strong").textContent = fmt(row.recorded_total);
     drawer.querySelector(".tu-detail-grid").innerHTML = `<div><span>${DeskI18n.txh("可信统计")}</span><b>${fmt(row.total)}</b></div><div><span>${DeskI18n.txh("历史参考")}</span><b>${fmt(row.historical_total)}</b></div><div><span>${DeskI18n.txh("缓存读取")}</span><b>${fmt(row.cached + row.historical_cached)}</b></div><div><span>${DeskI18n.txh("异常隔离")}</span><b>${DeskI18n.txh("{count} 回合", { count: row.anomalous_turns })}</b></div>`;
-    drawer.querySelector("dl").innerHTML = `<div><dt>${DeskI18n.txh("工作流")}</dt><dd>${escapeHtml(row.workflow)}</dd></div><div><dt>${DeskI18n.txh("已记录回合")}</dt><dd>${row.recorded_turns}</dd></div><div><dt>${DeskI18n.txh("最近活跃")}</dt><dd>${new Date(row.last_at).toLocaleString(DeskI18n.tag, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</dd></div>`;
+    drawer.querySelector("dl").innerHTML = `<div><dt>${DeskI18n.txh("助理")}</dt><dd>${escapeHtml(row.workflow)}</dd></div><div><dt>${DeskI18n.txh("已记录回合")}</dt><dd>${row.recorded_turns}</dd></div><div><dt>${DeskI18n.txh("最近活跃")}</dt><dd>${new Date(row.last_at).toLocaleString(DeskI18n.tag, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</dd></div>`;
     drawer.hidden = false; drawer.querySelector(".tu-drawer-close").focus();
   }
   function closeDetail() { host.querySelector(".tu-drawer").hidden = true; }

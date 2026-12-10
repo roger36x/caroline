@@ -35,7 +35,7 @@ class SlashTask(unittest.TestCase):
 
     def test_不属于工作流的会话明说记不了(self):
         """会话可以不挂在任何工作流下,那时没有 TASKS.md 可写。"""
-        self.assertIn("这段会话不属于任何工作流", ADD)
+        self.assertIn("这段会话不属于任何助理", ADD)
 
     def test_记完立刻同步任务栏(self):
         """任务栏已经常驻，记完仍需立刻刷新内容。"""

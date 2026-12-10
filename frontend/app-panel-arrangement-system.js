@@ -110,7 +110,7 @@ function _arrSysCards(st) {
     const next = _arrSysNext(m.next_run, true);
     cards.push({
       kind: "memory", name: T("记忆引擎"), running: true,
-      desc: T("捕获会话、蒸馏判断、汇总工作流记忆"),
+      desc: T("捕获会话、蒸馏判断、汇总助理记忆"),
       state: memoryWarn ? "需处理" : "正常", stateClass: memoryWarn ? "warn" : "on",
       last: m.last_run ? T("{time}完成", { time: _arrSysRel(m.last_run) }) : T("尚未运行"),
       notice: notices.join(" "),

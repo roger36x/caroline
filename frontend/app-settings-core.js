@@ -99,8 +99,8 @@ const _SM_VIEW_COPY = {
   intranet: ["工作工具", "管理 lark-cli 的登录状态。"],
   "system-arrangements": ["系统安排", "查看随 Caroline 运行的后台任务及其状态。"],
   setup: ["首次设置", "检查运行环境与登录状态。"],
-  usage: ["Token 用量", "从日期定位异常，再按工作流和会话追溯来源。"],
-  stats: ["任务统计", "查看工作流的任务完成情况。"],
+  usage: ["Token 用量", "从日期定位异常，再按助理和会话追溯来源。"],
+  stats: ["任务统计", "查看助理的任务完成情况。"],
   debug: ["调试", "查看运行日志与诊断信息。"],
 };
 
@@ -587,7 +587,7 @@ async function renderSettings() {
   // 不再塞进调试的卡片里;卡片空了会被 .sm-card:empty 隐藏。
   window.mountDeskControlSettings?.(gPref);
   // ===== Token 用量:本机 Provider usage 标量，不读取或上传会话正文 =====
-  const usage = smSection("Token 用量", "按日期、工作流和会话查看本机模型用量。", ICONS.chart);
+  const usage = smSection("Token 用量", "按日期、助理和会话查看本机模型用量。", ICONS.chart);
   _routeSettingsSection(usage, "usage");
   const usageBox = document.createElement("div");
   usage.appendChild(usageBox);
@@ -1082,7 +1082,7 @@ async function renderTaskStatsSection(box) {
   try { rows = await tpTaskRows(); }
   catch (e) { box.innerHTML = '<div class="sm-prov-line">' + DeskI18n.txh("读取失败：{error}", { error: e.message }) + "</div>"; return; }
   if (!box.isConnected) return;
-  if (!rows.length) { box.innerHTML = '<div class="sm-prov-line">' + DeskI18n.txh("还没有工作流。") + '</div>'; return; }
+  if (!rows.length) { box.innerHTML = '<div class="sm-prov-line">' + DeskI18n.txh("还没有助理。") + '</div>'; return; }
   const byOpen = rows.slice().sort((a, b) => b.open.length - a.open.length);
   box.innerHTML = tpStatsHtml(byOpen, _tpAgg(rows));
   _tpWireTrend(box, byOpen);   // 柱状图的悬停提示:与任务页同一套接线

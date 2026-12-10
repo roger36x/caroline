@@ -284,7 +284,7 @@ init().catch((error) => {
   const notice = document.createElement("div");
   notice.setAttribute("role", "alert");
   notice.style.cssText = "padding:16px;line-height:1.6";
-  notice.textContent = "页面加载失败，暂时无法显示工作流和会话。";
+  notice.textContent = "页面加载失败，暂时无法显示助理和会话。";
   const retry = document.createElement("button");
   retry.type = "button";
   retry.textContent = "重新加载";

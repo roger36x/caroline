@@ -1466,7 +1466,7 @@
     {
       "id": "taskpaper",
       "label": "TaskNote",
-      "desc": "跨工作流的任务清单：项目、任务、标签、折叠、聚焦与筛选",
+      "desc": "跨助理的任务清单：项目、任务、标签、折叠、聚焦与筛选",
       "icon": "list",
       "agentic": false,
       "page": "taskpaper",

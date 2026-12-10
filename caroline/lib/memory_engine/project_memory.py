@@ -302,7 +302,7 @@ def _input_lines(item, en=False):
                      else "- 本轮任务备忘（高优先级输入）：")
         for memo in memos:
             body = _IMG_RE.sub("[image]" if en else "[图]", str(memo.get("content") or ""))[:MEMO_LIMIT]
-            task = memo.get('task') or ("workspace note" if en else "工作流散记")
+            task = memo.get('task') or ("assistant note" if en else "助理散记")
             lines += [f"  - {memo.get('nid') or '-'} / {task}", "```", body, "```"]
     batch = item.get("batch") or []
     backlog = int(item.get("backlog") or 0)

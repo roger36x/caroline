@@ -187,7 +187,7 @@ async function hsCompact(v) {
 
 const HS_COMMAND_FALLBACK = [
   ["/new", "新建一段对话", "ui"], ["/copy", "复制上一条回复", "ui"],
-  ["/task", "记一条任务到当前工作流", "endpoint"],
+  ["/task", "记一条任务到当前助理", "endpoint"],
   ["/interrupt", "打断当前回合", "endpoint", true],
   ["/unsend", "撤回刚发出的那句", "endpoint", true],
 ].map(([name, description, transport, control]) => ({
@@ -241,7 +241,7 @@ async function hsTaskQuickAdd(v, args) {
   const title = String(args || "").trim();
   if (!title) { hsErrorNotice(v, "用法：/task 任务标题", "command"); return; }
   const dom = v.taskDom || (await hsSessionDomain(v));
-  if (!dom) { hsErrorNotice(v, "这段会话不属于任何工作流，记不了任务", "command"); return; }
+  if (!dom) { hsErrorNotice(v, "这段会话不属于任何助理，记不了任务", "command"); return; }
   try { await taskAdd(dom, title); } catch (e) {
     hsErrorNotice(v, "记任务失败：" + ((e && e.message) || e), "command");
     return;

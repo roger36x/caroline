@@ -1,6 +1,6 @@
 # 流水：发生过什么
 
-> 流水按月追加写入数据目录的 `events/events-<年>-<月>.jsonl`，全部工作流共用。它只追加、不改写，是项目模型的输入，不是成品记忆。字段与格式见 `docs/event-log-sample.md`。
+> 流水按月追加写入数据目录的 `events/events-<年>-<月>.jsonl`，全部助理共用。它只追加、不改写，是项目模型的输入，不是成品记忆。字段与格式见 `docs/event-log-sample.md`。
 
 ## 谁写
 
@@ -22,7 +22,7 @@ caroline-events board
 
 ## 与旧 journal.md 的关系
 
-`.memory/<工作流>/journal/journal.md` 是旧的流水文件，自流水上线后不再写入，存量留在原处。受管会话直接写这个目录仍会被拦截。项目模型只读流水和任务账本，不读 `journal.md`。
+`.memory/<助理>/journal/journal.md` 是旧的流水文件，自流水上线后不再写入，存量留在原处。受管会话直接写这个目录仍会被拦截。项目模型只读流水和任务账本，不读 `journal.md`。
 
 ## 边界
 

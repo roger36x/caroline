@@ -132,7 +132,7 @@ def _task_by_title(path, title):
 def resolve_task(repo_root, domain, tid="", title="", create=False):
     path = tasks.tasks_md_path(domain, repo_root)
     if not path:
-        return None, "工作流 id 非法"
+        return None, "助理 id 非法"
     tasks.ensure_ids(path)
     item = _task_by_id(path, str(tid or "")) if tid else _task_by_title(path, title)
     if item:
@@ -185,7 +185,7 @@ def _apply_unlocked(data_home, repo_root, domain, change, session=None, receipt=
         old_key = doc["receipts"][receipt].get("task", "")
         old_row = dict(doc["tasks"].get(old_key) or {})
         if old_row.get("workflow") != domain:
-            return None, {}, "回执对应的任务已删除或属于其他工作流，请重读清单"
+            return None, {}, "回执对应的任务已删除或属于其他助理，请重读清单"
         item = _task_by_id(tasks.tasks_md_path(domain, repo_root), old_row.get("task_id"))
         if not item:
             return None, old_row, "回执对应的任务已删除，不得重复创建"
@@ -410,7 +410,7 @@ def ui_create(data_home, repo_root, domain, title):
     """界面新建任务：清单加一行，账本记 revision 1，流水记一行创建。返回错误文字或空串。"""
     path = tasks.tasks_md_path(domain, repo_root)
     if not path:
-        return "工作流 id 非法"
+        return "助理 id 非法"
     with durable_json.locked(path_of(data_home) + ".transaction"):
         known = {x.get("t") for x in tasks.read_tasks(path)} if os.path.exists(path) else set()
         err = tasks.add_task(path, title)

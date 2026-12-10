@@ -217,7 +217,7 @@ function projectFold(p) {
   // 行尾箭头与分组标题的折叠箭头同一几何(24 画布、1.8 描边);ICONS.enter 是 32 画布满幅大箭头,放这里明显偏大。
   const chevIco = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>';
   const typeIco = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" stroke="none"><path d="M12 2c.6 5.5 4.5 9.4 10 10-5.5.6-9.4 4.5-10 10-.6-5.5-4.5-9.4-10-10 5.5-.6 9.4-4.5 10-10z"/></svg>';
-  det.innerHTML = `<summary><span class="pf-ico">${typeIco}</span><span class="pf-name">${escapeHtml(p.name)}</span><span class="pf-btns"><button class="pg-add proj-more" title="工作流操作">${moreIco}</button></span><span class="pf-chev">${chevIco}</span></summary>`;
+  det.innerHTML = `<summary><span class="pf-ico">${typeIco}</span><span class="pf-name">${escapeHtml(p.name)}</span><span class="pf-btns"><button class="pg-add proj-more" title="助理操作">${moreIco}</button></span><span class="pf-chev">${chevIco}</span></summary>`;
   // 折叠块下只列会话；会话关联任务在右侧信息栏查看。
   const body = document.createElement("div"); body.className = "proj-sessions";
   const sessHost = document.createElement("div"); sessHost.className = "pf-sess";

@@ -402,7 +402,7 @@ async function openWorkflowMemory(p) {
   if (!item) {
     view.innerHTML = '<div class="pv-hint">' + (p.kind === "assistant"
       ? escapeHtml(DeskI18n.t("assistant.memoryEmpty"))
-      : DeskI18n.txh("这个工作流尚无项目记忆。会话记录保存后，由记忆引擎生成。")) + '</div>';
+      : DeskI18n.txh("这个助理尚无项目记忆。会话记录保存后，由记忆引擎生成。")) + '</div>';
     return;
   }
   let txt = "";

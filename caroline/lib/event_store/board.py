@@ -1,6 +1,6 @@
-"""多助理总表（规划 4.7）：读各工作流底图的 frontmatter 和表格行数，每个工作流一行。
+"""多助理总表（规划 4.7）：读各助理底图的 frontmatter 和表格行数，每个助理一行。
 
-固定的格式提取，不调用模型，不落盘。只读 ``<工作流>/notes/rollup-current.md``，不读 _sealed。
+固定的格式提取，不调用模型，不落盘。只读 ``<助理>/notes/rollup-current.md``，不读 _sealed。
 frontmatter 只取本模块用到的单行标量字段，因此不依赖 YAML 解析库。
 """
 import os
@@ -129,8 +129,8 @@ def board(mem_root):
 
 def render(rows):
     if not rows:
-        return "没有工作流。"
-    lines = ["工作流 | 总体状态 | 等你决定 | 等你操作 | 首要风险 | 生成时间 | 覆盖到 | 是否追平"]
+        return "没有助理。"
+    lines = ["助理 | 总体状态 | 等你决定 | 等你操作 | 首要风险 | 生成时间 | 覆盖到 | 是否追平"]
     for row in rows:
         kind = row.get("structure")
         if kind == "none":

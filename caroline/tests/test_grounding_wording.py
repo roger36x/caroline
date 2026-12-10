@@ -80,7 +80,7 @@ class 上下文命名(unittest.TestCase):
         path = os.path.join(ROOT, ".claude", "skills", "memory", "SKILL.md")
         with open(path, encoding="utf-8") as f:
             text = f.read()
-        self.assertIn("工作流记忆只包含三类内容", text)
+        self.assertIn("助理记忆只包含三类内容", text)
         self.assertIn("--tier sealed", text)
         for retired in ("pinned", "--tier fact", "graph neighbors"):
             self.assertNotIn(retired, text)
