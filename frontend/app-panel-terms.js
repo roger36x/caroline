@@ -600,6 +600,22 @@ function openCtxMenu(x, y, items, cls) {
   // 菜单宽度由「最长文字 + 勾」决定,那一行正好占满、没有余量,勾就贴在文字后面而不是右缘。
   const hasCheck = items.some((x) => x.checked !== undefined);
   const labelNodes = new Map();
+  // 过期标记保留在目录数据中，但模型菜单只将百分比置灰，不重复显示状态文字。
+  // 所有片段先转义；普通菜单标签仍按原样显示。
+  const labelHtml = (label, modelRow) => {
+    const raw = String(label ?? "");
+    if (!modelRow) return escapeHtml(raw);
+    const staleLabels = new Set(["状态待刷新", DeskI18n.t("model.stale")]);
+    const parts = raw.split(" · ");
+    const stale = parts.some((part) => staleLabels.has(part));
+    const text = parts.filter((part) => !staleLabels.has(part)).join(" · ");
+    if (!stale) return escapeHtml(text);
+    return text.split(/((?:负载|额度|Load|Quota)\s+\d+(?:\.\d+)?%)/).map((part, index) => {
+      if (!(index % 2)) return escapeHtml(part);
+      const [, prefix, percent] = /^(.*?)(\d+(?:\.\d+)?%)$/.exec(part);
+      return escapeHtml(prefix) + `<span class="rp-model-percent-stale">${escapeHtml(percent)}</span>`;
+    }).join("");
+  };
   // 上一行是不是分组标题。标题本身就把这一组开了口,紧跟它的第一条动作不再画分隔线——
   // 那条线画在标题与它所标注的内容之间,把两者切开,读起来像标题属于上一组。
   let afterHeader = false;
@@ -659,13 +675,15 @@ function openCtxMenu(x, y, items, cls) {
     if (it.chev) r.classList.add("rp-chevrow");   // 记号那一格改成贴着字形,见 style.css
     if (it.ico) r.classList.add("rp-hasico");
     r.innerHTML = (it.ico ? `<span class="rp-ico">${it.ico}</span>` : "")
-      + `<span class="rp-title">${escapeHtml(it.label)}</span>`
+      + `<span class="rp-title">${labelHtml(it.label, it.modelRow)}</span>`
       + (it.value ? `<span class="rp-value">${escapeHtml(it.value)}</span>` : "")
       // 有勾选列时,进二级菜单的记号占勾的那一格,不再另起一列:另起一列的话,取值前面会
       // 空出一个没人用的勾位,而记号本身又跑到勾的右边,和上面那些勾对不齐。
       + (hasCheck ? `<span class="rp-check">${it.chev ? RP_CHEV : (it.checked ? RP_CHECK : "")}</span>` : "")
       + (!hasCheck && it.chev ? RP_CHEV : "");
-    if (it.id != null) labelNodes.set(it.id, r.querySelector(".rp-title"));
+    if (it.id != null) labelNodes.set(it.id, {
+      node: r.querySelector(".rp-title"), modelRow: it.modelRow, label: it.label,
+    });
     r.onclick = () => { if (it.disabled) return; drop(); it.fn(); };
     (modelList && it.modelRow ? (modelGroup || modelList) : m).appendChild(r);
     if (it.modelRow && it.checked) selectedModelRow = r;
@@ -783,8 +801,12 @@ function openCtxMenu(x, y, items, cls) {
       if (!m.isConnected) return;
       let changed = false;
       for (const [id, label] of labels) {
-        const node = labelNodes.get(id);
-        if (node && node.textContent !== label) { node.textContent = label; changed = true; }
+        const entry = labelNodes.get(id);
+        if (entry?.node && entry.label !== label) {
+          entry.node.innerHTML = labelHtml(label, entry.modelRow);
+          entry.label = label;
+          changed = true;
+        }
       }
       if (changed) reflow();
     },
