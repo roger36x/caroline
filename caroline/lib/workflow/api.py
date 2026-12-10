@@ -67,24 +67,46 @@ def _assistant_role_write(did, role):
         os.remove(path)
 
 
+_CHILD_NAME_BAD = re.compile(r'[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]')
+
+
+def _child_name_body(h):
+    """Read {name} from the request; return (name, error_response_args)."""
+    try:
+        length = int(h.headers.get('Content-Length', 0))
+        if not 0 <= length <= 4096:
+            raise ValueError
+        body = json.loads(h.rfile.read(length) or b'{}')
+        if not isinstance(body, dict):
+            raise ValueError
+    except (ValueError, RecursionError):
+        return '', ({'error': '无效的请求内容'}, 400)
+    raw_name = body.get('name')
+    name = raw_name.strip() if isinstance(raw_name, str) else ''
+    if not 1 <= len(name) <= 40 or _CHILD_NAME_BAD.search(name):
+        return '', ({'error': '请输入 1 至 40 个字符的单行名称'}, 422)
+    return name, None
+
+
 def _assistant_children(h, did, child, query, method):
     from shepherd.store import Conflict, InvalidState
     import self_update
 
+    if child and method == 'PUT':
+        name, error = _child_name_body(h)
+        if error:
+            return h._send_json(*error)
+        owner = h._adapter_owning(child)
+        renamed = (owner.rename_assistant_child(child, did, name)
+                   if getattr(owner, 'name', None) == 'shepherd' else None)
+        if not renamed:
+            return h._send_json({'error': '找不到此临时子助理'}, 404)
+        return h._send_json({'id': child, 'assistant_parent': did, 'assistant_child_name': name})
+
     if not child and method == 'POST':
-        try:
-            length = int(h.headers.get('Content-Length', 0))
-            if not 0 <= length <= 4096:
-                raise ValueError
-            body = json.loads(h.rfile.read(length) or b'{}')
-            if not isinstance(body, dict):
-                raise ValueError
-        except (ValueError, RecursionError):
-            return h._send_json({'error': '无效的请求内容'}, 400)
-        raw_name = body.get('name')
-        name = raw_name.strip() if isinstance(raw_name, str) else ''
-        if not 1 <= len(name) <= 40 or re.search(r'[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]', name):
-            return h._send_json({'error': '请输入 1 至 40 个字符的单行名称'}, 422)
+        name, error = _child_name_body(h)
+        if error:
+            return h._send_json(*error)
         parent = next((d for d in _wb_domains_read() if d.get('id') == did
                        and d.get('kind') == 'assistant'), None)
         if not parent:

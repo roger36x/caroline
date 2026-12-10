@@ -156,8 +156,10 @@ function renderAssistants() {
     b.onclick = () => openAssistantChild(termById(b.dataset.sid));
     b.oncontextmenu = (e) => {
       e.preventDefault(); e.stopPropagation();
-      openCtxMenu(e.clientX, e.clientY, [{ ico: ICONS.close, label: DeskI18n.t("assistant.clearChild"),
-        fn: () => clearAssistantChild(b.dataset.sid) }]);
+      openCtxMenu(e.clientX, e.clientY, [
+        { ico: WF_MENU_ICONS.rename, label: DeskI18n.t("menu.rename"), fn: () => renameAssistantChild(b.dataset.sid) },
+        { ico: ICONS.close, label: DeskI18n.t("assistant.clearChild"), danger: true, sep: true,
+          fn: () => clearAssistantChild(b.dataset.sid) }]);
     };
   });
   bindAssistantChildReorder(host);
@@ -243,6 +245,29 @@ function openAssistantChildDialog(a) {
   document.body.append(dialog);
   dialog.showModal();
   input.focus();
+}
+
+async function renameAssistantChild(sid) {
+  const row = termById(sid);
+  if (!row?.assistant_parent || _asstChildClearing.has(sid)) return;
+  const old = row.assistant_child_name || "";
+  let name = "";
+  try { name = (window.prompt(DeskI18n.t("assistant.renameChildPrompt", { name: old }), old) || "").trim(); } catch {}
+  if (!name || name === old) return;
+  try {
+    const r = await api(`${assistantChildrenPath(row.assistant_parent)}/${encodeURIComponent(sid)}`, {
+      method: "PUT", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name }), timeout: 15000,
+    });
+    if (r?.assistant_child_name !== name) throw new Error();
+  } catch (e) {
+    _deskNotice(DeskI18n.t("assistant.renameChildFailed") + (e.detail ? "：" + e.detail : ""));
+    refreshTerms({ maxAge: 0 });
+    return;
+  }
+  const cur = termById(sid);
+  if (cur) _applyTermsList((_termsList || []).map((t) => t.id === sid ? { ...t, assistant_child_name: name } : t));
+  refreshAssistantSessionTitle(sid);
 }
 
 async function clearAssistantChild(sid) {

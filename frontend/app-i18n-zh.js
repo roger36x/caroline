@@ -267,6 +267,8 @@ DeskI18n.register("zh", {
     "assistant.childSession": "临时会话",
     "assistant.childFrom": "临时会话 · 来自 {name}",
     "assistant.createChildFailed": "未能确认子助理已创建，请先查看侧栏",
+    "assistant.renameChildPrompt": "重命名子助理「{name}」",
+    "assistant.renameChildFailed": "子助理重命名失败",
     "assistant.clearChild": "关闭并清除",
     "assistant.clearChildConfirm": "关闭并清除这段临时会话？如果子助理仍在运行，将先停止。主助理不受影响，已经写入的文件和已发出的操作不会撤销。",
     "assistant.clearChildFailed": "未能确认临时会话已清除",
