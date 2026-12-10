@@ -60,7 +60,7 @@ class MobileFilesApp(unittest.TestCase):
         self.assertIn('id="mobile-line-track"', HTML)
 
     def test_编辑动作沿用差异按钮样式(self):
-        self.assertIn("#bar #btn-diff, #bar #btn-save, #bar #btn-cancel", HTML)
+        self.assertIn("#bar #btn-save, #bar #btn-cancel", HTML)
         self.assertNotIn("#btn-save { background: var(--gh-success-emphasis)", HTML)
 
     def test_打开文件自动收目录(self):

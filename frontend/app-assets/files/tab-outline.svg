@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <style>path { fill: #1e1e1e; stroke: #404040 } #light:target ~ path { fill: #fff; stroke: #d4d4d4 }</style>
+  <g id="light"/>
+  <!-- The open bottom lies outside the viewport. Only the straight middle slices stretch. -->
+  <path d="M-2 34 V31.5 H.5 A7 7 0 0 0 7.5 24.5 V6.5 A6 6 0 0 1 13.5 .5 H18.5 A6 6 0 0 1 24.5 6.5 V24.5 A7 7 0 0 0 31.5 31.5 H34 V34 Z"/>
+</svg>
