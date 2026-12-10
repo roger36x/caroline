@@ -49,7 +49,7 @@ def test_reading_tuning_is_scoped_and_preserves_desktop_metrics():
                  'margin-block: var(--hs-mobile-subheading-top, .5rem) -.25rem;'):
         assert declarations.count(rule) == 1, rule
     assert re.findall(r'\bfont-weight:\s*([^;]+);', declarations) == ['400']
-    assert re.findall(r'\bcolor:\s*([^;]+);', declarations) == ['#e4e4e4', '#242424']
+    assert re.findall(r'\bcolor:\s*([^;]+);', declarations) == ['#efefef', 'var(--ink-91)', '#191919']
     assert '--hs-read-leading: 1.5;' in declarations
     assert '--hs-read-leading: 1.6;' in declarations
     assert '--hs-leading-trim: .05;' in declarations
@@ -118,11 +118,14 @@ window.onload=()=>{
             continue
         softened = {'answer', 'paragraph', 'following', 'line-first', 'line-second', 'small-heading',
                     'list', 'item', 'loose', 'second', 'nested', 'ordered', 'last', 'streaming', 'agent'}
-        expected = 'rgb(36, 36, 36)' if case['theme'] == 'light' else 'rgb(228, 228, 228)'
+        expected = 'rgb(25, 25, 25)' if case['theme'] == 'light' else 'rgb(239, 239, 239)'
         for id in before:
             for key in ('family', 'tracking'):
                 assert after[id][key] == before[id][key], (case['theme'], case['width'], id, key)
-            assert after[id]['color'] == (expected if id in softened else before[id]['color']), id
+            target_color = expected if id in softened else before[id]['color']
+            if id == 'bold':
+                target_color = 'rgb(30, 30, 30)' if case['theme'] == 'light' else 'rgb(237, 237, 237)'
+            assert after[id]['color'] == target_color, id
         for id in ('answer', 'paragraph', 'following', 'link', 'bold', 'item', 'streaming', 'agent'):
             assert after[id]['size'] == ('16.5px' if mobile else '15px'), id
         for id in ('heading', 'inline-code', 'memory'):
