@@ -66,6 +66,13 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
     DEFAULT_THINK = "max"
     GATE_PREFIX = "CAROLINE_PERMISSION:"
     PROVIDER_TRACE_PREFIX = "CAROLINE_PROVIDER_TRACE:"
+    # 本机 Provider 扩展的控制通知，与具体 Provider 无关；负载可带 provider 标明来源。
+    PROVIDER_QUEUE_PREFIX = "CAROLINE_PROVIDER_QUEUE:"
+    PROVIDER_ERROR_PREFIX = "CAROLINE_PROVIDER_ERROR:"
+    PROVIDER_COMPAT_PREFIX = "CAROLINE_PROVIDER_COMPAT:"
+    PROVIDER_RETRY_PREFIX = "CAROLINE_PROVIDER_RETRY:"
+    PROVIDER_WAIT_PREFIX = "CAROLINE_PROVIDER_WAIT:"
+    PROVIDER_NOTICES_VERSION = "1"
     PROVIDER_WAIT_VISIBLE_SECONDS = 60
     COMPACTION_EXTENSION_ERROR = re.compile(r"^(?:Compaction\b|上下文压缩)", re.I)
     PI_SAFETY = PI_SAFETY_TEXT
@@ -586,7 +593,10 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
             mode = self.UI_MODE_DEFAULT
         import prompt_locale
         # 压缩、克隆等离线控制进程不经主回合环境，扩展仍需按会话语言输出。
+        # CAROLINE_PROVIDER_NOTICES 向本机 Provider 扩展声明宿主认识的控制通知版本；
+        # 扩展见到它才发 CAROLINE_PROVIDER_* 通知，旧宿主不会把这些通知当成普通报错。
         return {"CAROLINE_PI_PERMISSION_MODE": mode, "PI_OFFLINE": "1",
+                "CAROLINE_PROVIDER_NOTICES": self.PROVIDER_NOTICES_VERSION,
                 prompt_locale.ENV: prompt_locale.of(opts), **subagent_env(self)}
 
     def persist_env_key(self, env):
@@ -915,8 +925,8 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
         # Latest attempt wins over an earlier overflow, but a request error is
         # not a user-turn terminal. Pi decides retry/compaction before settled.
         ctx.pop("_pi_pending_context_failure", None)
-        failure = ({"source": "provider", "provider": "pi", "code": code,
-                    "message": msg} if code else
+        failure = ({"source": "provider", "provider": str(provider.get("provider") or "pi"),
+                    "code": code, "message": msg} if code else
                    {"source": "engine", "code": "UNKNOWN", "message": msg})
         if not final and code != "PROTOCOL":
             request_failed(ctx, failure)
@@ -1429,6 +1439,14 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
                                        "notice_seq": notice_seq}
         return True
 
+    @staticmethod
+    def _pi_notice_origin(ctx, payload):
+        """控制通知的来源名：负载自报且格式合法时采用，否则退回当前回合的 Provider。"""
+        value = payload.get("provider") if isinstance(payload, dict) else None
+        if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", value):
+            return value
+        return str(ctx.get("_notice_provider") or ctx.get("_usage_provider") or "pi")
+
     def _pi_ui_request(self, ctx, obj):
         method = str(obj.get("method") or "")
         message = str(obj.get("message") or "")
@@ -1555,6 +1573,194 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
                 traces[trace_key].update(safe)
             while len(traces) > 8:
                 traces.pop(next(iter(traces)), None)
+            return
+        if method == "notify" and message.startswith(self.PROVIDER_QUEUE_PREFIX):
+            try:
+                payload = json.loads(message[len(self.PROVIDER_QUEUE_PREFIX):])
+            except (TypeError, ValueError):
+                return
+            if (not isinstance(payload, dict) or payload.get("phase") not in
+                    ("queue_begin", "request_wait_in_queue", "queue_end", "request_dequeue")):
+                return
+            position = payload.get("position")
+            if position is not None and (isinstance(position, bool)
+                    or not isinstance(position, int) or position < 0):
+                return
+            if self._pi_provider_notice_accept(ctx, payload):
+                self._pi_queue(ctx, payload)
+            return
+        if method == "notify" and message.startswith(self.PROVIDER_RETRY_PREFIX):
+            try:
+                payload = json.loads(message[len(self.PROVIDER_RETRY_PREFIX):])
+            except (TypeError, ValueError):
+                return
+            if not isinstance(payload, dict):
+                return
+            sampling = payload.get("sampling") is True
+            attempt = payload.get("attempt")
+            status = payload.get("status")
+            remaining = payload.get("remaining_ms")
+            delay = payload.get("delay_ms")
+            if (isinstance(attempt, bool) or not isinstance(attempt, int) or attempt < 1
+                    or isinstance(remaining, bool) or not isinstance(remaining, int)
+                    or not 0 <= remaining <= 3600_000
+                    or isinstance(delay, bool) or not isinstance(delay, int)
+                    or not 0 <= delay <= 3600_000):
+                return
+            code = str(payload.get("code") or "").upper()
+            if sampling:
+                if code not in ("UPSTREAM", "NETWORK", "TIMEOUT", "TRUNCATED"):
+                    return
+                if status is not None and (isinstance(status, bool) or not isinstance(status, int)):
+                    return
+                status = status or 0
+            elif isinstance(status, bool) or status not in (429, 503, 529):
+                return
+            if not self._pi_provider_notice_accept(ctx, payload):
+                return
+            now_ms = int(time.time() * 1000)
+            retry = {"attempt": attempt, "max": 0, "status": status,
+                     "code": code, "sampling": sampling,
+                     "upstream_code": payload.get("upstream_code"),
+                     "delay_ms": delay, "deadline_at": now_ms + remaining,
+                     "remaining_ms": remaining,
+                     "provider": self._pi_notice_origin(ctx, payload)}
+            ctx.pop("_provider_wait", None)
+            from .lifecycle import retry_update
+            retry.update(source="provider", signal="CAROLINE_PROVIDER_RETRY")
+            retry_update(self, ctx, retry)
+            return
+        if method == "notify" and message.startswith(self.PROVIDER_WAIT_PREFIX):
+            try:
+                payload = json.loads(message[len(self.PROVIDER_WAIT_PREFIX):])
+            except (TypeError, ValueError):
+                return
+            if not isinstance(payload, dict) or payload.get("kind") not in (
+                    "request_start", "progress", "waiting"):
+                return
+            if payload.get("kind") == "waiting":
+                elapsed = payload.get("elapsed_ms")
+                remaining = payload.get("remaining_ms")
+                transport_age = payload.get("transport_age_ms")
+                if (isinstance(elapsed, bool) or not isinstance(elapsed, int)
+                        or not 0 <= elapsed <= 3600_000
+                        or isinstance(remaining, bool) or not isinstance(remaining, int)
+                        or not 0 <= remaining <= 3600_000
+                        or transport_age is not None and (isinstance(transport_age, bool)
+                            or not isinstance(transport_age, int)
+                            or not 0 <= transport_age <= 3600_000)):
+                    return
+            if not self._pi_provider_notice_accept(ctx, payload):
+                return
+            if payload.get("kind") == "request_start":
+                # Request boundaries clear stale Provider control state and
+                # establish the new fence. They are not semantic progress, so
+                # an existing no-progress observation stays active until real
+                # model text, tool activity, or an explicit progress frame.
+                if ctx.get("_provider_queue"):
+                    self._pi_queue(ctx, {"phase": "queue_end"})
+                ctx.pop("_provider_wait", None)
+                from .lifecycle import retry_clear
+                retry_clear(self, ctx, scope="compaction" if ctx.get("compact_t0") else "request")
+                self._checkpoint_live(ctx, force=True)
+                # Clear the stale wait immediately without reporting recovery:
+                # retain an active runner stall, otherwise publish the current
+                # semantic-clock activity (which may already be no_progress).
+                activity = self.turn_activity(ctx["sid"], ctx)
+                self.bus.publish({"type": "session.stalled", "properties": {
+                    "sessionID": ctx["sid"], "generation": int(ctx.get("seq") or 0),
+                    "seconds": activity["seconds"] if activity["kind"] == "no_progress" else 0,
+                    "activity": activity}})
+                return
+            if payload.get("kind") == "progress":
+                # The fence already proves this is newer than every accepted
+                # state for the bound process. It therefore clears any older
+                # queue/wait/retry projection, including the previous request.
+                if ctx.get("_provider_queue"):
+                    self._pi_queue(ctx, {"phase": "queue_end"})
+                ctx["_progress_at"] = time.time()
+                ctx.pop("_provider_wait", None)
+                from .lifecycle import retry_clear
+                retry_clear(self, ctx, scope="compaction" if ctx.get("compact_t0") else "request")
+                self._checkpoint_live(ctx, force=True)
+                self.bus.publish({"type": "session.stalled", "properties": {
+                    "sessionID": ctx["sid"], "generation": int(ctx.get("seq") or 0),
+                    "seconds": 0, "activity": {"kind": "working", "seconds": 0}}})
+                return
+            # The same request observer also runs during native backoff. Keep
+            # the explicit retry projection until response waiting or progress.
+            if payload.get("phase") == "retry":
+                return
+            ctx["_provider_wait"] = {"elapsed_ms": elapsed, "remaining_ms": remaining,
+                                     "request_epoch": payload.get("request_epoch"),
+                                     "request_seq": payload.get("request_seq"),
+                                     "notice_seq": payload.get("notice_seq")}
+            from .lifecycle import retry_clear
+            retry_clear(self, ctx, scope="compaction" if ctx.get("compact_t0") else "request")
+            self._checkpoint_live(ctx, force=True)
+            self.bus.publish({"type": "session.stalled", "properties": {
+                "sessionID": ctx["sid"], "generation": int(ctx.get("seq") or 0),
+                "seconds": 0, "activity": self.turn_activity(ctx["sid"], ctx)}})
+            return
+        if method == "notify" and message.startswith(self.PROVIDER_ERROR_PREFIX):
+            try:
+                payload = json.loads(message[len(self.PROVIDER_ERROR_PREFIX):])
+            except (TypeError, ValueError):
+                return
+            if not isinstance(payload, dict):
+                return
+            code = str(payload.get("code") or "").upper()
+            detail = str(payload.get("message") or "").strip()[:300]
+            if re.fullmatch(r"[A-Z0-9_]{1,32}", code) and detail:
+                failure = {"source": "provider",
+                           "provider": self._pi_notice_origin(ctx, payload),
+                           "code": code, "message": detail}
+                if ctx.get("_pi_compacting"):
+                    ctx["_pi_compaction_error"] = detail
+                    ctx["_pi_compaction_failure"] = failure
+                    self._ctx_env_publish(ctx, {
+                        'state': 'warning', 'stage': 'compaction',
+                        'label': '上下文压缩异常', 'details': [detail],
+                        'error': failure})
+                else:
+                    ctx["_pi_provider_failure"] = failure
+                    self._pi_failed(ctx, detail)
+            return
+        if method == "notify" and message.startswith(self.PROVIDER_COMPAT_PREFIX):
+            try:
+                payload = json.loads(message[len(self.PROVIDER_COMPAT_PREFIX):])
+            except (TypeError, ValueError):
+                return
+            if not isinstance(payload, dict):
+                return
+            version = payload.get("compatibilityVersion")
+            direction = str(payload.get("direction") or "")
+            action = str(payload.get("action") or "")
+            kind = str(payload.get("kind") or "")
+            fields = payload.get("fields") or []
+            if (not isinstance(version, int) or isinstance(version, bool) or version < 1
+                    or direction not in ("input", "output")
+                    or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", action)
+                    or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", kind)
+                    or not isinstance(fields, list)):
+                return
+            if any(not isinstance(field, str)
+                   or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", field)
+                   for field in fields[:16]):
+                return
+            fields = fields[:16]
+            detail = f"v{version} · {direction} · {action} · {kind}"
+            if fields:
+                detail += " · " + ", ".join(fields)
+            fact = {"version": version, "direction": direction,
+                    "action": action, "kind": kind, "fields": fields}
+            ctx.setdefault("_pi_compatibility", []).append(fact)
+            ctx["_pi_compatibility"] = ctx["_pi_compatibility"][-20:]
+            self._trace(ctx["sid"], {"ev": "pi.provider.compatibility", **fact})
+            self._ctx_env_publish(ctx, {
+                "state": "warning", "stage": "provider_compatibility", "scope": "turn",
+                "label": "部分运行信息暂不可用",
+                "details": ["不影响正常对话；排队状态等辅助信息可能无法显示。"]})
             return
         if method == "notify":
             level = obj.get('notifyType') or obj.get('level') or 'info'

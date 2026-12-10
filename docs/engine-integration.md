@@ -29,6 +29,18 @@ Shepherd Mode 是独立的会话模式，不是额外的执行引擎。它保留
 
 Pi 始终以 `--no-extensions` 启动，只显式加载 Caroline 自带的 `pi_providers.ts`，以及本机私有 Provider 目录 `$CAROLINE_DATA_HOME/pi-providers/`（默认 `~/.local/share/caroline/data/pi-providers/`）顶层的 `*.ts`。该目录用于内网网关等不能进入仓库的 Provider，由机器所有者自行放置，不随发行包分发。目录和文件必须属于当前用户、不可被组或其他用户写入，符号链接一律拒绝；被拒绝的条目写入后端日志。子目录只放扩展自身的配置与辅助脚本，不会被加载。会话、模型探测、recap 和 Pi 子代理使用同一份筛选结果。
 
+本机 Provider 扩展可以用 `ctx.ui.notify` 向宿主发控制通知，消息体为“前缀 + JSON”。宿主在 Pi 进程环境里设置 `CAROLINE_PROVIDER_NOTICES=1` 表示认识这些通知；扩展没见到该变量时不应发出，否则旧宿主会把它们显示成普通警告或报错。负载可带 `provider`（`[A-Za-z0-9_.:-]{1,64}`）标明来源，缺省时取当前回合的 Provider。
+
+| 前缀 | 负载 | 宿主行为 |
+|---|---|---|
+| `CAROLINE_PROVIDER_WAIT:` | `kind` 为 `request_start`、`progress` 或 `waiting`；`waiting` 带 `elapsed_ms`、`remaining_ms` | `request_start` 建立请求边界并清除上一请求的排队、等待和重试；`waiting` 满 60 秒后界面显示“等待模型响应”；`progress` 清除等待 |
+| `CAROLINE_PROVIDER_QUEUE:` | `phase` 为 `queue_begin`、`request_wait_in_queue`、`queue_end` 或 `request_dequeue`，可带 `position` | 发布 `session.queue`，界面显示排队及位置 |
+| `CAROLINE_PROVIDER_RETRY:` | `attempt`、`delay_ms`、`remaining_ms`，以及 `status`（429、503、529），或 `sampling: true` 加 `code`（`UPSTREAM`、`NETWORK`、`TIMEOUT`、`TRUNCATED`） | 发布 `session.retry`，界面显示第几次重试和倒计时 |
+| `CAROLINE_PROVIDER_ERROR:` | `code`（`[A-Z0-9_]{1,32}`）、`message` | 作为带分类码的 Provider 失败进入统一的失败与恢复状态机；压缩期间只记为压缩异常 |
+| `CAROLINE_PROVIDER_COMPAT:` | `compatibilityVersion`、`direction`、`action`、`kind`、`fields` | 回合级提示“部分运行信息暂不可用”，细节只写入追踪 |
+
+带 `request_epoch`（UUID v4）、`request_seq`、`notice_seq` 的通知按请求和发出顺序过滤：同一请求须先发 `request_start`（`notice_seq` 为 1），迟到或跨请求的通知被丢弃。格式不合法的通知一律忽略，不显示。实现见 `caroline/lib/engine_adapters/pi.py` 的 `_pi_ui_request`，契约测试见 `caroline/tests/test_pi_provider_notices.py`。
+
 Caroline 的 Pi 模型菜单以 Pi 自己注册并通过 RPC `get_available_models` 自报的目录为准。OpenAI、旧 `openai-codex` 与其他 provider 使用同一规则；Codex `model/list` 只决定 Codex 引擎的菜单，不再与 Pi 目录求交集。模型路由、能力、上下文窗口与 effort 均取 Pi 自报；目录条目只证明已登记，不等同于真实调用已经成功。`openai` 与订阅登录的 `openai-codex` 分别按 GPT 版本从新到旧排序，不混合 provider 路由，不改变当前选择。
 
 Pi 的模型执行、会话恢复和 RPC 探测继续使用 `--offline` 与 `PI_OFFLINE=1`，避免启动时产生不受控的网络目录操作。只有模型菜单发出的显式 `refresh_models=1` 配置请求才会调度联网更新；普通设置、登录态、安装检查和会话配置读取保持纯离线。后端最多每五分钟在后台单飞执行一次 `pi update --models --no-approve`，临时移除 `PI_OFFLINE` 并关闭更新遥测，只刷新模型元数据，不发送模型请求，也不阻塞请求线程。在线写目录与后续离线 RPC 重载共用串行锁；只有可靠回读到非空目录后才原子替换共享缓存，失败只记录失败类别并保留旧目录。登录状态变化会清除目录与刷新节流状态，使下一次菜单读取立即重建。
