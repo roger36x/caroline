@@ -16,8 +16,11 @@
 /* 仅微调会话的普通正文，不改变项目记忆阅读面。 */
 :where(html:not(.os-windows)) .hs-page .hs-text:not(.hs-lead) {
   --hs-leading-trim: .05;
-  color: #e4e4e4;
+  color: #efefef;
   font-size: 15px;
+}
+:where(html:not(.os-windows)) .hs-page .hs-text.md:not(.hs-lead) strong {
+  color: var(--ink-91);
 }
 /* 手机正文放大但不按比例拉长行距，并拉开段距。要求粗指针，避免窄窗和短窗的 Mac 也变大。
  * 手机正文较窄，另收紧列表缩进、列表尾距和标题上距；
@@ -36,7 +39,7 @@
   }
 }
 :where(html:not(.os-windows)):where([data-theme="light"]) .hs-page .hs-text:not(.hs-lead) {
-  color: #242424;
+  color: #191919;
 }
 :where(html:not(.os-windows)) .hs-page .hs-text:not(.hs-lead),
 :where(html:not(.os-windows)) .hs-page .hs-text.md:not(.hs-lead) :is(p, li) {
