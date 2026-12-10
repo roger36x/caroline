@@ -8458,8 +8458,9 @@ html[data-theme="light"] .asst-av {
   border: 0; border-radius: 5px; background: transparent; color: var(--text-weak); cursor: pointer; }
 .asst-row-action:hover, .asst-row-action:focus-visible { background: var(--surface-hover); color: var(--text-strong); }
 .asst-row-action > svg { display: block; width: 14px; height: 14px; }
+/* 按文字笔画的视觉中线下移箭头，不移动点击区；独立 translate 不随折叠旋转改变方向。 */
 .asst-child-fold > svg { fill: none; stroke: currentColor; stroke-width: 2.25;
-  stroke-linecap: round; stroke-linejoin: round; }
+  stroke-linecap: round; stroke-linejoin: round; translate: 0 1px; }
 .asst-child-fold[aria-expanded="false"] > svg { transform: rotate(-90deg); }
 /* 助理名与上方固定入口同列(10 + 20 + 8 = 38px,入口是 10 + 18 + 10);子助理名对齐到同一列,
    竖线落在头像中线:19 + 1 + 8 + 10 = 38px。 */
