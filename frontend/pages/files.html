@@ -43,7 +43,8 @@
      文件类型与成功/错误/警告只承担各自语义，不给整片 chrome 染色。 */
   :root {
     color-scheme: dark;
-    --gh-canvas: #191919; --gh-canvas-subtle: #1e1e1e; --gh-canvas-inset: #171717;
+    --gh-canvas: #1e1e1e; --gh-canvas-subtle: #252526; --gh-canvas-inset: #252526;
+    --ide-active-row: #37373d;
     --gh-fg: #e8e8e8; --gh-fg-muted: #b1b1b1; --gh-fg-subtle: #8f8f8f;
     --gh-tree-fg: #c3c3c3;
     --gh-border: rgba(255,255,255,.14); --gh-border-muted: rgba(255,255,255,.08);
@@ -55,6 +56,7 @@
   }
   :root[data-theme="light"] {
     color-scheme: light;
+    --ide-active-row: #e4e6eb;
     --gh-canvas: #ffffff; --gh-canvas-subtle: #f7f7f8; --gh-canvas-inset: #f3f3f4;
     --gh-fg: #171717; --gh-fg-muted: #575757; --gh-fg-subtle: #8f8f8f;
     --gh-tree-fg: #464646;
@@ -75,7 +77,13 @@
   /* 左:搜索 + 目录树 */
   #side { flex: none; width: 240px; display: flex; flex-direction: column; min-width: 0;
     background: var(--gh-canvas-inset); border-right: 1px solid var(--gh-border); }
-  #search { flex: none; padding: 8px; }
+  #explorer-head { flex: none; height: 32px; padding: 0 10px 0 14px; display: flex;
+    align-items: center; justify-content: space-between; font-weight: 600; color: var(--gh-tree-fg); }
+  #toggle-search { display: grid; place-items: center; width: 24px; height: 24px; border: 0;
+    background: transparent; color: inherit; border-radius: 4px; cursor: pointer; }
+  #toggle-search:hover, #toggle-search[aria-expanded="true"] { background: var(--gh-neutral-muted); }
+  .search-action, .search-caption, #search-empty, #toggle-search .return-icon { display: none; }
+  #search { flex: none; padding: 4px 8px; }
   #search-field {
     --search-focus-border: #767676;
     position: relative; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 9px;
@@ -120,6 +128,13 @@
   }
   .row:hover { background: var(--gh-neutral-subtle); }
   .row.on { background: var(--gh-accent-subtle); color: var(--gh-fg); }
+  @media (pointer: fine) {
+    #tree .row { min-height: 22px; border-radius: 4px; }
+    #tree .row.on { background: var(--ide-active-row); }
+    #tree .sub { position: relative; }
+    #tree .sub::after { content: ''; position: absolute; inset-block: 0; left: var(--guide-x);
+      width: 1px; background: var(--gh-border-muted); pointer-events: none; }
+  }
   .row .tw {
     flex: 0 0 12px; width: 12px; height: 12px; display: inline-flex; align-items: center;
     justify-content: center; color: var(--gh-fg-subtle);
@@ -171,24 +186,39 @@
 
   /* 标签条:压在面包屑之上,与 VS Code 同序(标签 → 面包屑 → 正文)。
      没有开着的文件时整条不占位,首屏还是干净的编辑面。 */
+  /* 外层只负责裁切：里层滚动区向下多撑 12px，macOS 触控板横滑时浮出的覆盖式滚动条
+     落在这 12px 里被裁掉，不再压住标签文字。scrollbar-width 等规则挡不住这种滚动条。 */
+  #tabs-clip {
+    flex: none; height: 32px; overflow: hidden;
+    --tab-outline: url('/app-assets/files/tab-outline.svg'); --tab-line: #404040;
+    background: var(--gh-canvas-subtle); box-shadow: inset 0 -1px var(--tab-line);
+  }
+  #tabs-clip:has(> #tabs[hidden]) { display: none; }
   #tabs {
-    flex: none; display: flex; align-items: stretch; height: 32px; overflow-x: auto;
-    background: var(--gh-canvas-subtle); border-bottom: 1px solid var(--gh-border-muted); scrollbar-width: none;
+    display: flex; align-items: stretch; box-sizing: border-box; height: calc(100% + 12px); padding-bottom: 12px;
+    overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
   }
   #tabs::-webkit-scrollbar { display: none; }
   #tabs[hidden] { display: none; }
   .tab {
     flex: none; display: flex; align-items: center; gap: 6px; max-width: 200px;
-    padding: 0 8px 0 12px; border-right: 1px solid var(--gh-border-muted); cursor: default;
-    color: var(--gh-fg-muted); font-size: 12px; white-space: nowrap; user-select: none;
+    padding: 0 6px 0 10px; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; cursor: pointer;
+    color: var(--gh-fg-muted); font-size: 13px; white-space: nowrap; user-select: none;
   }
-  .tab:hover { background: var(--gh-canvas-subtle); color: var(--gh-fg); }
+  .tab:hover { background: var(--gh-neutral-subtle); color: var(--gh-fg); }
   /* 当前项靠同正文相连的底色区分，不再顶一条电光蓝边；品牌紫留给焦点与选区。 */
-  .tab.on { background: var(--gh-canvas); color: var(--gh-fg); box-shadow: inset 0 -1px 0 var(--gh-canvas); }
+  :root[data-theme="light"] #tabs-clip { --tab-outline: url('/app-assets/files/tab-outline.svg#light'); --tab-line: #d4d4d4; }
+  .tab.on { position: relative; z-index: 1; color: var(--gh-fg); background: transparent; }
+  /* 一条轮廓从左基线经过两侧和顶边回到右基线，只拉伸直线段。 */
+  .tab.on::before {
+    content: ''; position: absolute; inset: -1px -8px 0; z-index: -1; pointer-events: none;
+    border: solid transparent; border-width: 8px 14px;
+    border-image: var(--tab-outline) 8 14 fill / 8px 14px stretch;
+  }
   .tab .tb-n { overflow: hidden; text-overflow: ellipsis; }
   .tab .tb-ic { flex: none; width: 16px; height: 18px; display: inline-flex; align-items: center; }
   .tab .tb-x {
-    flex: none; width: 15px; height: 15px; line-height: 14px; text-align: center;
+    flex: none; width: 16px; height: 16px; line-height: 16px; text-align: center;
     border-radius: 3px; color: var(--gh-fg-subtle); font-size: 13px; visibility: hidden;
   }
   .tab:hover .tb-x, .tab.on .tb-x { visibility: visible; }
@@ -201,10 +231,14 @@
   /* 右:顶栏 + 编辑器 */
   #main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--gh-canvas); }
   #bar {
-    flex: none; display: flex; align-items: center; gap: 8px; height: 34px;
-    padding: 0 10px; border-bottom: 1px solid var(--gh-border-muted); background: var(--gh-canvas);
+    flex: none; display: flex; align-items: center; gap: 8px; height: 22px;
+    padding: 0 8px; border-bottom: 1px solid var(--gh-border-muted); background: var(--gh-canvas);
   }
-  #crumb { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; overflow: hidden; font-size: 12px; }
+  #crumb { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; overflow: hidden; font-size: 13px; justify-content: flex-end; }
+  #crumb > :last-child { margin-inline-end: auto; }
+  #crumb > * { flex-shrink: 0; }
+  #crumb > .seg:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  @media (pointer: fine) { #bar #m-side { width: 22px; height: 20px; padding: 0; } #bar button:not(#m-side) { max-height: 20px; } }
   .crumb-file-icon { flex: none; width: 16px; height: 18px; display: inline-flex; align-items: center; }
   .seg { color: var(--gh-fg-muted); white-space: nowrap; }
   .seg.root { color: var(--gh-fg-subtle); }
@@ -217,14 +251,14 @@
   }
   #bar button:hover { background: var(--gh-button-hover); }
   /* 三个编辑动作使用同一套弱按钮：默认无描边，悬停才抬高一档，不因状态切换改变造型。 */
-  #bar #btn-diff, #bar #btn-save, #bar #btn-cancel {
+  #bar #btn-save, #bar #btn-cancel {
     height: 24px; padding: 0 8px; border: 0; background: var(--gh-button);
     color: var(--gh-fg-muted); font-size: 11.5px;
   }
-  #bar #btn-diff:hover, #bar #btn-save:hover, #bar #btn-cancel:hover {
+  #bar #btn-save:hover, #bar #btn-cancel:hover {
     border: 0; background: var(--gh-button-hover); color: var(--gh-fg);
   }
-  #bar #btn-diff:focus-visible, #bar #btn-save:focus-visible, #bar #btn-cancel:focus-visible {
+  #bar #btn-save:focus-visible, #bar #btn-cancel:focus-visible {
     outline: 1px solid var(--gh-fg-subtle); outline-offset: -1px;
   }
   #msg { flex: none; font-size: 12px; color: var(--gh-success); }
@@ -259,12 +293,63 @@
   #dif[hidden] { display: none; }
   #ed[hidden] { display: none; }
 
+  #workspace-head, #file-status { display: none; }
+  @media (pointer: fine) {
+    body { padding: 4px 5px 27px; background: #3c3c3c; }
+    :root[data-theme="light"] body { background: #e9e9eb; }
+    #side, #main { overflow: hidden; border-radius: 6px; }
+    #side { width: clamp(174px, 20vw, 224px); border: 0; }
+    #divider { width: 6px; }
+    /* 桌面两栏之间没有边框。高亮画在间隙中央，不改变命中宽度或两栏布局。 */
+    #divider::after { left: 1px; width: 4px; border-radius: 2px; }
+    #divider:hover::after, #divider.dragging::after { background: #007fd4; }
+    #explorer-head { padding-left: 14px; color: var(--gh-fg-muted); font-size: 12px; }
+    #explorer-head:has(#toggle-search[aria-expanded="true"]) { justify-content: flex-start; gap: 2px; }
+    #side:has(#toggle-search[aria-expanded="true"]) :is(.explorer-caption, #toggle-search .open-icon, #tree, #workspace-head) { display: none; }
+    #side:has(#toggle-search[aria-expanded="true"]) .search-caption { display: block; margin-right: auto; }
+    #side:has(#toggle-search[aria-expanded="true"]) :is(.search-action, #toggle-search .return-icon) { display: grid; }
+    #side:has(#toggle-search[aria-expanded="true"]) #toggle-search:not(:hover) { background: transparent; }
+    .search-action { place-items: center; width: 22px; height: 22px; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
+    .search-action:hover:not(:disabled) { background: var(--gh-neutral-muted); }
+    .search-action:disabled { opacity: .45; cursor: default; }
+    #search { padding: 6px 8px 6px 20px; }
+    #search-field { --search-focus-border: #007fd4; height: 26px; padding: 0 6px; border-color: transparent; background: #3c3c3c; }
+    :root[data-theme="light"] #search-field { background: white; border-color: #c8c8c8; --search-focus-border: #005fb8; }
+    #search-field:focus-within::after { border-width: 1px; }
+    #search-icon { display: none; }
+    #side:has(#toggle-search[aria-expanded="true"]):has(#results[hidden]) #search-empty { display: block; padding: 5px 8px 0 20px; color: var(--gh-fg-subtle); font-size: 12px; }
+    #results .row:not(.hit) { min-height: 22px; }
+    #workspace-head { display: flex; align-items: center; gap: 5px; padding: 0 9px;
+      height: 26px; flex: none; border: 0; background: none; color: var(--gh-tree-fg);
+      font: 600 12px/1 -apple-system, BlinkMacSystemFont, sans-serif; cursor: pointer; }
+    #workspace-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #workspace-head::before, #crumb .sep::before { content: ''; flex: none; width: 6px; height: 6px;
+      border: solid currentColor; border-width: 1px 1px 0 0; transform: rotate(45deg); }
+    #workspace-head[aria-expanded="true"]::before { transform: rotate(135deg); }
+    #workspace-head[aria-expanded="false"] ~ #tree, #side:has(#results:not([hidden])) #workspace-head { display: none; }
+    #tree { padding: 0 4px 12px; }
+    .branch > .row.open[data-sticky] { position: sticky; top: var(--sticky-y); z-index: var(--sticky-z);
+      background: var(--gh-canvas-inset); }
+    .branch > .row.open[data-sticky]:hover { background: var(--gh-button-hover); }
+    #bar { padding-left: 16px; border-bottom: 0; }
+    #bar #m-side { order: 1; margin-left: auto; }
+    #crumb { gap: 5px; }
+    #crumb .seg:last-child { color: var(--gh-fg-muted); }
+    #crumb .sep { font-size: 0; width: 8px; display: flex; justify-content: flex-start; }
+    .tab.on:not(.dirty) .tb-x, .tab:not(.dirty):hover .tb-x { font: 300 18px/15px -apple-system, sans-serif; color: var(--gh-tree-fg); }
+    #file-status { position: absolute; inset: auto 0 0; display: flex; justify-content: flex-end;
+      gap: 14px; align-items: center; height: 22px; padding: 0 12px; background: #007acc; color: white;
+      font-size: 12px; white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
+  }
+
   /* 只有真实触屏窄屏才切成抽屉。Caroline 的右侧应用栏虽然也可能小于 820px，但桌面鼠标环境
      仍应与主区全屏 IDE 共用同一套文件树、标签、面包屑和工具栏密度，不能仅凭宽度误判
      成手机并整体放大。横屏手机用高度兜底，两个分支都必须满足 pointer:coarse。 */
   @media (pointer: coarse) and (max-width: 820px),
          (pointer: coarse) and (max-height: 520px) {
     html, body { height: 100dvh; }
+    #explorer-head { display: none; }
+    #search[hidden] { display: block; }
     #side {
       position: fixed; inset: 0 auto 0 0; z-index: 20;
       width: min(84vw, 320px) !important; max-width: calc(100vw - 44px);
@@ -280,7 +365,7 @@
     #divider { display: none; }
     #m-side { width: 40px; height: 40px; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
     #m-side:active { background: var(--gh-neutral-subtle) !important; }
-    #tabs { height: 44px; }
+    #tabs-clip { height: 44px; }
     .tab { min-width: 96px; max-width: 156px; padding-left: 10px; }
     .tab .tb-x { visibility: visible; width: 28px; height: 28px; line-height: 27px; }
     #bar { height: 48px; gap: 5px; padding: 0 8px; }
@@ -310,13 +395,18 @@
     html:not(.os-windows) .row .seti-file-icon { font-size: 18px; }
     html:not(.os-windows) :is(.grp, .hit-p, .hit-t, .tip, #msg) { font-size: 13px; }
     html:not(.os-windows) :is(.tab, #crumb),
-    html:not(.os-windows) #bar :is(#btn-diff, #btn-save, #btn-cancel) { font-size: 14px; }
+    html:not(.os-windows) #bar :is(#btn-save, #btn-cancel) { font-size: 14px; }
   }
 </style>
 </head>
 <body>
   <div id="side">
-    <div id="search">
+    <div id="explorer-head"><span class="explorer-caption">资源管理器</span><span class="search-caption">搜索</span>
+      <button class="search-action" id="refresh-search" type="button" aria-label="刷新搜索结果" title="刷新搜索结果" disabled><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M13 7a5 5 0 1 0-.5 4M13 2v5H8"/></svg></button>
+      <button class="search-action" id="clear-search" type="button" aria-label="清空搜索" title="清空搜索" disabled><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="m2 2 5 5m0-5L2 7m7-3h5M2 10h12M2 13h12"/></svg></button>
+      <button id="toggle-search" type="button" aria-label="搜索文件与内容" title="搜索文件与内容" aria-controls="search" aria-expanded="false"><svg class="open-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.6"/><path d="m10.2 10.2 4.1 4.1"/></svg><svg class="return-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="m7 3-5 5 5 5M2 8h12"/></svg></button>
+    </div>
+    <div id="search" hidden>
       <label id="search-field">
         <svg id="search-icon" viewBox="0 0 32 32" data-desk-scattered="43" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.7" cy="13.7" r="8.7"/><path d="m20.1 20.1 6.7 6.7"/></g></svg>
         <span class="search-input"><input id="q" role="searchbox" aria-label="搜索文件与内容"
@@ -324,20 +414,21 @@
           autocorrect="off" enterkeyhint="search"></span>
       </label>
     </div>
+    <button type="button" id="workspace-head" aria-controls="tree" aria-expanded="true"><span>工作区</span></button>
+    <div id="search-empty">输入关键词，搜索文件名和内容。</div>
     <div id="results" hidden></div>
     <div id="tree"></div>
   </div>
   <div id="divider"></div>
   <button id="side-mask" type="button" aria-label="收起文件目录"></button>
   <div id="main">
-    <div id="tabs" hidden></div>
+    <div id="tabs-clip"><div id="tabs" hidden></div></div>
     <div id="bar">
       <button id="m-side" type="button" aria-label="打开文件目录" aria-expanded="false">
         <svg viewBox="0 0 32 32" width="17" height="17" data-desk-scattered="44" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="25" height="22" rx="5"/><path d="M12 5.8v20.4"/></g></svg>
       </button>
       <div id="crumb"></div>
       <span id="msg"></span>
-      <button id="btn-diff" type="button" hidden>差异</button>
       <button id="btn-save" type="button" hidden>保存</button>
       <button id="btn-cancel" type="button" hidden>取消</button>
     </div>
@@ -351,6 +442,7 @@
       </div>
     </div>
   </div>
+  <footer id="file-status" aria-label="编辑器状态"><span id="cursor-status"></span><span id="indent-status"></span><span id="eol-status"></span><span id="language-status"></span></footer>
   <script src="/app-assets/files/vendor/app.bundle.js"></script>
 </body>
 </html>

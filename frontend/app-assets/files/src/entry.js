@@ -4,6 +4,7 @@
 // 工作区 id 从页面 URL 的 domain 参数取(pageUrl 拼的),作为 fs 的 root。
 import * as monaco from "monaco-editor";
 import { setiFileIcon } from "./seti-icons.js";
+import { language as pythonGrammar } from 'monaco-editor/esm/vs/basic-languages/python/python.js';
 
 const VENDOR = "/app-assets/files/vendor";
 // Monaco 的语言服务跑在 worker 里。esbuild 把它们打成独立文件,这里按 label 指路径。
@@ -20,35 +21,33 @@ const qs = new URLSearchParams(location.search);
 const ROOT = qs.get("domain") || qs.get("root") || "";
 const KEY = "cd_files_app_" + ROOT;
 
-// 与会话过程区的脚本 / 代码展开共用一套正文度量。普通编辑器与 diff 必须读同一个对象，
-// 否则从「正文」切到「差异」时字号、行高会跳一档。字体文件由 files.html 注册。
+// 桌面 IDE 参照 VS Code 的平台字体栈。普通编辑器与 diff 保持同一度量。
 const IDE_CODE_METRICS = {
-  fontFamily: '"Caroline Mono", "Caroline Mono CJK", Menlo, monospace',
-  fontSize: 11,
+  fontFamily: monaco.editor.EditorOptions.fontFamily.defaultValue,
+  fontSize: 12,
   lineHeight: 18,
   fontWeight: "400",
   fontLigatures: false,
 };
 
-// 代码正文直接对齐会话过程区：中性 surface、GitHub highlight.js 的 token 色与相同灰阶。
-// 编辑器 chrome 仍由 files.html 管，品牌紫只保留在光标、选区和焦点等交互状态。
-const GITHUB_THEME_NAME = { dark: "github-dark-default", light: "github-light-default" };
+// 深色参照本机 VS 2017 Dark 主题，浅色保留现有方案。映射 Monaco 实际提供的 token。
+const GITHUB_THEME_NAME = { dark: "caroline-vs2017-dark", light: "github-light-default" };
 const GITHUB_PALETTE = {
   dark: {
-    base: "vs-dark", bg: "232323", fg: "D1D1D1", muted: "8F8F8F",
-    subtle: "7F7F7F", constant: "79C0FF", entity: "D2A8FF", keyword: "FF7B72",
-    string: "A5D6FF", variable: "79C0FF", tag: "7EE787",
+    base: "vs-dark", bg: "1E1E1E", fg: "D4D4D4", muted: "6A9955",
+    subtle: "2B91AF", constant: "B5CEA8", entity: "4EC9B0", keyword: "569CD6",
+    string: "CE9178", variable: "D4D4D4", tag: "569CD6",
     colors: {
-      "editor.background": "#232323", "editor.foreground": "#d1d1d1",
-      "editorGutter.background": "#232323", "editorLineNumber.foreground": "#7f7f7f",
-      "editorLineNumber.activeForeground": "#d1d1d1", "editorCursor.foreground": "#97a3f7",
+      "editor.background": "#1e1e1e", "editor.foreground": "#d4d4d4",
+      "editorGutter.background": "#1e1e1e", "editorLineNumber.foreground": "#2b91af",
+      "editorLineNumber.activeForeground": "#2b91af", "editorCursor.foreground": "#aeafad",
       // Monaco 的 IME 合成层会直接复用当前行底色。半透明色会让下层正式文本透出，
       // 与 textarea 里的整行合成文本叠成双影；使用过程 surface 上的一档实色高亮。
-      "editor.lineHighlightBackground": "#2b2b2b", "editor.selectionBackground": "#97a3f740",
-      "editor.inactiveSelectionBackground": "#97a3f71f",
-      "editor.selectionHighlightBackground": "#97a3f72b",
-      "editorIndentGuide.background1": "#ffffff17", "editorIndentGuide.activeBackground1": "#ffffff30",
-      "editorWhitespace.foreground": "#535353", "editorBracketMatch.background": "#97a3f72b",
+      "editor.lineHighlightBackground": "#1e1e1e", "editor.lineHighlightBorder": "#282828",
+      "editor.selectionBackground": "#264f78", "editor.inactiveSelectionBackground": "#3a3d41",
+      "editor.selectionHighlightBackground": "#add6ff26",
+      "editorIndentGuide.background1": "#404040", "editorIndentGuide.activeBackground1": "#707070",
+      "editorWhitespace.foreground": "#204852", "editorBracketMatch.background": "#97a3f72b",
       "editorBracketMatch.border": "#97a3f799", "editor.findMatchBackground": "#b68a32",
       "editor.findMatchHighlightBackground": "#d5b45b66", "editor.foldBackground": "#ffffff0a",
       "editorWidget.background": "#282828", "editorWidget.foreground": "#d1d1d1",
@@ -63,9 +62,9 @@ const GITHUB_PALETTE = {
       "list.inactiveSelectionBackground": "#97a3f71f", "list.focusBackground": "#97a3f71f",
       "scrollbar.shadow": "#00000026", "scrollbarSlider.background": "#8f8f8f33",
       "scrollbarSlider.hoverBackground": "#8f8f8f4d", "scrollbarSlider.activeBackground": "#8f8f8f5c",
-      "minimap.background": "#232323", "minimapSlider.background": "#8f8f8f24",
+      "minimap.background": "#1e1e1e", "minimapSlider.background": "#8f8f8f24",
       "minimapSlider.hoverBackground": "#8f8f8f3d", "minimapSlider.activeBackground": "#8f8f8f4d",
-      "editorOverviewRuler.border": "#232323", "editorError.foreground": "#f2686b",
+      "editorOverviewRuler.border": "#1e1e1e", "editorError.foreground": "#f2686b",
       "editorWarning.foreground": "#c79a43", "editorInfo.foreground": "#97a3f7",
       "editorLink.activeForeground": "#aab3fa", "diffEditor.border": "#3a3a3a",
       "diffEditor.diagonalFill": "#2b2b2b", "diffEditor.insertedLineBackground": "#23863626",
@@ -113,6 +112,29 @@ const GITHUB_PALETTE = {
   },
 };
 
+// Extend the shipped Python lexer rather than scanning or decorating the editor buffer.
+// Only a declaration or an unambiguous, single-line list of bare bases gets type color.
+// Calls, keyword arguments, aliases and other references keep Monaco's normal tokenization.
+function registerPythonHeaders() {
+  const t = pythonGrammar.tokenizer;
+  monaco.languages.setMonarchTokensProvider('python', {
+    ...pythonGrammar,
+    pyName: /[A-Za-z_]\w*/,
+    tokenizer: { ...t, root: [
+      [/#.*$/, 'comment'],
+      [/(class)([ \t]+)(@pyName)(?=[ \t]*\([ \t]*@pyName(?:[ \t]*,[ \t]*@pyName)*[ \t]*,?[ \t]*\)[ \t]*:)/,
+        ['keyword', 'white', { token: 'type.identifier', next: '@simpleBases' }]],
+      [/(class)([ \t]+)(@pyName)(?=[ \t]*(?:[:(\[]|$))/, ['keyword', 'white', 'type.identifier']],
+      [/(def)([ \t]+)(@pyName)/, ['keyword', 'white', 'identifier']],
+      [/\bself\b/, 'python.self'],
+      ...t.root,
+    ], simpleBases: [
+      [/[ \t]+/, 'white'], [/\(/, '@brackets'], [/@pyName/, 'type.identifier'],
+      [/,/, 'delimiter'], [/\)/, { token: '@brackets', next: '@pop' }],
+    ] },
+  });
+}
+
 function githubRules(p) {
   return [
     { token: "", foreground: p.fg, background: p.bg },
@@ -123,6 +145,7 @@ function githubRules(p) {
     { token: "number", foreground: p.constant },
     { token: "constant", foreground: p.constant },
     { token: "variable", foreground: p.variable },
+    { token: "python.self", foreground: p.base === 'vs-dark' ? '7F7F7F' : p.keyword },
     { token: "variable.predefined", foreground: p.constant },
     { token: "keyword", foreground: p.keyword },
     { token: "storage", foreground: p.keyword },
@@ -185,7 +208,7 @@ const mobileIDE = () => MOBILE_MEDIA.matches;
 const ideCodeMetrics = () => mobileIDE()
   // 可见正文与会话正文同为 14.5px；真正接收焦点的 textarea 由 files.html 单独保持 16px，
   // 因而视觉不显大，同时仍不会触发 iOS 的聚焦缩放。
-  ? { ...IDE_CODE_METRICS, fontSize: 14.5, lineHeight: 23 }
+  ? { ...IDE_CODE_METRICS, fontFamily: '"Caroline Mono", "Caroline Mono CJK", Menlo, monospace', fontSize: 14.5, lineHeight: 23 }
   : IDE_CODE_METRICS;
 // 桌面只给短文件预留三位行号，收紧行号左侧空位；长文件由 Monaco 按位数扩展。
 const ideChromeMetrics = () => mobileIDE()
@@ -378,13 +401,14 @@ function initEditor() {
     },
     wordWrap: mobileIDE() ? "on" : "off",
     scrollBeyondLastLine: false, renderWhitespace: "selection",
-    smoothScrolling: true, cursorBlinking: "smooth", padding: { top: 10 },
+    smoothScrolling: true, cursorBlinking: "smooth", padding: { top: 0 },
     // 不设只读:VS Code 里文件本来就是可编辑的,双击那一下管的是「标签从预览转常驻」,
     // 不是解锁编辑。原来这里打开即只读、点「编辑」才解锁,于是多出一个按钮和一个「什么时候
     // 退出编辑」的问题(2026-08-19 用户提)。改动不落盘就不生效:脏标记摆在标签与面包屑上,
     // 保存要 Cmd+S 或那枚「保存」,关掉带改动的标签会拦一次。
     unicodeHighlight: unicodeOpt("plaintext"),
   });
+  editor.onDidChangeCursorPosition(paintCursorStatus);
   editor.onDidChangeModelContent(() => {
     const t = tabOf();
     if (t && !t.dirty) { t.dirty = true; paintBar(); paintTabs(); }
@@ -393,21 +417,38 @@ function initEditor() {
   initMobileEditor();
 }
 
+// Only display facts available from the active editor model; no inferred disk encoding.
+function paintCursorStatus() {
+  const slot = $('#cursor-status');
+  if (!slot) return;
+  const pos = current && !diffOn && editor.getPosition();
+  slot.textContent = pos ? `行 ${pos.lineNumber}，列 ${editor.getVisibleColumnFromPosition(pos)}` : '';
+}
+function paintFileStatus() {
+  if (!$('#file-status')) return;
+  paintCursorStatus();
+  const m = current && !diffOn && editor.getModel();
+  const opts = m && m.getOptions();
+  $('#indent-status').textContent = opts ? `${opts.insertSpaces ? '空格' : '制表符'}: ${opts.tabSize}` : '';
+  $('#eol-status').textContent = m ? (m.getEOL() === '\r\n' ? 'CRLF' : 'LF') : '';
+  const id = m && m.getLanguageId();
+  $('#language-status').textContent = id ? (monaco.languages.getLanguages().find(l => l.id === id)?.aliases?.[0] || id) : '';
+}
+
 // ---- 顶栏:面包屑 + 编辑 / 保存 ----
 function paintBar() {
+  paintFileStatus();
   const segs = $("#crumb");
   segs.innerHTML = "";
   const parts = (current || "").split("/").filter(Boolean);
-  const rootEl = document.createElement("span");
-  rootEl.className = "seg root";
-  rootEl.textContent = ROOT || "工作区";
-  segs.appendChild(rootEl);
+  if (!parts.length) parts.push(ROOT.replace(/^abs:/, '').split(/[\\/\\\\]/).filter(Boolean).pop() || '工作区');
+  segs.title = parts.join('/');
   parts.forEach((p, i) => {
-    const sep = document.createElement("span"); sep.className = "sep"; sep.textContent = "/";
+    const sep = document.createElement("span"); sep.className = "sep"; sep.textContent = "›";
     const s = document.createElement("span"); s.className = "seg"; s.textContent = p;
     if (i === parts.length - 1 && isDirty()) s.classList.add("dirty");
-    segs.appendChild(sep);
-    if (i === parts.length - 1) {
+    if (i) segs.appendChild(sep);
+    if (current && i === parts.length - 1) {
       const fileIcon = document.createElement("span");
       fileIcon.className = "crumb-file-icon";
       fileIcon.innerHTML = setiFileIcon(p);
@@ -416,10 +457,7 @@ function paintBar() {
     segs.appendChild(s);
   });
   const df = typeof diffOn !== "undefined" && diffOn;
-  // 差异视图里只留「差异」这一枚(此时是返回)。保存与取消只在真有改动时出现:
-  // 没改动时它们无事可做,常驻在那儿只是让人多认两个钮。
-  $("#btn-diff").hidden = !current;
-  $("#btn-diff").textContent = df ? "返回" : "差异";
+  // 路径栏只在文件有改动时显示保存和取消。
   const saving = !!tabOf()?.saving;
   $("#btn-save").hidden = !current || !isDirty() || df;
   $("#btn-save").disabled = saving;
@@ -627,7 +665,6 @@ function diffClose() {
   (mobileIDE() ? $("#mobile-input") : editor).focus();
 }
 
-function diffToggle() { diffOn ? diffClose() : diffOpen(); }
 
 // ---- 目录树(懒加载) ----
 // 目录只用箭头表达开合；彩色字形和图标槽留给文件。
@@ -659,10 +696,20 @@ async function loadDir(rel, host, depth) {
     row.innerHTML = twistyIcon(it.type, isOpen, hasChildren)
       + (it.type === "dir" ? "" : treeFileIcon(it.name)) + '<span class="nm"></span>';
     row.querySelector(".nm").textContent = it.name;
-    host.appendChild(row);
+    const branch = it.type === 'dir' ? document.createElement('div') : host;
+    if (branch !== host) {
+      branch.className = 'branch'; host.appendChild(branch);
+      // Pin at most three ancestor rows so deep folders cannot consume the viewport.
+      if (depth < 3) {
+        row.dataset.sticky = ''; row.style.setProperty('--sticky-y', `${22 * depth}px`);
+        row.style.setProperty('--sticky-z', 3 - depth);
+      }
+    }
+    branch.appendChild(row);
     if (it.type === "dir") {
       const sub = document.createElement("div"); sub.className = "sub"; sub.hidden = true;
-      host.appendChild(sub);
+      sub.style.setProperty('--guide-x', (13 + depth * 13) + 'px');
+      branch.appendChild(sub);
       row.onclick = async () => {
         const on = !sub.hidden;
         if (on) { sub.hidden = true; expanded.delete(it.path); }
@@ -691,6 +738,28 @@ async function loadDir(rel, host, depth) {
 function initSearch() {
   const input = $("#q"), results = $("#results"), tree = $("#tree");
   let timer = null, seq = 0;
+  const toggle = $('#toggle-search'), search = $('#search');
+  const refresh = $('#refresh-search'), clear = $('#clear-search');
+  function showSearch(open) {
+    search.hidden = !open;
+    toggle.title = open ? '返回资源管理器' : '搜索文件与内容';
+    toggle.setAttribute('aria-label', toggle.title);
+    input.placeholder = open ? '搜索' : '搜索文件与内容';
+    toggle.setAttribute('aria-expanded', String(open));
+    if (open) input.focus();
+    else { input.value = ''; input.oninput(); toggle.focus(); }
+  }
+  // 两份静态资源独立请求；较早打开的页面没有切换钮，仍应能搜索、编辑。
+  if (toggle) {
+    toggle.onclick = () => {
+      const collapsed = document.body.classList.contains('side-collapsed');
+      if (collapsed) setSideVisible(true);
+      showSearch(collapsed || search.hidden);
+    };
+    $('#side').addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !search.hidden && !mobileIDE() && !e.isComposing) { e.preventDefault(); showSearch(false); }
+    });
+  }
 
   const group = (title, n) => {
     const h = document.createElement("div");
@@ -748,10 +817,15 @@ function initSearch() {
     if (!names.length && !hits.length) results.appendChild(group("没有匹配"));
   }
 
+  if (refresh) refresh.onclick = () => { clearTimeout(timer); if (input.value.trim()) run(input.value.trim()); };
+  if (clear) clear.onclick = () => { input.value = ''; input.oninput(); input.focus(); };
   input.oninput = () => {
     clearTimeout(timer);
+    seq++;
     const kw = input.value.trim();
-    if (!kw) { seq++; results.hidden = true; tree.hidden = false; return; }
+    if (refresh) refresh.disabled = !kw;
+    if (clear) clear.disabled = !input.value;
+    if (!kw) { results.hidden = true; tree.hidden = false; return; }
     timer = setTimeout(() => run(kw), 260);
   };
 }
@@ -759,7 +833,7 @@ function initSearch() {
 // ---- 中缝拖拽 ----
 function initDivider() {
   const side = $("#side"), div = $("#divider");
-  side.style.width = Math.min(Math.max(st.sideW || 240, 150), 620) + "px";
+  if (st.sideW) side.style.width = Math.min(Math.max(st.sideW, 150), 620) + "px";
   let dragging = false;
   div.onmousedown = (e) => {
     dragging = true; div.classList.add("dragging");
@@ -767,7 +841,7 @@ function initDivider() {
   };
   window.onmousemove = (e) => {
     if (!dragging) return;
-    const w = Math.min(Math.max(e.clientX, 150), 620);
+    const w = Math.min(Math.max(e.clientX - side.getBoundingClientRect().left, 150), 620);
     side.style.width = w + "px"; st.sideW = w;
   };
   window.onmouseup = () => {
@@ -778,10 +852,16 @@ function initDivider() {
 }
 
 async function main() {
-  initGithubThemes(); initEditor(); initSearch(); initDivider(); paintBar(); paintTabs();
-  $("#m-side").onclick = () => setSideVisible(mobileIDE()
-    ? !document.body.classList.contains("side-open")
-    : document.body.classList.contains("side-collapsed"));
+  registerPythonHeaders(); initGithubThemes(); initEditor(); initSearch(); initDivider(); paintBar(); paintTabs();
+  const rootHead = $('#workspace-head');
+  if (rootHead) {
+    const label = ROOT.replace(/^abs:/, '').split(/[\\/]/).filter(Boolean).pop() || '工作区';
+    rootHead.querySelector('span').textContent = rootHead.title = label;
+    rootHead.onclick = () => rootHead.setAttribute('aria-expanded', String(rootHead.getAttribute('aria-expanded') !== 'true'));
+  }
+  $("#m-side").onclick = () => {
+    setSideVisible(mobileIDE() ? !document.body.classList.contains('side-open') : document.body.classList.contains('side-collapsed'));
+  };
   $("#side-mask").onclick = () => setSideVisible(false);
   const fitMobile = () => {
     const t = tabOf();
@@ -811,7 +891,6 @@ async function main() {
   };
   MOBILE_MEDIA.addEventListener?.("change", fitMobile);
   $("#btn-save").onclick = () => doSave();
-  $("#btn-diff").onclick = () => diffToggle();
   // 取消 = 丢掉改动重新读盘。丢的是这一个标签的内容,得先问
   $("#btn-cancel").onclick = async () => {
     const t = tabOf(); if (!t || !current || t.saving) return;

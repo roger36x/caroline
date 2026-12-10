@@ -1,4 +1,4 @@
-"""Monaco 文件应用使用 GitHub Default，并跟随 Caroline 明暗模式。
+"""Monaco 文件应用深色参照 VS 2017 Dark，浅色保留 GitHub 语义，跟随宿主切换。
 
 vendor/ 是由 src/entry.js 打出的本机产物，不进 git；契约钉在可重建的源码与 files.html。
 """
@@ -14,22 +14,23 @@ HTML = open(os.path.join(ROOT, "frontend", "pages", "files.html"), encoding="utf
 
 class GithubDefaultTheme(unittest.TestCase):
     def test_明暗两套主题都注册(self):
-        self.assertIn('dark: "github-dark-default"', ENTRY)
+        self.assertIn('dark: "caroline-vs2017-dark"', ENTRY)
         self.assertIn('light: "github-light-default"', ENTRY)
         self.assertIn("monaco.editor.defineTheme(GITHUB_THEME_NAME[mode]", ENTRY)
         self.assertIn('base: "vs-dark"', ENTRY)
         self.assertIn('base: "vs"', ENTRY)
 
-    def test_关键色与过程代码展开共用中性画布和_GitHub_语义(self):
-        # 代码正文对齐过程展开区；编辑器 chrome 与交互焦点仍保持 Caroline 自身层级。
-        for value in ("#232323", "#d1d1d1", "8F8F8F", "FF7B72", "#97a3f7",
+    def test_深色映射参考主题且保留浅色(self):
+        for value in ('"editor.background": "#1e1e1e"', '"editor.foreground": "#d4d4d4"',
+                      '"editorLineNumber.foreground": "#2b91af"', "CE9178", "569CD6", "#97a3f7",
                       "#f9f9f9", "#393939", "777777", "CF222E", "#4f46b8",
                       "#23863626", "#ffcecb4d"):
             self.assertIn(value, ENTRY)
 
     def test_普通与差异视图共用过程代码排版(self):
         self.assertIn('fontFamily: \'"Caroline Mono", "Caroline Mono CJK", Menlo, monospace\'', ENTRY)
-        self.assertIn("fontSize: 11", ENTRY)
+        self.assertIn('fontFamily: monaco.editor.EditorOptions.fontFamily.defaultValue', ENTRY)
+        self.assertIn("fontSize: 12", ENTRY)
         self.assertIn("lineHeight: 18", ENTRY)
         self.assertIn("const ideCodeMetrics = () => mobileIDE()", ENTRY)
         self.assertGreaterEqual(ENTRY.count("...ideCodeMetrics()"), 4)
@@ -42,7 +43,8 @@ class GithubDefaultTheme(unittest.TestCase):
 
     def test_输入法合成层使用不透底的当前行颜色(self):
         # Monaco 会把当前行底色直接给可见 textarea；透明色会与下层文本叠成双影。
-        self.assertIn('"editor.lineHighlightBackground": "#2b2b2b"', ENTRY)
+        self.assertIn('"editor.lineHighlightBackground": "#1e1e1e"', ENTRY)
+        self.assertIn('"editor.lineHighlightBorder": "#282828"', ENTRY)
         self.assertIn('"editor.lineHighlightBackground": "#f1f1f1"', ENTRY)
         self.assertNotIn('"editor.lineHighlightBackground": "#ffffff0a"', ENTRY)
         self.assertNotIn('"editor.lineHighlightBackground": "#00000008"', ENTRY)
@@ -58,7 +60,7 @@ class FollowsDeskAppearance(unittest.TestCase):
     def test_外壳也有同源的明暗变量(self):
         self.assertIn(":root {", HTML)
         self.assertIn(':root[data-theme="light"]', HTML)
-        self.assertIn("--gh-canvas: #191919", HTML)
+        self.assertIn("--gh-canvas: #1e1e1e", HTML)
         self.assertIn("--gh-canvas: #ffffff", HTML)
         self.assertIn("background: var(--gh-canvas)", HTML)
 
@@ -98,13 +100,14 @@ class FollowsDeskAppearance(unittest.TestCase):
         self.assertIn('div.classList.add("dragging")', ENTRY)
         self.assertIn('div.classList.remove("dragging")', ENTRY)
 
-    def test_差异入口是弱化工具操作而非强调按钮(self):
-        self.assertIn("#bar #btn-diff, #bar #btn-save, #bar #btn-cancel {", HTML)
+    def test_编辑操作保留而路径栏不显示差异(self):
+        self.assertNotIn('id="btn-diff"', HTML)
+        self.assertIn("#bar #btn-save, #bar #btn-cancel {", HTML)
         self.assertIn("height: 24px; padding: 0 8px; border: 0", HTML)
         self.assertIn("color: var(--gh-fg-muted); font-size: 11.5px", HTML)
-        self.assertIn("#bar #btn-diff:hover, #bar #btn-save:hover, #bar #btn-cancel:hover", HTML)
+        self.assertIn("#bar #btn-save:hover, #bar #btn-cancel:hover", HTML)
         self.assertIn("background: var(--gh-button-hover)", HTML)
-        self.assertIn("#bar #btn-diff:focus-visible, #bar #btn-save:focus-visible", HTML)
+        self.assertIn("#bar #btn-save:focus-visible, #bar #btn-cancel:focus-visible", HTML)
 
     def test_首帧先读取宿主避免闪色(self):
         self.assertIn("parent.document.documentElement.dataset.theme", HTML)
