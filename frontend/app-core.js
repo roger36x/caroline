@@ -117,10 +117,12 @@ document.addEventListener("click", (ev) => {
   const im = ev.target && ev.target.closest ? ev.target.closest("img.cd-img") : null;
   if (!im) return;
   ev.preventDefault();
+  const src = (im.getAttribute("src") || "").trim();
+  if (src && typeof hsOpenLocalPreviewHref === "function" && hsOpenLocalPreviewHref(src, im)) return;
   let path = "";
-  try { path = new URL(im.getAttribute("src") || "", location.origin).searchParams.get("path") || ""; }
+  try { path = new URL(src, location.origin).searchParams.get("path") || ""; }
   catch { path = ""; }
-  if (path && typeof hsOpenFile === "function") hsOpenFile(path, "");
+  if (path && typeof hsOpenFile === "function") hsOpenFile(path, "", im);
 }, true);
 // error 不冒泡,只能在捕获阶段接。取不到图时留一个碎图图标比不画更糟,换成一行说明。
 document.addEventListener("error", (ev) => {
@@ -204,6 +206,7 @@ const memCache = {
 document.addEventListener("click", (ev) => {
   const a = ev.target && ev.target.closest ? ev.target.closest("a[href]") : null;
   if (!a) return;
+  if (a.getAttribute && a.getAttribute("data-caroline-download") === "1") return;
   const href = (a.getAttribute("href") || "").trim();
   if (!href || href.startsWith("#")) return;   // 页内锚点:放行
   // 先判归属,再决定拦不拦。这一层挡的是「会把主框架导航走」的链接;而带自定义协议的 href

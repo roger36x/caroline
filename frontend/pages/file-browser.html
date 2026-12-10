@@ -304,6 +304,7 @@
     const a = ev.target.closest && ev.target.closest("a[href]"); if (!a) return;
     const href = (a.getAttribute("href") || "").trim(); if (!href || href.startsWith("#")) return;
     ev.preventDefault();
+    try { if (parent.hsOpenLocalPreviewHref && parent.hsOpenLocalPreviewHref(href, a)) return; } catch {}
     if (/^https?:\/\//i.test(href)) { try { parent.openPage(href, a.textContent.trim() || href); } catch { window.open(href); } return; }
     if (/^file:\/\/(?:localhost)?\//i.test(href) || href.startsWith("/") || /^[a-z]:[\\/]/i.test(href)) {
       try { (parent.hsOpenFileHref || parent.hsOpenFile)(href); } catch {}
