@@ -1332,27 +1332,38 @@ details.subarea-fold.sel > summary { background: var(--surface-active); border-r
 .rp-ctx .rp-ico .menu-icon-mask.is-memory, .resume-pop .rp-ico .menu-icon-mask.is-memory {
   -webkit-mask-image: url("/icons/menu-memory.png"); mask-image: url("/icons/menu-memory.png");
 }
-/* 项目记忆的背景与模糊效果在下方和工作流右键菜单共用；此处仅保留阅读面的尺寸与边缘。 */
-.wf-sheet.wf-memory-sheet { width: min(640px, 100%); max-height: min(82dvh, 100%);
-  border-color: var(--border-weak-base);
-  box-shadow: 0 24px 64px var(--shade-40); }
-/* 保留轻遮罩，让阅读面与后方界面分层。 */
-.wf-sheet-back:has(> .wf-memory-sheet) { background: var(--shade-22);
+/* C 版项目记忆：直角阅读面铺满左侧会话区域，保留右侧应用与全局侧栏。 */
+.wf-sheet-back.wf-memory-back { padding: 0; background: var(--surface-inset);
   -webkit-backdrop-filter: none; backdrop-filter: none; }
-/* 滚动条只用 Caroline 自绘滑块；原生条由 .wf-sheet-body 的统一隐藏规则关闭。 */
-.wf-memory-sheet .wf-sheet-body { padding: 24px 32px 36px;
-  overscroll-behavior: contain; }
-.wf-memory-view { max-width: 36rem; overflow-wrap: anywhere; user-select: text; }
-/* 标题和正文复用会话 hs-text/md；这里只保留阅读器布局与辅助信息。 */
+.wf-sheet.wf-memory-sheet { width: 100%; height: 100%; max-height: 100%;
+  border: 0; border-radius: 0; box-shadow: none; transform: none;
+  background: var(--surface-base); }
+.wf-memory-sheet .wf-sheet-head { padding: 12px 20px; }
+.wf-memory-chapters { display: flex; flex: 0 0 auto; gap: 4px; padding: 0 12px;
+  overflow-x: auto; border-bottom: 1px solid var(--border-weak-base); }
+.wf-memory-chapters[hidden] { display: none; }
+.wf-memory-chapters button { flex: 0 0 auto; padding: 11px 9px; border: 0;
+  border-bottom: 2px solid transparent; border-radius: 0; background: transparent;
+  color: var(--text-weak); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.wf-memory-chapters button:hover { color: var(--text-strong); background: var(--surface-hover); }
+.wf-memory-chapters button[aria-current] { color: var(--text-strong); border-bottom-color: var(--text-weak); }
+.wf-memory-chapters button:focus-visible { outline: 1px solid var(--text-weak); outline-offset: -3px; }
+/* 仅正文纵向滚动，页头和章节导航不随长文滚走。 */
+.wf-memory-sheet .wf-sheet-body { padding: 24px clamp(12px, 3%, 32px) 32px;
+  overscroll-behavior: contain; background: var(--surface-inset); }
+.wf-memory-view { box-sizing: border-box; max-width: 44rem; margin: 0 auto;
+  padding: 28px clamp(16px, 4%, 32px) 36px; min-height: 100%;
+  background: var(--surface-base); border: 1px solid var(--border-weak-base);
+  overflow-wrap: anywhere; user-select: text; }
+/* 标题和正文复用会话 hs-text/md；这里只保留纸面布局与辅助信息。 */
 .wf-memory-view .hs-text { margin: 0; }
-.wf-memory-view .wf-memory-heading { margin-bottom: 20px; }
+.wf-memory-view .wf-memory-heading { margin-bottom: 24px; padding-bottom: 18px;
+  border-bottom: 1px solid var(--border-weak-base); }
 .wf-memory-view .wf-memory-meta { margin: 0; color: var(--text-weak); font-size: 12.5px; }
 .wf-memory-body img { max-width: 100%; height: auto; }
-.wf-memory-source { margin: 18px 0 0; color: var(--text-weaker); font-size: 11px; }
+.wf-memory-source { margin: 28px 0 0; padding-top: 14px; border-top: 1px solid var(--border-weak-base);
+  color: var(--text-weaker); font-size: 11px; }
 .wf-memory-source code { font: inherit; }
-@media (max-width: 600px) {
-  .wf-memory-sheet .wf-sheet-body { padding: 20px 20px 28px; }
-}
 /* 逐枚光学校准(2026-09-14,DPR 8 渲染后按墨迹量,见本段数值)。目标:墨迹外接框长边 ≈12.5px、
    描边 ≈1.05px、墨迹中线对齐文字墨迹中线。上面槽位统一下移的 .5px 只对部分字形合适,
    下面各枚在它之上做增量;内联 svg 没有类名,只能按几何属性认,改了图标路径要回来对一遍。
@@ -3058,8 +3069,7 @@ details.pfold[open] > summary > .sidebar-fold-count { display: none; }
 .proj-fold > summary.hov .pf-chev { visibility: visible; }
 /* 区标题按钮光学对齐:汉字墨迹重心低于行盒中心,+/折叠钮下移补偿 */
 #proj-add, #proj-fold-all, .sec-fold { transform: translateY(1.5px); }
-/* 浮层菜单与项目记忆共用背景和毛玻璃，深浅主题及手机端沿用同一套参数。 */
-.wf-sheet.wf-memory-sheet,
+/* 浮层菜单共用背景和毛玻璃，项目记忆使用独立的不透明文档纸面。 */
 .frw-engine-menu, .rp-ctx, .resume-pop, #engine-menu {
   background: rgba(var(--raise-rgb), .55);
   -webkit-backdrop-filter: blur(26px) saturate(1.1);
