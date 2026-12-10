@@ -298,7 +298,7 @@ function setSidebarFoldCount(head, count, labelSelector, unit) {
 // 数量与展开后的列表同口径：工作流会话含引用，聊天排除有工作流关联的会话。
 function refreshFoldCounts() {
   const buckets = sessionBuckets();
-  setSidebarFoldCount(document.querySelector("#proj-head"), sideProjects().length, ":scope > span", "工作流");
+  setSidebarFoldCount(document.querySelector("#proj-head"), sideProjects().length, ":scope > span", "助理");
   setSidebarFoldCount(document.querySelector(".loose-head"), buckets.loose.length, ":scope > span", "会话");
   document.querySelectorAll("details.pfold[data-count-dom]").forEach((det) => {
     const summary = det.querySelector(":scope > summary"); if (!summary) return;

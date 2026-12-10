@@ -11,7 +11,7 @@ description: 把本机已经验证的 Caroline 应用或操作说明整理进产
 
 - App：清单进入 `frontend/workbench.json` 的 `desktopApps`；页面、图标与依赖进入 `frontend/` 对应目录。
 - skill：完整目录进入 `.claude/skills/<name>/`。
-- 工作流、会话、记忆和项目绑定默认不贡献，它们属于用户运行状态。
+- 助理、会话、记忆和项目绑定默认不贡献，它们属于用户运行状态。
 
 ## 工作方式
 

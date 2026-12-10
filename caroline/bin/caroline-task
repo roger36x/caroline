@@ -64,7 +64,7 @@ def _domain(explicit):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="caroline-task", description=__doc__)
-    ap.add_argument("--domain", default="", help="工作流 id；默认取当前会话")
+    ap.add_argument("--domain", default="", help="助理 id；默认取当前会话")
     ap.add_argument("--task-id", default="", help="任务稳定 id；没有时可用 --title 匹配")
     ap.add_argument("--title", default="", help="任务标题；create 必填，其余可用于唯一匹配")
     ap.add_argument("--revision", type=int, help="乐观锁 revision")
@@ -83,7 +83,7 @@ def main(argv=None):
     ns = ap.parse_args(argv)
     domain = _domain(ns.domain)
     if not domain:
-        ap.error(_msg("无法确定工作流；请使用 --domain"))
+        ap.error(_msg("无法确定助理；请使用 --domain"))
     if ns.action in ("list", "show"):
         data = _get("/workbench/domains/" + urllib.parse.quote(domain) + "/tasks")
         if ns.action == 'show':

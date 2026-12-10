@@ -1,6 +1,6 @@
 ---
 name: delete-app
-description: 从 Caroline 工作流中删除一个应用。删除无法撤销，必须按说明进行两次确认；不用于删除整个工作流或飞书妙搭应用。
+description: 从 Caroline 助理中删除一个应用。删除无法撤销，必须按说明进行两次确认；不用于删除整个助理或飞书妙搭应用。
 ---
 
 # delete-app

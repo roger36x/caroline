@@ -36,7 +36,7 @@ function _welcomeHTML() {
       <div class="frw-composer">
         <textarea class="frw-input" rows="1" maxlength="20000" placeholder="写点什么..." aria-label="描述你想完成的事情"></textarea>
         <div class="frw-composer-row">
-          <div class="frw-tools"><button class="frw-attach" type="button" aria-label="添加文件夹">${attachIcon}</button><label class="frw-destination"><select class="frw-domain" aria-label="选择聊天或工作流"><option value="">聊天</option>${(domains || []).filter((d) => d && d.id && d.id !== DESKTOP && !d.kind).map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.name || d.id)}</option>`).join("")}</select></label><button class="frw-context" type="button" aria-label="移除文件夹" hidden></button></div>
+          <div class="frw-tools"><button class="frw-attach" type="button" aria-label="添加文件夹">${attachIcon}</button><label class="frw-destination"><select class="frw-domain" aria-label="选择聊天或助理"><option value="">聊天</option>${(domains || []).filter((d) => d && d.id && d.id !== DESKTOP && !d.kind).map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.name || d.id)}</option>`).join("")}</select></label><button class="frw-context" type="button" aria-label="移除文件夹" hidden></button></div>
           <button class="frw-engine" type="button" aria-label="选择引擎，当前为 ${escapeHtml(label)}" aria-haspopup="listbox" aria-expanded="false"><span class="frw-engine-icon">${shepherdOn ? BRAND_ICONS.shepherd : (BRAND_ICONS[baseEngine] || ICONS[ENGINE_ICON[baseEngine]] || "")}</span><span class="frw-engine-label">${escapeHtml(label)}</span></button>
           <button class="frw-send" type="button" aria-label="发送">${sendIcon}</button>
         </div>

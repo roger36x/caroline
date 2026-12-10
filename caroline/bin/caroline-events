@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""流水查询：按日期、工作流、事项、结果词或任务查看发生过什么，追溯任务变更，追加修正；
-board 汇总各工作流底图的状态；legacy-writes 查看或切换 recap 对 journal.md 与候选池的双写。"""
+"""流水查询：按日期、助理、事项、结果词或任务查看发生过什么，追溯任务变更，追加修正；
+board 汇总各助理底图的状态；legacy-writes 查看或切换 recap 对 journal.md 与候选池的双写。"""
 import argparse
 import datetime as dt
 import json
@@ -108,7 +108,7 @@ def main():
     ap.add_argument("--date", help="某一天，YYYY-MM-DD（本机时区）")
     ap.add_argument("--since", help="起始时间：ISO 时间、日期，或 7d、12h")
     ap.add_argument("--until", help="结束时间（不含）")
-    ap.add_argument("--workflow", help="工作流 id；默认不限")
+    ap.add_argument("--workflow", help="助理 id；默认不限")
     ap.add_argument("--topic", help="事项短名")
     ap.add_argument("--kind", help="结果词：" + "、".join(event_store.KINDS))
     ap.add_argument("--legacy-kind", help="迁移行的原类别")
@@ -116,7 +116,7 @@ def main():
     ap.add_argument("--q", help="关键词；空格分隔须同时出现，双引号保持整句")
     ap.add_argument("--target", help="fix：被修正的行编号")
     ap.add_argument("--text", help="fix：修正内容")
-    ap.add_argument("--verbose", action="store_true", help="显示行编号、工作流、事项短名和引用")
+    ap.add_argument("--verbose", action="store_true", help="显示行编号、助理、事项短名和引用")
     ap.add_argument("--json", action="store_true", help="返回原始记录")
     ap.add_argument("--off", action="store_true",
                     help="legacy-writes：停止写 journal.md 和认知候选池（退出条件验证通过后执行）")

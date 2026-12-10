@@ -111,7 +111,7 @@ function showPackageReview(addr, rev) {
 // 工作流创建只有这一条底层路径:侧栏弹框与首启引导都调用它,避免两处 slug/冲突规则漂移。
 async function createWorkspaceByName(rawName) {
   const name = String(rawName || "").trim();
-  if (!name) throw new Error("请输入工作流名称");
+  if (!name) throw new Error("请输入助理名称");
   // id:名称本身是合法 slug 就直接用,否则时间戳槽位;与既有 id 撞则加后缀。
   // POST 对同 id 是合并语义,而这里始终要新建,所以不能直接复用已存在的 id。
   let id = /^[a-z0-9_-]{2,}$/.test(name) ? name : "ws-" + Date.now().toString(36);
@@ -140,8 +140,8 @@ function openNewWorkspace(anchor) {
   pop.className = "resume-pop rp-ctx sidebar-action-menu nw-pop";
   pop._anchor = anchor;
   pop.setAttribute("role", "dialog");
-  pop.setAttribute("aria-label", "新建工作流");
-  pop.innerHTML = '<input class="nw-input" aria-label="工作流名称" placeholder="新工作流名称" spellcheck="false" autocomplete="off">';
+  pop.setAttribute("aria-label", "新建助理");
+  pop.innerHTML = '<input class="nw-input" aria-label="助理名称" placeholder="新助理名称" spellcheck="false" autocomplete="off">';
   document.body.appendChild(pop);
   const inp = pop.querySelector(".nw-input");
   const close = () => {

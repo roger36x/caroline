@@ -434,7 +434,7 @@ function hsSituationPaintArtifacts(v) {
       + '<span class="hs-sit-icon" aria-hidden="true">' + hsSituationArtifactIcon(item) + '</span>'
       + '<span class="hs-sit-artifact-name">' + hsEsc(item.title || item.ref) + '</span>'
     + '</button>').join('')
-    : '<div class="hs-sit-muted">还没有制品。写进工作流的 artifacts/ 目录即可出现在这里。</div>';
+    : '<div class="hs-sit-muted">还没有制品。写进助理的 artifacts/ 目录即可出现在这里。</div>';
   if (!items.length) DeskI18n.bind(list.firstChild, 'sit.noArtifacts');
   list.querySelectorAll('.hs-sit-artifact').forEach((row) => {
     const item = items[Number(row.dataset.artifactIndex)];

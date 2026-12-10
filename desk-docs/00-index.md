@@ -6,7 +6,7 @@
 
 - [Caroline 能做什么](overview.md)：功能全景、页面入口及能力边界。
 - [首次设置](first-run.md)：准备本机、登录引擎与工具。
-- [工作流与任务](workflows.md)：组织项目、代码仓、任务和资料。
+- [助理与任务](workflows.md)：组织项目、代码仓、任务和资料。
 - [会话与协作](sessions.md)：三引擎、Shepherd、待发队列、压缩、中断、检索与改名。
 - [子代理与结果通知](subagents.md)：Pi 子任务、异步来信、时限与取消边界。
 
@@ -23,7 +23,7 @@
 - [设置与更新](settings.md)：配置、用量、升级、生效层级与重启。
 - [网络与代理](network-proxy.md)：Windows 统一代理配置、端口测试与生效范围。
 - [日志与故障反馈](diagnostics.md)：保存现场并区分实现问题与环境问题。
-- [扩展与贡献](extend.md)：创建工作流、应用和技能。
+- [扩展与贡献](extend.md)：创建助理、应用和技能。
 - [术语](glossary.md)：统一名称与数据含义。
 - 执行参考：[任务数据格式](reference/task-format.md)、[任务完成证据](reference/task-evidence.md)、[App Control 契约](reference/app-control.md)。
 

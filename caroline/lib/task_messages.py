@@ -11,7 +11,7 @@ import re
 
 EN = {
     # task_ledger.py
-    "工作流 id 非法": "Invalid workspace id",
+    "助理 id 非法": "Invalid assistant id",
     "任务 id 不存在，请重读清单；不得以新建替代更新":
         "The task id does not exist; reread the list. Do not create a new task in place of an update",
     "同名任务不唯一，请使用稳定任务 id": "Several tasks have this title; use the stable task id",
@@ -21,8 +21,8 @@ EN = {
     "review 只核对已有证据；请先 progress 登记结果":
         "review only checks existing evidence; record the result with progress first",
     "先声明完成条件再登记证据": "Declare completion conditions before recording evidence",
-    "回执对应的任务已删除或属于其他工作流，请重读清单":
-        "The task for this receipt was deleted or belongs to another workspace; reread the list",
+    "回执对应的任务已删除或属于其他助理，请重读清单":
+        "The task for this receipt was deleted or belongs to another assistant; reread the list",
     "回执对应的任务已删除，不得重复创建":
         "The task for this receipt was deleted; do not create it again",
     "recap 不能定义完成条件或登记交付证据":
@@ -79,7 +79,7 @@ EN = {
     "清单已变(该行已被改动),请刷新": "The list changed (that line was edited); refresh it",
     "id 非法": "Invalid id",
     # bin/caroline-task
-    "无法确定工作流；请使用 --domain": "Cannot determine the workspace; use --domain",
+    "无法确定助理；请使用 --domain": "Cannot determine the assistant; use --domain",
     "show 需要 --task-id": "show needs --task-id",
     "任务不存在": "The task does not exist",
     "JSON 文件超过 32KiB": "The JSON file exceeds 32 KiB",

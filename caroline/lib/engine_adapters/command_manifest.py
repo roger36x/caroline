@@ -22,7 +22,7 @@ COMMON = (
     ('/new', '新建一段对话', 'ui', 'none', '', False),
     ('/fork', '从当前另开一支', 'endpoint', 'none', 'fork', False),
     ('/copy', '复制上一条回复', 'ui', 'none', '', False),
-    ('/task', '记一条任务到当前工作流', 'endpoint', 'none', '', False),
+    ('/task', '记一条任务到当前助理', 'endpoint', 'none', '', False),
     ('/interrupt', '打断当前回合', 'endpoint', 'none', '', True),
     ('/unsend', '撤回刚发出的那句', 'endpoint', 'none', '', True),
 )

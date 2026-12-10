@@ -63,7 +63,7 @@ class 卡片(unittest.TestCase):
 
     def test_空态说清楚往哪写(self):
         """空清单只说「还没有」等于没说:人下一步要知道东西该放哪。"""
-        self.assertIn("写进工作流的 artifacts/ 目录即可出现在这里", CHAT)
+        self.assertIn("写进助理的 artifacts/ 目录即可出现在这里", CHAT)
 
 
 @unittest.skipUnless(shutil.which("node"), "需要 Node 验证制品入口")

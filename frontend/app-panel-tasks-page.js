@@ -3,7 +3,7 @@
 // 数据逐工作流拉 /workbench/domains/<id>/tasks 再汇总:统计口径与工作流页一致(同一份 stats),
 // 详情统一由任务浮层承载，工作流本身不再另设详情页。
 const WF_SEC_ICONS = {
-  分工作流: ["violet", '<rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="15" width="7" height="5" rx="1.5"/><rect x="14" y="15" width="7" height="5" rx="1.5"/>'],
+  分助理: ["violet", '<rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="15" width="7" height="5" rx="1.5"/><rect x="14" y="15" width="7" height="5" rx="1.5"/>'],
   所有待办: ["blue", '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>'],
 };
 function wfSecIcons(root) {
@@ -217,15 +217,15 @@ async function openTasksPage(repaint) {
   const g = _tpAgg(rows);
   const byOpen = rows.slice().sort((a, b) => b.open.length - a.open.length);
   body.innerHTML =
-    `<h1 class="wf-h1">任务</h1><div class="wf-sub">待办：${g.open} | 已完成：${g.done} · 共 ${rows.length} 个工作流</div>` +
-    `<div class="wf-sec-head"><span class="wf-sec-title">分工作流</span>` +
+    `<h1 class="wf-h1">任务</h1><div class="wf-sub">待办：${g.open} | 已完成：${g.done} · 共 ${rows.length} 个助理</div>` +
+    `<div class="wf-sec-head"><span class="wf-sec-title">分助理</span>` +
       `<span class="wf-sec-sub">点击在侧栏中定位</span></div>` +
     `<div class="tp-wfs">${byOpen.map((r) =>
       `<div class="tp-wf" data-dom="${escapeHtml(r.d.id)}">` +
         `<span class="tp-wf-n">${escapeHtml(r.d.name)}</span>` +
         `<span class="tp-num" title="待办">${r.open.length}</span>` +
         `<span class="tp-wf-go">${_TP_CHEV}</span></div>`
-    ).join("") || '<div class="wf-empty">还没有工作流。</div>'}</div>` +
+    ).join("") || '<div class="wf-empty">还没有助理。</div>'}</div>` +
 
     `<div class="wf-sec-head"><span class="wf-sec-title">所有待办</span>` +
       `<span class="tp-count">${g.open}</span></div>` +
@@ -295,7 +295,7 @@ async function _wfRepoImportPicker(it, domId, host) {
   const linked = rows.filter((s) => s.linked).length;
   // 关联不搬家:会话仍留在它自己的目录与原有分组里,这里只是让本工作流也能看到它
   hint.textContent = `这个目录下有 ${rows.length} 个会话` +
-    (linked ? `,其中 ${linked} 个已关联到本工作流` : "") +
+    (linked ? `,其中 ${linked} 个已关联到本助理` : "") +
     "。关联不会移动会话,原来的位置照旧。";
   list.innerHTML = rows.map((s, i) => {
     const when = s.time ? new Date(s.time).toLocaleString("zh-CN", { hour12: false }).slice(5, 16) : "";
@@ -359,7 +359,7 @@ async function _wfRepoPick(host, domId) {
 }
 
 async function _wfRepoRemove(domId, project) {
-  if (!confirm(`从工作流移除「${project.path}」？只移除引用，不删除磁盘目录。`)) return false;
+  if (!confirm(`从助理移除「${project.path}」？只移除引用，不删除磁盘目录。`)) return false;
   let r;
   try {
     r = await api(`/workbench/domains/${encodeURIComponent(domId)}/repos`, {

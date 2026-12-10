@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""当前工作流的制品:文档、demo、预览页这类做出来给人看的东西,不含代码。
+"""当前助理的制品:文档、demo、预览页这类做出来给人看的东西,不含代码。
 
-集中在 domains/<工作流>/artifacts/。本地文件不需要这条命令——写进那个目录就是登记,
+集中在 domains/<助理>/artifacts/。本地文件不需要这条命令——写进那个目录就是登记,
 界面按目录列。这条命令管两件目录说不了的事:
 
   dir           打印制品目录(先建好),写文件前用它取路径
@@ -63,7 +63,7 @@ def resolve_domain(explicit=""):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="caroline-artifact", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--domain", default="", help="工作流 id;默认按当前会话解析")
+    ap.add_argument("--domain", default="", help="助理 id;默认按当前会话解析")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("dir", help="打印制品目录(不存在则创建)")
     sub.add_parser("list", help="列出当前清单")
@@ -83,7 +83,7 @@ def main(argv=None):
 
     domain = resolve_domain(args.domain)
     if not domain:
-        print("认不出当前工作流,请带 --domain", file=sys.stderr)
+        print("认不出当前助理,请带 --domain", file=sys.stderr)
         return 2
 
     if args.cmd == "dir":

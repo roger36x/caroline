@@ -26,7 +26,7 @@ const L = (zh: string, en: string): string => (EN ? en : zh);
 // 与 memory_engine.gate.PATTERN_JS 同源；测试用 check_js_sync() 防止两侧漂移。
 const MEM_BLOCK = /(^|\/)\.memory\/(_sealed|[\w.-]+\/(sot|shared)|local\/(private|shared))(\/|$)|(^|\/)memory\/(private|shared)(\/|$)/;
 const MEM_MSG = L(
-	"拒绝：_sealed 与已退役的 <工作流>/sot 不能直接写或编辑。" +
+	"拒绝：_sealed 与已退役的 <助理>/sot 不能直接写或编辑。" +
 		"_sealed 条目请使用 memory skill 的 mem_add.py --tier sealed / mem_update.py。",
 	"Denied: _sealed and the retired <workspace>/sot cannot be written or edited directly. " +
 		"For a _sealed entry use mem_add.py --tier sealed / mem_update.py from the memory skill.",

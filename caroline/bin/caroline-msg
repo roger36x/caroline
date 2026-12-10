@@ -319,7 +319,7 @@ def cmd_list(a):
                                                                  or LIST_LIMIT))
     shown = hits[:limit]
     print(f"本会话:{ME or '(未知)'} · {MY_ENGINE or '?'}\n")
-    print(f"{'会话号':22} {'引擎':9} {'最近':10} {'工作流':12} 标题")
+    print(f"{'会话号':22} {'引擎':9} {'最近':10} {'助理':12} 标题")
     for r in shown:
         print(f"{r['sid']:22} {r['engine']:9} {_ago(r['updated']):10} "
               f"{(r['domain'] or '—')[:12]:12} {r['title'][:44]}")

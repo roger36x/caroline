@@ -261,7 +261,7 @@ function renderTermToc(cur) {
     // 图标用侧栏工作流行的同一枚十字星:和列表里的引擎字形同为实心紧凑形,细线箭头是另一套语言;
     // 语义上点它是「去所属工作流」,不是「往左」,用目标物的图标比方向箭头准。
     back.innerHTML = `<span class="tt-ic"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" stroke="none"><path d="M12 2c.6 5.5 4.5 9.4 10 10-5.5.6-9.4 4.5-10 10-.6-5.5-4.5-9.4-10-10 5.5-.6 9.4-4.5 10-10z"/></svg></span><span class="tt-nm"></span>`;
-    back.querySelector(".tt-nm").textContent = "返回工作流";
+    back.querySelector(".tt-nm").textContent = "返回助理";
     back.onclick = () => { _revealWorkflowInSidebar(dom); _restoreEngineWelcome(); };
     toc.appendChild(back);
   }

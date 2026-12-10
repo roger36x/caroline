@@ -31,7 +31,7 @@ class MovedOut(unittest.TestCase):
 
     def test_任务页仍有待办那两块(self):
         seg = fn(PANEL, "openTasksPage")
-        self.assertIn("分工作流", seg)
+        self.assertIn("分助理", seg)
         self.assertIn("所有待办", seg)
 
 
@@ -64,7 +64,7 @@ class InSettings(unittest.TestCase):
     def test_取不到时说得出话(self):
         seg = fn(SETTINGS, "renderTaskStatsSection")
         self.assertIn("读取失败", seg)
-        self.assertIn("还没有工作流", seg)
+        self.assertIn("还没有助理", seg)
 
     def test_卡里不再套一层卡(self):
         # 设置的 .sm-card 已有底色与圆角,里面的统计块要收一档,否则是双层框
