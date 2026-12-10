@@ -19,12 +19,20 @@
   color: #e4e4e4;
   font-size: 15px;
 }
-/* 手机正文放大但不按比例拉长行距，并拉开段距。要求粗指针，避免窄窗和短窗的 Mac 也变大。 */
+/* 手机正文放大但不按比例拉长行距，并拉开段距。要求粗指针，避免窄窗和短窗的 Mac 也变大。
+ * 手机正文较窄，另收紧列表缩进、列表尾距和标题上距；
+ * 列表项内距清零，让圆点贴近文字；有序列表多留 8px 给两位数序号。 */
 @media (pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px) {
   :where(html:not(.os-windows)) .hs-page .hs-text:not(.hs-lead) {
     font-size: 16.5px;
     --hs-mobile-read-line-height: 24px;
     --hs-mobile-read-gap: 14.5px;
+    --hs-mobile-list-indent: 24px;
+    --hs-mobile-ordered-indent: 32px;
+    --hs-mobile-item-indent: 0px;
+    --hs-mobile-list-after: 0px;
+    --hs-mobile-heading-top: 8px;
+    --hs-mobile-subheading-top: 4px;
   }
 }
 :where(html:not(.os-windows)):where([data-theme="light"]) .hs-page .hs-text:not(.hs-lead) {
@@ -55,12 +63,15 @@
   display: flex;
   flex-direction: column;
   gap: .25rem;
-  margin-block: 0 .75rem;
-  padding-inline-start: 2rem;
+  margin-block: 0 var(--hs-mobile-list-after, .75rem);
+  padding-inline-start: var(--hs-mobile-list-indent, 2rem);
+}
+:where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) ol {
+  padding-inline-start: var(--hs-mobile-ordered-indent, 2rem);
 }
 :where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) li {
   margin-block: 0;
-  padding-inline-start: .5rem;
+  padding-inline-start: var(--hs-mobile-item-indent, .5rem);
 }
 :where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) li.task-list-item {
   padding-inline-start: 0;
@@ -72,10 +83,10 @@
 /* Claude的标题留白是块gap叠加小量上边距，并在下方抵回一档。 */
 :where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) :is(h1, h2) {
   line-height: 1.5;
-  margin-block: .75rem -.25rem;
+  margin-block: var(--hs-mobile-heading-top, .75rem) -.25rem;
 }
 :where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) :is(h3, h4, h5, h6) {
-  margin-block: .5rem -.25rem;
+  margin-block: var(--hs-mobile-subheading-top, .5rem) -.25rem;
 }
 /* H5/H6 原先继承正文基准；与已有独立行高的 H1–H4 一样不随本次微调。 */
 :where(html:not(.os-windows)) .hs-page .hs-text.md:not(.hs-lead) :is(h5, h6) {

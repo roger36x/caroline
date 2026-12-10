@@ -16,7 +16,7 @@ MARKUP = '''<div class="hs-page"><div class="hs-stream">
 <p id="following"><span id="line-first">同一段的第一行。</span><br><span id="line-second">第二行含<a id="link" href="#example">链接</a>与<code id="inline-code">inline</code>。</span></p>
 <ul id="list"><li id="item">收口4项，归并3项。</li><li><p id="loose">更新8项过时状态，保留44项真实待办。</p><p id="second">多段列表项保留内部层次。</p><ul id="nested"><li>嵌套项目保持独立缩进。</li></ul></li></ul>
 <h2 id="heading">离“大部分入口”还很远</h2><p>这一段延续讨论，不改字号或字重。<strong id="bold">重点仍保留原来的强调</strong>，调整的只是阅读节奏。</p>
-<h5 id="small-heading">次级标题保留基准行高</h5><pre class="cd-code" id="code"><code id="code-text">print("spacing")</code></pre><p id="last">最后一段不额外推远底部操作栏。</p></div>
+<ol id="ordered"><li>有序列表为两位数序号多留缩进。</li></ol><h5 id="small-heading">次级标题保留基准行高</h5><pre class="cd-code" id="code"><code id="code-text">print("spacing")</code></pre><p id="last">最后一段不额外推远底部操作栏。</p></div>
 <div class="hs-bubble"><div class="hs-u-body md"><p id="user">用户气泡保持原样。</p></div></div>
 <div class="hs-proc-body"><div class="hs-think-body md"><p id="process">工具过程保持原样。</p></div></div>
 <div class="hs-text hs-lead md"><p id="lead">过程引子保持原样。</p></div>
@@ -37,7 +37,17 @@ def test_reading_tuning_is_scoped_and_preserves_desktop_metrics():
     assert mobile[1].strip() == '(pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px)'
     assert mobile[2].strip() == ':where(html:not(.os-windows)) .hs-page .hs-text:not(.hs-lead)'
     assert [s.strip() for s in mobile[3].split(';') if s.strip()] == [
-        'font-size: 16.5px', '--hs-mobile-read-line-height: 24px', '--hs-mobile-read-gap: 14.5px']
+        'font-size: 16.5px', '--hs-mobile-read-line-height: 24px', '--hs-mobile-read-gap: 14.5px',
+        '--hs-mobile-list-indent: 24px', '--hs-mobile-ordered-indent: 32px', '--hs-mobile-item-indent: 0px',
+        '--hs-mobile-list-after: 0px', '--hs-mobile-heading-top: 8px', '--hs-mobile-subheading-top: 4px']
+    # 手机收紧值只经变量下发；桌面与项目记忆沿用回退值。
+    for rule in ('margin-block: 0 var(--hs-mobile-list-after, .75rem);',
+                 'padding-inline-start: var(--hs-mobile-list-indent, 2rem);',
+                 'padding-inline-start: var(--hs-mobile-ordered-indent, 2rem);',
+                 'padding-inline-start: var(--hs-mobile-item-indent, .5rem);',
+                 'margin-block: var(--hs-mobile-heading-top, .75rem) -.25rem;',
+                 'margin-block: var(--hs-mobile-subheading-top, .5rem) -.25rem;'):
+        assert declarations.count(rule) == 1, rule
     assert re.findall(r'\bfont-weight:\s*([^;]+);', declarations) == ['400']
     assert re.findall(r'\bcolor:\s*([^;]+);', declarations) == ['#e4e4e4', '#242424']
     assert '--hs-read-leading: 1.5;' in declarations
@@ -82,7 +92,7 @@ window.onload=()=>{
  for(const platform of ['', 'os-windows']) for(const theme of ['cyan','light']) for(const [width,height,touch] of viewports) for(const language of ['zh','en','ja','ko']) {
   const f=document.createElement('iframe'); f.style.width=width+'px'; f.style.height=height+'px'; document.body.appendChild(f);
   const d=f.contentDocument; d.open(); d.write('<!doctype html><html lang="'+language+'" class="'+platform+'" data-theme="'+theme+'"><style>'+BASE+'</style>'+MARKUP+'</html>');d.close();
-  const ids=['answer','paragraph','following','line-first','line-second','link','inline-code','list','item','loose','second','nested','heading','small-heading','bold','code','code-text','last','user','process','lead','streaming','agent','memory','outside'];
+  const ids=['answer','paragraph','following','line-first','line-second','link','inline-code','list','item','loose','second','nested','ordered','heading','small-heading','bold','code','code-text','last','user','process','lead','streaming','agent','memory','outside'];
   const metric=()=>Object.fromEntries(ids.map(id=>{const el=d.getElementById(id),s=f.contentWindow.getComputedStyle(el),r=el.getBoundingClientRect();
     return [id,{size:s.fontSize,weight:s.fontWeight,family:s.fontFamily,line:s.lineHeight,color:s.color,tracking:s.letterSpacing,top:s.marginTop,bottom:s.marginBottom,padding:s.paddingLeft,width:s.width,display:s.display,gap:s.rowGap,y:r.y,end:r.bottom}]}));
   const before=metric();const style=d.createElement('style');
@@ -107,7 +117,7 @@ window.onload=()=>{
             assert after == before, (case['theme'], case['language'], case['width'])
             continue
         softened = {'answer', 'paragraph', 'following', 'line-first', 'line-second', 'small-heading',
-                    'list', 'item', 'loose', 'second', 'nested', 'last', 'streaming', 'agent'}
+                    'list', 'item', 'loose', 'second', 'nested', 'ordered', 'last', 'streaming', 'agent'}
         expected = 'rgb(36, 36, 36)' if case['theme'] == 'light' else 'rgb(228, 228, 228)'
         for id in before:
             for key in ('family', 'tracking'):
@@ -144,16 +154,18 @@ window.onload=()=>{
         assert after['list']['y'] - after['following']['end'] == pytest.approx(expected_gap, abs=.02)
         assert after['list']['display'] == 'flex'
         assert after['list']['gap'] == '4px'
-        assert after['list']['bottom'] == '12px'
-        assert after['list']['padding'] == '32px'
-        assert after['item']['padding'] == '8px'
+        assert after['list']['bottom'] == ('0px' if mobile else '12px')
+        assert after['list']['padding'] == ('24px' if mobile else '32px')
+        assert after['ordered']['padding'] == '32px'
+        assert after['item']['padding'] == ('0px' if mobile else '8px')
         assert after['item']['top'] == '0px'
         assert after['loose']['bottom'] == '0px'
         assert after['second']['top'] == '0px'
         assert after['nested']['top'] == '4px'
         assert after['nested']['bottom'] == '0px'
-        assert after['nested']['padding'] == '32px'
-        assert after['heading']['top'] == '12px'
+        assert after['nested']['padding'] == ('24px' if mobile else '32px')
+        assert after['heading']['top'] == ('8px' if mobile else '12px')
+        assert after['heading']['y'] - after['list']['end'] == pytest.approx(22.5 if mobile else 35.25, abs=.02)
         assert after['heading']['bottom'] == '-4px'
         assert float(after['heading']['line'][:-2]) == pytest.approx(float(after['heading']['size'][:-2])*1.5, abs=.01)
         assert after['last']['bottom'] == '0px'
