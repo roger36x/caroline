@@ -136,6 +136,11 @@ function hsBuild(el, sid, title) {
         '<button type="button" class="hs-model-status" hidden aria-expanded="false">' +
           '<svg class="hs-model-status-version-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 10v2.5h8V10M8 10V3.5m-2.5 2.5L8 3.5 10.5 6"/></svg>' +
           '<svg class="hs-model-status-progress-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-5-5"/></svg>' +
+          '<svg class="hs-model-update-wheel" viewBox="0 0 20 20" aria-hidden="true">' +
+            [1, .19, .25, .33, .43, .55, .69, .84].map((opacity, i) =>
+              `<path d="M10 2.1v3.1" stroke-width="2.1" opacity="${opacity}" transform="rotate(${i * 45} 10 10)"/>`).join('') + '</svg>' +
+          '<svg class="hs-model-update-ok" viewBox="0 0 20 20" aria-hidden="true"><path d="m3.5 10 4 4 9-9"/></svg>' +
+          '<svg class="hs-model-update-issue" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v8m0 4v.2"/></svg>' +
           '<span class="hs-model-status-text"></span></button>' +
         '<button class="hs-send" data-tip="发送"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="6"/><polyline points="6 12 12 6 18 12"/></svg></button>' +
       "</div>" +

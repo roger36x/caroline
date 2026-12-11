@@ -343,13 +343,13 @@ function hsModelStatusClose(v, focus = false) {
   if (focus && !v.modelStatusButton.hidden) v.modelStatusButton.focus({ preventScroll: true });
 }
 
-function hsModelStatusToggle(v) {
+function hsModelStatusToggle(v, focus = true) {
   const { modelStatusPanel: panel, modelStatusButton: button } = v;
   if (!panel || button.hidden) return;
   if (!panel.hidden) { hsModelStatusClose(v, true); return; }
   panel.hidden = false;
   button.setAttribute("aria-expanded", "true");
-  panel.focus({ preventScroll: true });
+  if (focus) panel.focus({ preventScroll: true });
   v.modelStatusAway = (ev) => {
     if (!panel.contains(ev.target) && !button.contains(ev.target)) hsModelStatusClose(v);
   };
@@ -370,10 +370,11 @@ function hsModelStatusPaint(v) {
   const progress = v.modelProgress?.engine === v.engine ? v.modelProgress : null;
   button.hidden = !notice && !progress;
   if (button.hidden) { hsModelStatusClose(v); return; }
-  const hint = DeskI18n.t(notice ? ({ update: "ctx.modelUpdate", working: "ctx.updating", ready: "ctx.modelUpdated" }[notice.state]
+  const hint = DeskI18n.t(notice ? ({ update: "ctx.modelUpdate", working: "ctx.updating", ready: "ctx.modelUpdated", error: "ctx.modelUpdateFailed" }[notice.state]
     || "ctx.modelUpdateResult") : "ctx.modelProgress");
   button.title = hint;
   button.setAttribute("aria-label", hint);
+  button.setAttribute("aria-busy", String(notice?.state === "working"));
   button.querySelector(".hs-model-status-text").textContent = hint;
   button.dataset.kind = notice ? notice.state : "progress";
   const box = panel.querySelector(".hs-model-version");
@@ -385,7 +386,7 @@ function hsModelStatusPaint(v) {
     box.querySelector(".hs-model-notice-title").textContent = notice.label;
     detail.textContent = (notice.details || []).join("\n");
     detail.hidden = !detail.textContent;
-    action.hidden = !notice.action;
+    action.hidden = !notice.action || notice.state === "working";
     action.disabled = notice.state === "working";
     action.setAttribute("aria-busy", String(action.disabled));
     action.textContent = notice.action?.label || "";
@@ -497,8 +498,9 @@ async function hsEngineUpdate(v, engine, btn) {
   const previous = v.engineUpdateNotice;
   if (!engine || engine !== v.engine || btn?.disabled || previous?.state === "working"
       || (previous?.engine === engine && previous.unknown)) return;
+  const displayName = hsEngineLabel(v, engine);
   const notice = { engine, updateKey: v.modelVersion?.updateKey || "", state: "working", stage: "version",
-    label: DeskI18n.t("ctx.updatingTitle", { engine }),
+    label: DeskI18n.t("ctx.updatingTitle", { engine: displayName }),
     details: [DeskI18n.t("ctx.updatingHint")],
     action: { kind: "engine-update", engine, label: DeskI18n.t("ctx.updating") } };
   v.engineUpdateNotice = notice;
@@ -520,12 +522,13 @@ async function hsEngineUpdate(v, engine, btn) {
   }
   const ok = r?.ok === true && !unknown;
   Object.assign(notice, { state: ok ? "ready" : (unknown ? "warning" : "error"), unknown,
-    label: DeskI18n.t(ok ? "ctx.updateSuccess" : (unknown ? "ctx.updateUnknown" : "ctx.updateFailed"), { engine }),
+    label: DeskI18n.t(ok ? "ctx.updateSuccess" : (unknown ? "ctx.updateUnknown" : "ctx.updateFailed"), { engine: displayName }),
     details: [DeskI18n.t(ok ? "ctx.updateSuccessHint" : (unknown ? "ctx.updateUnknownHint" : "ctx.updateFailedHint")),
       r?.out || (!ok ? DeskI18n.t("ctx.updateNoOutput") : "")].filter(Boolean),
     action: null });
   if (ok) _hsUpdateMuted.add(notice.updateKey);
   hsModelStatusPaint(v);
+  if (!ok && v.engine === engine && v.modelStatusPanel?.hidden) hsModelStatusToggle(v, false);
 }
 
 function hsEnvironmentBegin(v, sig, now, state) {

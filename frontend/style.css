@@ -5654,17 +5654,40 @@ html[data-theme="light"] .hs-page .hs-box { --hs-box-bg: var(--ink-7); }
 .hs-page .hs-model-status:hover, .hs-page .hs-model-status[aria-expanded="true"] { background: var(--lift-07); color: var(--ink-93); }
 .hs-page .hs-model-status svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor;
   stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.hs-page .hs-model-status-progress-icon,
-.hs-page .hs-model-status:is([data-kind="working"], [data-kind="progress"]) .hs-model-status-version-icon { display: none; }
-.hs-page .hs-model-status:is([data-kind="working"], [data-kind="progress"]) .hs-model-status-progress-icon { display: block; }
+.hs-page .hs-model-status svg { display: none; }
+.hs-page .hs-model-status[data-kind="update"] .hs-model-status-version-icon,
+.hs-page .hs-model-status[data-kind="progress"] .hs-model-status-progress-icon,
+.hs-page .hs-model-status[data-kind="ready"] .hs-model-update-ok,
+.hs-page .hs-model-status:is([data-kind="error"], [data-kind="warning"]) .hs-model-update-issue,
+.hs-page .hs-model-status[data-kind="working"] .hs-model-update-wheel { display: block; }
+.hs-page .hs-model-status[data-kind="working"] { gap: 6px; padding-inline: 8px; border-radius: 7px; background: var(--lift-07); color: var(--ink-89); }
+@media (prefers-reduced-motion: no-preference) {
+  .hs-page .hs-model-status[data-kind="working"] .hs-model-update-wheel { animation: hs-engine-update-spin 1s steps(8,end) infinite; }
+}
 @container hs-chat (max-width: 740px) {
-  .hs-page .hs-model-status-text { display: none; }
+  .hs-page .hs-model-status:not([data-kind="working"]) .hs-model-status-text { display: none; }
 }
 .hs-page .hs-model-status-panel { position: absolute; z-index: 3; inset-inline-end: 8px; bottom: calc(100% + 6px);
   box-sizing: border-box; width: min(330px, calc(100% - 16px)); max-height: min(240px, 44vh); overflow-y: auto;
   padding: 10px 12px; border: 1px solid var(--lift-18); border-radius: 10px;
   background: var(--hs-notice-bg); box-shadow: 0 8px 24px rgba(0,0,0,.16);
   color: var(--ink-85); font-size: 13px; line-height: 1.45; }
+/* 只调整升级卡；引擎启动进度仍使用原有面板。 */
+.hs-page .hs-model-status-panel:has(.hs-model-version:not([hidden])) {
+  inset-inline-end: 50px; width: max-content; max-width: min(330px, calc(100% - 58px));
+  padding: 12px 16px 13px; border-radius: 17px; corner-shape: squircle;
+  background: #222325; border-color: #ffffff10; box-shadow: 0 5px 17px #0004;
+}
+@supports (anchor-scope: --model-chip) and (right: anchor(right)) {
+  .hs-page .hs-box { anchor-scope: --model-chip; }
+  .hs-page .hs-model-status { anchor-name: --model-chip; }
+  .hs-page .hs-model-status-panel:has(.hs-model-version:not([hidden])) { right: anchor(--model-chip right, 50px); }
+}
+html[data-theme="light"] .hs-page .hs-model-status-panel:has(.hs-model-version:not([hidden])) {
+  background: #fafafa; border-color: #00000012; box-shadow: 0 5px 17px #0001;
+}
+.hs-page .hs-model-version .hs-model-notice-title { color: var(--ink-93); font-size: 14px; font-weight: 560; line-height: 20px; }
+.hs-page .hs-model-version .hs-model-notice-detail { color: var(--ink-68); font-size: 12.5px; line-height: 19px; }
 .hs-page .hs-model-status[hidden], .hs-page .hs-model-status-panel [hidden],
 .hs-page .hs-model-status-panel[hidden] { display: none; }
 .hs-page .hs-model-version:not([hidden]) + .hs-model-progress:not([hidden]) { margin-top: 8px; padding-top: 8px;
