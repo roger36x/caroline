@@ -6,7 +6,7 @@
 
 发行产物包含 payload、安装脚本和桌面壳。Python 最低版本为 3.11；发行安装始终准备 Caroline 托管的原生 Python 3.12.14（独立构建标签 `20260814`），不沿用系统解释器。安装器和启动器共用 `provision/python_runtime.sh`，校验下载 SHA-256、版本与架构，并准备固定的 PyYAML 6.0.3。Node 复用前也检查 `process.arch`，优先使用合格的托管版本，不接受仅版本合格的模拟架构二进制。
 
-构建器依据 [payload-excludes.txt](../scripts/payload-excludes.txt)排除工作区数据、测试和开发文档，保留 `desk-docs/`。用户通过发行安装入口准备环境。
+构建器依据 [payload-excludes.txt](../scripts/payload-excludes.txt)排除工作区数据、测试和开发文档，保留 `caroline-docs/`。用户通过发行安装入口准备环境。
 
 安装在打开 `.app` 前执行 `caroline install-check`，失败返回非零，不宣称安装完成。结果原子保存至产品数据根下的 `install-check.json`。验收在空白临时 HOME、数据和工作区内启动真实后端，使用随机环回端口请求 `/caroline-probe` 并核对 PID 与 `boot_id`，再检查前端入口和 `shepherd status --offline`。该状态命令只读取连接器声明，不启动真实引擎协议探测。环境不继承凭证或引擎覆盖项，停用预热、Bot、安排、记忆调度及自更新；只清理本次启动的子进程。
 

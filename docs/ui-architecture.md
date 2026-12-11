@@ -45,7 +45,7 @@ Caroline 以会话作为主工作区，工作流组织上下文；安排、应�
 
 Windows 入口接入现有设置目录、搜索、页头与 `smSection` 卡片。字段、按钮和状态行复用 `sm-field`、`sm-flabel`、`sm-input`、`sm-select`、`sm-save` 与 `sm-link-btn`，新增 CSS 只处理布局，不自建颜色或字体。实现见 `app-settings-network.js`；真实 Edge 隔离验收覆盖深浅主题计算样式、窄视口、草稿冲突与无自动重启。
 
-仅本机同源请求可读取、保存或测试网络策略；保存采用 revision 冲突检查，错误不清空草稿。浏览器和后端分别报告加载的配置及解析摘要，避免把文件已保存误报为运行已生效。当前只开放 Windows；其他平台保持旧行为。用户说明见[网络与代理](../desk-docs/network-proxy.md)。
+仅本机同源请求可读取、保存或测试网络策略；保存采用 revision 冲突检查，错误不清空草稿。浏览器和后端分别报告加载的配置及解析摘要，避免把文件已保存误报为运行已生效。当前只开放 Windows；其他平台保持旧行为。用户说明见[网络与代理](../caroline-docs/network-proxy.md)。
 
 ## 会话输入与状态
 

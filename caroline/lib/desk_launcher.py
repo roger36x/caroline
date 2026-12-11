@@ -224,7 +224,7 @@ def setup_workspace():
         except Exception:
             pass
     for asset in (".claude", ".desk", "manifest.yaml", "prompts", "AGENTS.md", "AGENTS.en.md",
-                  "common", "desk-docs"):
+                  "common", "caroline-docs"):
         source = os.path.join(PROJECT_ROOT, asset)
         if not os.path.exists(source):
             continue
@@ -233,6 +233,14 @@ def setup_workspace():
             _link_asset(target, os.path.join(WORKSPACE, asset), os.path.isdir(source))
         except OSError as error:
             print("caroline: 工作区资产 %s 未能链接：%s" % (asset, error), file=sys.stderr)
+    for retired_name in (".opencode", "desk-docs"):
+        retired = os.path.join(WORKSPACE, retired_name)
+        expected = os.path.join(PRODUCT_LINK_ROOT, retired_name)
+        try:
+            if os.path.islink(retired) and os.readlink(retired) == expected:
+                os.unlink(retired)
+        except OSError:
+            pass
 
 
 def engine_env():

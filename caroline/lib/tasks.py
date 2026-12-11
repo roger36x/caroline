@@ -6,7 +6,7 @@
 行级更新按「行号 + 现标题」双校验:agent 与面板并行改同一份文件时,行号漂移即报冲突,
 由调用方重拉;只重写目标行,任务行之外的手写内容(标题/散文)逐字保留。
 任务行语法沿用容器备忘录时代的约定(container_project.py,已退役),存量文件无需迁移。
-v2 注记(最小子集,当前契约 desk-docs/reference/task-format.md):行尾 HTML 注释藏机器字段
+v2 注记(最小子集,当前契约 caroline-docs/reference/task-format.md):行尾 HTML 注释藏机器字段
 `<!-- c:2026-07-14T17:05 d:... -->`(c=创建时间,d=闭环时间),渲染端不显示,存量无注记行照常解析;
 看板(今日/本周/趋势/平均完成时长)全部由 c/d 派生,无人工填报。
 """
@@ -497,7 +497,7 @@ def agents_tasks_segment(path, repo_root=None):
            "发送最终答复前再次核对本回合实际推进的任务。"
            "若本会话补完了其他会话留下的部署、重启或验收，仍须沿用原任务 id 更新或关闭。",
            "",
-           "> 需要写完成条件、依据或任务格式时，先读 `desk-docs/reference/task-format.md`，"
+           "> 需要写完成条件、依据或任务格式时，先读 `caroline-docs/reference/task-format.md`，"
            "不要猜测隐藏字段。备忘带有 note id 时，处理任务前读取 `.workbench/notepad.json` 中对应内容；"
            "备忘只读，修改请在界面中完成。",
            ""]

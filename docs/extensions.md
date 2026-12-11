@@ -4,7 +4,7 @@
 
 ## 应用
 
-[frontend/workbench.json](../frontend/workbench.json)声明官方应用；[workbench.py](../caroline/lib/workbench.py)合并本地注册与移除记录。当前官方工具共 8 项，具体名称见[应用手册](../desk-docs/apps.md)。
+[frontend/workbench.json](../frontend/workbench.json)声明官方应用；[workbench.py](../caroline/lib/workbench.py)合并本地注册与移除记录。当前官方工具共 8 项，具体名称见[应用手册](../caroline-docs/apps.md)。
 
 任务型应用用 `agentic` 配置执行内容和参数，网页应用指向实际页面。稳定 uid 用于更新识别，不能在每次修改时生成新身份。注册必须通过 schema 与 App Control 声明校验，详见[控制契约](agent-operable-app.md)。
 

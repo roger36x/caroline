@@ -139,7 +139,7 @@ def stage_payload(root, dest):
 def payload_hygiene(dest):
     pattern = re.compile(r"ou_[a-z0-9]{10,}|oc_[a-z0-9]{10,}|\bt-[a-zA-Z0-9_]{16,}\b")
     hits = []
-    docs = os.path.join(dest, "desk-docs")
+    docs = os.path.join(dest, "caroline-docs")
     for folder, _dirs, files in os.walk(docs):
         for name in files:
             path = os.path.join(folder, name)

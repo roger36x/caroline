@@ -8,8 +8,8 @@ PRODUCT_ROOT = Path(__file__).resolve().parents[3]
 def navigation(workspace, repositories=(), locale="zh"):
     en = locale == "en"
     lines = ["### Caroline documentation" if en else "### Caroline 资料"]
-    # 英文会话指向 desk-docs/en/;英文手册缺失时回落中文手册。
-    rels = ("desk-docs/en/00-index.md", "desk-docs/00-index.md") if en else ("desk-docs/00-index.md",)
+    # 英文会话指向 caroline-docs/en/;英文手册缺失时回落中文手册。
+    rels = ("caroline-docs/en/00-index.md", "caroline-docs/00-index.md") if en else ("caroline-docs/00-index.md",)
     manual = next((root / rel for rel in rels
                    for root in (Path(workspace), PRODUCT_ROOT)
                    if (root / rel).is_file()), None)

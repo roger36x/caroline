@@ -7,7 +7,7 @@
 - [Caroline 能做什么](overview.md)：功能全景、页面入口及能力边界。
 - [首次设置](first-run.md)：准备本机、登录引擎与工具。
 - [助理与任务](workflows.md)：组织项目、代码仓、任务和资料。
-- [会话与协作](sessions.md)：三引擎、Shepherd、待发队列、压缩、中断、检索与改名。
+- [会话与协作](sessions.md)：四引擎、Shepherd、待发队列、压缩、中断、检索与改名。
 - [子代理与结果通知](subagents.md)：Pi 子任务、异步来信、时限与取消边界。
 
 ## 管理可复用能力
@@ -15,7 +15,7 @@
 - [安排](arrangements.md)：手动执行、定时执行与运行记录。
 - [应用](apps.md)：官方工具、本地应用和使用入口。
 - [飞书 Bot](agents.md)：接入、运行位置与故障检查。
-- [知识、技能与记忆](knowledge-memory.md)：知识库、技能来源、项目模型与人工约束。
+- [知识、技能与记忆](knowledge-memory.md)：知识库、技能来源、事件流水、项目记忆与本机敏感约束。
 - [浏览器操控](browser-control.md)：公开网页查证、隔离标签、登录态页面和内置浏览器。
 
 ## 维护 Caroline

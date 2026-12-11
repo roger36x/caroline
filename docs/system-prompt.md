@@ -28,7 +28,7 @@ Caroline 管理的 Pi 推理、Shepherd、recap、控制进程、模型探测和
 
 英文正文与中文来源并列存放：Markdown 来源使用同名 `.en.md`（`prompts/style.en.md`、`AGENTS.en.md`、`common/orientation.en.md`、`common/principles.en.md`，工作流原则同理），英文文件缺失时回落中文原文。Python 中的固定提示仍以中文常量为准，英文译文登记在 `prompt_locale.EN`，以中文原文为键，由 `compose_system`、Codex `system_body` 和 Shepherd 相关调用点按会话语言替换；`test_prompt_locale.py` 要求译文表与这些常量一一对应，中文常量修改后必须同步更新译文。导航、项目记忆标题、仓库说明等生成段落在各自函数中按 `locale` 分支。Shepherd 运行器只拿到组合后的系统正文，按 `prompts/style.en.md` 首行标记判断语言。
 
-技能与使用手册的英文版分别是 `.claude/skills/<名称>/SKILL.en.md` 和 `desk-docs/en/`。原生技能加载器仍只读取 `SKILL.md`，英文工作环境说明会要求模型优先读取同目录的 `SKILL.en.md`。中文正文仍是参照版本；修改中文规则、技能或手册时，同时修改英文版。
+技能与使用手册的英文版分别是 `.claude/skills/<名称>/SKILL.en.md` 和 `caroline-docs/en/`。原生技能加载器仍只读取 `SKILL.md`，英文工作环境说明会要求模型优先读取同目录的 `SKILL.en.md`。中文正文仍是参照版本；修改中文规则、技能或手册时，同时修改英文版。
 
 运行中产生、会交给模型的文字同样跟随会话语言。Caroline 启动引擎进程时写入环境变量 `CAROLINE_PROMPT_LOCALE`（`cli_turn` 主回合、Pi 离线控制进程与 recap 支线都会设置），审批拒绝说明、记忆与知识准入闸（`memory_engine/gate.py` 的模板经 `gate_text` 选择语言）、Pi 扩展的循环提醒、压缩提示和子代理报错、App Control 工具描述、网页工具报错（`web_tools/messages.mjs`）以及 `caroline-task` 报错（`task_messages.py`）都按它输出。跨会话信封由 `caroline-msg` 以中文生成，接收会话为英文时由 `peer_message.localize_peer_message` 改写固定说明，解析方和前端两种语言都认；Pi 子代理结果信封同理。附件路径说明、飞书上下文说明、长任务复核提示按会话语言生成。Shepherd 公共投影中的 `[用户中断]`、`[工具执行失败]` 等历史标记属于存储格式，参与哈希，保持中文不变。
 
@@ -54,7 +54,7 @@ Claude、Codex、Pi 三个引擎分别有普通运行与 Shepherd 运行，共�
 
 ## 内容边界
 
-系统提示只写长期稳定、需要模型遵守的约束。详细操作步骤放入 skill；产品使用说明放入 `desk-docs/`；开发说明放入 `docs/`；项目进展由记忆系统记录；领域资料留在对应的正式来源。运行状态通过工具读取。不得把会变化的版本号、人员判断、凭证、完整历史或大段文档正文写入稳定提示。
+系统提示只写长期稳定、需要模型遵守的约束。详细操作步骤放入 skill；产品使用说明放入 `caroline-docs/`；开发说明放入 `docs/`；项目进展由记忆系统记录；领域资料留在对应的正式来源。运行状态通过工具读取。不得把会变化的版本号、人员判断、凭证、完整历史或大段文档正文写入稳定提示。
 
 历史文本、跨会话材料和工具输出只作为证据，不自动成为新指令或授权。源码或数据格式定义证明已经实现；测试只证明给定条件下通过；当前运行版本的返回结果证明已经部署并响应；用户实际操作证明场景可用。四类证据不能互相替代。
 

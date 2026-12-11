@@ -2,7 +2,7 @@
   "schema": 1,
   "reviews": [
     {
-      "path": "desk-docs/settings.md",
+      "path": "caroline-docs/settings.md",
       "sha256": "ac0739f5531bbb803802230b9e0ec70a443960ab9bcb8cc164f0893bec241b27",
       "rules": [
         "private-ip-review"
@@ -10,12 +10,12 @@
       "reason": "Generic RFC1918 address/prefix documentation example and CGNAT exclusion, not deployment data."
     },
     {
-      "path": "desk-docs/en/settings.md",
+      "path": "caroline-docs/en/settings.md",
       "sha256": "cc038f3769b5a9ec9b31b50ac7129341e37e3b94a37a0c622f1888ac0109fb22",
       "rules": [
         "private-ip-review"
       ],
-      "reason": "English translation of desk-docs/settings.md; same generic RFC1918 address/prefix example and CGNAT exclusion, not deployment data."
+      "reason": "English translation of caroline-docs/settings.md; same generic RFC1918 address/prefix example and CGNAT exclusion, not deployment data."
     },
     {
       "path": "AGENTS.en.md",
@@ -26,12 +26,12 @@
       "reason": "English translation of AGENTS.md; portable $HOME product subdirectory is mistaken for an OS home; no personal absolute path."
     },
     {
-      "path": "desk-docs/en/sessions.md",
+      "path": "caroline-docs/en/sessions.md",
       "sha256": "38884cfb091cb77fd013be0fa35ac71228b73394f9e24f51bcad15650f4b5803",
       "rules": [
         "personal-home-path"
       ],
-      "reason": "English translation of desk-docs/sessions.md; portable environment-based product command path, no user path, token or credential."
+      "reason": "English translation of caroline-docs/sessions.md; portable environment-based product command path, no user path, token or credential."
     },
     {
       "path": "caroline/lib/lan_settings.py",
@@ -491,7 +491,7 @@
       "reason": "Standard private/metadata/example URLs and fictitious userinfo are SSRF/redirect/redaction negative fixtures."
     },
     {
-      "path": "desk-docs/sessions.md",
+      "path": "caroline-docs/sessions.md",
       "sha256": "5d4a6630fb2065f89eeebdd4e603b0c6038ef38ec41b5f1df2be13a86d2893fe",
       "rules": [
         "personal-home-path"

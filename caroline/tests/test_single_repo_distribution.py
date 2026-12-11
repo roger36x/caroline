@@ -153,7 +153,7 @@ class SingleRepoDistribution(unittest.TestCase):
         manifest = _read("manifest.yaml")
         self.assertIn("project: caroline", manifest)
         self.assertIn('source_repo: "https://github.com/roger36x/caroline.git"', manifest)
-        self.assertTrue(os.path.isfile(os.path.join(ROOT, "desk-docs", "00-index.md")))
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "caroline-docs", "00-index.md")))
 
 
 if __name__ == "__main__":

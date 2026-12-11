@@ -8,8 +8,8 @@ The Chinese guide one level up (`../00-index.md`) is the reference text; when th
 
 - [What Caroline can do](overview.md): overview of features, page entry points, and limits.
 - [First-run setup](first-run.md): prepare this machine and sign in to engines and tools.
-- [Workflows and tasks](workflows.md): organize projects, code repositories, tasks, and materials.
-- [Sessions and collaboration](sessions.md): the three engines, Shepherd, the send queue, compaction, interruption, search, and renaming.
+- [Assistants and tasks](workflows.md): organize projects, code repositories, tasks, and materials.
+- [Sessions and collaboration](sessions.md): four engines, Shepherd, the send queue, compaction, interruption, search, and renaming.
 - [Subagents and result notifications](subagents.md): Pi subtasks, asynchronous messages, time limits, and cancellation.
 
 ## Managing reusable capabilities
@@ -17,7 +17,7 @@ The Chinese guide one level up (`../00-index.md`) is the reference text; when th
 - [Arrangements](arrangements.md): manual runs, scheduled runs, and run records.
 - [Apps](apps.md): official tools, local apps, and how to open them.
 - [Feishu Bot](agents.md): connection, where it runs, and troubleshooting.
-- [Knowledge, skills, and memory](knowledge-memory.md): knowledge bases, skill sources, the project model, and manual constraints.
+- [Knowledge, skills, and memory](knowledge-memory.md): knowledge bases, skill sources, event logs, project memory, and local sensitive constraints.
 - [Browser control](browser-control.md): verifying public web pages, isolated tabs, logged-in pages, and the built-in browser.
 
 ## Maintaining Caroline
@@ -25,7 +25,7 @@ The Chinese guide one level up (`../00-index.md`) is the reference text; when th
 - [Settings and updates](settings.md): configuration, usage, upgrades, where settings take effect, and restarts.
 - [Network and proxy](network-proxy.md): unified proxy configuration on Windows, port tests, and scope.
 - [Logs and fault reports](diagnostics.md): capture the scene and tell implementation problems from environment problems.
-- [Extending and contributing](extend.md): create workflows, apps, and skills.
+- [Extending and contributing](extend.md): create assistants, apps, and skills.
 - [Glossary](glossary.md): standard names and what the data means.
 - Execution references: [Task data format](reference/task-format.md), [Task completion evidence](reference/task-evidence.md), [App Control contract](reference/app-control.md).
 

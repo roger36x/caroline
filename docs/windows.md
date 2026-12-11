@@ -87,7 +87,7 @@
 
 原生壳在创建首个 WebView2 前通过托管 Python 的 `network_proxy.py --native` 解析同一配置，主工作台、普通与隔离标签、悬浮标签条共用同一组启动参数。系统固定代理也解析为显式参数，避免 WebView2 与引擎采用不同规则；PAC 等不受支持策略拒绝保存或启动，不回退直连。仅新增源码尚不代表已安装；启用新壳前必须先同步包含该模块的 payload，不能只替换壳。
 
-`/workbench/network-proxy` 的 GET／PUT 与 `/test` 的 POST 限本机同源，并排除 Tailscale Serve。测试只验证代理 TCP，网页与模型保持 `not_run`。完整退出并重新打开才能统一生效；仅后端重启不足。回归见 `test_network_proxy.py`、`test_network_proxy_ui.py`，用户说明见[网络与代理](../desk-docs/network-proxy.md)。
+`/workbench/network-proxy` 的 GET／PUT 与 `/test` 的 POST 限本机同源，并排除 Tailscale Serve。测试只验证代理 TCP，网页与模型保持 `not_run`。完整退出并重新打开才能统一生效；仅后端重启不足。回归见 `test_network_proxy.py`、`test_network_proxy_ui.py`，用户说明见[网络与代理](../caroline-docs/network-proxy.md)。
 
 ### 局域网手机连接
 
@@ -105,7 +105,7 @@
 
 `/workbench/tailscale` 的 GET／PUT 只接受本机环回、正确 Host 与同源请求，并拒绝 Tailscale 转发端口及跨站请求。保存不运行 CLI、不启动监听或重启。主入口默认仍为 loopback，专用入口继续要求令牌；显式非环回策略不能被设置页静默改写。启动时固定 Tailscale 运行策略；配置损坏或不可读会记录错误并关闭该专用入口，默认主入口仍保持环回，本机 HTTP 服务不因此停机；状态读取与保存仍明确报错，原文件保留。Windows CLI 在 PATH 缺失时检查 Program Files，JSON 使用明确 UTF-8，原生错误输出不返回网页。检测到 Serve 配置中的 Funnel 后不生成带凭据的配对链接。
 
-使用流程见[设置与更新](../desk-docs/settings.md#tailscale-手机连接https)。回归：`test_tailscale_settings.py`、`test_tailscale_windows.py`、`test_tailscale_serve_entry.py`、`test_frontend_tailscale_settings.py`。隔离测试不代表已部署，也不证明目标 tailnet 或手机实际连接成功；本地配置文件的 Windows ACL 不能由 POSIX 模式位测试替代。
+使用流程见[设置与更新](../caroline-docs/settings.md#tailscale-手机连接https)。回归：`test_tailscale_settings.py`、`test_tailscale_windows.py`、`test_tailscale_serve_entry.py`、`test_frontend_tailscale_settings.py`。隔离测试不代表已部署，也不证明目标 tailnet 或手机实际连接成功；本地配置文件的 Windows ACL 不能由 POSIX 模式位测试替代。
 
 ## 5. 构建与安装
 

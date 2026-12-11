@@ -32,11 +32,11 @@ bash scripts/dev/build-builtin-apps.sh        # build built-in apps (requires np
 bash caroline/bin/caroline ui 7865            # open http://127.0.0.1:7865/ for first-run setup
 ```
 
-First launch does not depend on any external online resources. If runtimes are missing, run `bash caroline/bin/caroline prepare` first to set up the managed environment. For packaged installation and Windows entry points, see [First-run setup](desk-docs/first-run.md).
+First launch does not depend on any external online resources. If runtimes are missing, run `bash caroline/bin/caroline prepare` first to set up the managed environment. For packaged installation and Windows entry points, see [First-run setup](caroline-docs/first-run.md).
 
 ## Documentation
 
-- [User manual](desk-docs/00-index.md)
+- [User manual](caroline-docs/00-index.md)
 - [Feature inventory](docs/feature-inventory.md)
 - [Development & maintenance](docs/00-index.md)
 
@@ -47,7 +47,7 @@ First launch does not depend on any external online resources. If runtimes are m
 | caroline/ | Python server, engine adapters, and tests |
 | desktop/ | macOS Swift shell and other native shells |
 | frontend/ | Workbench UI and built-in apps |
-| desk-docs/ | User manual (shipped with the product) |
+| caroline-docs/ | User manual (shipped with the product) |
 | docs/ | Development notes (not shipped) |
 
 ## Configuration
@@ -116,11 +116,11 @@ bash scripts/dev/build-builtin-apps.sh        # 构建内置应用（需要 npm�
 bash caroline/bin/caroline ui 7865            # 打开 http://127.0.0.1:7865/ 进入首次设置
 ```
 
-首次启动不依赖额外在线资源。缺少运行时可先运行 `bash caroline/bin/caroline prepare` 准备托管环境。发行安装与 Windows 入口见[首次设置](desk-docs/first-run.md)。
+首次启动不依赖额外在线资源。缺少运行时可先运行 `bash caroline/bin/caroline prepare` 准备托管环境。发行安装与 Windows 入口见[首次设置](caroline-docs/first-run.md)。
 
 ## 文档
 
-- [使用手册](desk-docs/00-index.md)
+- [使用手册](caroline-docs/00-index.md)
 - [核心功能盘点](docs/feature-inventory.md)
 - [开发与维护](docs/00-index.md)
 
@@ -131,7 +131,7 @@ bash caroline/bin/caroline ui 7865            # 打开 http://127.0.0.1:7865/ �
 | caroline/ | Python 服务、引擎适配与测试 |
 | desktop/ | macOS Swift 壳及其他原生壳 |
 | frontend/ | 工作台界面和内置应用 |
-| desk-docs/ | 使用手册（随产品分发） |
+| caroline-docs/ | 使用手册（随产品分发） |
 | docs/ | 开发说明（不随产品分发） |
 
 ## 配置

@@ -12,21 +12,21 @@
 | 历史 | 先搜索候选，再按预算读取和复验引用；不盲扫完整会话 | [历史检索](shepherd-history.md) |
 | 切换与等待 | 派发前预检；语义进展与连接活动分开；软停顿不直接终止 | [切换](shepherd-switch-safety.md)、[执行预算](shepherd-execution.md) |
 | 待发队列 | 浏览器持有草稿与待发项，页面级调度在当前回合结束后核验回执再续发 | [队列](frontend-message-queue.md) |
-| 跨会话协作 | `send` 单向通知；`ask` 有界读取稳定历史并附引用，不唤起目标模型 | [用户手册](../desk-docs/sessions.md) |
+| 跨会话协作 | `send` 单向通知；`ask` 有界读取稳定历史并附引用，不唤起目标模型 | [用户手册](../caroline-docs/sessions.md) |
 | Pi 子代理 | 受控只读执行、状态详情、持久回投、5 分钟无进展和 30 分钟总时限 | [子代理](pi-subagents.md) |
 
 ## 工作组织与工具
 
 | 能力 | 当前行为 | 契约／实现依据 |
 | --- | --- | --- |
-| 首次设置 | 环境、三引擎与工作工具检查 | [操作](../desk-docs/first-run.md) |
+| 首次设置 | 环境、三引擎与工作工具检查 | [操作](../caroline-docs/first-run.md) |
 | 工作流与任务 | 资料和代码仓引用；TASKS.md 与持久当前态账本；完成证据试点 | [任务](workflow-task-model.md) |
 | 记忆 | 系统对话与 recap journal、自动项目模型和本机 sealed 红线；保留旧 pinned 输入兼容；会话注入完整项目模型与检索入口，无独立记忆摘要 | [记忆](knowledge-memory-management.md) |
 | Prompt | 六种“引擎 × 运行方式”的声明、来源和投递治理；运行时仍由各适配器实际装配 | [Prompt 治理](system-prompt.md) |
 | Web 查证 | Pi 的搜索使用后台匿名隔离原生浏览器（macOS WKWebView／Windows WebView2），抓取保持逐跳校验的直连 HTTP；Codex 使用原生搜索；Claude 使用原生 Web 工具 | [Web 工具](web-tools.md) |
 | App Control | 默认匿名隔离标签；按站点授权使用身份；持久操作、审批与回执 | [契约](agent-operable-app.md) |
 | macOS Desktop Control | 独立应用身份、限时能力票据、Accessibility 只读探针，以及人选定窗口后的 L1 只读结构观察（内置 Shadowrocket）；不能执行任何原生写动作 | [安全边界](desktop-control-runtime.md) |
-| 应用 | 全部／官方／本地；7 个随发行版提供的桌面应用 | [用户手册](../desk-docs/apps.md) |
+| 应用 | 全部／官方／本地；7 个随发行版提供的桌面应用 | [用户手册](../caroline-docs/apps.md) |
 | 安排 | 定时／手动执行、系统维护和本机运行记录 | [调度](arrangements.md) |
 | 飞书 Bot | 接入配置、连接与对话 | [接入](agent-hosting-guide.md) |
 
@@ -34,10 +34,10 @@
 
 | 能力 | 当前行为 | 契约／实现依据 |
 | --- | --- | --- |
-| Token 用量 | 本机 Provider usage 标量账本；按日期、工作流、会话和回合归因，不保存正文 | [操作](../desk-docs/settings.md)、[实现](../caroline/lib/usage_stats.py) |
-| 原生浏览器 | 用户页和 Agent 标签分层；隔离标签不带身份；飞书 applink、客户端协议和证书质询由原生壳处理 | [操作](../desk-docs/browser-control.md)、[回归](../caroline/tests/test_native_browser_feishu_auth.py) |
+| Token 用量 | 本机 Provider usage 标量账本；按日期、工作流、会话和回合归因，不保存正文 | [操作](../caroline-docs/settings.md)、[实现](../caroline/lib/usage_stats.py) |
+| 原生浏览器 | 用户页和 Agent 标签分层；隔离标签不带身份；飞书 applink、客户端协议和证书质询由原生壳处理 | [操作](../caroline-docs/browser-control.md)、[回归](../caroline/tests/test_native_browser_feishu_auth.py) |
 | 更新与重启 | macOS 原生宿主事务更新 payload 与 `.app`；Windows 用新版安装包更新，尚无应用内更新；两平台原生 Supervisor、Linux systemd 监督后端换代 | [发布](release.md)、[重启](restart-policy.md) |
-| 诊断 | 运行日志、会话与连接状态；实现与场景验收分层判断 | [排障](../desk-docs/diagnostics.md) |
+| 诊断 | 运行日志、会话与连接状态；实现与场景验收分层判断 | [排障](../caroline-docs/diagnostics.md) |
 
 ## 能力边界
 

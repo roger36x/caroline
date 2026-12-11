@@ -22,7 +22,7 @@ description: 把当前会话里跑通的做法整理成 Caroline 应用，加入
 - `L3`：增加经用户确认闸放行的外部写入。
 - `L4`：增加后台执行、事件等待和恢复。
 
-选择 `L1`–`L4` 时必须同时提供同等级的 `agent_control`，遵守 `desk-docs/reference/app-control.md` 和 `schemas/agent-control.schema.json`；不得开放任意 JavaScript，不得把凭证或敏感值暴露给模型。注册接口会强制校验，缺少选择、`none` 未写原因或等级不一致都会被拒绝。
+选择 `L1`–`L4` 时必须同时提供同等级的 `agent_control`，遵守 `caroline-docs/reference/app-control.md` 和 `schemas/agent-control.schema.json`；不得开放任意 JavaScript，不得把凭证或敏感值暴露给模型。注册接口会强制校验，缺少选择、`none` 未写原因或等级不一致都会被拒绝。
 
 ## agentic 应用：5W 字段
 

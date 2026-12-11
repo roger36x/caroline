@@ -2,7 +2,7 @@
 
 > 本地知识库已于 2026-08-03 退役；其后并入记忆的 `fact` 入口也已随 `sot` 一起退役。领域事实不再写进记忆，本文只保留分流判据。记忆的写入纪律见 `memory-convention.md`。
 
-当前知识与记忆用法见 `desk-docs/knowledge-memory.md`。
+当前知识与记忆用法见 `caroline-docs/knowledge-memory.md`。
 
 ## 一条信息写哪里
 

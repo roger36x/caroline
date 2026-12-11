@@ -1,6 +1,6 @@
 # App Control 契约
 
-完整契约已移入随产品分发的[执行参考](../desk-docs/reference/app-control.md)。本路径保留兼容源码与历史引用；开发和运行时共用同一正文。
+完整契约已移入随产品分发的[执行参考](../caroline-docs/reference/app-control.md)。本路径保留兼容源码与历史引用；开发和运行时共用同一正文。
 
 返回[开发文档目录](00-index.md)。
 

@@ -1,0 +1,31 @@
+# Knowledge, skills, and memory
+
+Knowledge provides citable material, skills provide procedures, and memory restores project background. Each has its own entry point and way of being maintained.
+
+## Knowledge and skills
+
+"Agents → Knowledge" manages knowledge connections. Git knowledge bases are maintained from their registration information for use by every assistant. Caroline shows connection, version, and sync status, while the original content is still maintained on its source platform.
+
+"Agents → Skills" shows installed skills and their sources, and lets you preview marketplace skills before installing them. Skill usage records come from several channels, and the counts cover only calls that can actually be observed; a zero count does not mean a skill was never used.
+
+Before reading external material, confirm that the access path works. Material that goes unused may be unsearchable or not mounted; do not first attribute it to poor quality.
+
+## Project memory
+
+| Content | Purpose | How it is maintained |
+| --- | --- | --- |
+| Conversation records and event logs | Original evidence, plus facts, decisions, completions, and blockers | The system saves conversations; isolated recap and the task ledger append to event logs (queried via `caroline-events`) |
+| `notes/rollup-current.md` | Current project memory | The memory engine rewrites it from event logs and task state |
+| `_sealed` | Sensitive information and prohibitions kept only on this machine | Maintained through the `memory` skill and never distributed |
+
+Sessions carry the current assistant's project memory, its update time, and lookup id by default. Original conversations, event logs, and `_sealed` entries are not injected automatically; query event logs and original evidence with `caroline-events query` (or trace task changes with `caroline-events trace --task <task-id>`), and search project memory or `_sealed` with `mem_read.py`. Project memory reflects past records only; it cannot replace live verification and does not grant authorization to act.
+
+Right-click an assistant title in the sidebar and choose "View memory" to open the read-only memory reader. Current project memory uses four sections: **Project context**, **Needs your input**, **Progress and risks**, and **Decisions and constraints** (6,000-character body limit); older records that have not been rebuilt yet remain readable in their previous layout. The lookup id stays at the bottom.
+
+The info-panel button in the top right of a session toggles the right sidebar, collapsed by default and shared across sessions; on phones and narrow windows it opens as an overlay card. Its Memory section displays only the **Project context** section without generating a separate summary, with a "Read full" button for the complete memory.
+
+Project memory is rewritten periodically by the memory engine following Caroline's writing requirements and current interface language (background Claude runs disable session persistence so they do not pollute external session lists). Progress, decisions, and user corrections enter event logs first and are then folded into project memory; the main session does not edit conversations, event logs, or project memory directly. Write only machine-local sensitive notes or prohibitions to `_sealed` via the `memory` skill.
+
+When this turn's key points must be saved immediately, ask the Agent to request recording through the `journal` skill; the current session does not write log entries directly. Event logs are append-only: use `caroline-events fix` to append a correction pointing to the original entry, and keep reasons for withdrawn decisions.
+
+Do not edit memory files directly or copy them into release packages. The old `pinned` and `fact` tiers, relationship graph, and `curator` module are retired: write commands for retired tiers return a retirement notice, and existing `sot` files stay untouched without being read or deleted.
