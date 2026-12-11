@@ -6,6 +6,7 @@
 # 放行基座 skill,其余(领域软链)忽略。新增基座 skill 要在此补一行 !。
 .claude/skills/*
 !.claude/skills/app-control/
+!.claude/skills/chart-report/
 !.claude/skills/contribute/
 !.claude/skills/delete-app/
 !.claude/skills/delete-workspace/
