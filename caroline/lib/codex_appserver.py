@@ -5,7 +5,7 @@ GUI 按 Caroline 会话复用一个 stdio 连接；同一连接上的后续回�
 启动 app-server 与 thread/resume。不同会话仍使用不同连接，通知不会交叉。
 """
 import oscompat  # noqa: F401  Windows 上补齐 POSIX 语义(fcntl、进程组、O_NOFOLLOW 等)
-import atexit, collections, hashlib, json, os, queue, re, selectors, signal, subprocess, sys, tempfile, threading, time, uuid
+import atexit, collections, hashlib, json, os, queue, re, selectors, shutil, signal, subprocess, sys, tempfile, threading, time, uuid
 
 
 class AppServerError(RuntimeError):
@@ -1083,7 +1083,31 @@ _CATALOG_FETCHING = set()   # 正在后台拉的二进制
 
 
 def _catalog_slot(binary):
-    return _CATALOGS.setdefault(binary, {"at": 0.0, "value": None})
+    return _CATALOGS.setdefault(binary, {"at": 0.0, "value": None, "fp": ""})
+
+
+def _catalog_fingerprint(binary="codex", env=None):
+    """当前解析到的二进制真实路径/修改时间与 models_cache.json 修改时间指纹。"""
+    path_env = (env or {}).get("PATH") if isinstance(env, dict) else None
+    resolved = shutil.which(binary, path=path_env) if binary else None
+    parts = []
+    if resolved:
+        real = os.path.realpath(resolved)
+        try:
+            st = os.stat(real)
+            parts.append(f"{resolved}->{real}@{st.st_mtime_ns}:{st.st_size}")
+        except OSError:
+            parts.append(f"{resolved}->{real}")
+    if os.path.basename(str(binary or "")) == "codex":
+        codex_home = (env or {}).get("CODEX_HOME") if isinstance(env, dict) else None
+        codex_home = os.path.expanduser(codex_home or os.environ.get("CODEX_HOME") or "~/.codex")
+        mc = os.path.join(codex_home, "models_cache.json")
+        try:
+            mst = os.stat(mc)
+            parts.append(f"cache@{mst.st_mtime_ns}:{mst.st_size}")
+        except OSError:
+            pass
+    return "|".join(parts)
 
 
 def _catalog_cache_path(binary="codex"):
@@ -1113,14 +1137,17 @@ def _catalog_load_disk(binary="codex"):
     return {**snap, "value": snap["value"]}
 
 
-def _catalog_save_disk(at, value, binary="codex"):
+def _catalog_save_disk(at, value, binary="codex", fp=""):
     path = _catalog_cache_path(binary)
     if not path:
         return
     tmp = path + ".tmp"
     try:
+        payload = {"at": at, "value": value}
+        if fp:
+            payload["fp"] = fp
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"at": at, "value": value}, f, ensure_ascii=False)
+            json.dump(payload, f, ensure_ascii=False)
         os.replace(tmp, path)
     except OSError:
         try:
@@ -1640,9 +1667,10 @@ def _catalog_fetch(cwd=None, env=None, conn=None, on_notification=None, binary="
         modes = conn.request("collaborationMode/list", {}, on_notification).get("data") or []
         value = {"models": models, "modes": modes}
         now = time.time()
+        fp = _catalog_fingerprint(binary, env)
         with _CATALOG_LOCK:
-            _catalog_slot(binary).update(at=now, value=value)
-        _catalog_save_disk(now, value, binary)
+            _catalog_slot(binary).update(at=now, value=value, fp=fp)
+        _catalog_save_disk(now, value, binary, fp=fp)
         return value
     finally:
         if own_connection:
@@ -1653,21 +1681,24 @@ def catalog(cwd=None, env=None, max_age=None, conn=None, on_notification=None, b
             binary="codex"):
     """返回 Codex 自己公布的模型、模型 Effort 和 collaboration modes。
 
-    默认不阻塞:手上有值(内存或盘上)就直接给,过期了在后台刷新;一个都没有就先返回空目录,
-    让调用方按自己的兜底档位表显示,拉到之后下一次取就是全的。
+    默认不阻塞:手上有值(内存或盘上)就直接给,过期或二进制/缓存指纹变化时在后台刷新;
+    一个都没有就先返回空目录,让调用方按自己的兜底档位表显示,拉到之后下一次取就是全的。
     block=True 用于预热与需要确定值的场合(比如 /agent 那类必须报出真实模型名的地方)。"""
     now = time.time()
     max_age = _CATALOG_TTL if max_age is None else max_age
+    cur_fp = _catalog_fingerprint(binary, env)
     with _CATALOG_LOCK:
         slot = _catalog_slot(binary)
         if slot["value"] is None:
             snap = _catalog_load_disk(binary)
             if snap:
-                slot.update(at=snap.get("at") or 0.0, value=snap["value"])
-        value, at = slot["value"], slot["at"]
+                slot.update(at=snap.get("at") or 0.0, value=snap["value"],
+                            fp=str(snap.get("fp") or ""))
+        value, at, fp = slot["value"], slot["at"], slot.get("fp") or ""
         if value is not slot["value"]:
             slot["value"] = value
-    if value is not None and now - at < max_age:
+    fp_ok = not cur_fp or fp == cur_fp
+    if value is not None and now - at < max_age and fp_ok:
         return value
     if block or conn is not None:
         return _catalog_fetch(cwd, env, conn, on_notification, binary)

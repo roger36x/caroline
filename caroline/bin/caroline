@@ -144,7 +144,39 @@ prepare_runtime() {
     return 1
   fi
   # Python 子进程的环境不会传回 shell；后续 npm、引擎安装必须使用同一路径。
-  export PATH="$node_bin:$PATH"
+  _insert_node_bin_in_path "$node_bin"
+}
+
+_insert_node_bin_in_path() {
+  local node_dir="${1:-}"
+  [[ -n "$node_dir" ]] || return 0
+  local local_bin="$HOME/.local/bin"
+  # 保持托管 Python / CAROLINE_RUNTIME_PATH 在最前，其后 ~/.local/bin（引擎 CLI）紧接在
+  # node_dir 之前，避免 /opt/homebrew/bin 里的旧版引擎遮住 ~/.local/bin，同时保证托管
+  # node_dir 仍优先于系统/Homebrew/nvm 的 Node。
+  local head="" tail="" entry=""
+  local _entries=()
+  IFS=":" read -r -a _entries <<< "$PATH"
+  local _py_bin="${DESK_PYTHON_HOME:+$DESK_PYTHON_HOME/bin}"
+  for entry in "${_entries[@]}"; do
+    [[ -n "$entry" && "$entry" != "$node_dir" && "$entry" != "$local_bin" ]] || continue
+    if [[ -n "$_py_bin" && "$entry" == "$_py_bin" ]]; then
+      head="${head:+$head:}$entry"
+    elif [[ -n "${CAROLINE_RUNTIME_PATH:-}" && ":$CAROLINE_RUNTIME_PATH:" == *":$entry:"* ]]; then
+      head="${head:+$head:}$entry"
+    else
+      tail="${tail:+$tail:}$entry"
+    fi
+  done
+  local mid=""
+  if [[ "$node_dir" == "$local_bin" ]]; then
+    mid="$local_bin"
+  elif [[ -d "$local_bin" || ":$PATH:" == *":$local_bin:"* ]]; then
+    mid="$local_bin:$node_dir"
+  else
+    mid="$node_dir"
+  fi
+  export PATH="${head:+$head:}$mid${tail:+:$tail}"
 }
 
 prepare_pi_subagents() {
@@ -205,7 +237,7 @@ case "$cmd" in
     _node_command="$(PYTHONPATH="$SCRIPT_DIR/../lib${PYTHONPATH:+:$PYTHONPATH}" python3 -c \
       'from provision.setup_runtime import node_command; print(node_command())')"
     [[ -n "$_node_command" ]] || { echo "caroline: 缺少原生 Node ≥22.19，请运行 caroline prepare。" >&2; exit 1; }
-    export PATH="$(dirname "$_node_command"):$PATH"
+    _insert_node_bin_in_path "$(dirname "$_node_command")"
     # 前端静态检查门:语法/CSS括号/引用,失败拒启
     python3 "$PROJECT_ROOT/scripts/check_frontend.py" || { echo "修复上述前端问题后再启动"; exit 1; }
     _native_host_alive || exit 75
