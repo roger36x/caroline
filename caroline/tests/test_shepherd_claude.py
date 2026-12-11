@@ -435,17 +435,25 @@ export function query({prompt,options}) {
             connector._validate_source_entries([
                 notice, {**notice, 'version':'2.1.205'}], production=True)
 
-    def test_other_system_source_subtypes_still_fail_closed(self):
+    def test_system_source_without_subtype_fails_closed_and_unknown_subtype_degrades(self):
         sdk, claude = self.fake_runtime()
         connector = ClaudeConnector(self.binding, 'nonce_claude',
             store_root=self.root / 'state', sdk_root=sdk,
             claude_binary=str(claude), node_binary=shutil.which('node'),
             ownership=self.coordinator.ownership)
         base = {'type':'system', 'sessionId':self.sid, 'cwd':os.path.realpath(self.cwd)}
-        for subtype in ('warning', None):
+        for subtype in (None, 7, 'Not A Subtype'):
             with self.subTest(subtype=subtype):
                 with self.assertRaisesRegex(Conflict, '未知内部条目'):
                     connector._validate_source_entries([{**base, 'subtype':subtype}], production=True)
+        # An unreviewed subtype no longer isolates the turn: it stays in the
+        # source, is not projected, and is reported for the user-facing notice.
+        row = {**base, 'subtype':'warning'}
+        connector._validate_source_entries([row], production=True)
+        self.assertEqual(claude_public([row]), [])
+        self.assertEqual(connector.source_compatibility({'entries':[row]}), [
+            {'engine':'claude', 'action':'degraded_unreviewed_entry',
+             'kind':'unreviewed/system/warning', 'count':1}])
 
     def test_empty_unknown_suffix_allows_receipt_bound_grounding_without_replay(self):
         sdk, claude = self.fake_runtime()
@@ -516,7 +524,7 @@ export function query({prompt,options}) {
         self.assertEqual(claude_public([entry]), [])
         connector._validate_source_entries([{**entry, 'version':'unknown'}], production=True)
         for changes in ({'content':{}}, {'level':'error'},
-                        {'subtype':'unknown'}, {'sessionId':'foreign'}, {'content':'raw text'}):
+                        {'sessionId':'foreign'}, {'content':'raw text'}):
             with self.subTest(changes=changes), self.assertRaises(Conflict):
                 connector._validate_source_entries([{**entry,**changes}],production=True)
 

@@ -136,6 +136,31 @@ class PendingSelection(unittest.TestCase):
         self.assertEqual(ad.session_environment(sid)['stage'], 'auth')
         self.assertNotIn('shepherd_compatibility', ad.index[sid].get('environment_issues', {}))
 
+    def test_degraded_unreviewed_record_warns_user_until_a_clean_turn(self):
+        from engine_adapters.shepherd import source_drift_notice
+        ad = self.adapter
+        sid = ad.create_session('workflow', opts={'active_engine':'claude'})['id']
+        quiet = [{'engine':'claude','action':'ignored_internal_entry',
+                  'kind':'system/stop_hook_summary','count':1},
+                 {'engine':'claude','action':'tolerated_unreviewed_entry',
+                  'kind':'unreviewed/future-stats','count':1}]
+        self.assertIsNone(source_drift_notice(quiet))
+        self.assertIsNone(source_drift_notice(None))
+        degraded = quiet + [{'engine':'claude','action':'degraded_unreviewed_entry',
+                             'kind':'unreviewed/system/turn_duration','count':2}]
+        ad._publish_recovery_compatibility({'conversation_id':sid, 'compatibility':quiet})
+        self.assertIsNone(ad.session_environment(sid))
+        ad._publish_recovery_compatibility({'conversation_id':sid, 'compatibility':degraded})
+        shown = ad.session_environment(sid)
+        self.assertEqual((shown['state'], shown['stage']), ('warning', 'source_drift'))
+        self.assertIn('system/turn_duration × 2', shown['details'][0])
+        # Startup replays the legacy cleanup without diagnostics: the warning stays.
+        ad._publish_recovery_compatibility({'conversation_id':sid})
+        self.assertEqual(ad.session_environment(sid)['stage'], 'source_drift')
+        ad._clear_source_drift(sid)
+        self.assertIsNone(ad.session_environment(sid))
+        self.assertNotIn('source_drift', ad.index[sid].get('environment_issues', {}))
+
     def test_ready_recovery_report_clears_stale_recovery_issue(self):
         ad = self.adapter
         sid = ad.create_session('workflow', opts={'active_engine':'pi'})['id']

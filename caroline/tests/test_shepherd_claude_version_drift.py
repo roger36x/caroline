@@ -127,8 +127,31 @@ class ClaudeVersionDrift(unittest.TestCase):
              'cwd':str(self.cwd),'hookCount':1,'hookErrors':[]}
         connector._validate_source_entries([row],production=True)
         connector._validate_source_entries([{**row,'version':'9.9.9'}],production=True)
-        with self.assertRaisesRegex(Exception,"未知内部条目: type='system' subtype='future-semantic'"):
-            connector._validate_source_entries([{**row,'subtype':'future-semantic'}],production=True)
+
+    def test_unreviewed_system_subtype_is_degraded_kept_and_reported(self):
+        from shepherd.source_codec import claude_public
+        from shepherd.unified_connector import UnifiedConnector
+        connector=self.connector()
+        row={'type':'system','subtype':'future-semantic','version':'9.9.9',
+             'sessionId':self.native_sid,'uuid':'future','parentUuid':'answer',
+             'cwd':str(self.cwd),'content':'unreviewed text','durationMs':12}
+        connector._validate_source_entries([row],production=True)
+        self.assertEqual(claude_public([row],version=2), [])
+        expected=[{'engine':'claude','action':'degraded_unreviewed_entry',
+                   'kind':'unreviewed/system/future-semantic','count':1}]
+        self.assertEqual(connector.source_compatibility({'entries':[row]}), expected)
+        self.assertEqual(UnifiedConnector.source_compatibility({
+            'identity':{'engine':'claude'},
+            'events':[{'type':'claude_entry','value':row}]}), expected)
+        # Still isolated: foreign session, no/odd subtype, compaction markers, oversized.
+        with self.assertRaisesRegex(Exception,'身份污染'):
+            connector._validate_source_entries([{**row,'sessionId':'other'}],production=True)
+        for changes in ({'subtype':None}, {'subtype':'Bad Subtype'}, {'subtype':7},
+                        {'compactMetadata':{}}, {'isCompactSummary':True},
+                        {'content':'x' * 70000}):
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(Exception,'未知内部条目|压缩摘要没有匹配的边界'):
+                    connector._validate_source_entries([{**row,**changes}],production=True)
 
     def test_resident_api_error_is_reviewed_internal_record(self):
         connector=self.connector()
@@ -137,6 +160,55 @@ class ClaudeVersionDrift(unittest.TestCase):
              'cwd':str(self.cwd),'level':'error','source':'api','retryAttempt':1,
              'maxRetries':5,'retryInMs':1000,'error':{'type':'overloaded_error'}}
         connector._validate_source_entries([row],production=True)
+
+    def refusal_fallback_row(self, **changes):
+        return {'type':'system','subtype':'model_refusal_fallback','version':'2.1.345',
+                'sessionId':self.native_sid,'uuid':'fallback-note','parentUuid':'answer',
+                'cwd':str(self.cwd),'isSidechain':False,'isMeta':False,
+                'content':'Switched to another model.','level':'warning',
+                'trigger':'refusal','direction':'retry','scope':'session',
+                'originalModel':'model-a','fallbackModel':'model-b','requestId':'req_1',
+                'apiRefusalCategory':'category','apiRefusalExplanation':None,
+                'retractedMessageUuids':['retracted-reply'],
+                'refusedUserMessageUuid':'question', **changes}
+
+    def test_resident_refusal_fallback_is_reviewed_internal_record(self):
+        connector=self.connector()
+        row=self.refusal_fallback_row()
+        connector._validate_source_entries([row],production=True)
+        self.assertEqual(connector.source_compatibility({'entries':[row]}), [
+            {'engine':'claude','action':'ignored_internal_entry',
+             'kind':'system/model_refusal_fallback','count':1}])
+        for changes in ({'retractedMessageUuids':None}, {'fallbackModel':''},
+                        {'content':{'text':'nested'}}, {'direction':7},
+                        {'retractedMessageUuids':[{'uuid':'retracted-reply'}]}):
+            with self.assertRaisesRegex(Exception,'拒答换模型记录形状不受支持'):
+                connector._validate_source_entries(
+                    [self.refusal_fallback_row(**changes)],production=True)
+
+    def test_refusal_fallback_rejects_source_that_still_holds_retracted_reply(self):
+        connector=self.connector()
+        retracted={'type':'assistant','uuid':'retracted-reply','sessionId':self.native_sid,
+                   'message':{'role':'assistant','content':[{'type':'text','text':'withdrawn'}]}}
+        with self.assertRaisesRegex(Exception,'仍含已撤回的回复'):
+            connector._validate_source_entries(
+                [retracted,self.refusal_fallback_row()],production=True)
+
+    def test_fallback_routing_block_is_validated_and_left_out_of_projection(self):
+        from shepherd.source_codec import claude_public
+        from shepherd.store import InvalidState
+        entry=lambda block:{'type':'assistant','message':{'role':'assistant','content':[block]}}
+        routing={'type':'fallback','from':{'model':'model-a'},'to':{'model':'model-b'}}
+        self.assertEqual(claude_public(
+            [entry(routing),entry({'type':'text','text':'answer'})],version=2),
+            [{'type':'message','role':'assistant',
+              'content':[{'type':'output_text','text':'answer'}]}])
+        for block in ({**routing,'text':'smuggled'}, {**routing,'to':{'model':7}},
+                      {**routing,'from':{'model':'model-a','note':'x'}}, {'type':'fallback'}):
+            with self.assertRaisesRegex(InvalidState,'fallback block 形状无效'):
+                claude_public([entry(block)],version=2)
+        with self.assertRaisesRegex(InvalidState,'不可投影'):
+            claude_public([{'type':'user','message':{'role':'user','content':[routing]}}],version=2)
 
     def test_persisted_source_read_ignores_newer_global_cli(self):
         connector = self.connector()
