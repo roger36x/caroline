@@ -476,7 +476,9 @@ class AntigravityAdapter(CliAdapter):
         sid = ctx['sid']
         if ctx.get('aborted') or self._shutting_down:
             return None
-        child_env = {key: value for key, value in env.items() if key.upper() in _ENV_KEYS}
+        from shepherd.agy_runner import _CAROLINE_TURN_ENV_KEYS
+        allowed_env = _ENV_KEYS | _CAROLINE_TURN_ENV_KEYS
+        child_env = {key: value for key, value in env.items() if key.upper() in allowed_env}
         executable = shutil.which(self.binary)
         if not executable:
             return '未找到官方 agy CLI；请先安装 Google Antigravity CLI'
