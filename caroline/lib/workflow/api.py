@@ -239,13 +239,58 @@ def owns(p, method):
     if p.startswith("/workbench/domains/") and p.endswith("/tasks") and method in ("GET", "POST"):
         return False   # 任务域路由(task/api.py),调度序在本模块之前
     return (p == "/workbench/domains" or p.startswith("/workbench/domains/") or
+            p == "/workbench/archived-domains" or p.startswith("/workbench/archived-domains/") or
             p in ("/workbench/hidden", "/workbench/workspace", "/workbench/artifacts"))
+
+
+def _all_adapters():
+    """会话归属扫描用：Shepherd 与各 GUI 引擎的适配器；单个取不到就跳过。"""
+    from engine import _adapter, _shepherd, GUI_ENGINES
+    out = []
+    for get in [_shepherd] + [(lambda n=n: _adapter(n)) for n in GUI_ENGINES]:
+        try:
+            out.append(get())
+        except Exception:
+            continue
+    return out
+
+
+def _archived_domains(h, p, method):
+    """已删除助理：GET 列表；POST <id>/restore 恢复；DELETE <id> 彻底清除。"""
+    from workflow import archive
+    if p == "/workbench/archived-domains":
+        if method != "GET":
+            return h._send_json({"error": "method not allowed"}, 405)
+        return h._send_json({"items": archive.listing(_all_adapters)})
+    m = re.fullmatch(r"/workbench/archived-domains/([a-z0-9_-]+)(/restore)?", p)
+    if not m:
+        return h._send_json({"error": "not found"}, 404)
+    did, restore = m.group(1), bool(m.group(2))
+    if restore and method == "POST":
+        if not archive.restore(did, "未命名助理"):
+            return h._send_json({"ok": False, "error": "找不到这个已删除的助理，或同名助理已在使用"}, 404)
+        _ensure_domain_dir(did)
+        return h._send_json({"ok": True, "id": did})
+    if not restore and method == "DELETE":
+        import self_update
+        from session.api import _delete_session_permanently
+        with self_update.tracked_work(user_activity=True) as admitted:
+            if not admitted:
+                return h._send_json({"ok": False, "error": "Caroline 正在准备更新，请稍后清除"}, 409)
+            error = archive.purge(did, _all_adapters, lambda sid: _delete_session_permanently(h, sid))
+        if error:
+            payload, status = error
+            return h._send_json({"ok": False, **payload}, status)
+        return h._send_json({"ok": True, "id": did})
+    return h._send_json({"error": "method not allowed"}, 405)
 
 
 def handle(h, p, q, method):
     children = re.fullmatch(r'/workbench/domains/([a-z0-9_-]+)/assistant-children(?:/([A-Za-z0-9_]+))?', p)
     if children:
         return _assistant_children(h, *children.groups(), q, method)
+    if p == "/workbench/archived-domains" or p.startswith("/workbench/archived-domains/"):
+        return _archived_domains(h, p, method)
     if p == "/workbench/domains":
         # GET=运行态工作区注册表;POST=新建一个工作区(写注册表 + 建独立目录 + 落说明 markdown)
         if method == "GET":
@@ -264,6 +309,9 @@ def handle(h, p, q, method):
             return h._send_json({"ok": False, "error": "name 缺失"}, 422)
         if did in _builtin_domain_ids() or did == "_desktop":
             return h._send_json({"ok": False, "error": f"id 与分发版工作区冲突:{did}"}, 422)
+        from workflow import archive
+        if archive.is_archived(did) and not any(d.get("id") == did for d in _wb_domains_read()):
+            return h._send_json({"ok": False, "error": f"id 已被已删除的助理占用:{did}"}, 409)
         try:
             assistant = _assistant_clean(body)
         except ValueError as exc:
@@ -631,10 +679,11 @@ def handle(h, p, q, method):
         return h._send_json({"ok": True, "repos": _repo_items(did),
                              "refreshing_codex_sessions": 0})
     if p.startswith("/workbench/domains/") and method == "DELETE":
-        # /workbench/domains/<id> 注销运行态工作区(只摘注册表,目录/会话另由 term 清理)
+        # /workbench/domains/<id> 删除助理:登记条目移入归档,会话、目录和记忆保留,
+        # 可在设置「已删除助理」中恢复或彻底清除(workflow/archive.py)。
         did = urllib.parse.unquote(p.split("/")[3])
-        doms = [d for d in _wb_domains_read() if d.get("id") != did]
-        _wb_domains_write(doms)
+        from workflow import archive
+        archive.archive(did)
         return h._send_json({"ok": True})
     if p == "/workbench/hidden":
         # GET=本机隐藏的工作区 id 列表;POST {id, hidden}=隐藏/恢复(本机安装状态,不动官方定义)

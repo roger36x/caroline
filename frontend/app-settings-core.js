@@ -82,6 +82,7 @@ const _SM_NAV_MODEL = [
     { id: "phone", title: "手机连接" },
     { id: "intranet", title: "工作工具" },
   ] },
+  { title: "助理", items: [{ id: "archived-assistants", title: "已删除助理" }] },
   { title: "系统", items: [
     { id: "system-arrangements", title: "系统安排" },
     { id: "setup", title: "首次设置" },
@@ -91,17 +92,18 @@ const _SM_NAV_MODEL = [
   ] },
 ];
 const _SM_VIEW_COPY = {
-  appearance: ["外观与行为", "调整当前设备的主题与开发选项。"],
+  appearance: ["外观与行为", "调整当前设备的界面语言与主题。"],
   engines: ["AI 引擎", "查看可用状态；登录与高级选项在各引擎中配置。"],
   network: ["网络与代理", "配置本机的网络连接方式，统一浏览器、AI 引擎与安装下载。"],
   browser: ["浏览器操控", "查看内置浏览器能力、授权路径与站点权限。"],
   phone: ["手机连接", "通过可信局域网或 Tailscale，将手机连接到 Caroline。"],
   intranet: ["工作工具", "管理 lark-cli 的登录状态。"],
+  "archived-assistants": ["已删除助理", "删除的助理保留在这里，可以恢复，或彻底删除会话、工作目录和记忆。"],
   "system-arrangements": ["系统安排", "查看随 Caroline 运行的后台任务及其状态。"],
   setup: ["首次设置", "检查运行环境与登录状态。"],
   usage: ["Token 用量", "从日期定位异常，再按助理和会话追溯来源。"],
   stats: ["任务统计", "查看助理的任务完成情况。"],
-  debug: ["调试", "查看运行日志与诊断信息。"],
+  debug: ["调试", "开发用开关：日志悬浮窗与导航控制。"],
 };
 
 function _leaveSettings() {
@@ -254,6 +256,10 @@ async function renderSettings() {
   const gTools = smGroup("工具与连接");
   const gStats = smGroup("统计");
   body.append(gPref, gEngine, gTools, gStats);
+  const archived = smSection("已删除助理", "", ICONS.trash);
+  _routeSettingsSection(archived, "archived-assistants");
+  archived.classList.add("sm-archived-section");
+  gTools.appendChild(archived);   // 内容在切到这一页时才读取，删除助理后再打开即是最新状态
   const systemArrangements = smSection("系统安排", "记忆引擎跟随 Caroline 运行。", ARR_SYS_ICONS.memory);
   _routeSettingsSection(systemArrangements, "system-arrangements");
   gTools.appendChild(systemArrangements);
@@ -458,7 +464,7 @@ async function renderSettings() {
 
   // ===== Caroline 内置浏览器操控：常驻能力，权限在每次使用的正确边界上确认 =====
   const brw = smSection("浏览器操控",
-    "Agent 可直接使用隔离网页；登录态网页按站点授权，当前标签页由你主动交给 Agent。",
+    "助理可直接使用隔离网页；登录态网页按站点授权，当前标签页由你主动交给助理。",
     ICONS.browser);
   _routeSettingsSection(brw, "browser");
   gTools.appendChild(brw);
@@ -712,6 +718,8 @@ function _activateSettingsView(view) {
   host.querySelectorAll("[data-settings-view]").forEach((node) => {
     node.hidden = node.dataset.settingsView !== _smActiveView;
   });
+  const archived = host.querySelector('.sm-archived-section');
+  if (archived && _smActiveView === "archived-assistants") renderArchivedAssistantsSection(archived);
   const phone = host.querySelector('.sm-phone-section');
   if (phone) {
     if (_smActiveView === "phone") renderPhoneConnectionSettings(phone);

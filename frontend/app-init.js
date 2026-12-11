@@ -465,7 +465,6 @@ async function onAppsChanged(rev) {
 (function autoScrollbars() {
   const SEL = [
     "#panel-list", ".xterm-viewport",           // 侧栏、终端(保活池同一时刻多个存在,但只有可见的会触发)
-    ".fb-content-scroll", ".fb-left", ".fb-tree", ".fb-right",   // 文件浏览:目录树 + 内容
     ".overlay-content", "#asset-view", ".app-detail", ".store-host",   // 通用页面容器
     ".hs-body", ".hs-agv-b",   // 主正文与子代理只读页共用无占位的自绘滚动条
     ".rp-model-list",   // 模型菜单与 macOS Caroline 的共用覆盖式滑块一致
@@ -480,7 +479,7 @@ async function onAppsChanged(rev) {
     ".hs-context-status-detail", ".hs-arrangements-list", ".hs-env-d", ".hs-inp",
     ".resource-scroll", "#sm-body", "#sm-settings-scroll", ".sm-inner-nav",
     ".sm-engine-dialog-body", ".setup-workspace", ".appr-notice-body",
-    ".fb-tree-body", ".fb-results", "#side-search-results", "#task-dock",
+    "#side-search-results", "#task-dock",
     ".hs-rv-files", ".hs-rv-body", ".hs-lr-body", ".hs-fp", ".hs-fp-md",
     ".wf-sheet-body", ".ri-list", ".arr-sys-logs", ".arr-result-full",
     "#logdock-body",

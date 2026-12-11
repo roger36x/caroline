@@ -86,7 +86,7 @@ def rail_src():
 ASSETS_ORDER = ["app-assets-term.js", "app-assets-term-ui.js",
                 "app-assets-apps.js", "app-assets-create.js"]
 SETTINGS_ORDER = ["app-settings-core.js", "app-settings-sections.js", "app-settings-network.js", "app-settings-usage.js",
-                  "app-settings-memory.js", "app-settings-legacy.js"]
+                  "app-settings-memory.js"]
 
 
 def assets_src():

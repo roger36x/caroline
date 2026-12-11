@@ -33,7 +33,7 @@ ASSET_BUNDLES = {
     ),
     "/app-settings.js": (
         "app-settings-core.js", "app-settings-sections.js", "app-settings-network.js", "app-settings-usage.js", "app-settings-setup.js",
-        "app-settings-memory.js", "app-settings-legacy.js",
+        "app-settings-memory.js",
     ),
 }
 

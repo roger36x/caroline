@@ -354,3 +354,84 @@ function _paintUpdateStatus(st) {
     button.title = [action, versions, st?.error, st?.fix].filter(Boolean).join(" · ");
   }
 }
+
+// 已删除助理：删除助理只把登记移入归档，会话、工作目录和记忆仍在磁盘；这里可以恢复，
+// 或二次确认后彻底删除（后端 workflow/archive.py）。归档表出现前删除的助理没有名称，显示为“未命名助理”。
+function _archivedSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + " MB";
+  if (n >= 1024) return Math.round(n / 1024) + " KB";
+  return n + " B";
+}
+
+function _archivedMeta(item) {
+  const parts = [];
+  if (item.deleted_at) {
+    const d = new Date(item.deleted_at * 1000);
+    const pad = (v) => String(v).padStart(2, "0");
+    parts.push(DeskI18n.tx("删除于 {date}", { date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` }));
+  } else {
+    parts.push(DeskI18n.tx("删除时间未记录"));
+  }
+  parts.push(DeskI18n.tx("{count} 个会话", { count: item.sessions || 0 }));
+  parts.push(DeskI18n.tx("占用 {size}", { size: _archivedSize(item.bytes) }));
+  return parts.join(" · ");
+}
+
+async function renderArchivedAssistantsSection(section) {
+  const card = section.querySelector(".sm-card") || section;
+  card.innerHTML = '<div class="sm-prov-line">' + DeskI18n.txh("读取中…") + "</div>";
+  let items;
+  try { items = (await api("/workbench/archived-domains", { timeout: 20000 })).items || []; }
+  catch (e) {
+    card.innerHTML = '<div class="sm-prov-line" role="status"></div>';
+    card.firstChild.textContent = DeskI18n.tx("读取失败：{error}", { error: e.message || e });
+    return;
+  }
+  if (!section.isConnected) return;
+  if (!items.length) {
+    card.innerHTML = '<div class="sm-prov-line">' + DeskI18n.txh("没有已删除的助理。") + "</div>";
+    return;
+  }
+  card.replaceChildren();
+  for (const item of items) {
+    const name = item.name || DeskI18n.tx("未命名助理");
+    const row = document.createElement("div"); row.className = "sm-prov-head sm-archived-row";
+    row.dataset.archivedId = item.id;
+    row.innerHTML = '<span class="sm-archived-copy"><span class="pv-name"></span><span class="pv-id-sub"></span></span>';
+    row.querySelector(".pv-name").textContent = (item.avatar ? item.avatar + " " : "") + name;
+    row.querySelector(".pv-id-sub").textContent = item.id + " · " + _archivedMeta(item);
+    const restore = document.createElement("button"); restore.type = "button";
+    restore.className = "sm-link-btn"; restore.textContent = DeskI18n.tx("恢复");
+    const purge = document.createElement("button"); purge.type = "button";
+    purge.className = "sm-del"; purge.textContent = DeskI18n.tx("彻底删除");
+    const busy = (on) => { restore.disabled = on; purge.disabled = on; };
+    restore.onclick = async () => {
+      busy(true);
+      try {
+        const r = await api(`/workbench/archived-domains/${encodeURIComponent(item.id)}/restore`, { method: "POST" });
+        if (!r?.ok) throw new Error(r?.error || "");
+        if (typeof reloadDomains === "function") await reloadDomains();
+        renderArchivedAssistantsSection(section);
+      } catch (e) {
+        busy(false);
+        alert(DeskI18n.tx("恢复失败：{error}", { error: e.detail || e.message || e }));
+      }
+    };
+    purge.onclick = async () => {
+      if (!confirm(DeskI18n.tx("彻底删除助理「{name}」？将永久删除它的 {count} 个会话、工作目录和项目记忆，无法恢复。关联的外部目录不受影响。", { name, count: item.sessions || 0 }))) return;
+      busy(true);
+      try {
+        const r = await api(`/workbench/archived-domains/${encodeURIComponent(item.id)}`, { method: "DELETE", timeout: 60000 });
+        if (!r?.ok) throw new Error(r?.error || "");
+        renderArchivedAssistantsSection(section);
+      } catch (e) {
+        busy(false);
+        alert(DeskI18n.tx("删除失败：{error}", { error: e.detail || e.message || e }));
+        renderArchivedAssistantsSection(section);   // 部分会话可能已删除，按实际状态重读
+      }
+    };
+    row.append(restore, purge);
+    card.appendChild(row);
+  }
+}
