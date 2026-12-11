@@ -342,6 +342,17 @@
       font-size: 12px; white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
   }
 
+  /* iOS WebKit 会自动放大它认为“过小”的文字块。Monaco 每行是独立的绝对定位块，超出视口的
+     长行被单独放大，同一文件里就出现大小不一的行，缩进也随之错位。Monaco 只在
+     .monaco-editor 上关掉了这一行为，这里在文档根上关掉，覆盖整页。 */
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+  /* 输入法组字时，Monaco 把输入框显示在当前行上，底色取当前行底色，但只盖住当前行 2px
+     边框的一部分；露出的边框残段会成为文字下方的细线和句末的深色框。组字期间隐藏边框，
+     组字结束后恢复。 */
+  .monaco-editor:has(textarea.inputarea.ime-input) :is(.view-overlays .current-line-exact,
+    .margin-view-overlays .current-line-exact-margin) { border-color: transparent !important; }
+
   /* 只有真实触屏窄屏才切成抽屉。Caroline 的右侧应用栏虽然也可能小于 820px，但桌面鼠标环境
      仍应与主区全屏 IDE 共用同一套文件树、标签、面包屑和工具栏密度，不能仅凭宽度误判
      成手机并整体放大。横屏手机用高度兜底，两个分支都必须满足 pointer:coarse。 */
