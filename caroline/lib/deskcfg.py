@@ -71,16 +71,22 @@ def _augment_path():
         node = node_command()
     except Exception:
         node = ""
-    _cur = os.environ.get("PATH", "")
-    if node:
-        path = os.path.dirname(node)
-        if path not in _cur.split(os.pathsep):
-            os.environ["PATH"] = path + os.pathsep + _cur
-    # 用户级 bin:双击 .app 的受限 PATH(/usr/bin:/bin:...)不含它,append 兜底
+    _parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
     _local = os.path.expanduser("~/.local/bin")
-    _cur = os.environ.get("PATH", "")
-    if os.path.isdir(_local) and _local not in _cur.split(os.pathsep):
-        os.environ["PATH"] = (_cur + os.pathsep + _local) if _cur else _local
+    _node_dir = os.path.dirname(node) if node else ""
+    if _node_dir and _node_dir not in _parts:
+        # node 所在目录不能抢在 ~/.local/bin 前面，否则系统/Homebrew 旧版引擎 CLI 会遮住新版。
+        if _local in _parts:
+            _parts.insert(_parts.index(_local) + 1, _node_dir)
+        else:
+            _parts.insert(0, _node_dir)
+    # 用户级 bin:双击 .app 的受限 PATH(/usr/bin:/bin:...)不含它；有 node 目录时插在它前面。
+    if os.path.isdir(_local) and _local not in _parts:
+        if _node_dir and _node_dir in _parts:
+            _parts.insert(_parts.index(_node_dir), _local)
+        else:
+            _parts.append(_local)
+    os.environ["PATH"] = os.pathsep.join(_parts)
     nvm = os.path.expanduser("~/.nvm/versions/node")
     if not os.path.isdir(nvm):
         return

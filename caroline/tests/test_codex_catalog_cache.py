@@ -45,9 +45,62 @@ class CatalogCache(unittest.TestCase):
     def test_盘上有就直接用_不必再起进程(self):
         val = {"models": [{"id": "gpt-5.5"}], "modes": [{"mode": "default"}]}
         with open(self._path, "w", encoding="utf-8") as f:
-            json.dump({"at": time.time(), "value": val}, f)
+            json.dump({"at": time.time(), "value": val, "fp": ca._catalog_fingerprint("codex")}, f)
         with mock.patch.object(ca, "_catalog_fetch", side_effect=AssertionError("不该真去拉")):
             self.assertEqual(ca.catalog(cwd="/tmp"), val)
+
+    def test_二进制路径或版本指纹变化时后台刷新(self):
+        val = {"models": [{"id": "gpt-6-astra"}], "modes": []}
+        with open(self._path, "w", encoding="utf-8") as f:
+            json.dump({"at": time.time(), "value": val, "fp": "/opt/homebrew/bin/codex->old@1:10"}, f)
+        seen = []
+        with mock.patch.object(ca, "_catalog_fingerprint", return_value="/local/bin/codex->new@2:20"), \
+             mock.patch.object(ca, "_catalog_refresh_async", lambda *a, **k: seen.append(1)):
+            self.assertEqual(ca.catalog(cwd="/tmp"), val)
+        self.assertEqual(len(seen), 1)
+
+    def test_无指纹的旧缓存落盘时自动后台补拉(self):
+        val = {"models": [{"id": "gpt-6-astra"}], "modes": []}
+        with open(self._path, "w", encoding="utf-8") as f:
+            json.dump({"at": time.time(), "value": val}, f)
+        seen = []
+        with mock.patch.object(ca, "_catalog_fingerprint", return_value="/local/bin/codex->new@2:20"), \
+             mock.patch.object(ca, "_catalog_refresh_async", lambda *a, **k: seen.append(1)):
+            self.assertEqual(ca.catalog(cwd="/tmp"), val)
+        self.assertEqual(len(seen), 1)
+
+    def test_models_cache变化也会更新指纹(self):
+        codex_home = os.path.join(self.tmp.name, "codex-home")
+        os.makedirs(codex_home, exist_ok=True)
+        mc = os.path.join(codex_home, "models_cache.json")
+        with open(mc, "w", encoding="utf-8") as f:
+            f.write('{"models":[]}')
+        env = {"CODEX_HOME": codex_home, "PATH": ""}
+        fp1 = ca._catalog_fingerprint("codex", env=env)
+        with open(mc, "w", encoding="utf-8") as f:
+            f.write('{"models":[{"slug":"gpt-6.2-sol"}]}')
+        fp2 = ca._catalog_fingerprint("codex", env=env)
+        self.assertTrue(fp1 and fp2 and fp1 != fp2)
+
+    def test_启动脚本插入node目录不盖住local_bin(self):
+        import subprocess
+        launcher = os.path.join(ROOT, "caroline", "bin", "caroline")
+        src = open(launcher, encoding="utf-8").read()
+        start = src.index("_insert_node_bin_in_path() {")
+        end = src.index("\nprepare_pi_subagents() {", start)
+        fn = src[start:end]
+        script = (
+            fn + '\n'
+            'HOME="/tmp/u"\n'
+            'DESK_PYTHON_HOME="/managed/py"\n'
+            'PATH="/managed/py/bin:/opt/homebrew/bin:/tmp/u/.local/bin:/usr/bin"\n'
+            '_insert_node_bin_in_path "/opt/homebrew/bin"\n'
+            'printf "%s" "$PATH"\n'
+        )
+        out = subprocess.check_output(["/bin/bash", "-c", script], text=True)
+        parts = out.split(":")
+        self.assertEqual(parts, ["/managed/py/bin", "/tmp/u/.local/bin", "/opt/homebrew/bin", "/usr/bin"])
+        self.assertLess(parts.index("/tmp/u/.local/bin"), parts.index("/opt/homebrew/bin"))
 
     def test_过期了先用旧值_同时后台换新(self):
         val = {"models": [{"id": "old"}], "modes": []}

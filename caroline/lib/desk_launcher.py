@@ -326,7 +326,16 @@ def cmd_ui(args):
     node = node_command()
     if not node:
         return fail("缺少原生 Node ≥22.19，请运行 caroline prepare。")
-    os.environ["PATH"] = os.path.dirname(node) + os.pathsep + os.environ["PATH"]
+    node_dir = os.path.dirname(node)
+    parts = [p for p in os.environ.get("PATH", "").split(os.pathsep)
+             if p and os.path.normcase(p) != os.path.normcase(node_dir)]
+    local_idx = next((i for i, p in enumerate(parts)
+                      if os.path.normcase(p) == os.path.normcase(LOCAL_BIN)), -1)
+    if local_idx >= 0:
+        parts.insert(local_idx + 1, node_dir)
+    else:
+        parts.insert(0, node_dir)
+    os.environ["PATH"] = os.pathsep.join(parts)
     check = subprocess.run([sys.executable, os.path.join(PROJECT_ROOT, "scripts", "check_frontend.py")],
                            **oscompat.no_window_kwargs())
     if check.returncode != 0:
