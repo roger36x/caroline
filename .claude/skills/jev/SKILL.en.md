@@ -1,34 +1,34 @@
 ---
 name: jev
-description: Call TypeSafe's Jev decision model through OpenRouter to get probability-weighted verdicts on structured questions - yes/no, single choice, or ordered scores, several per request. About 1-2 seconds and about USD 0.00002 per call. Suited to classification, routing, and first-pass screening; do not use it for questions that need reasoning, calculation, or fact-checking.
+description: Call TypeSafe's Jev decision model via OpenRouter for probability-weighted yes/no, single-choice, or ordered-score verdicts, several per request (~1-2s, ~$0.00002). Best for classification, routing, and screening; not for reasoning, calculation, or fact-checking.
 ---
 
 # jev
 
-Jev is a model that only decides: give it the current state and questions with descriptions, and it returns choices with probabilities, without generating text. Developer notes are in `docs/jev.md`.
+Jev only decides and generates no prose: pass the current state and described questions, and it returns selections with probabilities. Developer notes are in `docs/jev.md`.
 
 ## When to use it
 
-- Classification and routing: categorizing feedback, assigning tasks, deciding whether a human must step in.
-- Yes/no judgments, one-of-many choices, and ordered levels such as "urgency".
-- First-pass screening that is later checked by a person or by full reasoning.
+- Classification and routing: categorizing feedback, assigning ownership, deciding whether human review is needed.
+- Yes/no questions, single choice, and ordered scales such as urgency.
+- First-pass screening that a person or full reasoning model still checks afterward.
 
-Do not use it for: questions that need reasoning, calculation, multi-step judgment, or fact-checking; decisions whose result directly affects the outside world; open questions without fixed options.
+Do not use it for questions requiring reasoning, calculation, multi-step judgment, or fact-checking; decisions with direct external effects; or open-ended questions without fixed options.
 
 ## Data boundary
 
-`state` and the questions are sent to OpenRouter and TypeSafe. Send only the minimum needed for the decision; never send personal information, credentials, or compliance-restricted data, and do not call it if you cannot avoid that. A request over 40,000 characters fails outright without truncation; extract the relevant part first.
+`state` and the questions are sent to OpenRouter and TypeSafe. Send only the minimum required for the verdict; never send personal information, credentials, or compliance-restricted data, and skip the call if that cannot be avoided. Requests over 40,000 characters fail without truncation, so extract the relevant slice first.
 
 ## Usage
 
-A single-choice question can use the argument shorthand:
+A single-choice question can use command-line shorthand:
 
 ```bash
 python3 .claude/skills/jev/scripts/jev_decide.py --question "Which category is this feedback? Feedback: Chinese text turns into boxes when exporting PDF." \
   --option bug --option suggestion --option question [--state-file material.txt]
 ```
 
-The full form passes JSON on standard input and can ask several questions in one request:
+The full form reads JSON from standard input and can ask multiple questions in one request:
 
 ```bash
 printf '%s' '{
@@ -44,23 +44,23 @@ printf '%s' '{
 }' | python3 .claude/skills/jev/scripts/jev_decide.py --json -
 ```
 
-- `state`: an object or text holding the basis for the decision.
-- `criteria` for `noul` may contain only `true` and `false`; `choice` needs at least two "option: description" pairs; `score` needs at least two levels in order.
-- `--dry-run`: validate and print the request body only; no network access and no credentials needed.
+- `state`: an object or text providing the basis for the verdict.
+- `criteria` for `noul` accepts only `true` and `false`; `choice` needs at least two `"option": "description"` pairs; `score` needs at least two ordered levels.
+- `--dry-run`: validates and prints the request body without network access or credentials.
 
 ## Reading results
 
-- `noul`: the probability of "yes", 0-1. Close to 0.5 means uncertain, not "moderate".
-- `choice`: `choice` is the selected option, `probabilities` gives each option's probability, and `confidence` shows how concentrated the probabilities are.
-- `score`: `score` is the probability-weighted position, where 0 is the first level; `legend` lists the levels.
-- `usage.cost`: the cost of this call in US dollars, charged on input only.
+- `noul`: probability of "yes" on 0-1. Near 0.5 means uncertain, not "moderate".
+- `choice`: `choice` is the chosen option, `probabilities` gives each option's probability, and `confidence` reflects how concentrated they are.
+- `score`: probability-weighted position where 0 is the first level; `legend` lists all levels.
+- `usage.cost`: call cost in US dollars, billed on input only.
 
-The probabilities are not calibrated to your data, and Jev often returns 1 for clear questions. For automatic routing, set thresholds on samples with known answers first, based on the cost of errors rather than round numbers chosen by feel; pass anything below the threshold to full reasoning or a human.
+Probabilities are not calibrated to your data, and Jev often returns 1 for clear cases. For automatic routing, choose thresholds from labeled samples based on error cost rather than round numbers chosen by feel; send anything below threshold to full reasoning or a human.
 
 ## Failures
 
-Exit code 1 with `{"error": …}` output: incomplete input, missing credentials, OpenRouter unreachable, or the server rejected the request. Only the error category or HTTP status is printed, never server text that might echo credentials. Credentials are read from the `OPENROUTER_API_KEY` environment variable or Pi's openrouter login; the network proxy follows `httpProxy` in Pi's settings. It never switches to another model automatically.
+Incomplete input, missing credentials, unreachable OpenRouter, or server rejection returns exit code 1 with `{"error": …}`. Only the error category or HTTP status is printed, never server text that could echo credentials. Credentials come from `OPENROUTER_API_KEY` or Pi's openrouter login, and proxy settings follow `httpProxy` in Pi settings. The script never falls back to another model automatically.
 
-All HTTP redirects are refused so credentials are not forwarded elsewhere. Responses must pass structural checks on question type, options, probabilities, and usage; otherwise an error is reported and no successful verdict is returned.
+The script refuses all HTTP redirects so credentials are never forwarded elsewhere. Responses must pass schema validation on question types, options, probabilities, and usage; otherwise an error is returned rather than a verdict.
 
-Usage for each successful call is recorded in the Caroline usage store (category `jev`) as numbers only; a recording failure produces an explicit warning without affecting the verdict already returned.
+Each successful call logs numeric usage to the Caroline usage store under category `jev`. A logging failure prints a clear warning without discarding the returned verdict.

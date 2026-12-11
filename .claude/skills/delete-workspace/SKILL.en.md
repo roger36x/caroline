@@ -1,28 +1,28 @@
 ---
 name: delete-workspace
-description: Delete a workflow from Caroline. Deletion cannot be undone and requires two confirmations as described; deletes only the workflow, not individual apps in it.
+description: Delete an assistant from Caroline. Deletion cannot be undone and requires previewing before confirmation; removes only the assistant entry, not individual apps inside it.
 ---
 
 # delete-workspace
 
-Deletes a workflow (a domain registered in `.workbench/domains.json`; a workflow is a working folder created deliberately, the counterpart of "project = an opened code repository folder"). This is irreversible; follow the two steps below and do not skip the preview.
+Delete an assistant entry from `.workbench/domains.json`. This cannot be undone; always run the preview first and wait for confirmation.
 
-## Scope (confirm first)
+## Scope
 
-- Every workflow is a runtime entry and can be deleted (since 2026-07 the release no longer ships built-in workflows such as incident response or risk control, so the former "shipped workflows can only be hidden" restriction no longer applies).
-- Deletion **removes only the registry entry**: the workflow's own directory (`domains/<id>/`) and its sessions are **not** deleted. If the user wants the directory or sessions cleared too, say so separately and handle it separately; do not delete data by default.
+- All assistants are runtime entries and can be deleted.
+- Deletion **removes only the registry entry**; the assistant's directory (`domains/<id>/`) and past sessions are left untouched. If the user also wants files or sessions removed, state that separately and handle it only after separate confirmation.
 
 ## Steps
 
-1. Establish which one to delete: get the workspace name or id; if unsure, list the runtime workspaces and let the user point it out.
-2. **Preview (dry run)**: run the script without `--yes`. It shows what will be deleted and a reminder that the directory and sessions are untouched. Show this preview to the user.
-3. Only **after explicit confirmation from the user**, add `--yes` to delete. If the user has not clearly said to delete, stop at the preview.
+1. Confirm the assistant's name or id; if unsure, list the existing assistants and ask the user to pick.
+2. Run the preview without `--yes` and show the output along with the note that directories and sessions remain intact.
+3. Add `--yes` only after explicit user confirmation; otherwise stop at the preview.
 
 ```bash
-# Preview (read only, deletes nothing)
+# Preview only, no changes
 bash .claude/skills/delete-workspace/scripts/delete_workspace.sh <id>
-# Delete after the user confirms
+# Delete after confirmation
 bash .claude/skills/delete-workspace/scripts/delete_workspace.sh <id> --yes
 ```
 
-After deletion the workflow disappears from the left sidebar (refresh or re-enter the workbench).
+After deletion, refreshing or reopening the interface removes the assistant from the sidebar.

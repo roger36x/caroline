@@ -33,21 +33,20 @@ def navigation(workspace, repositories=(), locale="zh"):
         lines.append(f"- Developer documentation: `{index}`." if en else f"- 开发说明：`{index}`。")
 
     if en:
-        lines.append("Read the user guide only when an answer about Caroline operations, features or "
-                     "configuration needs documentary support. Pure progress queries and checks "
-                     "of existing results do not call for the documentation, but actual state "
-                     "must still be verified. When documentation is needed, read the relevant "
-                     "section directly if you know it; read the index only when the entry point "
-                     "is unknown. Content already read in the same valid context can be reused; "
-                     "read again when content is missing or the documentation version is known "
-                     "to have changed. When changing code, troubleshooting or releasing, read "
-                     "the relevant developer documentation as needed. Historical files only "
-                     "explain the past and are not a basis for current operations.")
+        lines.append("Read the user guide only when answering a question about Caroline operations, "
+                     "features, or configuration that needs documentary support. Pure progress "
+                     "queries or result checks do not need the guide, though live state must still "
+                     "be verified. Read the relevant section directly when you know it, and check "
+                     "the index only when you do not. Reuse content already read in the current "
+                     "context unless it is missing or the guide version has changed. Read the "
+                     "relevant developer documentation when changing code, troubleshooting, or "
+                     "releasing. Historical files explain the past only and are not a basis for "
+                     "current actions.")
         return "\n".join(lines)
-    lines.append("仅在回答需要文档依据的 Caroline 操作、功能或配置问题时读取使用说明。"
-                 "纯进度查询、已有结果核验不触发文档读取，但仍须核验实际状态。"
-                 "需要文档时，相关章节已知则直接读取；入口未知才读取目录。"
-                 "同一有效上下文中的已读内容可以复用，内容缺失或已知文档版本变化时重新读取。"
-                 "修改代码、排查故障或发布时，按需读取相关开发说明。"
-                 "历史文件只用于了解过去，不作为当前操作依据。")
+    lines.append("回答 Caroline 的操作、功能或配置问题且需要文档依据时，再读使用说明；"
+                 "只查进度或核对结果时不读，但仍须核实实际状态。"
+                 "知道对应章节就直接读，不知道再查目录；"
+                 "同一会话上下文里已读且未更新的内容直接复用，缺失或版本变化时重读。"
+                 "改代码、排查故障或发布时，按需读开发说明。"
+                 "历史文件只供了解过去，不作当前操作依据。")
     return "\n".join(lines)

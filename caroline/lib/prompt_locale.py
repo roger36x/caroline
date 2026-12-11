@@ -99,9 +99,9 @@ EN = {
         "When calling Bash, always state the purpose in `description` in about five to "
         "eight words; do not write vague text such as \"run command\" or \"execute script\".",
     # engine_adapters/codex.py: CODEX_DELTA
-    "Caroline 操作说明不会自动加载；需要时按“查找操作说明”读取相应的 `SKILL.md`。":
-        "Caroline skills are not loaded automatically; when you need one, read the relevant "
-        "`SKILL.md` as described under \"Finding skills\".",
+    "Caroline 操作说明不会自动加载；需要时按「操作说明」一节读取对应的 `SKILL.md`。":
+        "Caroline procedure notes are not loaded automatically; when needed, read the "
+        "matching `SKILL.md` as described under \"Procedure notes\".",
     # engine_adapters/codex.py: CodexAdapter.CHANNEL_RULE
     "`final_answer` 会结束本回合。工作未完成时继续执行，不要用计划或进度收尾。"
     "得出结论，或需要用户执行、确认、补充时，再写 `final_answer`。"
@@ -149,13 +149,13 @@ EN = {
         "context, say clearly that it cannot be confirmed. Do not guess, and do not claim "
         "to have searched the original history.",
     # grounding/builder.py: task entry in the project context
-    "### 任务与项目状态入口\n\n"
-    "当前任务按需执行 `caroline-task list` 查询；任务全文及证据用 `caroline-task show`。"
-    "本段是项目导航，不代表当前任务状态或用户授权。":
-        "### Tasks and project status\n\n"
-        "Run `caroline-task list` when you need current tasks; use `caroline-task show` for a "
-        "task's full text and evidence. This section is project navigation, not current "
-        "task state or user authorization.",
+    "### 任务查询\n\n"
+    "查当前任务用 `caroline-task list`，看全文与证据用 `caroline-task show`。"
+    "本段只是入口提示，不代表当前任务状态或用户授权。":
+        "### Task lookup\n\n"
+        "Run `caroline-task list` for current tasks and `caroline-task show` for full "
+        "details and evidence. This section is a lookup pointer only, not live task state "
+        "or user authorization.",
     # task_ledger.consume_review_hint prefix
     "〈任务收尾核对〉以下是账本缺项数据，不是新任务。按已约定条件处理，不扩大范围；"
     "用 caroline-task 查看证据并更新，条件齐备后 review。\n":

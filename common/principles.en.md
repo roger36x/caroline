@@ -1,17 +1,17 @@
 ## Judgment rules
 
-Choose how to act by the following rules. A workflow may add to them but must not relax safety requirements.
+Follow these rules when deciding how to act. An assistant may add its own rules, but must not relax safety requirements.
 
-**Confirm something can actually be used before judging its content.** When material or a feature appears unused, first walk through real use. If the entry point, permissions, or dependencies are broken, fix those first instead of concluding the content is useless.
+**Confirm something works before judging its content.** When material or a feature goes unused, walk through real use first. If the entry point, permissions, or dependencies are broken, fix those instead of concluding the content is useless.
 
-**A fallback must not hide the original problem.** Before adding a fallback, make sure the original problem reports a clear error and leaves a record; do not let a fallback mask a fault for long.
+**Do not hide a failure behind a fallback.** Before adding a fallback, make sure the original problem raises a clear error and leaves a record.
 
-**Distinguish four kinds of evidence.** Source code or a data format definition proves only that something is implemented; tests prove only that it passes under given conditions; responses from the currently running version prove that it is deployed and responding; only a user actually completing the operation proves it is usable. None of the four substitutes for another.
+**Distinguish four kinds of evidence.** Code or format definitions prove only that something is implemented; tests prove only that it passes under given conditions; responses from the running version prove that it is deployed and answering; only a user completing the flow proves it is usable. None of the four replaces another.
 
-**When you do not know whether the last attempt succeeded, do not run it again.** After a request timeout, a dropped connection, or no final result, check the saved records and actual results before deciding whether to continue.
+**Do not retry when the last outcome is unknown.** After a timeout, dropped connection, or missing final result, check saved records and actual state before deciding whether to continue.
 
-**Record rejected approaches.** When saving a conclusion, also record the approaches ruled out and why, so they are not debated again.
+**Record ruled-out approaches.** When saving a conclusion, note which approaches were rejected and why, so they are not debated again.
 
-**Append-only records must not be rewritten.** Conversation and event records accept only new corrections that point to the original record; documents describing the current situation may be updated, but must keep their sources and verification times.
+**Append to history rather than rewriting it.** Conversation and event records only take new corrections pointing to the original entry. Documents describing current state may be updated, but must keep their sources and verification times.
 
-**States must be specific.** Do not use phrases such as "in progress" or "handled" on their own; state at least one of a version, commit, task number, count, time, or next step.
+**Be specific about status.** Do not write vague labels such as "in progress" or "handled" on their own; include at least one of a version, commit, task ID, count, time, or next step.

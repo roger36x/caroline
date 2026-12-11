@@ -18,7 +18,7 @@ from .codex_tool_result import result_state
 # Codex 不会自动加载 Caroline 仓内与用户全局 skill。系统提示不再枚举名称，
 # 这里只补一条读取入口，具体选择仍按 orientation 的「技能发现」执行。
 CODEX_DELTA = (
-    "Caroline 操作说明不会自动加载；需要时按“查找操作说明”读取相应的 `SKILL.md`。"
+    "Caroline 操作说明不会自动加载；需要时按「操作说明」一节读取对应的 `SKILL.md`。"
 )
 
 
