@@ -151,6 +151,15 @@ def claude_public(entries, *, version=1, grounding_uuid='', grounding_sha256='')
                     raise InvalidState('Claude redacted_thinking data invalid')
                 out.append({'type': 'reasoning', 'summary': [
                     {'type': 'summary_text', 'text': '[原生思考内容不可见；原始记录已保留]'}]})
+            elif kind == 'fallback' and role == 'assistant':
+                # Claude Code 2.1.345 marks a refusal-triggered model switch with
+                # a routing block. It holds two model names and no conversation
+                # content, so it is validated and left out of the projection.
+                if (set(block) != {'type', 'from', 'to'}
+                        or any(not isinstance(block[side], dict) or set(block[side]) != {'model'}
+                               or not isinstance(block[side]['model'], str)
+                               for side in ('from', 'to'))):
+                    raise InvalidState('Claude fallback block 形状无效')
             elif kind == 'tool_use' and role == 'assistant':
                 arguments = block.get('input') or {}
                 if not isinstance(arguments, dict):

@@ -37,6 +37,23 @@ def image_transport_notice(transport):
             'label':'图片已按 Claude 传输预算优化，原图保留','details':details}
 
 
+def source_drift_notice(compatibility):
+    """Warning for unreviewed native records kept out of history; None otherwise."""
+    degraded = [item for item in compatibility or []
+                if isinstance(item, dict) and item.get('action') == 'degraded_unreviewed_entry']
+    if not degraded:
+        return None
+    kinds = '、'.join(f"{str(item.get('kind') or '').split('/', 1)[-1]} × {item.get('count')}"
+                      for item in degraded[:8])
+    return {'state':'warning', 'stage':'source_drift', 'scope':'environment',
+            'label':'本轮含 Caroline 尚未审过的 Claude Code 内部记录',
+            'details':[
+                f'记录类型：{kinds}。',
+                '回合已正常保存；这些记录的原文保留在本轮来源中，没有进入对话历史。',
+                '如果它们影响过模型上下文，历史可能与模型当时所见不完全一致。'
+                '下一轮不再出现这类记录时，本提示自动消失。']}
+
+
 class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
     name = 'shepherd'
     trial = False
@@ -506,6 +523,21 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
                       or 'shepherd_compatibility' in (row.get('environment_issues') or {}))
         if legacy:
             self._env_publish(sid, {'state':'ready', 'stage':'shepherd_compatibility'})
+        # Degraded records are the exception: the archive may differ from what
+        # the model saw, so the user is told instead of leaving it in the audit.
+        notice = source_drift_notice((report or {}).get('compatibility'))
+        if notice is not None:
+            self._trace(sid, {'ev':'shepherd.source_drift', 'kinds':[
+                {'kind':item.get('kind'), 'count':item.get('count')}
+                for item in report['compatibility']
+                if item.get('action') == 'degraded_unreviewed_entry']})
+            self._env_publish(sid, notice)
+
+    def _clear_source_drift(self, sid):
+        with self._lock:
+            present = 'source_drift' in ((self.index.get(sid) or {}).get('environment_issues') or {})
+        if present:
+            self._env_publish(sid, {'state':'ready', 'stage':'source_drift'})
 
     def _sync_active_binding(self, sid):
         """Mirror the durable Producer into the public index after recovery."""
@@ -1871,6 +1903,9 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         if row.get('compatibility'):
             self._publish_recovery_compatibility({
                 'conversation_id':ctx['sid'], 'compatibility':row['compatibility']})
+        if (row['terminal_state'] == 'completed'
+                and source_drift_notice(row.get('compatibility')) is None):
+            self._clear_source_drift(ctx['sid'])
         image_transport = getattr(runner, 'image_transport', None)
         notice = image_transport_notice(image_transport)
         if notice is not None:

@@ -261,6 +261,10 @@ class UnifiedConnector:
                     and (value.get('type'), value.get('subtype')) ==
                         ('system', 'compact_boundary')):
                 key = ('ignored_internal_entry', 'system/compact_boundary')
+            elif (event.get('type') == 'claude_entry'
+                    and (value.get('type'), value.get('subtype')) ==
+                        ('system', 'model_refusal_fallback')):
+                key = ('ignored_internal_entry', 'system/model_refusal_fallback')
             elif event.get('type') == 'claude_entry' and claude_index in compact['summaries']:
                 key = ('ignored_internal_entry', 'user/compact_summary')
             elif (engine == 'claude' and event.get('type') == 'claude_entry'
@@ -268,6 +272,9 @@ class UnifiedConnector:
                     and ClaudeConnector._unreviewed_metadata_shape(value)):
                 # Session identity was enforced when the archive event was validated.
                 key = ('tolerated_unreviewed_entry', 'unreviewed/' + value['type'])
+            elif (engine == 'claude' and event.get('type') == 'claude_entry'
+                    and isinstance(value, dict) and ClaudeConnector._degraded_system_entry(value)):
+                key = ('degraded_unreviewed_entry', 'unreviewed/system/' + value['subtype'])
             else:
                 continue
             counts[key] = counts.get(key, 0) + 1

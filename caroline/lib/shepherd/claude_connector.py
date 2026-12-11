@@ -55,7 +55,11 @@ class ClaudeConnector:
     # still requires the exact semantic boundary/summary checks below.
     _STRUCTURED_INTERNAL_SOURCE_SHAPES = frozenset({
         ('system', 'api_error'), ('system', 'compact_boundary'),
-        ('system', 'local_command'), ('system', 'stop_hook_summary')})
+        ('system', 'local_command'), ('system', 'stop_hook_summary'),
+        # Claude Code 2.1.345: a refused request was retried on another model.
+        # Shape-gated in _refusal_fallback_entry; the retracted reply must be
+        # absent from the same source.
+        ('system', 'model_refusal_fallback')})
 
     def __init__(self, binding, ownership_nonce, *, store_root, sdk_root=None,
                  claude_binary=None, node_binary=None, ownership=None):
@@ -502,6 +506,26 @@ class ClaudeConnector:
                     and set(row) <= {'type', 'tools', 'sessionId'})
         return True
 
+    @staticmethod
+    def _refusal_fallback_entry(row):
+        """Reviewed shape of `system/model_refusal_fallback` (Claude Code 2.1.345).
+
+        The record is a UI notice plus routing facts: it adds nothing to the
+        public conversation. Its only context-relevant claim is the list of
+        retracted assistant uuids, which the caller checks against the source.
+        """
+        text = lambda value: isinstance(value, str) and 0 < len(value) <= 256
+        optional = lambda value: value is None or (isinstance(value, str) and len(value) <= 4096)
+        retracted = row.get('retractedMessageUuids')
+        return (isinstance(row.get('content'), str) and len(row['content']) <= 4096
+                and all(text(row.get(key)) for key in (
+                    'level', 'trigger', 'direction', 'originalModel', 'fallbackModel'))
+                and all(optional(row.get(key)) for key in (
+                    'scope', 'requestId', 'apiRefusalCategory', 'apiRefusalExplanation',
+                    'refusedUserMessageUuid'))
+                and isinstance(retracted, list) and len(retracted) <= 128
+                and all(text(item) for item in retracted))
+
     # Keys that carry conversation content or join the uuid parent chain. An
     # unregistered record holding any of them can change what the model saw,
     # so it stays fail-closed until a connector release reviews its shape.
@@ -546,6 +570,31 @@ class ClaudeConnector:
             return False
         return size <= cls._UNREVIEWED_METADATA_LIMIT
 
+    _DEGRADED_SYSTEM_LIMIT = 65536
+
+    @classmethod
+    def _degraded_system_entry(cls, row):
+        """Unreviewed `system/<subtype>` record that is degraded, not isolated.
+
+        Claude Code adds system subtypes between releases (2.1.345 brought
+        `model_refusal_fallback`). Isolating the turn loses the user's reply, so
+        such a record is kept verbatim in the hashed source, never projected,
+        and reported as `degraded_unreviewed_entry` for a user-visible notice.
+        It may describe context the projection cannot follow; the notice says so.
+        Compaction markers and oversized records stay fail-closed.
+        """
+        subtype = row.get('subtype')
+        if (row.get('type') != 'system' or not isinstance(subtype, str)
+                or not re.fullmatch(r'[a-z][a-z0-9_-]{0,63}', subtype)
+                or cls._reviewed_kind(row)
+                or 'compactMetadata' in row or 'isCompactSummary' in row):
+            return False
+        try:
+            size = len(json.dumps(row, ensure_ascii=False))
+        except (TypeError, ValueError):
+            return False
+        return size <= cls._DEGRADED_SYSTEM_LIMIT
+
     @classmethod
     def _reviewed_kind(cls, row):
         kind = row.get('type')
@@ -576,15 +625,22 @@ class ClaudeConnector:
             elif (isinstance(row, dict)
                     and (row.get('type'), row.get('subtype')) == ('system','stop_hook_summary')):
                 kinds.append('system/stop_hook_summary')
+            elif (isinstance(row, dict) and (row.get('type'), row.get('subtype'))
+                    == ('system','model_refusal_fallback')):
+                kinds.append('system/model_refusal_fallback')
             elif (isinstance(row, dict) and not self._reviewed_kind(row)
                     and self._unreviewed_metadata(row)):
                 kinds.append('unreviewed/' + row['type'])
+            elif isinstance(row, dict) and self._degraded_system_entry(row):
+                kinds.append('unreviewed/system/' + row['subtype'])
             if (isinstance(row, dict) and row.get('cwd')
                     and os.path.realpath(str(row.get('cwd'))) != self.native_cwd):
                 kinds.append('runtime_cwd_changed')
             for kind in kinds:
                 counts[kind] = counts.get(kind, 0) + 1
         action = lambda kind: ('ignored_environment_attribute' if kind == 'runtime_cwd_changed'
+                               else 'degraded_unreviewed_entry'
+                               if kind.startswith('unreviewed/system/')
                                else 'tolerated_unreviewed_entry' if kind.startswith('unreviewed/')
                                else 'ignored_internal_entry')
         return [{'engine':'claude', 'action':action(kind),
@@ -604,6 +660,15 @@ class ClaudeConnector:
                                    and content.endswith('</local-command-' + channel + '>')
                                    for channel in ('stdout', 'stderr'))):
                     raise SourceVerificationError('Claude Shepherd 本地命令结果形状无效')
+            if internal_shape == ('system', 'model_refusal_fallback'):
+                # Drift, not tampering: an unreviewed variant isolates the turn
+                # with the real cause instead of archiving a withdrawn reply.
+                if not self._refusal_fallback_entry(row):
+                    raise SourceShapeUnsupported('Claude Shepherd 拒答换模型记录形状不受支持')
+                retracted = set(row['retractedMessageUuids'])
+                if any(isinstance(other, dict) and other.get('uuid') in retracted
+                       for other in entries):
+                    raise SourceShapeUnsupported('Claude Shepherd 来源仍含已撤回的回复')
             if (kind in ('custom-title','agent-name','cost-state','tools-used')
                     and not self._metadata_entry(row)):
                 raise SourceVerificationError('Claude Shepherd 会话元数据形状无效')
@@ -611,7 +676,8 @@ class ClaudeConnector:
                     and kind not in self._INTERNAL_SOURCE_TYPES
                     and internal_shape not in self._INTERNAL_SOURCE_SHAPES
                     and internal_shape not in self._STRUCTURED_INTERNAL_SOURCE_SHAPES
-                    and not self._unreviewed_metadata(row)):
+                    and not self._unreviewed_metadata(row)
+                    and not self._degraded_system_entry(row)):
                 # A recognisable-but-unsupported record is a format drift, not
                 # tampering: classify it so isolation reports the real cause.
                 raise SourceShapeUnsupported(
