@@ -1,12 +1,20 @@
 """Engine notices in the composer, without installing an engine or calling the network."""
+import json
+from pathlib import Path
+import subprocess
+
+import pytest
+from frontend_context_webkit import function, webkit
 from frontend_i18n_js import NODE_PRELUDE
 from test_frontend_recall import RecallUI
+
+ROOT = Path(__file__).resolve().parents[2]
 
 FUNCTIONS = [('app-chat-core.js', name) for name in (
     'hsEnvFull', 'hsUpdateNotice', 'hsEngineUpdate', 'hsEnvironment',
     'hsEnvironmentBegin', 'hsEnvironmentRelevant', 'hsEnvironmentHide',
     'hsModelStatusPaint', 'hsModelStatusToggle', 'hsModelStatusClose',
-)]
+)] + [('app-chat-opts.js', 'hsEngineLabel')]
 HARNESS = NODE_PRELUDE + r'''
 const assert = require('node:assert/strict');
 const _hsUpdateMuted = new Set();
@@ -49,9 +57,11 @@ run(async()=>{
  hsModelStatusToggle(v);assert.equal(panel.hidden,false);assert.equal(chip.attrs['aria-expanded'],'true');
  const pending=click();
  assert.equal(calls,1);
- assert.equal(title(),'正在更新 pi');assert.equal(button.textContent,'更新中…');
+ assert.equal(title(),'正在更新 pi');assert.equal(button.hidden,true);
+ assert.equal(chip.querySelector('.hs-model-status-text').textContent,'更新中');
+ assert.equal(chip.attrs['aria-busy'],'true');
  assert.equal(button.disabled,true);assert.equal(button.attrs['aria-busy'],'true');
- assert.match(detail(),/下载并安装/);
+ assert.equal(detail(),'下载和安装可能需要几分钟。');
  await click();assert.equal(calls,1);
  hsUpdateNotice(v,update);
  hsEnvironment(v,{stage:'mcp',state:'working',label:'正在准备'});
@@ -60,7 +70,8 @@ run(async()=>{
  release({ok:true,out:'installed'});await pending;
  assert.equal(title(),'pi 已更新');assert.match(detail(),/下次启动引擎/);
  assert.match(detail(),/installed/);assert.equal(button.disabled,false);assert.equal(button.hidden,true);
- assert.equal(button.attrs['aria-busy'],'false');assert.ok(_hsUpdateMuted.has(v.modelVersion.updateKey));
+ assert.equal(button.attrs['aria-busy'],'false');assert.equal(chip.attrs['aria-busy'],'false');
+ assert.ok(_hsUpdateMuted.has(v.modelVersion.updateKey));
  hsUpdateNotice(v,update);assert.equal(title(),'pi 已更新');assert.equal(host.hidden,true);
 });
 ''')
@@ -73,7 +84,8 @@ run(async()=>{
  hsUpdateNotice(v,update);await click();
  assert.equal(title(),'pi 更新失败');assert.match(detail(),/npm EACCES/);
  assert.equal(host.hidden,true);assert.equal(chip.dataset.kind,'error');assert.equal(button.hidden,true);
- assert.equal(_hsUpdateMuted.size,0);
+ assert.equal(_hsUpdateMuted.size,0);assert.equal(panel.hidden,false);
+ assert.equal(chip.querySelector('.hs-model-status-text').textContent,'更新失败');
 });
 ''')
 
@@ -150,6 +162,23 @@ hsUpdateNotice(v,update);assert.equal(chip.hidden,true);
 ''')
 
 
+def test_failure_reopens_details_but_success_keeps_them_collapsed():
+    RecallUI().run_js(FUNCTIONS, HARNESS + r'''
+let release;
+function api(){return new Promise(resolve=>release=resolve);}
+run(async()=>{
+ hsUpdateNotice(v,update);hsModelStatusToggle(v);
+ let pending=click();hsModelStatusClose(v);
+ release({ok:true});await pending;assert.equal(panel.hidden,true);
+ hsUpdateNotice(v,{...update,latest:'3.0.0'});
+ pending=click();v.inp=node();v.inp.focus();
+ release({ok:false,out:'fixture failure'});await pending;
+ assert.equal(panel.hidden,false);assert.match(detail(),/fixture failure/);
+ assert.equal(document.activeElement,v.inp);
+});
+''')
+
+
 def test_update_feedback_uses_english_interface_copy():
     RecallUI().run_js(FUNCTIONS, HARNESS + r'''
 DeskI18n.setLocale('en');
@@ -159,3 +188,74 @@ run(async()=>{
  assert.match(detail(),/will not restart automatically/);
 });
 ''')
+
+
+def test_spinner_respects_reduced_motion_and_keeps_rounded_strokes():
+    css = (ROOT / 'frontend/style.css').read_text(encoding='utf-8')
+    motion = css.split('@media (prefers-reduced-motion: no-preference) {', 1)[1].split('}', 1)[0]
+    assert '.hs-model-update-wheel' in motion
+    assert 'hs-engine-update-spin 1s steps(8,end) infinite' in motion
+    icon = css.split('.hs-page .hs-model-status svg {', 1)[1].split('}', 1)[0]
+    assert 'stroke-linecap: round' in icon and 'stroke-linejoin: round' in icon
+
+
+@pytest.mark.desktop
+@pytest.mark.parametrize('theme,width,locale', [('dark', 320, 'zh'), ('light', 320, 'en'),
+                                               ('dark', 1100, 'en'), ('light', 1100, 'zh')])
+def test_update_card_native_webkit(webkit, theme, width, locale):
+    page = (ROOT / 'frontend/app-chat-page.js').read_text(encoding='utf-8')
+    start = page.index("'<div class=\"hs-box hs-col\">'")
+    closing = '    "</div>" +\n    "</div>" +'
+    end = page.index(closing, start) + len('    "</div>"')
+    markup = subprocess.check_output(['node', '-e', 'const HS_ICONS={clip:"",chev2:""};'
+                                      + 'console.log(' + page[start:end] + ')'], text=True)
+    production = '\n'.join(function(file, name) for file, name in FUNCTIONS)
+    script = 'DeskI18n.setLocale(' + json.dumps(locale) + ');\n' + production + r'''
+const _hsUpdateMuted=new Set(), HS_MODEL_PROGRESS=new Set();
+function hsContextStatusSync(){}
+const assert=(ok,label)=>{if(!ok)throw Error(label);};
+let release, calls=0;
+function api(path){calls++;assert(path==='/workbench/engine-update','original endpoint');
+ return new Promise(resolve=>release=resolve);}
+async function run(){
+ const q=s=>document.querySelector(s), chip=q('.hs-model-status'), panel=q('.hs-model-status-panel');
+ const v={engine:'claude',engineSnap:{engines:{claude:{label:'Claude Code'}}},
+  modelStatusButton:chip,modelStatusPanel:panel};
+ hsUpdateNotice(v,{engine:'claude',hasUpdate:true,have:'1',latest:'2',how:'fixture'});
+ hsModelStatusToggle(v);const pending=hsEngineUpdate(v,'claude',q('.hs-model-notice-action'));
+ const wheel=q('.hs-model-update-wheel'), shown=el=>getComputedStyle(el).display!=='none';
+ assert(chip.dataset.kind==='working'&&shown(wheel),'only updating wheel shown');
+ assert(wheel.querySelectorAll('path').length===8,'eight rounded rays');
+ assert(!shown(q('.hs-model-status-progress-icon'))&&!shown(q('.hs-model-notice-action')),
+  'no old progress glyph or duplicate action');
+ const title=q('.hs-model-notice-title'), detail=q('.hs-model-notice-detail');
+ assert(title.textContent.includes('Claude Code'),'display name');
+ const css=getComputedStyle(panel), p=panel.getBoundingClientRect(), b=q('.hs-box').getBoundingClientRect();
+ assert(css.borderRadius==='17px','rounded card');
+ assert(css.backgroundColor===(document.documentElement.dataset.theme==='dark'
+  ?'rgb(34, 35, 37)':'rgb(250, 250, 250)'),'neutral theme surfaces');
+ assert(getComputedStyle(title).fontSize==='14px'&&getComputedStyle(detail).fontSize==='12.5px','type sizes');
+ assert(p.left>=b.left&&p.right<=b.right&&p.bottom<b.top,'card fits above composer');
+ assert(Math.abs(p.right-chip.getBoundingClientRect().right)<=6,'card aligns to update chip');
+ assert(shown(q('.hs-model-status-text')),'updating label remains in narrow view');
+ // 此原生夹具不激活应用，WebKit 可能暂停帧时钟；这里只核对动画绑定，不冒充实际旋转验收。
+ const animation=getComputedStyle(wheel);
+ assert(animation.animationName==='hs-engine-update-spin'&&animation.animationDuration==='1s',
+  'spinner animation bound');
+ assert(animation.animationTimingFunction==='steps(8)'&&animation.animationIterationCount==='infinite',
+  'eight-step repeating animation');
+ await hsEngineUpdate(v,'claude');assert(calls===1,'no duplicate submission');
+ hsModelStatusClose(v);release({ok:true});await pending;
+ assert(panel.hidden&&shown(q('.hs-model-update-ok'))&&!shown(wheel),'static success does not reopen');
+ assert(wheel.getAnimations().length===0,'success stops animation');
+ hsUpdateNotice(v,{engine:'claude',hasUpdate:true,have:'2',latest:'3',how:'fixture'});
+ const failure=hsEngineUpdate(v,'claude');
+ q('.hs-inp').focus();const active=document.activeElement;
+ release({ok:false,out:'fixture download failure'});await failure;
+ assert(document.activeElement===active,'automatic failure details keep input focus');
+ assert(!panel.hidden&&shown(q('.hs-model-update-issue')),'failure opens reason with static glyph');
+ assert(detail.textContent.includes('fixture download failure'),'failure evidence remains visible');
+}
+'''
+    webkit('<main class="hs-page" style="position:relative;height:844px;container-type:inline-size;container-name:hs-chat">'
+           + '<div class="hs-composer">' + markup + '</div></main>', script, width, 844, theme)
