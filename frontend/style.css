@@ -8538,18 +8538,94 @@ html[data-theme="light"] .asst-av {
 .asst-item > .asst-name { transform: translateY(-.5px); }
 .asst-children { margin-inline-start: 19px; border-inline-start: 1px solid var(--border-weak-base); padding-inline-start: 8px; }
 .asst-children[hidden] { display: none; }
-.asst-modal { --asst-focus: var(--ink-36);
-  box-sizing: border-box; width: min(462px, calc(100% - 28px)); max-width: none;
-  max-height: calc(100dvh - 28px); padding: 0; border: var(--menu-hairline) solid var(--border-base);
-  border-radius: 15px; background: var(--surface-float); color: var(--text-base);
-  box-shadow: 0 20px 64px var(--shade-40); overflow: auto; overscroll-behavior: contain; }
+.asst-modal {
+  --asst-focus: var(--ink-36);
+  --asst-surface: #232220;
+  --asst-surface-ring: rgba(244, 238, 228, .085);
+  --asst-surface-top: rgba(248, 243, 234, .055);
+  --asst-surface-shadow: 0 24px 64px rgba(0, 0, 0, .54), 0 4px 16px rgba(0, 0, 0, .28);
+  --asst-title: #e2dfd8;
+  --asst-text: #f0ede6;
+  --asst-muted: #9b978e;
+  --asst-placeholder: #6b6861;
+  --asst-hairline: rgba(244, 238, 228, .09);
+  --asst-hairline-focus: rgba(244, 238, 228, .28);
+  --asst-field-bg: #1b1a18;
+  --asst-field-bg-focus: #191816;
+  --asst-field-ring: rgba(244, 238, 228, .065);
+  --asst-field-ring-focus: rgba(244, 238, 228, .24);
+  --asst-field-inset: inset 0 1px 2px rgba(0, 0, 0, .20);
+  --asst-hover: rgba(244, 238, 228, .065);
+  --asst-hint: #827e76;
+  --asst-err: #e58a82;
+  --asst-err-line: rgba(229, 138, 130, .55);
+  --asst-primary-bg: rgba(244, 238, 228, .095);
+  --asst-primary-hover: rgba(244, 238, 228, .15);
+  --asst-primary-fg: #f0ede6;
+  --asst-primary-ring: rgba(244, 238, 228, .16);
+  --asst-primary-top: rgba(248, 243, 234, .055);
+  box-sizing: border-box; width: min(460px, calc(100% - 28px)); max-width: none;
+  max-height: calc(100dvh - 28px); padding: 0; border: 0;
+  border-radius: 18px; corner-shape: squircle; background: var(--asst-surface); color: var(--asst-text);
+  box-shadow: 0 0 0 1px var(--asst-surface-ring), 0 1px 0 0 var(--asst-surface-top) inset, var(--asst-surface-shadow);
+  overflow: auto; overscroll-behavior: contain;
+}
 .asst-child-modal { width: min(360px, calc(100% - 28px)); }
-.asst-modal::backdrop { background: rgba(0, 0, 0, .5); }
-.asst-form { --asst-gutter: clamp(16px, 5vw, 20px); }
+.asst-modal::backdrop { background: rgba(10, 9, 8, .54); }
+html[data-theme="light"] .asst-modal {
+  --asst-field-focus-strength: 95%;
+  --asst-surface: #fcfbf8;
+  --asst-surface-ring: rgba(38, 34, 28, .085);
+  --asst-surface-top: transparent;
+  --asst-surface-shadow: 0 22px 54px rgba(28, 24, 18, .11), 0 3px 10px rgba(28, 24, 18, .05);
+  --asst-title: #2e2c28;
+  --asst-text: #1c1b18;
+  --asst-muted: #736f67;
+  --asst-placeholder: #9e9a90;
+  --asst-hairline: rgba(38, 34, 28, .095);
+  --asst-hairline-focus: rgba(38, 34, 28, .30);
+  --asst-field-bg: #f4f2ec;
+  --asst-field-bg-focus: #f9f8f4;
+  --asst-field-ring: rgba(38, 34, 28, .075);
+  --asst-field-ring-focus: rgba(38, 34, 28, .25);
+  --asst-field-inset: inset 0 1px 1px rgba(28, 24, 18, .025);
+  --asst-hover: rgba(38, 34, 28, .05);
+  --asst-hint: #8a867e;
+  --asst-err: #c24038;
+  --asst-err-line: rgba(194, 64, 56, .55);
+  --asst-primary-bg: rgba(42, 38, 32, .08);
+  --asst-primary-hover: rgba(42, 38, 32, .13);
+  --asst-primary-fg: #1c1b18;
+  --asst-primary-ring: transparent;
+  --asst-primary-top: transparent;
+}
+html[data-theme="light"] .asst-modal::backdrop { background: rgba(24, 22, 18, .16); }
+.asst-form { --asst-gutter: clamp(18px, 5vw, 22px); }
 .asst-head { display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  padding: 15px var(--asst-gutter) 0; }
-.asst-head h2 { margin: 0; color: var(--text-strong); font-size: 19px; line-height: 1.35; font-weight: 650; }
-.asst-fields { display: grid; gap: 14px; padding: 12px var(--asst-gutter) 0; }
+  padding: 17px var(--asst-gutter) 0; }
+.asst-head h2 { margin: 0; color: var(--asst-title); font-size: 14px; line-height: 20px; font-weight: 540; letter-spacing: -.01em; }
+.asst-fields { display: block; padding: 16px var(--asst-gutter) 0; }
+.asst-child-modal .asst-fields { display: grid; gap: 14px; }
+.asst-name-input { appearance: none; display: block; width: 100%; box-sizing: border-box;
+  padding: 2px 0 11px; border: 0; border-bottom: 1px solid var(--asst-hairline); border-radius: 0;
+  background: transparent; color: var(--asst-text); outline: none; font: inherit;
+  font-size: 17px; font-weight: 500; line-height: 25px; letter-spacing: -.015em;
+  transition: border-color .14s ease; }
+.asst-name-input:focus { border-bottom-color: var(--asst-hairline-focus); }
+.asst-name-input[aria-invalid="true"] { border-bottom-color: var(--asst-err-line); }
+.asst-name-input::placeholder,
+.asst-role-editor textarea::placeholder { color: var(--asst-placeholder); font-weight: 400; opacity: 1; }
+.asst-role-block { margin-top: 18px; }
+.asst-role-label { display: block; margin-bottom: 8px; color: var(--asst-muted);
+  font-size: 12px; font-weight: 450; line-height: 18px; }
+.asst-role-editor { border-radius: 10px; background: var(--asst-field-bg);
+  box-shadow: 0 0 0 1px var(--asst-field-ring), var(--asst-field-inset);
+  transition: box-shadow .14s ease, background .14s ease; }
+.asst-role-editor:focus-within { background: var(--asst-field-bg-focus);
+  box-shadow: 0 0 0 1px var(--asst-field-ring-focus); }
+.asst-role-editor textarea { appearance: none; display: block; width: 100%; box-sizing: border-box;
+  min-height: 128px; max-height: 240px; padding: 11px 13px; border: 0; outline: 0; resize: none;
+  background: transparent; color: var(--asst-text); font: inherit; font-size: 13.5px; font-weight: 400; line-height: 1.62; }
 .asst-field { min-width: 0; gap: 6px; }
 .asst-field > span { font-size: 13px; font-weight: 550; line-height: 1.4; color: var(--text-weak); }
 /* 用 1px 外扩阴影画圆角描边，避免 WebKit 对 border / inset 阴影在圆角外缘做双次抗锯齿裁切（α² 发暗变细）。 */
@@ -8557,40 +8633,59 @@ html[data-theme="light"] .asst-av {
   border: 0; border-radius: 11px; box-shadow: 0 0 0 1px var(--border-base); }
 .asst-field :is(input, textarea):focus {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--asst-focus) var(--asst-field-focus-strength, 86%), var(--surface-inset)); }
-html[data-theme="light"] .asst-modal { --asst-field-focus-strength: 95%; }
 @media (forced-colors: active) {
-  .asst-field :is(input, textarea) { outline: 1px solid CanvasText; outline-offset: -1px; }
-  .asst-field :is(input, textarea):focus { outline: 1px solid Highlight; }
+  .asst-field :is(input, textarea),
+  .asst-role-editor { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .asst-field :is(input, textarea):focus,
+  .asst-role-editor:focus-within { outline: 1px solid Highlight; }
+  .asst-name-input { border-bottom: 1px solid CanvasText; }
+  .asst-name-input:focus { border-bottom-color: Highlight; }
+  .asst-actions .arr-primary { border: 1px solid ButtonText; }
 }
 .asst-field :is(input, textarea)::placeholder { color: var(--text-weaker); opacity: 1; }
 .asst-field input { height: 38px; }
 .asst-field textarea { min-height: 147px; padding: 10px 12px; }
-.asst-hint, .asst-err { margin: 0; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
-.asst-hint { flex-basis: 100%; color: var(--text-weak); }
-.asst-err { color: #e38a8a; }
-html[data-theme="light"] .asst-err { color: #aa3333; }
-.asst-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
-  padding: 20px var(--asst-gutter) 16px; }
-.asst-engine { box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
-  padding-left: 9px; border: 0; border-radius: 7px; background: var(--lift-04);
-  box-shadow: 0 0 0 1px var(--border-base); }
-.asst-engine > span { flex: 0 0 auto; color: var(--text-weak); font-size: 12px; }
-.asst-engine select, .asst-engine select:focus { min-width: 0; width: auto; height: 32px; padding: 0 23px 0 0;
-  border: 0; border-radius: 7px; background-color: transparent; background-position: right 6px center;
-  background-size: 14px; color: var(--text-base); font-size: 12px; cursor: pointer; text-overflow: ellipsis; }
-.asst-engine:hover { background: var(--surface-hover); }
-.asst-engine:focus-within { box-shadow: 0 0 0 1px var(--asst-focus); }
-.asst-actions { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
-.asst-close, .asst-cancel { display: inline-grid; place-items: center; border: 0; border-radius: 7px;
-  color: var(--text-weak); background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
-.asst-close { width: 32px; height: 32px; flex: 0 0 auto; }
+.asst-hint, .asst-err { margin: 0; overflow-wrap: anywhere; }
+.asst-hint { flex-basis: 100%; margin-top: -2px; font-size: 11.5px; line-height: 17px; color: var(--asst-hint); }
+.asst-err { margin-top: 10px; font-size: 12px; line-height: 18px; color: var(--asst-err); }
+.asst-child-modal .asst-err { margin-top: 0; }
+.asst-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 12px;
+  padding: 18px var(--asst-gutter); }
+.asst-engine { position: relative; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px;
+  min-width: 0; max-width: 100%; margin-inline-start: -8px; padding: 5px 8px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--asst-muted); font-size: 12.5px; line-height: 18px;
+  transition: background .12s ease; }
+.asst-engine:hover { background: var(--asst-hover); }
+.asst-engine:focus-within { background: var(--asst-hover); box-shadow: 0 0 0 1px var(--asst-field-ring-focus); }
+.asst-engine-k { flex: 0 0 auto; white-space: nowrap; }
+.asst-engine-choice { position: relative; display: inline-flex; align-items: center; min-width: 0; }
+.asst-engine select, .asst-engine select:focus { appearance: none; -webkit-appearance: none;
+  min-width: 0; width: auto; max-width: 160px; padding: 0 16px 0 0; border: 0; outline: 0;
+  background: transparent; color: var(--asst-text); font: inherit; font-size: 12.5px; font-weight: 460;
+  line-height: 18px; cursor: pointer; text-overflow: ellipsis; }
+.asst-engine-choice svg { width: 11px; height: 11px; position: absolute; inset-inline-end: 0; pointer-events: none;
+  stroke: var(--asst-muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.asst-actions { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; flex: none; }
+.asst-close, .asst-cancel { display: inline-grid; place-items: center; border: 0; border-radius: 8px;
+  color: var(--asst-muted); background: transparent; font: inherit; font-size: 13px; cursor: pointer;
+  transition: background .12s ease, color .12s ease; }
+.asst-close { width: 28px; height: 28px; margin-inline-end: -6px; border-radius: 7px; flex: 0 0 auto; }
 .asst-close svg { width: 14px; height: 14px; }
-.asst-cancel { min-height: 34px; padding: 0 10px; }
-.asst-close:hover, .asst-cancel:hover { background: var(--surface-hover); color: var(--text-strong); }
+.asst-cancel { height: 32px; padding: 0 12px; }
+.asst-close:hover, .asst-cancel:hover { background: var(--asst-hover); color: var(--asst-text); }
 .asst-modal button:focus-visible { outline: 2px solid var(--asst-focus); outline-offset: 2px; }
-.asst-actions .arr-primary { min-width: 66px; min-height: 34px; border-radius: 7px; }
+.asst-actions .arr-primary { min-width: 60px; min-height: 32px; height: 32px; padding: 0 15px; border-radius: 8px;
+  font-size: 13px; font-weight: 500; background: var(--asst-primary-bg); color: var(--asst-primary-fg);
+  box-shadow: 0 0 0 1px var(--asst-primary-ring), 0 1px 0 0 var(--asst-primary-top) inset;
+  transition: background .12s ease, color .12s ease, opacity .12s ease; }
+.asst-actions .arr-primary:hover:not(:disabled) { background: var(--asst-primary-hover); }
+.asst-actions .arr-primary:disabled { background: var(--asst-primary-bg); color: var(--asst-muted); opacity: .6; cursor: not-allowed; }
 @media (max-width: 540px) and (pointer: coarse) {
-  .asst-field :is(input, textarea), .asst-engine select, .asst-engine select:focus { font-size: 16px; }
+  .asst-field :is(input, textarea),
+  .asst-name-input,
+  .asst-role-editor textarea,
+  .asst-engine select,
+  .asst-engine select:focus { font-size: 16px; }
 }
 
 /* 手机工作台阅读层级：不缩放页面、不改桌面；代码、统计图和状态徽标保留独立度量。 */
