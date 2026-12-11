@@ -57,6 +57,27 @@ def read_domains():
     return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
 
 
+def read_archived():
+    """已删除助理的归档(lib/workflow/archive.py 写入):{id: 名称}。"""
+    try:
+        with open(os.path.join(WORKSPACE, ".workbench", "domains-archived.json"), encoding="utf-8") as f:
+            rows = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {r["id"]: ((r.get("entry") or {}).get("name") or "") for r in rows
+            if isinstance(r, dict) and r.get("id")} if isinstance(rows, list) else {}
+
+
+def domain_deleted(did, domains=None):
+    """会话归属的助理已不在登记表里(已删除或归档前删除的旧目录)。桌面与无归属不算。"""
+    did = (did or "").split(":")[0]
+    if not did or did == "_desktop":
+        return False
+    if domains is None:
+        domains = read_domains()
+    return not any(row.get("id") == did for row in domains)
+
+
 def domain_label(did, domains=None):
     """工作流 id → 显示名，取不到就退回 id。"""
     did = (did or "").split(":")[0]
@@ -65,6 +86,18 @@ def domain_label(did, domains=None):
     if domains is None:
         domains = read_domains()
     return next((row.get("name") or did for row in domains if row.get("id") == did), did)
+
+
+def list_label(did, domains, archived):
+    """会话列表「助理」列:登记名;桌面会话标「桌面」;已删除的助理取归档名并标「已删除」。"""
+    did = (did or "").split(":")[0]
+    if not did:
+        return ""
+    if did == "_desktop":
+        return "桌面"
+    if domain_deleted(did, domains):
+        return f"{archived.get(did) or '未命名'}(已删除)"
+    return domain_label(did, domains)
 
 
 #: 这一份 Caroline 跑在哪一侧。与 lib/remote_auth.role() 同源:环境变量优先,其次 SECRETS;
@@ -310,7 +343,12 @@ def cmd_list(a):
     (resolve 一直在全量里找),两侧都不报错(2026-09-09 另一会话实见)。
     """
     query = " ".join(getattr(a, "query", None) or []).strip()
+    domains, archived = read_domains(), read_archived()
     rows = [r for r in sessions() if r["sid"] != ME]
+    # 已删除助理的会话默认不列;按关键词或 --all 仍可见,按会话号也仍可投递。
+    deleted = [r for r in rows if domain_deleted(r["domain"], domains)]
+    if not query and not getattr(a, "all", False):
+        rows = [r for r in rows if not domain_deleted(r["domain"], domains)]
     total = len(rows)
     hits = [r for r in rows if matches(query, r)]
     if not rows:
@@ -324,20 +362,22 @@ def cmd_list(a):
     shown = hits[:limit]
     print(f"本会话:{ME or '(未知)'} · {MY_ENGINE or '?'}\n")
     print(f"{'会话号':22} {'引擎':9} {'最近':10} {'助理':12} 标题")
-    leaders = {d.get("session"): d for d in read_domains()
+    leaders = {d.get("session"): d for d in domains
                if d.get("kind") == "assistant" and d.get("session")}
     for r in shown:
         # 主从只在标题前加一个标记,列的位置不变。
         mark = (f"[子助理 {r['child_name'] or '未命名'}] " if r.get("parent")
                 else "[主助理] " if r["sid"] in leaders else "")
         print(f"{r['sid']:22} {r['engine']:9} {_ago(r['updated']):10} "
-              f"{(r['domain'] or '—')[:12]:12} {mark}{r['title'][:44]}")
+              f"{(list_label(r['domain'], domains, archived) or '—')[:12]:12} {mark}{r['title'][:44]}")
     scope = f"匹配 {query!r} 的 {len(hits)} 个" if query else f"全部 {total} 个"
     if len(shown) < len(hits):
         print(f"\n显示 {len(shown)}/{len(hits)} 条({scope}会话)。"
               f"全部:caroline-msg list --all;按关键词:caroline-msg list <会话号|标题|引擎>")
     else:
         print(f"\n共 {len(shown)} 条,已列全({scope}会话)")
+    if deleted and not query and not getattr(a, "all", False):
+        print(f"另有 {len(deleted)} 个会话属于已删除的助理,未列出;查看:caroline-msg list --all")
     return 0
 
 

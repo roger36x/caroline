@@ -749,7 +749,7 @@ body.panel-resizing iframe { pointer-events: none; }   /* 拖动经过 iframe �
 .cd-code .hljs { color: var(--code-block-text); }
 /* 外壳之内不再叠盒子。会话正文另有一条 .hs-text pre 的盒样式,写在文件后半段,
    靠先后顺序压不住,所以这里用更高的选择器权重把它抵掉。 */
-.cd-code pre, :is(.hs-page, .wf-memory-view) .hs-text .cd-code pre, .fb-content .cd-code pre {
+.cd-code pre, :is(.hs-page, .wf-memory-view) .hs-text .cd-code pre {
   background: none; border: none; border-radius: 0; margin: 0; padding: 4px 14px 12px;
 }
 /* 表格:去竖线,只留横向细线;单元格文本换行不截断;表头弱化;格内 code 去胶囊 */
@@ -1119,32 +1119,8 @@ details.subarea-fold[open] > summary .pf-fchev { transform: rotate(90deg); color
 details.subarea-fold.sel > summary { background: var(--surface-active); border-radius: var(--radius-md); }
 /* 子区同理:选中由 summary 的底色交代,名字不另提亮 */
 /* 总览里的记忆卡:就地内联展开(替代原来的"再开一页") */
-.pvmem-list { display: flex; flex-direction: column; gap: 6px; }
-.pvmem-card { border: 1px solid var(--border-weak-base); border-radius: var(--radius-md); overflow: hidden; }
-.pvmem-card .cap { display: flex; align-items: center; gap: 9px; padding: 9px 12px; cursor: pointer; transition: background .12s; }
-.pvmem-card .cap:hover { background: var(--surface-hover); }
-.pvmem-card .cap .g { color: var(--text-weak); flex: 0 0 auto; display: inline-flex; } .pvmem-card .cap .g svg { width: 14px; height: 14px; }
-.pvmem-card .cap .n { flex: 1; min-width: 0; color: var(--text-base); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pvmem-card .cap .chev { color: var(--text-weaker); transition: transform .15s; display: inline-flex; } .pvmem-card .cap .chev svg { width: 14px; height: 14px; }
-.pvmem-card.open .cap .chev { transform: rotate(90deg); }
-.pvmem-card .doc { max-height: 0; overflow: hidden; transition: max-height .22s ease; }
-.pvmem-card.open .doc { max-height: 640px; overflow: auto; }
-.pvmem-card .doc-in { padding: 6px 14px 14px; border-top: 1px solid var(--border-weak-base); }
-.pvmem-card .cap .n { flex: 1; min-width: 0; }
 /* 关键子任务(总览) */
 /* 关键结论:来源分组 + 汇总条 + 来源 chip + 溯源 */
-.pv-mgroup { margin-bottom: 12px; }
-.pv-mghead { display: flex; align-items: center; gap: 7px; margin: 0 0 6px; color: var(--text-weak); font-size: 11.5px; }
-.pv-mgc { font-family: var(--font-family-mono); font-size: 10px; color: var(--text-weaker); }
-.pvmem-card.roll { border-color: var(--border-base); background: var(--surface-weak); }
-.pvmem-chip, .pvmem-rtag { flex: 0 0 auto; font-size: 9.5px; font-family: var(--font-family-mono); padding: 1px 6px; border-radius: 4px; border: 1px solid var(--border-weak-base); color: var(--text-weak); }
-.pvmem-rtag { color: var(--text-weak); border-color: var(--border-base); }
-.pvmem-chip.lark { color: #4a9ec9; border-color: rgba(74,158,201,.42); background: rgba(74,158,201,.12); }
-.pvmem-chip.repo { color: #c98a4b; border-color: rgba(201,138,75,.42); background: rgba(201,138,75,.12); }
-.pvmem-chip.doc { color: #8a7bd8; border-color: rgba(138,123,216,.42); background: rgba(138,123,216,.12); }
-.pvmem-trace { margin-top: 8px; font-size: 11px; color: var(--text-weaker); }
-.pvmem-trace a { color: var(--accent); cursor: pointer; } .pvmem-trace a:hover { text-decoration: underline; }
-.pvmem-meta { margin-top: 8px; font-family: var(--font-family-mono); font-size: 10.5px; color: var(--text-weaker); }
 .panel-group.pg-grp { margin-top: 6px; }
 .panel-group.pg-grp .pf-count { margin-left: 6px; }
 .pv-save { flex: 0 0 auto; font-size: 11.5px; color: var(--text-base); border: 1px solid var(--border-base);
@@ -1167,15 +1143,6 @@ details.subarea-fold.sel > summary { background: var(--surface-active); border-r
 .cd-proj-empty { background: var(--shade-22); border-radius: 12px; padding: 40px 24px; text-align: center;
   color: var(--text-weak); font-size: 12.5px; line-height: 1.8; }
 /* 平铺记忆(仿 Claude project 页 Memory):无来源分组、无卡片框,摘要 2 行截断 + 更新时间;点行仍就地展开 */
-.cd-memflat { gap: 2px; }
-.cd-memflat .pvmem-card { border: none; border-radius: 8px; }
-.cd-memflat .pvmem-card.roll { background: transparent; border: none; }
-.cd-memflat .cap { padding: 8px 10px 8px 0; }
-.cd-memflat .cap .mf-tx { flex: 1; min-width: 0; }
-.cd-memflat .cap .n { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-  overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 1.65; color: var(--text-base); }
-.cd-memflat .mf-meta { margin-top: 3px; font-size: 11.5px; color: var(--text-weaker); }
-.cd-memflat .doc-in { padding: 2px 10px 12px 0; border-top: none; }
 /* Context 区:文档/链接行的移除按钮悬停显现(复用 .ti-x 字形);imports 挂载列表与上方留缝 */
 .pv-sub .ti-x { flex: 0 0 auto; color: var(--text-weaker); font-size: 14px; line-height: 1; padding: 0 2px; border: none; background: none; cursor: pointer; }
 @media (hover: hover) and (pointer: fine) {   /* 同 .term-item .ti-x:触屏上悬停显现会吃掉第一次点击 */
@@ -1523,96 +1490,16 @@ details.proj-fold > summary { padding: 8px 2px 8px 10px; align-items: flex-start
 
 /* ---- coding 项目文件浏览:浮层内左右分栏(左目录树 + 右文件内容,仿 VSCode/Cursor) ---- */
 .overlay-content { height: 100%; overflow: auto; padding: 18px 40px 24px; }   /* 页边距与文件浏览一致;满铺型(fb/term)各自覆盖为 0 */
-.overlay-content.fb-split { padding: 0; overflow: hidden; display: flex; align-items: stretch; }
 /* 左栏:懒展开目录树 */
 /* 文件浏览器搜索:条 + 结果区。树是懒加载的,前端过滤已展开行等于搜不到,所以走后端递归找 */
-.fb-search { position: relative; display: flex; align-items: center; padding: 8px 10px 6px; flex: 0 0 auto; }
-.fb-search-ic { position: absolute; left: 20px; color: var(--ink-44); display: flex; pointer-events: none; }
-.fb-search-in { width: 100%; background: var(--ink-10); border: 1px solid var(--lift-10); border-radius: 8px;
-  color: var(--ink-91); font: inherit; font-size: 12.5px; padding: 5px 24px 5px 28px; outline: none; }
-.fb-search-in:focus { border-color: var(--lift-22); }
-.fb-search-in::placeholder { color: var(--ink-44); }
-.fb-search-x { position: absolute; right: 18px; background: none; border: none; color: var(--ink-44);
-  font-size: 15px; line-height: 1; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
-.fb-search-x:hover { color: var(--ink-91); background: var(--lift-06); }
-.fb-tree-body, .fb-results { flex: 1; min-height: 0; overflow-y: auto; }
 /* 结果行没有层级,不缩进;右侧补一列相对目录,同名文件才分得清是哪一个 */
-.fb-results .fb-row { padding-left: 14px; }
-.fb-res-dir { margin-left: auto; padding-left: 10px; font-size: 11px; color: var(--ink-44);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; flex: 0 1 auto; }
-/* 改成竖向 flex:搜索条固定在顶,滚动交给 .fb-tree-body / .fb-results(原来是整块 overflow:auto) */
-.fb-tree { flex: 0 0 auto; width: 240px; min-width: 140px; max-width: 640px;
-  display: flex; flex-direction: column; overflow: hidden;
-  border-right: 1px solid var(--border-weak-base); scrollbar-width: thin; }
-.fb-tree-body, .fb-results { padding: 2px 4px 16px; }
-.fb-node { display: flex; flex-direction: column; }
-.fb-children { display: flex; flex-direction: column; }
-.fb-children[hidden] { display: none; }
-.fb-empty-dir { color: var(--text-weaker); font-size: 12px; padding: 3px 6px; }
-.fb-row { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 5px; cursor: pointer;
-  font-size: var(--font-size-small); color: var(--text-base); white-space: nowrap; }
-.fb-row:hover { background: var(--surface-hover); }
-.fb-row.active { background: var(--surface-active); color: var(--text-strong); }
-.fb-caret { display: inline-flex; flex: 0 0 auto; width: 14px; justify-content: center; color: var(--text-weaker); transition: transform .12s ease; }
-.fb-caret svg { width: 13px; height: 13px; display: block; }
-.fb-caret-leaf { visibility: hidden; }
-.fb-row.fb-dir.open .fb-caret { transform: rotate(90deg); }
-.fb-glyph { display: inline-flex; flex: 0 0 auto; width: 14px; justify-content: center; color: var(--text-weaker); }
-.fb-glyph svg { width: 15px; height: 15px; display: block; }
-.fb-name { overflow: hidden; text-overflow: ellipsis; }
 /* 中缝:拖拽调左栏宽度 */
-.fb-divider { flex: 0 0 auto; width: 5px; cursor: col-resize; background: transparent; }
-.fb-divider:hover { background: var(--surface-active); }
 body.fb-resizing { cursor: col-resize; user-select: none; }
 /* 右栏:面包屑条 + 内容滚动区 */
-.fb-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
-.fb-crumb { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: var(--font-size-small);
-  color: var(--text-weaker); }
-.fb-crumb-bar { flex: 0 0 auto; padding: 9px 16px; border-bottom: 1px solid var(--border-weak-base);
-  flex-wrap: nowrap; gap: 8px; }
-.fb-crumb-segs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; flex: 1 1 auto; }
-.fb-seg { cursor: pointer; color: var(--text-weak); padding: 1px 3px; border-radius: 3px; }
-.fb-seg:hover { color: var(--text-strong); background: var(--surface-hover); }
-.fb-seg-root { cursor: default; }
-.fb-seg-root:hover { color: var(--text-weak); background: none; }
-.fb-sep { color: var(--text-weaker); }
-.fb-content-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 18px 40px 24px; font-size: 12.5px; }   /* 左右页边距:文档/代码不贴栏边 */
-.fb-content { margin: 0; }
-.fb-content.fb-html { height: 100%; }
 /* 编辑态(md WYSIWYG / 纯文本框)填满右栏到底部:外层滚动容器改 flex 不滚,滚动交给编辑器内部 */
-.fb-content-scroll:has(> .fb-fill) { display: flex; flex-direction: column; overflow: hidden; }
-.fb-content.fb-fill { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.fb-content.fb-fill .pv-md-edit { flex: 1 1 auto; min-height: 0; max-height: none; resize: none; }
 /* 就地编辑:路径末尾的三键(编辑 / 保存 / 取消)+ 原文 textarea,与 /workbench/view 查看器同款 */
 /* 按钮盒高 = 路径行的行高(1lh),中线由构造重合,不靠 vertical-align 估 */
-.fb-editbar { flex: 0 0 auto; display: inline-flex; align-items: stretch; height: 1lh; gap: 8px; margin-left: 10px; }
-.fb-eb {
-  background: var(--surface-hover); color: var(--text-strong);
-  border: 1px solid var(--border-weak-base); border-radius: 7px;
-  padding: 0 11px; font-size: 12.5px; line-height: 1; font-family: inherit;
-  white-space: nowrap; cursor: pointer;
-  display: inline-flex; align-items: center;
-}
-.fb-eb:hover { background: var(--surface-active); }
-.fb-eb.pri { background: #1f6f5c; border-color: transparent; color: var(--ink-93); }
-.fb-eb.pri:hover { background: #268a72; }
-.fb-eb-msg { font-size: 12px; color: var(--text-weaker); white-space: nowrap; display: inline-flex; align-items: center; }
-.fb-edit-ta {
-  flex: 1 1 auto; min-height: 0; width: 100%; box-sizing: border-box; resize: none; outline: none;
-  background: var(--background-base); color: var(--text-base);
-  border: 1px dashed var(--border-base); border-radius: 8px; padding: 12px 14px;
-  font: 350 14px/1.7 var(--font-family-mono);
-}
-.fb-edit-ta:focus { border-color: var(--border-strong-base, var(--lift-24)); }
-.fb-content pre.hljs { margin: 0; }
 /* 文件浏览分栏:左目录树 + 右内容,各自滚动 */
-.overlay-content.fb-host { padding: 0; overflow: hidden; }
-.fb-split { display: flex; height: 100%; }
-.fb-left { flex: 0 0 230px; overflow: auto; padding: 14px 12px 14px 18px; border-right: 1px solid var(--border-weak-base); }
-.fb-right { flex: 1 1 auto; min-width: 0; overflow: auto; padding: 14px 18px; }
-.fb-empty { color: var(--text-weaker); font-size: var(--font-size-small); padding: 16px 4px; }
-.fb-fname { font-family: var(--font-family-mono); font-size: var(--font-size-small); color: var(--text-weak); margin-bottom: 10px; word-break: break-all; }
-.fb-row.active { background: var(--surface-active); color: var(--text-strong); }
 
 /* ---- Store(应用市场) ---- */
 .store-host { padding: calc(24px + var(--page-drop)) 28px 40px; overflow-y: auto; }
@@ -2135,14 +2022,11 @@ body.term-fs #term-fullscreen { opacity: 1; }
    愿不愿意配合。这里只负责关闭原生/伪元素滚动条的渲染与布局占位(display:none 之后原生滚动条
    不再吃掉 12px 内容宽度,行为等价原生 overlay 的零布局开销)。 */
 #panel-list, .xterm-viewport,
-.fb-content-scroll, .fb-left, .fb-tree, .fb-right,
 .overlay-content, #asset-view, .app-detail, .store-host,
 .hs-body, .hs-agv-b, .rp-model-list,
 .hs-tt-o, .hs-tt-c, .hs-pre, .hs-diff,
 .hs-current-tasks, .hs-tasks-list, .wf-sheet-body { scrollbar-width: none; }
 #panel-list::-webkit-scrollbar, .xterm-viewport::-webkit-scrollbar,
-.fb-content-scroll::-webkit-scrollbar, .fb-left::-webkit-scrollbar,
-.fb-tree::-webkit-scrollbar, .fb-right::-webkit-scrollbar,
 .overlay-content::-webkit-scrollbar, #asset-view::-webkit-scrollbar,
 .app-detail::-webkit-scrollbar, .store-host::-webkit-scrollbar,
 .hs-body::-webkit-scrollbar, .hs-agv-b::-webkit-scrollbar,
@@ -2974,8 +2858,6 @@ html.fullsize-shell .side-brand { padding-left: 20px; }
 .side-sec { font-weight: 550; }
 .sess-more { font-weight: 550; }
 /* 文件页字号整体上调:目录树行 14px,内容区 14px(原 13/12.5 偏小) */
-.fb-row { font-size: 14px; padding-top: 5px; padding-bottom: 5px; }
-.fb-content-scroll { font-size: 14px; }
 /* 会话行 × 与名称垂直居中对齐(原 flex-start 让 × 顶到行首) */
 #panel-list .term-item { align-items: center; }
 /* 侧栏行只留会话名。归属目录与分支挪到悬停卡里(见 app-panel.js 的 termCardShow):
@@ -3311,15 +3193,9 @@ details.pfold[open] > summary > .sidebar-fold-count { display: none; }
 .pv-state svg { transform: translateY(1.5px); }
 /* 文件浏览面包屑上提页头:根段承接原标题样式,路径段等宽字体;超长不换行 */
 #overlay-title { min-width: 0; overflow: hidden; }
-#overlay-title .fb-crumb { flex-wrap: nowrap; overflow: hidden; }
-#overlay-title .fb-crumb-segs { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
-#overlay-title .fb-seg-root { font-family: inherit; font-size: inherit; color: var(--text-strong); }
 /* 面包屑天然比普通标题长,不吃 #overlay-title 的 300px 上限,
    否则路径一长就被切在字中间、紧贴「编辑」钮。放开宽度后只压末段(文件名)并给省略号,
    前面各级保持原宽,点击揭示仍可用。 */
-#overlay-title:has(.fb-crumb) { flex: 1 1 auto; max-width: none; }
-#overlay-title .fb-crumb-segs > .fb-seg { flex: 0 0 auto; }
-#overlay-title .fb-crumb-segs > .fb-seg:last-child { flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; }
 /* 标签内容到左端线等距:所有标签左 padding 统一 18,首标签到条的左缘、后续标签到分隔线都是 18 */
 .ps-item { padding-left: 18px; }
 /* 标签高亮块填满条高:撑满 38 高,直角填充 */
@@ -3327,18 +3203,9 @@ details.pfold[open] > summary > .sidebar-fold-count { display: none; }
 /* 标签标题左侧类型图标调大(12→14) */
 .ps-glyph svg { width: 14px; height: 14px; }
 /* 文件树 GUI 化:UI 字体(去 mono)、整行高亮(去圆角/树左右 padding 归零)、缩进参考线、图标统一 14px */
-.fb-file .fb-name { font-family: inherit; font-size: inherit; }
-.fb-tree { padding-left: 0; padding-right: 0; }
-.fb-row { border-radius: 0; }
-.fb-glyph svg { width: 14px; height: 14px; }
-.fb-children { position: relative; }
-.fb-children::before { content: ""; position: absolute; left: var(--gx, 13px); top: 0; bottom: 0; width: 1px; background: var(--lift-07); }
 /* 代码预览去浮岛:去掉 hljs 自带的深蓝底,与页面同色,超宽横向滚动 */
-.fb-content pre.hljs, .fb-content .hljs { background: transparent; }
-.fb-content > pre.hljs { padding: 0; overflow-x: auto; }
 /* 代码文件走自带的等宽栈,与会话里改动、读取两处同一份字体;字号不动,这里是整屏阅读面。
    只作用于代码块——被查看的 markdown,正文仍是正文的字体,只有它内嵌的代码块跟着换。 */
-.fb-content pre.hljs, .fb-content pre.hljs code { font-family: var(--mono-code); }
 /* 页头 × 与标签自带 × 重复,去掉 */
 #ov-close, #ov-info { display: none; }
 #ov-close .ov-side-icon { display: none; }
@@ -3389,10 +3256,7 @@ html[data-theme="light"] #ov-recent.is-open { background: var(--lift-08); }
    终端：192px里占188px，中线略偏上。 */
 #ov-recent .ov-rc img[src="/icons/app-terminal.png"] { transform: translateY(.09px) scale(1.02128); }
 /* 面包屑点目录段的反馈:树内目标行闪一下选中色 */
-.fb-row.fb-flash { animation: fbflash .9s ease; }
-@keyframes fbflash { 0%, 55% { background: var(--surface-active); } 100% { background: transparent; } }
 /* 文件预览全部软换行(只读阅读面,不横滚) */
-.fb-content pre.hljs { white-space: pre-wrap; overflow-wrap: break-word; overflow-x: visible; }
 /* 标签图标略大于字体(14px 字配 17px 图标)。注意真实类名是 .ps-ic(.ps-glyph 是老选择器,不命中) */
 .ps-item .ps-ic svg { width: 17px; height: 17px; }
 /* + 菜单化:float-menu 同款行样式;输入行态复用 .add-url */
@@ -3592,14 +3456,6 @@ html[data-theme="light"] .frw-notice { color: #7d6745; background: rgba(166,118,
   mask-size: contain; mask-repeat: no-repeat; mask-position: center;
 }
 /* 文件浏览页头:目录树收起钮(panel-left 图标,ghost),收起态压暗 */
-.fb-tree-toggle {
-  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
-  background: none; border: none; padding: 3px; margin-right: 3px; border-radius: 5px;
-  color: var(--text-weak); cursor: pointer;
-}
-.fb-tree-toggle:hover { color: var(--text-strong); background: var(--lift-07); }
-.fb-tree-toggle.off { color: var(--text-weaker); }
-.fb-tree-toggle svg { width: 15px; height: 15px; display: block; }
 /* ---- 应用页(Codex 插件页式,设计稿 docs/design-samples/apps-page.html) ---- */
 .apps-page { max-width: 680px; margin: 0 auto; padding: 26px 8px 60px; }
 .ap-head { position: relative; text-align: left; margin-bottom: 38px; }
@@ -4049,15 +3905,6 @@ html:not(.os-windows, [data-theme="light"]) #engine-menu .fm-row.on .fm-title { 
 .wf-expand:hover { color: var(--ink-79); }
 /* 工作流页只展示一份当前项目模型。与任务列表一样用一张完整卡承载，但正文摘要允许两行，
    更新时间单独落在下一行；点击仍复用既有记忆浮层，不在页面内展开长文。 */
-.wf-memcard .pvmem-card { border: 1px solid transparent; border-radius: 12px;
-  background: var(--surface-card-subtle); }
-.wf-memcard .pvmem-card.roll { background: var(--surface-card-subtle); border-color: transparent; }
-.wf-memcard .cap { min-height: 82px; box-sizing: border-box; padding: 15px 18px; }
-.wf-memcard .mf-tx { flex: 1 1 auto; min-width: 0; }
-.wf-memcard .cap .n { font-size: 14.5px; line-height: 1.65; white-space: normal; display: -webkit-box;
-  -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.wf-memcard .mf-meta { margin-top: 4px; font-size: 11.5px; color: var(--text-weaker); }
-.wf-memcard .cap .chev { margin-left: 12px; }
 /* 会话头返回钮:与标题中线对齐(flex 容器本就 align-items:center) */
 /* 工作流页原来单独用 var(--ink-12)(跟 demo 走),现在与会话区(#terminal 的 var(--ink-10))统一,
    这条只保留声明不再改值——留着是为了标出这里曾有过例外,想再分家改这一行即可 */
@@ -4215,9 +4062,6 @@ body:has(#asset-body.wf-page) #conv-head { display: none; }   /* 工作流页头
 .wf-chart-tip .tt-n { color: var(--ink-72); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wf-chart-tip .tt-r b { margin-left: auto; padding-left: 10px; font-weight: 550; color: var(--ink-91); flex: 0 0 auto; }
 .wf-chart-tip i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
-.cp-ctx-ed { margin-bottom: 10px; min-height: 72px; }
-.cp-ctx-ed:empty { display: flex; align-items: center; justify-content: center; }   /* 空态:占位文案在框内居中,动笔即恢复常规排版 */
-.ws-kb.ctx-dropping, .cp-kb.ctx-dropping { outline: 1px dashed var(--lift-35); outline-offset: -2px; border-radius: 12px; background: var(--lift-03); }
 .wf-toc { position: fixed; top: 50%; transform: translateY(-50%); z-index: 4; display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--ink-48); user-select: none; -webkit-user-select: none; }
 .wf-toc div { cursor: pointer; padding: 3px 9px; border-radius: 6px; line-height: 1.5; transition: color .12s; }
 .wf-toc div:hover { color: var(--ink-85); }
@@ -8317,7 +8161,6 @@ html[data-theme="light"] .tu-host { --tu-a0: #eff2f5; --tu-a1: #aceebb; --tu-a2:
 :where(html.os-windows) .rp-ctx .rp-ctx-head .rp-value { font-weight: 400; }
 :where(html.os-windows) .wf-memory-sheet .wf-sheet-title { font-weight: 500; }
 :where(html.os-windows) .wf-memory-body h2 { font-weight: 600; }
-:where(html.os-windows) .fb-edit-ta { font-weight: 400; }
 :where(html.os-windows) .store-title { font-weight: 600; }
 :where(html.os-windows) .store-create-btn { font-weight: 500; }
 :where(html.os-windows) .store-sec-title { font-weight: 600; }
@@ -8763,3 +8606,12 @@ html[data-theme="light"] .asst-modal::backdrop { background: rgba(24, 22, 18, .1
   html:not(.os-windows) :is(.arr-when b, .arr-when span, .arr-schedule-hint, .arr-agent-hint,
     .arr-repeat-summary, .arr-sys-run-details > summary, .arr-sys-detail-note) { font-size: var(--phone-meta); }
 }
+
+/* 已删除助理：名称与说明一列，恢复与彻底删除两个按钮靠右 */
+.sm-card .sm-archived-row { display: flex; align-items: center; gap: 10px; }
+.sm-card .sm-archived-row + .sm-archived-row { border-top: 1px solid var(--border-weak-base); padding-top: 14px; }
+.sm-archived-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.sm-archived-copy .pv-id-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-card .sm-archived-row .sm-link-btn { margin-left: 0; flex: 0 0 auto; }
+.sm-card .sm-archived-row .sm-del { flex: 0 0 auto; }
+.sm-card .sm-archived-row .sm-del:hover { color: #d66; border-color: #d66; }
