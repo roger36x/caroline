@@ -529,6 +529,21 @@ class Rendering(unittest.TestCase):
         bare = m_["headline"]({"engine": "codex", "title": "Caroline Opt", "domain": ""})
         self.assertEqual(bare.count(" · "), 2)   # 没有工作流:少一段,不留空档
 
+    def test_子助理抬头优先显示子助理名(self):
+        tmp = tempfile.mkdtemp()
+        wb = os.path.join(tmp, "ws", ".workbench")
+        os.makedirs(wb, exist_ok=True)
+        with open(os.path.join(wb, "domains.json"), "w", encoding="utf-8") as f:
+            json.dump([{"id": "as-parent", "name": "Caroline", "kind": "assistant", "session": "adp_parent"}], f)
+        m_ = _load(tmp)
+        m_["WORKSPACE"] = os.path.join(tmp, "ws")
+        child = {"sid": "adp_child", "engine": "shepherd", "domain": "as-parent",
+                 "parent": "as-parent", "child_name": "Atom", "title": "旧自动标题"}
+        self.assertEqual(m_["headline"](child), "desktop · Caroline · Shepherd · Atom:")
+        unnamed = {**child, "child_name": ""}
+        self.assertEqual(m_["headline"](unnamed), "desktop · Caroline · Shepherd · 旧自动标题:")
+        self.assertEqual(m_["engine_label"]("antigravity"), "Antigravity")
+
     def test_引擎标签与_deskcfg_一致(self):
         """bin 里留了一份显示名(import 不到 lib),两边漂了就会出现同一个引擎
         在抬头里叫一个名字、在设置页里叫另一个。"""

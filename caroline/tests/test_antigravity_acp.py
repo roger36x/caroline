@@ -33,7 +33,8 @@ def result(frame, body):
 def record(line):
     with open(log, 'a', encoding='utf-8') as handle:
         handle.write(line + '\n')
-record('clean-env' if not ('OPENAI_API_KEY' in os.environ or 'GOOGLE_API_KEY' in os.environ) else 'bad-env')
+record('clean-env' if not ('OPENAI_API_KEY' in os.environ or 'GOOGLE_API_KEY' in os.environ)
+       and os.environ.get('CAROLINE_SESSION_ID') == 'adp_preview' else 'bad-env')
 for line in sys.stdin:
     frame=json.loads(line)
     method=frame.get('method')
@@ -111,7 +112,7 @@ def run(adapter, tmp_path, case, *, seeded=False, saved=(), execute=None):
             'engine_adapters.antigravity.shutil.which', return_value=sys.executable):
         def dispatch():
             return ad._turn_dispatch(ctx, ad.build_cmd('', '', {}), {'OPENAI_API_KEY': 'example-only',
-                'GOOGLE_API_KEY': 'example-only'}, None)
+                'GOOGLE_API_KEY': 'example-only', 'CAROLINE_SESSION_ID': 'adp_preview'}, None)
         failure = execute(dispatch, ad, sid) if execute else dispatch()
     return ctx, log.read_text(encoding='utf-8').splitlines(), failure, dispatches
 

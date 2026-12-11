@@ -101,6 +101,9 @@ const HS_PEER_LEGACY_SIDE = 'Caroline';
 let role = 'local';
 const deskRole = () => role;
 const assistantNameForSession = sid => sid === 'adp_assistant' ? '桌面助理' : '';
+const termById = sid => sid === 'adp_child'
+  ? {id: 'adp_child', assistant_parent: 'as-parent', assistant_child_name: 'Atom'}
+  : null;
 let rendered;
 const md = {set() {}, render(text) { rendered = text; return text; }};
 '''
@@ -130,6 +133,8 @@ const md = {set() {}, render(text) { rendered = text; return text; }};
              old_head.removeprefix("desktop · ")),
             (old_head.replace("desktop · ", "server · ", 1), zh_tail, "", "server · " + fixed),
             (old_head.replace("desktop · ", "Caroline · ", 1), zh_tail, "", fixed),
+            (MODEL_HEAD, zh_tail.replace("adp_assistant", "adp_child"),
+             "desktop · Caroline · Shepherd · 旧自动标题:", "Caroline · Shepherd · Atom:"),
         ):
             text = first + "\n\n" + BODY + tail
             js += "{const b=new Node();hsUserBubbleText({},b," + json.dumps(text) + "," + json.dumps(saved) + ");"

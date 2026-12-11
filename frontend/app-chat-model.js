@@ -28,10 +28,15 @@ function hsPeerSide() {
 function hsPeerHeadText(line, message = "") {
   const legacy = HS_PEER_LEGACY_SIDE + " · ";
   let label = line.startsWith(legacy) ? hsPeerSide() + line.slice(HS_PEER_LEGACY_SIDE.length) : line;
-  // 旧抬头只存了会话标题。用信封末尾的回信会话号查助理，不能按标题猜发件人。
+  // 旧抬头只存了会话标题。用信封末尾的回信会话号查助理或子助理，不能按标题猜发件人。
   const sender = /\n\n(?:——以上来自另一个 Caroline 会话[^\n]*要回话:|— The above comes from another Caroline conversation[^\n]*To reply: )(?:caroline|desk)-msg send (adp_[\w-]+) "…" ?$/.exec(message)?.[1];
-  const name = sender && typeof assistantNameForSession === "function"
+  const mainName = sender && typeof assistantNameForSession === "function"
     && assistantNameForSession(sender).trim().replace(/\s+/g, " ");
+  const child = !mainName && sender && typeof termById === "function" && termById(sender);
+  const childName = child?.assistant_parent
+    ? String(child.assistant_child_name || "").trim().replace(/\s+/g, " ")
+    : "";
+  const name = mainName || childName;
   const head = name && /^(desktop|server) · (?:(.*?) · )??(Shepherd|Claude Code|Codex|Pi Coding|Antigravity|\?) · .+:$/.exec(label);
   if (head) {
     const [, side, scope, engine] = head;

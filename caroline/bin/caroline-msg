@@ -38,7 +38,7 @@ SESSION_SOURCES = ENGINES + ("shepherd",)
 #: 引擎显示名。与 lib/deskcfg.ENGINES 同源;bin 不保证 import 得到 lib(仓内与同步后
 #: 两个位置的相对路径不同),所以这里留一份,并由测试钉住两边一致。
 ENGINE_LABEL = {"claude": "Claude Code", "codex": "Codex",
-                "pi": "Pi Coding"}
+                "pi": "Pi Coding", "antigravity": "Antigravity"}
 # Shepherd is a public Conversation facade rather than a fifth inference engine, so it must not be
 # added to deskcfg.ENGINES. It still needs its own sender/list label.
 CONVERSATION_LABEL = {"shepherd": "Shepherd"}
@@ -129,13 +129,14 @@ def side_label():
 
 
 def headline(row):
-    """只改展示：助理的长期会话用助理名，普通会话仍用会话标题。"""
+    """只改展示：助理的长期会话用助理名，子助理用子助理名，普通会话仍用会话标题。"""
     domains = read_domains()
     sid = row.get("sid")
-    did = (row.get("domain") or "").split(":")[0]
+    did = (row.get("domain") or row.get("parent") or "").split(":")[0]
     assistant = next((d for d in domains if sid and d.get("kind") == "assistant"
                       and d.get("session") == sid), {})
-    name = assistant.get("name") or assistant.get("id") or row.get("title") or ""
+    child_name = (row.get("child_name") or "").strip() if row.get("parent") else ""
+    name = assistant.get("name") or assistant.get("id") or child_name or row.get("title") or ""
     scope = "" if assistant and assistant.get("id") == did else domain_label(did, domains)
     segs = [side_label(), scope, engine_label(row.get("engine")),
             " ".join(name.split()) or "未命名会话"]

@@ -367,6 +367,17 @@ class Execution(unittest.TestCase):
         self.assertFalse(index.exists())
 
     def test_child_environment_is_allowlisted(self):
+        from shepherd.agy_runner import _child_env
+        self.env.update({
+            'CAROLINE_SESSION_ID': 'adp_test_agy',
+            'CAROLINE_ENGINE': 'antigravity',
+            'CAROLINE_PUBLIC_ENGINE': 'shepherd',
+            'CAROLINE_UI_PORT': '7865',
+            'CAROLINE_REPO_ROOT': str(self.work),
+            'CAROLINE_TEMPORARY_ASSISTANT': '1',
+            'CAROLINE_APP_CONTROL_SESSION_CAPABILITY': 'cap-for-turn-only',
+            'OPENAI_API_KEY': 'must-not-reach-agy',
+        })
         captured = {}
         import shepherd.resident_process as module
         original = module.ResidentProcess
@@ -376,8 +387,20 @@ class Execution(unittest.TestCase):
         with mock.patch.object(module, 'ResidentProcess', spy):
             self.turn('env')
         self.assertNotIn('SECRET_TOKEN', captured)
+        self.assertNotIn('OPENAI_API_KEY', captured)
         self.assertNotIn(PROFILE_ENV, captured)
         self.assertIn('HOME', captured)
+        self.assertEqual(captured.get('CAROLINE_SESSION_ID'), 'adp_test_agy')
+        self.assertEqual(captured.get('CAROLINE_ENGINE'), 'antigravity')
+        self.assertEqual(captured.get('CAROLINE_PUBLIC_ENGINE'), 'shepherd')
+        self.assertEqual(captured.get('CAROLINE_UI_PORT'), '7865')
+        self.assertEqual(captured.get('CAROLINE_REPO_ROOT'), str(self.work))
+        self.assertEqual(captured.get('CAROLINE_TEMPORARY_ASSISTANT'), '1')
+        # Read-only sidecar calls keep the narrower OS-only allowlist.
+        sidecar_env = _child_env(self.env)
+        self.assertNotIn('CAROLINE_SESSION_ID', sidecar_env)
+        self.assertNotIn('CAROLINE_APP_CONTROL_SESSION_CAPABILITY', sidecar_env)
+        self.assertNotIn('SECRET_TOKEN', sidecar_env)
 
     def test_permission_allow_and_deny(self):
         for allow in (True, False):
