@@ -458,22 +458,29 @@ async function openAssistantDialog(editId) {
   m.className = "asst-modal";
   m.setAttribute("role", "dialog"); // 会话的全局 Escape 监听用它识别弹窗。
   m.setAttribute("aria-labelledby", "asst-dialog-title");
-  m.innerHTML = `<form class="asst-form" autocomplete="off">
+  m.innerHTML = `<form class="asst-form" autocomplete="off" novalidate>
     <header class="asst-head">
       <h2 id="asst-dialog-title">${html(editId ? "assistant.edit" : "assistant.create")}</h2>
       <button class="asst-close" type="button" aria-label="${html("common.close")}">${ICONS.close}</button>
     </header>
     <div class="asst-fields">
-      <label class="arr-field asst-field"><span>${html("assistant.name")}</span>
-        <input name="name" placeholder="${html("assistant.namePlaceholder")}" autofocus required></label>
-      <label class="arr-field asst-field"><span>Prompt</span>
-        <textarea name="role" rows="5" placeholder="${html("assistant.promptPlaceholder")}"></textarea></label>
+      <input class="asst-name-input" name="name" aria-label="${html("assistant.name")}" placeholder="${html("assistant.namePlaceholder")}" autofocus required>
+      <div class="asst-role-block">
+        <label class="asst-role-label" for="asst-role-input">${html("assistant.role")}</label>
+        <div class="asst-role-editor">
+          <textarea id="asst-role-input" name="role" rows="5" placeholder="${html("assistant.promptPlaceholder")}"></textarea>
+        </div>
+      </div>
       <p class="asst-err" role="alert" hidden></p>
     </div>
     <footer class="asst-foot">
-      <label class="arr-field asst-engine"><span>${html("assistant.engine")}</span>
-        <select name="engine"${cur?.session ? ' aria-describedby="asst-engine-hint"' : ""}>${
-          engines.map((e) => `<option value="${escapeHtml(e.id)}">${escapeHtml(e.label)}</option>`).join("")}</select>
+      <label class="asst-engine">
+        <span class="asst-engine-k">${html("assistant.engine")}</span>
+        <span class="asst-engine-choice">
+          <select name="engine"${cur?.session ? ' aria-describedby="asst-engine-hint"' : ""}>${
+            engines.map((e) => `<option value="${escapeHtml(e.id)}">${escapeHtml(e.label)}</option>`).join("")}</select>
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg>
+        </span>
       </label>
       <div class="asst-actions">
         <button type="button" class="asst-cancel">${html("assistant.cancel")}</button>
@@ -487,17 +494,34 @@ async function openAssistantDialog(editId) {
   el.role.value = cur?.role || "";
   el.engine.value = cur?.engine || engines[0]?.id || "claude";
   const err = form.querySelector(".asst-err");
-  const showErr = (msg) => { err.textContent = msg; err.hidden = !msg; };
+  const showErr = (msg, invalidName = false) => {
+    err.textContent = msg;
+    err.hidden = !msg;
+    if (msg && invalidName) el.name.setAttribute("aria-invalid", "true");
+    else el.name.removeAttribute("aria-invalid");
+  };
+  const syncRoleHeight = () => {
+    el.role.style.height = "auto";
+    el.role.style.height = Math.min(Math.max(el.role.scrollHeight, 128), 240) + "px";
+  };
+  el.name.addEventListener("input", () => { if (el.name.value.trim()) showErr(""); });
+  el.role.addEventListener("input", syncRoleHeight);
   let busy = false;
   const close = () => { if (!busy) m.close(); };
   form.querySelector(".asst-close").onclick = form.querySelector(".asst-cancel").onclick = close;
+  form.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.isComposing && !busy) {
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  });
   m.addEventListener("cancel", (e) => { if (busy) e.preventDefault(); });
   m.addEventListener("close", () => m.remove(), { once: true });
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (busy) return;
     const name = el.name.value.trim();
-    if (!name) { showErr(t("assistant.nameRequired")); el.name.focus(); return; }
+    if (!name) { showErr(t("assistant.nameRequired"), true); el.name.focus(); return; }
     const payload = { name, role: el.role.value.trim(), engine: el.engine.value };
     busy = true; showErr("");
     const btn = form.querySelector(".arr-primary"); btn.disabled = true;
@@ -524,4 +548,5 @@ async function openAssistantDialog(editId) {
   };
   document.body.appendChild(m);
   m.showModal();
+  syncRoleHeight();
 }
