@@ -1267,10 +1267,11 @@ function hsStatusPaint(v) {
     return;
   }
   const ems = Date.now() - v.statusT0;
-  // 有进行中的待办就用它当主语:「正在输出」说的是形态,待办说的是在办什么事。
+  // 有进行中的待办就跟在状态后面:「执行中」说的是形态,待办说的是在办什么事。
+  // 状态放前、待办放后,与下面步骤行「已执行 xxx」同一读序;待办被截断时状态词也不会被挤到中间。
   // 顶行不放本轮累计(「本轮 读取 X、执行 Y 等 3 步」):那是不变量,而这一行的价值
   // 在于它一直在变;累计要看,展开区里逐条都在。
-  const head = v.todoNow ? hsEllipsis(v.todoNow, 32) + " " + DeskI18n.label(v.statusLabel, "status.")
+  const head = v.todoNow ? DeskI18n.label(v.statusLabel, "status.") + " " + hsEllipsis(v.todoNow, 32)
                          : v.statusLabel;
   hsStTxt(t, head, ems < 1000 ? "" : " " + hsClock(ems));
 }
