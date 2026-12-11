@@ -1,31 +1,30 @@
 ---
 name: contribute
-description: Move a Caroline app or skill already verified on this machine into the product source for a later release. Prepares code and verification only; never commits, pushes, publishes, or restarts automatically.
+description: Move a Caroline app or skill already verified on this machine into the product source for a future release. Prepares changes and checks only; never commits, pushes, publishes, or restarts automatically.
 ---
 
 # contribute
 
-Promotes a reusable local asset into `caroline` so it ships with the next product release. Official assets are no longer published to separate App, Workspace, or Skill content repositories.
+Move a reusable local app or skill into the `caroline` source repository so it ships with future releases.
 
-## Confirm the destination first
+## Destinations
 
-- App: the manifest goes into `desktopApps` in `frontend/workbench.json`; pages, icons, and dependencies go into the matching `frontend/` directories.
-- Skill: the whole directory goes into `.claude/skills/<name>/`.
-- Workflows, sessions, memory, and project bindings are not contributed by default; they belong to the user's runtime state.
+- **App:** add the entry to `desktopApps` in `frontend/workbench.json`, and place pages, icons, and assets in the matching `frontend/` directories.
+- **Skill:** place the full directory under `.claude/skills/<name>/`, including `SKILL.en.md`.
+- **Excluded:** assistants, sessions, memory, and project bindings are user runtime state and do not go into the repository.
 
-## How to work
+## Steps
 
-1. Locate the App in the runtime state by its stable uid, or the skill in the skills directory; first confirm it has seen real use and is not a placeholder.
-2. Find the `caroline` source repository. Prefer the current git root; otherwise read `CAROLINE_SOURCE`, then try `~/work/caroline`.
-3. Inspect the source working tree. Change only the files this asset needs; existing uncommitted changes belong to the user or other sessions, so do not overwrite them or stage the whole tree.
-4. Make a minimal migration: keep the App's id, uid, and page contract; dependencies need pinned versions and a reproducible build entry. If an official asset with the same ID exists, update it by uid rather than adding a parallel copy.
-5. Scan for credentials, personal absolute paths, evaluations of named individuals, organizational judgments, and compliance-sensitive content. Stop on any credential or sensitive hit; there is no way to force past it.
-6. Run checks proportionate to the change:
-   - App: `python3 scripts/check_frontend.py`, plus `node --check` on changed JS; when Excalidraw or Monaco is involved, run `bash scripts/dev/build-builtin-apps.sh`.
-   - Skill: run skill-creator's `quick_validate.py`; if scripts changed, run their side-effect-free tests.
-   - Release boundary: confirm the build does not depend on the old content or KB repositories.
-7. Deliver the file list, test results, and the risks that still need human review. Do not automatically commit, push, publish, sync the runtime directory, or restart Caroline.
+1. Locate the app by `uid` in runtime state, or the skill in the skills directory; confirm it has been used in practice and is not a placeholder.
+2. Find the `caroline` source repository: prefer the current Git root, then `CAROLINE_SOURCE`, then `~/work/caroline`.
+3. Check the working tree. Edit only the files needed for this change; uncommitted edits may belong to the user or another session, so never overwrite them or stage the whole tree.
+4. Keep the migration minimal: preserve the app's `id`, `uid`, and page contract; pin dependencies and keep builds reproducible. If an official app with the same `id` already exists, update it in place by `uid` rather than adding a duplicate.
+5. Scan for credentials, personal absolute paths, judgments about named individuals or organizations, and compliance-sensitive content. Stop immediately on any hit; do not bypass the check.
+6. Run matching checks:
+   - App: run `python3 scripts/check_frontend.py` and `node --check` on edited JS; run `bash scripts/dev/build-builtin-apps.sh` when touching Excalidraw or Monaco.
+   - Skill: verify valid frontmatter in both `SKILL.md` and `SKILL.en.md`, and run relevant tests (`test_grounding_wording.py`, `test_prompt_locale.py`, and any side-effect-free script tests).
+7. Report the changed files, verification results, and items needing human review. Do not automatically commit, push, release, sync the runtime directory, or restart Caroline.
 
 ## Limits
 
-Third-party Git packages are still installed explicitly through pkgstore and are not official assets. Becoming official means entering the product's git history and affecting every new installation, so it needs human review. When the working tree has parallel changes, prefer adding isolated files or making narrow patches; if you cannot show that you will not overwrite someone else's changes, pause on that file.
+Third-party Git packages installed through pkgstore are separate from built-in product assets. Merging into the source repository enters Git history and affects every new install, so human review is required. When parallel edits exist in the working tree, prefer isolated files or minimal patches; pause on a file if you cannot be sure you will not overwrite another session's work.

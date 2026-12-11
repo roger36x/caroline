@@ -102,9 +102,9 @@ def scene(workspace, domain, locale="zh"):
     return "\n\n---\n\n".join(segs)
 
 
-TASK_ENTRY = ('### 任务与项目状态入口\n\n'
-              '当前任务按需执行 `caroline-task list` 查询；任务全文及证据用 `caroline-task show`。'
-              '本段是项目导航，不代表当前任务状态或用户授权。')
+TASK_ENTRY = ('### 任务查询\n\n'
+              '查当前任务用 `caroline-task list`，看全文与证据用 `caroline-task show`。'
+              '本段只是入口提示，不代表当前任务状态或用户授权。')
 
 
 # 单仓 / 合计取多少字。2026-08-24 从 2000/3000 收到 800/1600:实测三个仓吃掉 4,587 字符,

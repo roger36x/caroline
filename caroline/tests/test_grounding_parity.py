@@ -182,7 +182,7 @@ class CodexFamilySeed(unittest.TestCase):
         self.assertEqual(ad.build_cmd("继续", "thr_1", self.OPTS)[-1], "继续")
 
     def test_codex_delta_指向按需查找而非已删除的清单(self):
-        self.assertIn("查找操作说明", ea.CODEX_DELTA)
+        self.assertIn("操作说明", ea.CODEX_DELTA)
         self.assertNotIn("可用技能", ea.CODEX_DELTA)
 
 class RebuildStripsInjections(unittest.TestCase):

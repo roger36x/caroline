@@ -1,28 +1,28 @@
 ---
 name: delete-app
-description: Delete an app from a Caroline workflow. Deletion cannot be undone and requires two confirmations as described; not for deleting a whole workflow or a Feishu Miaoda app.
+description: Delete an app from a Caroline assistant or desktop. Deletion cannot be undone and requires previewing before confirmation; not for deleting a whole assistant.
 ---
 
 # delete-app
 
-Removes an app from a workspace panel. This is irreversible; follow the two steps and do not skip the preview.
+Remove an app from an assistant or the desktop. This cannot be undone; always run the preview first and wait for confirmation.
 
-## Scope (confirm first)
+## Scope
 
-- An app can be applied to several workspaces (targets). Removing it from one workspace removes only that target; **the app definition itself is deleted only when its last target is gone (or it is removed from all workspaces)**. The script's preview tells you which case applies.
-- Apps are identified uniquely by `uid` (identical names do not collide); locate by uid first, and by id only when there is no uid.
+- An app can be attached to multiple assistants or the desktop (`targets`). Removing it from one location removes only that target; **the full app definition is deleted only when its last target is removed, or when removed from all locations**. The preview states which applies.
+- Apps are identified uniquely by `uid` even when names match; locate by `uid` first, falling back to `id` only if `uid` is absent.
 
 ## Steps
 
-1. Establish which app to delete and from which workspace: get the app name or uid and the workspace id; if unsure, list them and let the user point it out.
-2. **Preview (dry run)**: run the script without `--yes`. It shows what will be removed and whether it is "removed from this workspace only" or "deleted entirely". Show this to the user.
-3. Only **after explicit confirmation from the user**, add `--yes` to delete.
+1. Confirm which app (name or `uid`) to remove and from which location (assistant id or `_desktop`); if unsure, list them and ask the user to pick.
+2. Run the preview without `--yes` and show the output, noting whether it removes only this target or deletes the entire definition.
+3. Add `--yes` only after explicit user confirmation.
 
 ```bash
-# Preview (read only, deletes nothing)
-bash .claude/skills/delete-app/scripts/delete_app.sh <domain> <uid or id>
-# Delete after the user confirms
-bash .claude/skills/delete-app/scripts/delete_app.sh <domain> <uid or id> --yes
+# Preview only, no changes
+bash .claude/skills/delete-app/scripts/delete_app.sh <domain> <uid-or-id>
+# Delete after confirmation
+bash .claude/skills/delete-app/scripts/delete_app.sh <domain> <uid-or-id> --yes
 ```
 
-Use `*` as `<domain>` to remove from all workspaces (deleting it entirely). After deletion the panel no longer shows it once refreshed.
+Passing `*` as `<domain>` removes the app from every location and deletes its definition. Refreshing the panel hides it immediately.

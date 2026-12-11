@@ -1,37 +1,39 @@
 ---
 name: memory
-description: Read Caroline project memory, ask for this turn's key points to be saved immediately, or keep sensitive information and prohibitions on this machine.
+description: Read Caroline project memory and event logs, ask to save this turn's key points immediately, or keep sensitive information and prohibitions on this machine.
 ---
 
 # memory
 
-Workflow memory contains only three kinds of content: conversation records saved automatically by the system, the current project situation in `notes/rollup-current.md`, and sensitive information and prohibitions kept only on this machine in `_sealed`. The main session does not modify the first two directly.
+Assistant memory holds three parts only: conversation records and event logs saved automatically by the system, the current project situation in `notes/rollup-current.md`, and sensitive information and prohibitions kept only on this machine in `_sealed`. Do not modify the first two directly from the main session.
 
 ## Reading
 
-Use the following commands rather than opening files in `.memory/` directly:
+Use these commands instead of opening files in `.memory/` directly:
 
 ```bash
 python3 .claude/skills/memory/scripts/mem_read.py show --id <id>
 python3 .claude/skills/memory/scripts/mem_read.py search <keywords>
 python3 .claude/skills/memory/scripts/mem_read.py list [--tier sealed]
+caroline-events query [--date YYYY-MM-DD | --since 7d] [--q <keywords>]
+caroline-events trace --task <task-id>
 ```
 
-The session context directly provides the full text of the current workflow's project model, its update time, and its lookup id; there is no separate summary. The text is historical understanding, not live state or authorization to act. Use show when it is missing or the latest version needs checking, and search only when original evidence is needed. Original conversations, logs, and sealed content are not injected automatically. Before reading sensitive local content, confirm the task really needs it; output must still strip personal information and must not leak it.
+The session context already includes the current assistant's project memory, update time, and lookup id. It reflects past records only, not live state or authorization to act. Use `mem_read.py show` when it is missing or needs checking against the latest copy, `mem_read.py search` to search project memory or `_sealed`, and `caroline-events query` for event logs and original evidence. Original conversations, event logs, and `_sealed` entries are not injected automatically. Confirm the task actually needs local sensitive content before reading it, strip unrelated personal information from output, and never leak it.
 
 ## Asking to save this turn's key points immediately
 
-Normal recording happens automatically in Caroline. When the user explicitly asks to record something immediately, or a key correction, gap, or blocker must be kept right away, run:
+Routine recording happens automatically after each turn. Run the following only when the user asks to record something immediately or a correction or blocker must be saved right away:
 
 ```bash
 python3 .claude/skills/journal/scripts/journal_append.py --request
 ```
 
-The command only issues a request; the current session does not draft the record text.
+The command only issues a request; the current session does not write the entry.
 
 ## Saving sensitive content on this machine
 
-Use the following commands only when sensitive information or a prohibition must stay on this machine long term:
+Use these commands only for sensitive information or prohibitions that must stay on this machine long term:
 
 ```bash
 python3 .claude/skills/memory/scripts/mem_add.py \
@@ -45,10 +47,10 @@ python3 .claude/skills/memory/scripts/mem_update.py \
 python3 .claude/skills/memory/scripts/mem_lint.py
 ```
 
-Use a stable id for the same matter; when it already exists, update that entry instead of creating another. The body contains only verifiable conclusions, not analysis, maintenance history, or unrelated personal information.
+Keep a stable id for the same subject; update the existing entry instead of creating duplicates. Put only verifiable conclusions in the body, not analysis, maintenance notes, or unrelated personal information.
 
 ## Limits
 
-- Project progress, decisions, and user corrections are recorded automatically by the system, which then updates the project model.
-- Non-sensitive material stays on its original platform, in workflow materials, or in the matching formal documents.
-- These instructions do not cover Git commits, publishing, or syncing to external systems.
+- Project progress, decisions, and user corrections are recorded into event logs by the system and then folded into project memory.
+- Non-sensitive material stays on its original platform, in assistant files, or in formal documentation.
+- This skill does not cover Git commits, releases, or syncing to external systems.

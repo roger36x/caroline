@@ -1,66 +1,69 @@
 ---
 name: make-app
-description: Turn a procedure developed in the current session into a Caroline app and add it to a given workflow or the desktop. Use when the user explicitly asks to "make it an app"; not for Feishu Miaoda apps.
+description: Turn a working procedure from the current session into a Caroline app attached to an assistant or the desktop. Use when the user explicitly asks to make it an app.
 ---
 
 # make-app
 
-Captures the output of vibing as a workspace app. An app is a consumable wrapper around assets; a matrix of apps forms a workspace's solution.
+Package a verified procedure from the current session into a reusable Caroline app attached to an assistant or the desktop.
 
-## Two kinds of app (this is the only split; no finer types are assumed)
+## Two kinds of app
 
-- **agentic**: calls a model to carry out a procedure, using a 5W declaration plus a parameter form, with a fixed execution path.
-- **non-agentic**: a local html page that runs deterministically without calling a model (calculators, dashboards, embedded pages, observation panels).
+- **agentic (model-backed):** defines fixed steps via 5W fields and a parameter form, run by a model.
+- **non-agentic (local page):** a deterministic local HTML page that runs without calling a model, suited to calculators, dashboards, or utility pages.
 
-## Agent operability (every app must choose)
+## Agent operability (required for every app)
 
-Whether an app calls a model (agentic) and whether an Agent can operate it (agent operability) are two independent axes. When creating or updating app.json you must declare `agent_operability`:
+Whether an app calls a model is independent of whether an Agent can operate it programmatically. Every `app.json` must declare `agent_operability`:
 
-- `none`: no structured control in this version; also fill in a concrete `agent_operability_reason`. Do not choose none by default just because implementation is inconvenient; say which observation or action adapter is missing.
+- `none`: no structured control in this version; must also supply a specific `agent_operability_reason` naming the missing observation or action adapter, rather than defaulting to `none` for convenience.
 - `L1`: can be opened and observed.
-- `L2`: adds local, reversible changes.
-- `L3`: adds external writes behind a confirmation gate.
-- `L4`: adds background execution, waiting on events, and recovery.
+- `L2`: adds local, reversible edits.
+- `L3`: adds external writes gated by user confirmation.
+- `L4`: adds background execution, event waits, and recovery.
 
-Choosing L1-L4 requires an `agent_control` of the same level that follows `desk-docs/reference/app-control.md` and `schemas/agent-control.schema.json`; never expose arbitrary JavaScript, and never expose credentials or sensitive values to the model. The registration endpoint enforces this: a missing choice, none without a reason, or mismatched levels are all rejected.
+Choosing `L1`–`L4` requires a matching `agent_control` following `desk-docs/reference/app-control.md` and `schemas/agent-control.schema.json`. Never expose arbitrary JavaScript, credentials, or sensitive values to the model. Registration rejects missing choices, `none` without a reason, or mismatched levels.
 
-## Agentic apps: the 5W declaration
+## Agentic apps: 5W fields
 
-Fields (who/what/how required; when/where/params/skill optional):
+Required: `who`, `what`, `how`. Optional: `when`, `where`, `params`, `skill`:
 
-- `who`: role and discipline ("You are …, read-only, respect rate limit X")
-- `what`: output specification (what to produce, in what format, what to mark)
-- `how`: execution steps (a fixed procedure outline that may cite skill commands; use `${param}` placeholders)
-- `when`: trigger, manual (default) / scheduled / event
-- `where`: scope constraints, with `${param}` placeholders
-- `params`: form declarations for the placeholders, each `{name, label, required?, default?, enum?[], placeholder?}`
-- `skill`: name of a referenced skill (must exist in .claude/skills/)
+- `who`: role and constraints (for example, read-only lookup and rate limits).
+- `what`: expected output, format, and labels.
+- `how`: fixed steps, which may reference skill commands and use `${param}` placeholders.
+- `when`: trigger mode, `manual` (default), `scheduled`, or `event`.
+- `where`: scope constraints, optionally using `${param}` placeholders.
+- `params`: form fields, each `{name, label, required?, default?, enum?[], placeholder?}`.
+- `skill`: referenced skill name, which must exist in `.claude/skills/`.
 
-**Hard validation rules** (enforced at registration; anything failing is rejected):
-- `id` uses only `a-z0-9_-`; `label` is not empty
-- `agent_operability` must be `none` or `L1`-`L4`; none needs a reason, and L1-L4 need an `agent_control` of the same level
-- every param's `${name}` must actually appear in the who/what/how/where text
-- `skill`, if given, must be an existing skill
+Registration validation rules:
 
-At run time: parameters are filled into the placeholders, and four sections [Role] [Scope] [Steps] [Output] are assembled and sent to the agent.
+- `id` uses `a-z0-9_-` only; `label` is non-empty.
+- `agent_operability` must be `none` or `L1`–`L4` under the rules above.
+- Every `${name}` in `params` must appear in `who`, `what`, `how`, or `where`.
+- If `skill` is set, that skill must exist.
 
-## Non-agentic apps: one html page
+At runtime, form inputs fill the placeholders and are assembled into Role, Scope, Steps, and Output sections for the engine.
 
-Write it to `.workbench/pages/<id>.html` (local; it overrides a shipped page with the same name).
-- Use a `transparent` background (to blend into the frosted overlay); see existing pages for dark text colors.
-- Front end only: calculation logic, forms, SVG/canvas charts are all fine; **do not** send data to non-intranet domains, use eval, or read credentials.
-- When a real use happens (for example a calculation is run or data is fetched successfully), you may report it with `window.parent.postMessage({type:'app-used'},'*')` for usage counting (optional).
+## Non-agentic apps: local HTML page
 
-## Registration (making the app appear in the panel)
+Write the page to `.workbench/pages/<id>.html` (local; overrides any built-in page with the same name):
 
-1. Non-agentic: write `.workbench/pages/<id>.html` first.
-2. Register with a POST (domain must be an **existing** workspace id: one created with make-workspace, or `_desktop`. If the workspace does not exist yet, create it with make-workspace first; this skill does not create workspaces):
+- Set the background to `transparent` to blend with the frosted overlay, matching existing pages for dark text contrast.
+- Keep it client-side (calculations, forms, SVG, or Canvas); do not send data to external domains, call `eval`, or read credentials.
+- Optionally call `window.parent.postMessage({type:'app-used'}, '*')` when real use occurs to track usage counts.
+
+## Registration
+
+1. For non-agentic apps, write `.workbench/pages/<id>.html` first.
+2. Run the registration script. `<domain>` must be an existing assistant id (created via `make-workspace`) or `_desktop`; create the assistant first with `make-workspace` if it does not exist.
 
 ```bash
-bash .claude/skills/make-app/scripts/register_app.sh <domain> <path to app.json>
+bash .claude/skills/make-app/scripts/register_app.sh <domain> <path-to-app.json>
 ```
 
-Example app.json (agentic):
+Example agentic `app.json`:
+
 ```json
 {"id":"meeting-review","label":"Meeting review","desc":"Summarize meetings and to-dos for a date","icon":"clipboard",
  "agentic":true,"agent_operability":"none",
@@ -72,32 +75,30 @@ Example app.json (agentic):
  "params":[{"name":"date","label":"Date","required":true,"placeholder":"2026-08-31"}]}
 ```
 
-Example app.json (non-agentic):
+Example non-agentic `app.json`:
+
 ```json
 {"id":"my-calc","label":"My calculator","desc":"Work out a quick value","icon":"monitor","agentic":false,"page":"my-calc",
  "agent_operability":"none","agent_operability_reason":"No observation or input adapter for the calculator form yet"}
 ```
 
-Successful registration returns a **uid** (of the form `author.shortname.random`, globally unique, stable, and unchanging). Tell the user this uid and keep it:
-- **Improving or iterating an existing app**: include the original uid in app.json (`"uid":"author.shortname.random"`) and register again; it overwrites the same app by uid (keeping uid, author, and creation time) instead of creating a new one. When the user says "improve app X" in a session, locate it by uid, not by name (names change and repeat).
-- **New app**: leave uid out of app.json; one is generated at registration.
+Successful registration returns a stable `uid` (`author.shortname.random`). Report and retain it:
 
-A failed registration returns a specific error; fix app.json accordingly and register again.
+- **Updating an existing app:** include the original `uid` in `app.json` and register again to update in place while preserving author and creation time. Locate existing apps by `uid`, not by name.
+- **Creating a new app:** omit `uid` so one is generated automatically.
 
-## Data produced by apps
+Fix `app.json` according to any returned validation error and register again.
 
-Results produced by an app stay in the app or on the original platform by default and are not written to memory files directly. Project progress and decisions are updated by Caroline's normal recording flow; when this turn's key points must be saved immediately, send a request as `journal` describes. Only when sensitive information or a prohibition must stay on this machine, write it as `memory` describes.
+## Data and limits
 
-Apps must not store credentials, open_id, chat_id, Feishu tokens, evaluations of named individuals, or other unnecessary personal information.
+- App outputs stay in the app or original platform rather than being written directly to memory files. Use `journal` if this turn's key points must be saved immediately, and `memory` only for local sensitive entries or prohibitions.
+- Apps must not store credentials, account identifiers, tokens, evaluations of named individuals, or other unnecessary personal data.
+- This skill creates local apps under `.workbench/` only. To ship an app in official releases, move it into the `caroline` repository with `contribute` for human review.
 
-## Providing it to other users
+## Basics
 
-This skill produces only **local** apps (stored in the runtime `.workbench/`). To ship it with every new Caroline installation, use the `contribute` skill to promote the stable uid, manifest, page, and dependencies into the `caroline` source; it ships with the next release after human review.
-
-## Discipline
-
-- Do not decide to "make it an app" for the user; first establish the scenario, inputs and outputs, and whether it is read-only or calls a model.
-- One app does one thing; if it duplicates an existing app, change that one instead of building another.
-- Use lowercase, hyphenated ids and short labels.
-- icon defaults to `monitor`; the allowed values match make-workspace: `zap bell shield clipboard activity layers list book monitor code memory`.
-- During creation, write only to `.workbench/`; only an explicit official promotion moves it into `frontend/` through `contribute`.
+- Do not decide to build an app on the user's behalf; first confirm the scenario, inputs, outputs, and whether it is read-only or calls a model.
+- Keep one app focused on one job; update an existing app instead of duplicating it.
+- Use lowercase hyphenated `id` values and short `label` names.
+- `icon` defaults to `monitor`; allowed values: `zap bell shield clipboard activity layers list book monitor code memory`.
+- Write only under `.workbench/` during creation; do not edit `frontend/` directly.

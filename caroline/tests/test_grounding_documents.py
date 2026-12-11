@@ -48,13 +48,13 @@ def test_document_reading_policy_is_scoped_and_reusable(installation):
     _, workspace = installation
     nav = documents.navigation(workspace)
     for clause in (
-        "仅在回答需要文档依据的 Caroline 操作、功能或配置问题时读取使用说明",
-        "纯进度查询、已有结果核验不触发文档读取，但仍须核验实际状态",
-        "相关章节已知则直接读取；入口未知才读取目录",
-        "同一有效上下文中的已读内容可以复用",
-        "内容缺失或已知文档版本变化时重新读取",
-        "修改代码、排查故障或发布时，按需读取相关开发说明",
-        "历史文件只用于了解过去，不作为当前操作依据",
+        "回答 Caroline 的操作、功能或配置问题且需要文档依据时，再读使用说明",
+        "只查进度或核对结果时不读，但仍须核实实际状态",
+        "知道对应章节就直接读，不知道再查目录",
+        "同一会话上下文里已读且未更新的内容直接复用",
+        "缺失或版本变化时重读",
+        "改代码、排查故障或发布时，按需读开发说明",
+        "历史文件只供了解过去，不作当前操作依据",
     ):
         assert clause in nav
     assert "回答 Caroline 的操作、功能或配置问题前，先读取使用说明" not in nav
@@ -110,7 +110,7 @@ def test_navigation_in_constant_once_and_not_scene(installation, monkeypatch, en
     assert "使用说明" in nav
     policy = documents.navigation(workspace).splitlines()[-1]
     assert nav.count(policy) == 1
-    assert "纯进度查询、已有结果核验不触发文档读取" in nav
+    assert "只查进度或核对结果时不读" in nav
     assert "### Caroline 资料" not in domains._grounding_index("work", "scene")
 
 
