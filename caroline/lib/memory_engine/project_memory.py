@@ -792,7 +792,8 @@ def _command():
     claude = cli_path.which("claude")
     if not claude:
         return []
-    cmd = [claude, "--dangerously-skip-permissions", "-p"]
+    # 不把后台记忆更新写进 ~/.claude/projects/，避免污染 Claude Code 与外部导入工具的会话列表。
+    cmd = [claude, "--dangerously-skip-permissions", "--no-session-persistence", "-p"]
     model = env_get("MODEL", "").strip()
     return cmd + (["--model", model] if model else [])
 
