@@ -38,18 +38,17 @@ def test_reading_tuning_is_scoped_and_preserves_desktop_metrics():
     assert mobile[2].strip() == ':where(html:not(.os-windows)) .hs-page .hs-text:not(.hs-lead)'
     assert [s.strip() for s in mobile[3].split(';') if s.strip()] == [
         'font-size: 16.5px', '--hs-mobile-read-line-height: 24px', '--hs-mobile-read-gap: 14.5px',
-        '--hs-mobile-list-indent: 24px', '--hs-mobile-ordered-indent: 32px', '--hs-mobile-item-indent: 0px',
         '--hs-mobile-list-after: 0px', '--hs-mobile-heading-top: 8px', '--hs-mobile-subheading-top: 4px']
-    # 手机收紧值只经变量下发；桌面与项目记忆沿用回退值。
+    # 列表缩进与零间距在 Mac 桌面与手机统一生效；其余手机收紧值经变量下发。
     for rule in ('margin-block: 0 var(--hs-mobile-list-after, .75rem);',
-                 'padding-inline-start: var(--hs-mobile-list-indent, 2rem);',
-                 'padding-inline-start: var(--hs-mobile-ordered-indent, 2rem);',
-                 'padding-inline-start: var(--hs-mobile-item-indent, .5rem);',
+                 'padding-inline-start: 24px;',
+                 'padding-inline-start: 32px;',
                  'margin-block: var(--hs-mobile-heading-top, .75rem) -.25rem;',
                  'margin-block: var(--hs-mobile-subheading-top, .5rem) -.25rem;'):
         assert declarations.count(rule) == 1, rule
+    assert declarations.count('padding-inline-start: 0;') == 2
     assert re.findall(r'\bfont-weight:\s*([^;]+);', declarations) == ['400']
-    assert re.findall(r'\bcolor:\s*([^;]+);', declarations) == ['#efefef', 'var(--ink-91)', '#191919']
+    assert re.findall(r'\bcolor:\s*([^;]+);', declarations) == ['#efefef', 'var(--ink-91)', '#191919', 'var(--ink-48)']
     assert '--hs-read-leading: 1.5;' in declarations
     assert '--hs-read-leading: 1.6;' in declarations
     assert '--hs-leading-trim: .05;' in declarations
@@ -158,15 +157,15 @@ window.onload=()=>{
         assert after['list']['display'] == 'flex'
         assert after['list']['gap'] == '4px'
         assert after['list']['bottom'] == ('0px' if mobile else '12px')
-        assert after['list']['padding'] == ('24px' if mobile else '32px')
+        assert after['list']['padding'] == '24px'
         assert after['ordered']['padding'] == '32px'
-        assert after['item']['padding'] == ('0px' if mobile else '8px')
+        assert after['item']['padding'] == '0px'
         assert after['item']['top'] == '0px'
         assert after['loose']['bottom'] == '0px'
         assert after['second']['top'] == '0px'
         assert after['nested']['top'] == '4px'
         assert after['nested']['bottom'] == '0px'
-        assert after['nested']['padding'] == ('24px' if mobile else '32px')
+        assert after['nested']['padding'] == '24px'
         assert after['heading']['top'] == ('8px' if mobile else '12px')
         assert after['heading']['y'] - after['list']['end'] == pytest.approx(22.5 if mobile else 35.25, abs=.02)
         assert after['heading']['bottom'] == '-4px'

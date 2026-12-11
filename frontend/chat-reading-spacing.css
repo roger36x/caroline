@@ -23,16 +23,12 @@
   color: var(--ink-91);
 }
 /* 手机正文放大但不按比例拉长行距，并拉开段距。要求粗指针，避免窄窗和短窗的 Mac 也变大。
- * 手机正文较窄，另收紧列表缩进、列表尾距和标题上距；
- * 列表项内距清零，让圆点贴近文字；有序列表多留 8px 给两位数序号。 */
+ * 手机正文较窄，另收紧列表尾距和标题上距。 */
 @media (pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px) {
   :where(html:not(.os-windows)) .hs-page .hs-text:not(.hs-lead) {
     font-size: 16.5px;
     --hs-mobile-read-line-height: 24px;
     --hs-mobile-read-gap: 14.5px;
-    --hs-mobile-list-indent: 24px;
-    --hs-mobile-ordered-indent: 32px;
-    --hs-mobile-item-indent: 0px;
     --hs-mobile-list-after: 0px;
     --hs-mobile-heading-top: 8px;
     --hs-mobile-subheading-top: 4px;
@@ -61,20 +57,24 @@
 :where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) p {
   margin-block: 0;
 }
+/* 桌面与手机共用紧凑列表缩进：列表项内距清零让圆点贴近正文，有序列表多留 8px 给两位数序号。 */
 :where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) ul,
 :where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) ol {
   display: flex;
   flex-direction: column;
   gap: .25rem;
   margin-block: 0 var(--hs-mobile-list-after, .75rem);
-  padding-inline-start: var(--hs-mobile-list-indent, 2rem);
+  padding-inline-start: 24px;
 }
 :where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) ol {
-  padding-inline-start: var(--hs-mobile-ordered-indent, 2rem);
+  padding-inline-start: 32px;
 }
 :where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) li {
   margin-block: 0;
-  padding-inline-start: var(--hs-mobile-item-indent, .5rem);
+  padding-inline-start: 0;
+}
+:where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) li::marker {
+  color: var(--ink-48);
 }
 :where(html:not(.os-windows)) :is(.hs-page, .wf-memory-view) .hs-text.md:not(.hs-lead) li.task-list-item {
   padding-inline-start: 0;
