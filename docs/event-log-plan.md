@@ -292,7 +292,7 @@ frontmatter 增加四个字段，总表直接读取，不解析正文：
 | `larkbot/context.py` | 改为同进程调用 `store.py`；白名单改为 `TIERS = ("notes",)`，保留 `_sealed` 路径校验 |
 | `.claude/skills/memory/scripts/` | `mem_read.py` 只保留 `show`、`search`、`list`，其余返回退役提示；`mem_add.py` 去掉 `pinned`、`fact` 两档 |
 | `gate.py` 与 6 处宿主钩子 | 保留写入拦截与归档回读拦截；删除依赖 `ontology.yaml` 的笔记直接读取拦截；把 `kn_read_hook.py` 中的归档回读拦截移到 `.claude/skills/memory/scripts/`，再删除 `.claude/skills/knowledge/` |
-| `prompt_locale.py`、文档与脚本 | 更新 `prompt_locale.py`、`common/doc-authority.md`、`common/memory-convention.md`、`common/journal-template.md`、`desk-docs/glossary.md`、`desk-docs/en/glossary.md`、`docs/knowledge-memory-management.md`、`scripts/check_engine_copies.py`、`scripts/dev/release.sh`；删除 `common/sot-schema.md` 与 `scripts/graph_candidates.py` |
+| `prompt_locale.py`、文档与脚本 | 更新 `prompt_locale.py`、`common/doc-authority.md`、`common/memory-convention.md`、`common/journal-template.md`、`caroline-docs/glossary.md`、`caroline-docs/en/glossary.md`、`docs/knowledge-memory-management.md`、`scripts/check_engine_copies.py`、`scripts/dev/release.sh`；删除 `common/sot-schema.md` 与 `scripts/graph_candidates.py` |
 | `caroline/tests/test_curator_cli.py` 等 13 个测试文件 | 删除纯 curator 测试；补流水写入、查询、底图重建、替代模块和四宿主拦截的测试 |
 
 ---
@@ -439,7 +439,7 @@ N1 至 N8 已于第 178、179 轮定下，结果见 2.4 节。其中 N3、N5、N
 | I10 | `mem_lint.py` 的去留正文没有说到 | 保留，改为只校验 `_sealed`：frontmatter、编号与文件名一致、编号唯一、摘要与正文非空、正文不含 emoji | 验收第 1 条要求它在禁止导入 curator 时仍通过；表达黑名单依赖 `rules.yaml`，不再保留 |
 | I11 | `larkbot/context.py` 白名单改为 `("notes",)`（5.2） | 同时去掉“领域事实”一段；声明里的 knowledge 开关和 `/knowledge` 命令仍被接受，但不产出内容 | 该段只取 `sot` 中的 `kind=fact`，`sot` 不再读取后恒为空 |
 | I12 | `project_memory` 落盘后调用 `curator reindex`（I7） | 第三阶段已移除，`INDEX.md` 不再更新 | 读取不再依赖索引 |
-| I13 | `common/memory-convention.md` 等文档在第四阶段更新（5.2） | `common/memory-convention.md`、`common/knowledge-convention.md`、`desk-docs/knowledge-memory.md` 已在第三阶段改写 | 这些文档给出的 `--tier pinned`、`--tier fact` 和 `graph` 命令在第三阶段后已不可用 |
+| I13 | `common/memory-convention.md` 等文档在第四阶段更新（5.2） | `common/memory-convention.md`、`common/knowledge-convention.md`、`caroline-docs/knowledge-memory.md` 已在第三阶段改写 | 这些文档给出的 `--tier pinned`、`--tier fact` 和 `graph` 命令在第三阶段后已不可用 |
 | I14 | `journal.py` 停止写 `journal.md`（5.2） | 删除 `compact()`、积压识别和 `journal_compact.py`；`append()` 保留，仅在 `legacy-writes --on` 或非受管的维护环境中被调用 | 第二阶段上线不到一天，保留恢复 `journal.md` 写入的回滚办法 |
 | I15 | 收敛 6 处宿主钩子（第四阶段） | `kn_read_hook.py` 的归档回读拦截移到 `memory/scripts/archive_read_hook.py`，`.claude/settings.json` 同步改指；笔记直接读取拦截在四个宿主中全部删除 | 与 5.2 一致，这里记下新文件名 |
 | I16 | 四个宿主都有写入拦截与归档回读拦截（验收 2） | 实施前 `pi_gate.ts` 没有受管会话写 journal 的拦截，也没有归档回读拦截；`cursor_gate.py` 没有受管会话写 journal 的拦截。本阶段补上 | 不补则验收第 2 条在 Pi 和 Cursor 下不成立 |

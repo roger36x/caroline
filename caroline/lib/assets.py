@@ -188,12 +188,12 @@ def _wb_assets():
                             files.append({"name": f, "path": "knowledge/" + os.path.relpath(full, kn)})
                 files.sort(key=lambda x: _nat(x["name"]))
                 kb["local"]["deepwiki"].append({"repo": repo, "count": len(files), "files": files})
-    # desk:发行版自带的 Caroline 导引文档(desk-docs/*.md;经 workspace 软链读取)
-    desk_dir = os.path.join(root, "desk-docs")
+    # desk:发行版自带的 Caroline 使用说明(caroline-docs/*.md;经 workspace 软链读取)
+    desk_dir = os.path.join(root, "caroline-docs")
     if os.path.isdir(desk_dir):
         for f in sorted(os.listdir(desk_dir)):
             if f.endswith(".md"):
-                kb["desk"].append({"name": f, "path": f"desk-docs/{f}"})
+                kb["desk"].append({"name": f, "path": f"caroline-docs/{f}"})
     # git:注册表里 clone 的远端知识库(caroline-family-kb 已退役,不再内置)
     for reg in _kb_git_read():
         nm = reg.get("name")

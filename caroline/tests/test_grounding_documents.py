@@ -19,8 +19,8 @@ def installation(tmp_path, monkeypatch):
     product = tmp_path / "product"
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    write(product, "desk-docs/00-index.md", "# 使用手册\n\n- [安排](arrangements.md)\n")
-    write(product, "desk-docs/arrangements.md", "不应注入的详细正文")
+    write(product, "caroline-docs/00-index.md", "# 使用手册\n\n- [安排](arrangements.md)\n")
+    write(product, "caroline-docs/arrangements.md", "不应注入的详细正文")
     monkeypatch.setattr(documents, "PRODUCT_ROOT", product)
     return product, workspace
 
@@ -37,10 +37,10 @@ def test_navigation_only_points_to_current_manual(installation):
     product, workspace = installation
     first = documents.navigation(workspace)
     assert first.startswith("### Caroline 资料\n")
-    assert str(product / "desk-docs/00-index.md") in first
+    assert str(product / "caroline-docs/00-index.md") in first
     assert "详细正文" not in first
     assert "主题：" not in first
-    write(product, "desk-docs/00-index.md", "- [新版安排](arrangements.md)\n")
+    write(product, "caroline-docs/00-index.md", "- [新版安排](arrangements.md)\n")
     assert documents.navigation(workspace) == first
 
 
@@ -63,8 +63,8 @@ def test_document_reading_policy_is_scoped_and_reusable(installation):
 
 def test_catalog_contents_are_not_injected(installation):
     product, workspace = installation
-    write(product, "desk-docs/history/old.md")
-    write(product, "desk-docs/00-index.md", "\n".join([
+    write(product, "caroline-docs/history/old.md")
+    write(product, "caroline-docs/00-index.md", "\n".join([
         "- [安排](arrangements.md)", "- [旧方案](history/old.md)",
         "- [缺失文章](missing.md)", "- [外部网站](https://example.com/page.md)",
     ]))
@@ -92,10 +92,10 @@ def test_direct_source_workspace_receives_development_index(installation, tmp_pa
 
 def test_missing_manual_is_explicit(installation):
     product, workspace = installation
-    (product / "desk-docs/00-index.md").unlink()
+    (product / "caroline-docs/00-index.md").unlink()
     nav = documents.navigation(workspace)
     assert "未找到使用说明" in nav
-    assert str(product / "desk-docs/00-index.md") not in nav
+    assert str(product / "caroline-docs/00-index.md") not in nav
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex", "pi", "shepherd:claude"])

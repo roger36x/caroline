@@ -11,13 +11,27 @@ The Apps page manages tools you can open repeatedly. "All / Official / Local" on
 | Terminal | Run commands and interactive operations |
 | Browser | Open web pages |
 | Monaco IDE | Edit files |
-| File browser | Browse directories and files |
+| File browser | Read-only file preview |
 | TaskNote | Organize plain-text tasks |
 
 These 7 items come from the current official list; whether a tool is usable still depends on local dependencies, permissions, and the current version.
 
 TaskNote keeps the app identifier and task data of the former TaskPaper; its current icon is a warm white paper background with three small red check marks.
 Timeline has been removed from the official app list; this does not delete Feishu event data or stop the sync service among the system arrangements.
+
+## File browser
+
+Opening a file from a session link or artifact previews documents, code, images, and web pages, with line-number jumping, relative document links, relative image path resolution in Markdown previews, "Open in app", and "Save as". Directory trees are no longer shown here; use Monaco IDE for folder browsing and editing.
+
+## Memo formatting
+
+Selecting text in Memo reveals toolbar buttons for bold, heading, italic, underline, and strikethrough; clicking again toggles the style off. The heading button switches between heading level 2 and body text. With no selection, inline styles apply to newly typed text. Standard formatting and undo/redo shortcuts work; memos in Recently Deleted are read-only.
+
+## Monaco IDE: opening folders
+
+Click **+ → Open folder…** beside the top project tab. Desktop apps on macOS and Windows open the native folder picker; web browsers prompt for an absolute path on the Caroline host. You can also press `⌘O` (macOS) or `Ctrl+K`, `Ctrl+O`.
+
+Opened folders act directly as a project root without creating an assistant or writing project config. Existing assistants and repositories remain available from the `+` menu. Unsaved changes prompt for confirmation before switching or closing.
 
 ## Local apps
 
@@ -27,6 +41,6 @@ When updating an existing app, keep its stable identifier to avoid registering i
 
 ## Sharing and control
 
-Workbench apps are reusable entries. When statistics pages, dashboards, or presentation material need to be shared, build a standalone page and obtain a preview link through the publishing flow; publishing needs authorization.
+Caroline apps are reusable entries. When statistics pages, dashboards, or presentation material need to be shared, build a standalone page and obtain a preview link through the publishing flow; publishing needs authorization.
 
 Whether an Agent can operate an app depends on its declared capabilities and control interface; embedding it in Caroline does not open every operation automatically. See [Browser control](browser-control.md) and [Extending and contributing](extend.md).

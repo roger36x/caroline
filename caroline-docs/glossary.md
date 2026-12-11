@@ -13,13 +13,14 @@
 | 应用 | 可重复打开的工具或任务入口 |
 | 代理 | 飞书 Bot、知识库和技能的管理入口 |
 | 飞书 Bot | 使用飞书应用收发消息并调用引擎的运行实例 |
-| 引擎 | Claude Code、Codex、Pi Coding 等执行适配 |
+| 引擎 | Claude Code、Codex、Pi Coding、Antigravity 等执行适配 |
 | 模型 | 引擎选用的具体推理模型 |
 | App Control | Agent 操作浏览器和应用的受控接口 |
-| journal | 隔离 recap 追加的工作流水 |
-| notes／项目模型 | 记忆引擎维护的当前项目状态 |
-| pinned | 已退役的记忆档位，物理目录名为 `sot`；读取和写入入口都不再进入，存量文件留在原处 |
-| sealed | 仅限本机的敏感约束 |
+| 事件流水 | 系统只追加记录的回合结果与任务变更，用 `caroline-events` 查询和修正 |
+| journal | 事件流水上线前的旧称；当前仍保留 `journal` 技能用于请求立即记录本轮要点 |
+| notes／项目记忆 | 记忆引擎根据事件流水和任务状态定期重写的当前项目记忆（`notes/rollup-current.md`） |
+| pinned | 已退役的记忆档位（旧目录 `sot`）；不再读取或写入，存量文件留在原处 |
+| sealed | 仅限本机的敏感信息与禁止事项（`_sealed`） |
 | Skill | 包含执行方法和约束的技能包 |
 | Supervisor | 管理后端进程换代的宿主：macOS／Windows 原生壳，Linux 为 systemd |
 | boot_id | 一次后端启动的身份，重启验收时与版本分别核对 |

@@ -102,7 +102,7 @@ while IFS= read -r hit; do
   echo "  ⚠ PII/凭证: $hit"
   PAYLOAD_DIRTY=true
 done < <(grep -rn -E 'ou_[a-z0-9]{10,}|oc_[a-z0-9]{10,}|\bt-[a-zA-Z0-9_]{16,}\b' \
-  "$STAGE/payload/desk-docs/" 2>/dev/null || true)
+  "$STAGE/payload/caroline-docs/" 2>/dev/null || true)
 if [ -e "$STAGE/payload/knowledge" ]; then
   echo "  ⚠ 运行态 knowledge/ 泄漏进 payload"
   PAYLOAD_DIRTY=true

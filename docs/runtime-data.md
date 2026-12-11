@@ -41,6 +41,6 @@ Git 知识库的注册信息和 clone 分离。记忆目录由 [memory_engine/la
 
 ## 分发与同步
 
-[scripts/payload-excludes.txt](../scripts/payload-excludes.txt)是发行边界：排除源码开发材料、测试、用户注册表、记忆及凭证，保留程序、官方资产、技能与 `desk-docs/`。
+[scripts/payload-excludes.txt](../scripts/payload-excludes.txt)是发行边界：排除源码开发材料、测试、用户注册表、记忆及凭证，保留程序、官方资产、技能与 `caroline-docs/`。
 
 `sync-home` 同步程序内容，不是复制所有用户状态。工作流资料、Bot 声明、登录凭证和引擎历史有各自来源。看到终端提示 `git:main` 时，应核对终端 cwd，不能据此认定上传代码来自 main。

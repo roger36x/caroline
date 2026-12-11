@@ -98,7 +98,7 @@ def test_every_skill_has_an_english_instruction_with_the_same_name():
 
 
 def test_english_user_guide_mirrors_current_pages():
-    docs = ROOT / 'desk-docs'
+    docs = ROOT / 'caroline-docs'
     current = {p.relative_to(docs).as_posix() for p in docs.rglob('*.md')
                if 'en' not in p.relative_to(docs).parts and not re.match(r'\d\d-(?!index)', p.name)}
     english = {p.relative_to(docs / 'en').as_posix() for p in (docs / 'en').rglob('*.md')}
@@ -120,7 +120,7 @@ def test_grounding_constant_uses_english_sources_only_for_english():
     assert '## Working environment' in en and '## 工作环境' not in en
     assert '# Caroline Working Rules' in en and '## Judgment rules' in en
     assert '### Caroline documentation' in en
-    assert str(ROOT / 'desk-docs/en/00-index.md') in en
+    assert str(ROOT / 'caroline-docs/en/00-index.md') in en
 
 
 def test_compose_system_translates_engine_deltas_for_english():

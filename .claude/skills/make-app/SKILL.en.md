@@ -22,7 +22,7 @@ Whether an app calls a model is independent of whether an Agent can operate it p
 - `L3`: adds external writes gated by user confirmation.
 - `L4`: adds background execution, event waits, and recovery.
 
-Choosing `L1`–`L4` requires a matching `agent_control` following `desk-docs/reference/app-control.md` and `schemas/agent-control.schema.json`. Never expose arbitrary JavaScript, credentials, or sensitive values to the model. Registration rejects missing choices, `none` without a reason, or mismatched levels.
+Choosing `L1`–`L4` requires a matching `agent_control` following `caroline-docs/reference/app-control.md` and `schemas/agent-control.schema.json`. Never expose arbitrary JavaScript, credentials, or sensitive values to the model. Registration rejects missing choices, `none` without a reason, or mismatched levels.
 
 ## Agentic apps: 5W fields
 

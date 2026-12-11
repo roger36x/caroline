@@ -10,7 +10,7 @@ Run a final read-only check before documentation enters Git history.
 ## Checks
 
 1. **Scope:** keep only verifiable statements; put step-by-step procedures in the matching skill or user guide, and keep project judgments in project memory.
-2. **Location:** Caroline product docs go in `desk-docs/` or `docs/`; business-specific content stays in its own formal source; user-specific notes do not enter Git.
+2. **Location:** Caroline product docs go in `caroline-docs/` or `docs/`; business-specific content stays in its own formal source; user-specific notes do not enter Git.
 3. **Evidence:** verify item by item that sources directly support the text. When a source is unavailable, outdated, or only partial, narrow the claim and note the missing evidence.
 4. **Duplication:** compare with existing docs and the target source; when content overlaps, update the existing formal entry instead.
 5. **Sensitive information:** remove or rewrite credentials, personal identifiers, evaluations of named individuals, and compliance-sensitive details first.
