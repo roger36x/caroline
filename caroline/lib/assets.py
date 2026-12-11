@@ -619,21 +619,32 @@ _MD_VIEW_JS = (
     # 渲染挂 window.__vwRender:保存后就地重渲,不用整页刷新(编辑栏的保存动作调它)
     "window.__vwRender=function(s){"
     "document.getElementById('md').innerHTML=md.render(s);"
-    # md 里的相对链接原样是相对当前 iframe URL(/workbench/view?path=...)解析,没有路径段可退回→404。
-    # 改写成相对当前文件所在目录拼出的 workspace 路径,统一走 /workbench/view 打开。
+    # md 里的相对链接和图片原样是相对当前 iframe URL(/workbench/view?path=...)解析,没有路径段可退回→404。
+    # 两者都按当前文件所在目录拼出路径:链接走 /workbench/view 打开,图片走 raw=1 直出字节。
+    # base 是绝对路径(工作区外的项目文件)时结果保留前导 /,否则会被当成工作区相对路径。
+    # markdown-it 会把路径里的空格和非 ASCII 字符百分号编码,先解码再交给 encodeURIComponent,避免双重编码。
     "var base=__BASEDIR__;"
     "function joinRel(base,rel){"
+    "var abs=rel[0]==='/'||base[0]==='/';"
     "var parts=rel[0]==='/'?[]:(base?base.split('/').filter(Boolean):[]);"
     "rel.split('/').forEach(function(p){"
     "if(p===''||p==='.')return;"
     "if(p==='..')parts.pop();else parts.push(p);});"
-    "return parts.join('/');}"
+    "return (abs?'/':'')+parts.join('/');}"
+    "function localRef(h){"
+    "if(!h||/^([a-z][a-z0-9+.-]*:|#|\\/\\/)/i.test(h))return null;"
+    "var hash='',hi=h.indexOf('#');if(hi>=0){hash=h.slice(hi);h=h.slice(0,hi);}"
+    "var qi=h.indexOf('?');if(qi>=0)h=h.slice(0,qi);"
+    "if(!h)return null;"
+    "try{h=decodeURIComponent(h);}catch(e){}"
+    "return {path:encodeURIComponent(joinRel(base,h)),hash:hash};}"
     "document.querySelectorAll('#md a[href]').forEach(function(a){"
-    "var h=a.getAttribute('href');"
-    "if(!h||/^([a-z][a-z0-9+.-]*:|#)/i.test(h))return;"
-    "var hash='';var hi=h.indexOf('#');if(hi>=0){hash=h.slice(hi);h=h.slice(0,hi);}"
-    "if(!h)return;"
-    "a.setAttribute('href','/workbench/view?path='+encodeURIComponent(joinRel(base,h))+hash);"
+    "var r=localRef(a.getAttribute('href'));if(!r)return;"
+    "a.setAttribute('href','/workbench/view?path='+r.path+r.hash);"
+    "});"
+    "document.querySelectorAll('#md img[src]').forEach(function(img){"
+    "var r=localRef(img.getAttribute('src'));if(!r)return;"
+    "img.setAttribute('src','/workbench/view?raw=1&path='+r.path);"
     "});};"
     "window.__vwRender(SRC);"
 )
