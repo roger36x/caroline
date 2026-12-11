@@ -468,3 +468,17 @@ def test_host_stamp_rejects_future_creation_date(tmp_path):
     project_memory._stamp(staging, target)
     new, _ = read_note(staging)
     assert new["created"] == new["updated"] == date.today().isoformat()
+
+
+def test_default_claude_command_disables_session_persistence(monkeypatch):
+    monkeypatch.delenv("MEMORY_ENGINE_CMD", raising=False)
+    monkeypatch.delenv("CAROLINE_CMD", raising=False)
+    monkeypatch.delenv("MEMORY_ENGINE_MODEL", raising=False)
+    monkeypatch.delenv("CAROLINE_MODEL", raising=False)
+    monkeypatch.setattr(project_memory.cli_path, "which", lambda name: "/usr/local/bin/claude" if name == "claude" else None)
+    cmd = project_memory._command()
+    assert cmd[:4] == ["/usr/local/bin/claude", "--dangerously-skip-permissions", "--no-session-persistence", "-p"]
+    monkeypatch.setenv("MEMORY_ENGINE_MODEL", "sonnet")
+    assert project_memory._command() == [
+        "/usr/local/bin/claude", "--dangerously-skip-permissions", "--no-session-persistence", "-p", "--model", "sonnet",
+    ]
