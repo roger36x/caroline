@@ -189,14 +189,15 @@ def check_builtin_apps():
         return
     expected = {
         "notepad", "excalidraw", "shell",
-        "browser", "files", "file-browser", "taskpaper",
+        "browser", "files", "file-browser", "taskpaper", "reader",
     }
     actual = {a.get("id") for a in apps if isinstance(a, dict)}
     if actual != expected:
         errors.append(f"官方 App 清单应为 {len(expected)} 项，缺少={sorted(expected - actual)}，多出={sorted(actual - expected)}")
     required = [
         "pages/notepad.html", "pages/excalidraw.html", "pages/files.html",
-        "pages/file-browser.html", "pages/taskpaper.html",
+        "pages/file-browser.html", "pages/taskpaper.html", "pages/reader.html",
+        "app-assets/reader/vendor/app.bundle.js", "app-assets/reader/vendor/pdf.worker.min.mjs",
         "app-assets/excalidraw/vendor/app.bundle.js",
         "app-assets/excalidraw/vendor/index.css",
         "app-assets/excalidraw/vendor/fonts/Virgil/Virgil-Regular.woff2",

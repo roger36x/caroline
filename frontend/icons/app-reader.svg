@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="暖纸朱红书签阅读器">
+<defs>
+<linearGradient id="reader-paper" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#fbfaf7"/>
+  <stop offset="1" stop-color="#ece8de"/>
+</linearGradient>
+<linearGradient id="reader-ribbon" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#df5d52"/>
+  <stop offset="1" stop-color="#c34038"/>
+</linearGradient>
+<clipPath id="reader-sq">
+  <path d="M14 0H34C43.4 0 48 4.6 48 14V34C48 43.4 43.4 48 34 48H14C4.6 48 0 43.4 0 34V14C0 4.6 4.6 0 14 0Z"/>
+</clipPath>
+</defs>
+<g clip-path="url(#reader-sq)">
+  <rect width="48" height="48" fill="url(#reader-paper)"/>
+  <rect x="0" y="0" width="8.5" height="48" fill="#e1dbd0"/>
+  <line x1="8.5" y1="0" x2="8.5" y2="48" stroke="#cfc8bb" stroke-width="1"/>
+  <path d="M27.5 0h9.5v22.5l-4.75-3.6-4.75 3.6V0Z" fill="url(#reader-ribbon)"/>
+  <g stroke="#cbc5b9" stroke-width="2.2" stroke-linecap="round">
+    <line x1="15" y1="29.5" x2="36.5" y2="29.5"/>
+    <line x1="15" y1="36" x2="31" y2="36"/>
+  </g>
+</g>
+<path d="M14 0H34C43.4 0 48 4.6 48 14V34C48 43.4 43.4 48 34 48H14C4.6 48 0 43.4 0 34V14C0 4.6 4.6 0 14 0Z" fill="none" stroke="rgba(0,0,0,.08)" stroke-width="1"/>
+</svg>

@@ -289,7 +289,7 @@ function fileOpenCandidates(path) {
     const cap = a && a.file_open;
     const accept = cap && Array.isArray(cap.accept) ? cap.accept.map((x) => String(x).toLowerCase().replace(/^\./, "")) : [];
     const key = String((a && (a.uid || a.id)) || "");
-    if (!key || seen.has(key) || !cap || !["ide", "browser"].includes(cap.handler)
+    if (!key || seen.has(key) || !cap || !["ide", "browser", "reader"].includes(cap.handler)
         || (!accept.includes("*") && !accept.includes(ext))) return;
     seen.add(key);
     rows.push({ key, label: a.label || a.id || "应用", icon: a.icon || "", handler: cap.handler || "" });
@@ -308,10 +308,41 @@ function openFileInApp(key, root, rel) {
     const path = String(rel || "").replace(/^\/+/, "");
     const url = `/workbench/view?root=${encodeURIComponent(root || "_desktop")}&path=${encodeURIComponent(path)}`;
     opened = browserOpenTab(url, path.split("/").pop() || path, {}, true);
+  } else if (app.handler === "reader") {
+    opened = openFileInReader(root, rel);
   }
   if (opened) {
     try { localStorage.setItem(FILE_OPEN_LAST_APP_KEY, app.key); } catch {}
   }
+  return opened;
+}
+
+function openFileInReader(root, rel) {
+  const path = String(rel || "").replace(/^\/+/, rel && String(rel).startsWith("/") ? "/" : "");
+  const name = path.split("/").pop() || "阅读器";
+  const desk = (typeof desktopApps !== "undefined" ? desktopApps : []) || [];
+  const meta = desk.find((a) => a && a.page === "reader");
+  const appid = (meta && (meta.uid || meta.id)) || "caroline.reader.9c4a12";
+  const r = !path.startsWith("/") && root ? root : "";
+  const params = new URLSearchParams({ path });
+  if (r) params.set("root", r);
+  const url = `/pages/reader.html?${params.toString()}`;
+  const existing = (typeof pages !== "undefined" ? pages : []).find((p) => p && p.appid === appid);
+  const preferSide = !!(typeof pActive !== "undefined" && pActive && String(pActive.url || "").startsWith("chat:")
+    && typeof showAppSide === "function");
+  if (existing && existing.el) {
+    const iframe = existing.el.querySelector("iframe");
+    if (iframe && iframe.contentWindow) {
+      try {
+        iframe.contentWindow.postMessage({ type: "caroline-reader-open", root: r, path, name }, location.origin);
+      } catch {}
+    }
+    if (preferSide) showAppSide(existing);
+    else showOverlay(existing);
+    return existing;
+  }
+  const opened = openPage(url, "阅读器", { app: true, appid }, !preferSide);
+  if (preferSide && opened) showAppSide(opened);
   return opened;
 }
 

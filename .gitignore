@@ -72,6 +72,7 @@ frontend/app-assets/excalidraw/vendor/
 
 # 文件浏览 APP 的 Monaco 打包产物(约 12MB,按 src/README.md 重打)
 frontend/app-assets/files/vendor/
+frontend/app-assets/reader/vendor/
 # caroline 工作层(运行态,不入 git)
 knowledge/
 domains/*/temp

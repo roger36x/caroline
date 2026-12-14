@@ -178,6 +178,33 @@
       "uid": "caroline.excalidraw.be284"
     },
     {
+      "id": "reader",
+      "label": "阅读器",
+      "desc": "本地电子书阅读器：支持 EPUB、PDF、MOBI、AZW3、TXT，带落盘书架、磨砂目录与四套纸面排版",
+      "icon": "/icons/app-reader.svg",
+      "agentic": false,
+      "page": "reader",
+      "file_open": {
+        "accept": [
+          "epub",
+          "pdf",
+          "mobi",
+          "azw3",
+          "kf8",
+          "fb2",
+          "cbz",
+          "txt"
+        ],
+        "handler": "reader"
+      },
+      "agent_operability": "none",
+      "agent_operability_reason": "阅读器负责本地书架管理与电子书阅读",
+      "targets": [
+        "_desktop"
+      ],
+      "uid": "caroline.reader.9c4a12"
+    },
+    {
       "id": "shell",
       "label": "终端",
       "desc": "本机 shell，与工作区使用同一个目录",

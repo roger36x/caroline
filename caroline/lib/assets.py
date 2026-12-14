@@ -536,6 +536,17 @@ def _wb_file(rel):
 # ---- 悬浮框内嵌查看:工作区内文件/目录渲染成可内嵌页(文件=文本/图片,目录=可点列表)----
 _VIEW_IMG = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
              ".webp": "image/webp", ".svg": "image/svg+xml", ".bmp": "image/bmp", ".ico": "image/x-icon"}
+_VIEW_BOOK = {
+    ".epub": "application/epub+zip",
+    ".pdf": "application/pdf",
+    ".mobi": "application/x-mobipocket-ebook",
+    ".azw3": "application/vnd.amazon.ebook",
+    ".kf8": "application/vnd.amazon.ebook",
+    ".fb2": "application/x-fictionbook+xml",
+    ".cbz": "application/vnd.comicbook+zip",
+    ".txt": "text/plain; charset=utf-8",
+}
+_VIEW_BOOK_MAX_BYTES = 80 * 1024 * 1024
 # 文件夹图标(与前端 ICONS.folder 同一路径);文件无图标,留 15px 空位与目录名对齐
 _FOLDER_SVG = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
                'stroke-linecap="round" stroke-linejoin="round">'
@@ -832,11 +843,19 @@ def _wb_view(rel, raw=False, base=None, root_id=None, download=False):
                 return ("application/octet-stream", f.read())
         except OSError:
             return None
-    if raw:   # 原始字节:图片直出给 <img>
+    if raw:   # 原始字节:图片直出给 <img>，电子书/PDF/TXT 供同源内置阅读器拉取
         if os.path.isfile(ab) and ext in _VIEW_IMG:
             try:
                 with open(ab, "rb") as f:
                     return (_VIEW_IMG[ext], f.read(8 * 1024 * 1024))
+            except Exception:
+                return None
+        if os.path.isfile(ab) and ext in _VIEW_BOOK:
+            try:
+                if os.path.getsize(ab) > _VIEW_BOOK_MAX_BYTES:
+                    return None
+                with open(ab, "rb") as f:
+                    return (_VIEW_BOOK[ext], f.read(_VIEW_BOOK_MAX_BYTES))
             except Exception:
                 return None
         return None
@@ -882,6 +901,20 @@ def _wb_view(rel, raw=False, base=None, root_id=None, download=False):
                 return ("text/html; charset=utf-8", f.read(4 * 1024 * 1024))
         except Exception:
             return None
+    if ext in (".epub", ".pdf", ".mobi", ".azw3", ".kf8", ".fb2", ".cbz"):
+        params = [("path", rd)]
+        if root_id:
+            params.append(("root", root_id))
+        elif base:
+            params.append(("base", base))
+        qs = urllib.parse.urlencode(params)
+        page = (
+            "<!doctype html><meta charset=utf-8>"
+            "<meta name=viewport content='width=device-width,initial-scale=1,viewport-fit=cover'>"
+            "<style>html,body,iframe{margin:0;padding:0;width:100%;height:100%;border:0;display:block;overflow:hidden;background:transparent}</style>"
+            f'<iframe src="/pages/reader.html?{qs}" allow="clipboard-write"></iframe>'
+        )
+        return ("text/html; charset=utf-8", page.encode("utf-8"))
     try:
         with open(ab, encoding="utf-8", errors="replace") as f:
             txt = f.read(1024 * 1024)

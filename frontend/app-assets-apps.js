@@ -212,13 +212,59 @@ function _shellQuotePath(p) {
   if (/^[\w@%+=:,.\/-]+$/.test(p)) return p;
   return "'" + String(p).replace(/'/g, "'\\''") + "'";
 }
+function _dropLogicalPoints(position) {
+  if (!position || typeof position.x !== "number" || typeof position.y !== "number") return [];
+  const dpr = window.devicePixelRatio || 1;
+  return dpr !== 1
+    ? [[position.x / dpr, position.y / dpr], [position.x, position.y]]
+    : [[position.x, position.y]];
+}
+function _visibleReaderIframeAt(position) {
+  const iframes = [...document.querySelectorAll("iframe")].filter((f) => {
+    const src = f.getAttribute("src") || f.src || "";
+    return /\/pages\/reader\.html(\?|$)/.test(src) && f.offsetWidth > 0 && f.offsetHeight > 0;
+  });
+  if (!iframes.length) return null;
+  for (const [cx, cy] of _dropLogicalPoints(position)) {
+    for (const f of iframes) {
+      const r = f.getBoundingClientRect();
+      if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) return f;
+    }
+  }
+  return (!activeTermId && iframes.length === 1) ? iframes[0] : null;
+}
+function _notifyReaderDrag(active, position) {
+  const iframes = [...document.querySelectorAll("iframe")].filter((f) => {
+    const src = f.getAttribute("src") || f.src || "";
+    return /\/pages\/reader\.html(\?|$)/.test(src) && f.offsetWidth > 0 && f.offsetHeight > 0;
+  });
+  if (!iframes.length) return;
+  const hit = active ? _visibleReaderIframeAt(position) : null;
+  for (const f of iframes) {
+    try {
+      f.contentWindow?.postMessage({ type: "caroline-reader-drag", active: !!(active && f === hit) }, location.origin);
+    } catch {}
+  }
+}
 function _handleFileDrop(paths, position) {
-  if (!paths || !paths.length || !activeTermId) return;
+  _notifyReaderDrag(false);
+  if (!paths || !paths.length) return;
+  const readerFrame = _visibleReaderIframeAt(position);
+  if (readerFrame) {
+    try {
+      readerFrame.contentWindow?.postMessage({ type: "caroline-reader-drop-paths", paths }, location.origin);
+    } catch {}
+    return;
+  }
+  if (!activeTermId) return;
   const host = document.getElementById("term-host");
   if (!host || host.offsetWidth === 0) return;
-  const x = (position && position.x) || 0, y = (position && position.y) || 0;
-  const el = document.elementFromPoint(x, y);
-  if (!el || !host.contains(el)) return;
+  const pts = _dropLogicalPoints(position);
+  const inside = pts.some(([x, y]) => {
+    const el = document.elementFromPoint(x, y);
+    return !!(el && host.contains(el));
+  });
+  if (!inside) return;
   const pane = _termPanes[activeTermId];
   if (!pane || !pane.ws || pane.ws.readyState !== 1) return;
   const text = paths.map(_shellQuotePath).join(" ") + " ";
@@ -234,6 +280,17 @@ function _handleFileDrop(paths, position) {
       _handleFileDrop(p && p.paths, p && p.position);
     }).then(() => console.info("[desk] file-drop: listening via event.listen"))
       .catch((e) => console.warn("[desk] event.listen drag-drop failed:", e));
+    T.event.listen("tauri://drag-enter", (ev) => {
+      const p = ev && ev.payload;
+      _notifyReaderDrag(true, p && p.position);
+    }).catch(() => {});
+    T.event.listen("tauri://drag-over", (ev) => {
+      const p = ev && ev.payload;
+      _notifyReaderDrag(true, p && p.position);
+    }).catch(() => {});
+    T.event.listen("tauri://drag-leave", () => {
+      _notifyReaderDrag(false);
+    }).catch(() => {});
     return;
   }
   // 回退:webview.onDragDropEvent(需 core:webview 权限)
@@ -243,8 +300,10 @@ function _handleFileDrop(paths, position) {
       if (wv && wv.onDragDropEvent) {
         wv.onDragDropEvent((ev) => {
           const p = ev && ev.payload;
-          if (!p || p.type !== "drop") return;
-          _handleFileDrop(p.paths, p.position);
+          if (!p) return;
+          if (p.type === "enter" || p.type === "over") _notifyReaderDrag(true, p.position);
+          else if (p.type === "leave") _notifyReaderDrag(false);
+          else if (p.type === "drop") _handleFileDrop(p.paths, p.position);
         }).then(() => console.info("[desk] file-drop: listening via onDragDropEvent"))
           .catch((e) => console.warn("[desk] onDragDropEvent failed:", e));
         return;
@@ -344,6 +403,7 @@ const _NOTE_REVIEWED_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0
 <path d="M14 0H34C43.4 0 48 4.6 48 14V30Q48 32 46.6 33.4L33.4 46.6Q32 48 30 48H14C4.6 48 0 43.4 0 34V14C0 4.6 4.6 0 14 0Z" fill="url(#paper)"/>
 <path d="M30 48Q32 48 32 46V38Q32 32 38 32H46Q48 32 48 30Q48 32 46.6 33.4L33.4 46.6Q32 48 30 48Z" fill="url(#fold)"/>
 </svg>`;
+const _READER_REVIEWED_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="暖纸朱红书签阅读器"><defs><linearGradient id="apg-rdpaper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbfaf7"/><stop offset="1" stop-color="#ece8de"/></linearGradient><linearGradient id="apg-rdrib" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#df5d52"/><stop offset="1" stop-color="#c34038"/></linearGradient><clipPath id="apsq"><path d="M14 0H34C43.4 0 48 4.6 48 14V34C48 43.4 43.4 48 34 48H14C4.6 48 0 43.4 0 34V14C0 4.6 4.6 0 14 0Z"/></clipPath></defs><g clip-path="url(#apsq)"><rect width="48" height="48" fill="url(#apg-rdpaper)"/><rect x="0" y="0" width="8.5" height="48" fill="#e1dbd0"/><line x1="8.5" y1="0" x2="8.5" y2="48" stroke="#cfc8bb" stroke-width="1"/><path d="M27.5 0h9.5v22.5l-4.75-3.6-4.75 3.6V0Z" fill="url(#apg-rdrib)"/><g stroke="#cbc5b9" stroke-width="2.2" stroke-linecap="round"><line x1="15" y1="29.5" x2="36.5" y2="29.5"/><line x1="15" y1="36" x2="31" y2="36"/></g></g><path d="M14 0H34C43.4 0 48 4.6 48 14V34C48 43.4 43.4 48 34 48H14C4.6 48 0 43.4 0 34V14C0 4.6 4.6 0 14 0Z" fill="none" stroke="rgba(0,0,0,.08)" stroke-width="1"/></svg>';
 const _APP_GLYPHS = [
   // 放在文件浏览关键词之前，应用列表与最近应用共用同一份图。
   [/浏览器|browser/i, BROWSER_ART],
@@ -359,6 +419,7 @@ const _APP_GLYPHS = [
   // 白底铺满瓷贴，由超椭圆裁出圆角，四角不裁到图形。PNG 字节不改。
   [/excalidraw/i, _appTile("excalidraw", "#ffffff", "#ffffff",
     '<image href="/app-assets/excalidraw/icon.png" x="-4.125" y="-4.125" width="56.25" height="56.25"/>')],
+  [/阅读器|reader/i, _READER_REVIEWED_SVG],
   [/便笺|笔记|便签|备忘|note/i, _NOTE_REVIEWED_SVG],
   [/指标|面板|看板|统计|分析|测算|容量|dashboard|metric|report/i, _appTile("metric", "#4f90dc", "#2961bd",
     '<svg x="8" y="8" width="32" height="32" viewBox="0 0 32 32" data-desk-scattered="45" aria-hidden="true"><g fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 3.5v21c0 2.3 1.3 3.5 3.5 3.5h20M11 21v-7M18 21V9M25 21V4"/></g></svg>')],
