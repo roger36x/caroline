@@ -9,8 +9,11 @@ from workbench import (WB_APPS, WB_DOMAINS, _wb_apps_read, _wb_apps_write, _wb_a
 
 def owns(p, method):
     return (p in ("/workbench/apps", "/workbench/apps-rev", "/workbench/app-asset",
-                  "/workbench/canvases") or
-            p.startswith("/workbench/apps/") or p.startswith("/workbench/canvases/"))
+                  "/workbench/canvases", "/workbench/reader/books",
+                  "/workbench/reader/books/workspace",
+                  "/workbench/reader/books/import-path") or
+            p.startswith("/workbench/apps/") or p.startswith("/workbench/canvases/") or
+            p.startswith("/workbench/reader/books/"))
 
 
 def handle(h, p, q, method):
@@ -119,6 +122,110 @@ def handle(h, p, q, method):
         if method == "DELETE":
             err = canvas_store.remove(REPO_ROOT, cid)
             return h._send_json({"ok": True}) if not err else h._send_json({"error": err}, 400)
+    if p == "/workbench/reader/books":
+        import reader_store
+        from deskcfg import DATA_HOME
+        if method == "GET":
+            return h._send_json(reader_store.list_books(DATA_HOME))
+        if method == "POST":
+            params = urllib.parse.parse_qs(q)
+            name = (params.get("name") or [""])[0]
+            length = int(h.headers.get("Content-Length") or 0)
+            if length <= 0 or length > reader_store.MAX_BOOK_BYTES:
+                return h._send_json({"error": "文件为空或超过 80 MB 上限"}, 400)
+            raw = h.rfile.read(length)
+            book, err = reader_store.import_book(DATA_HOME, name, raw)
+            if err:
+                return h._send_json({"error": err}, 400)
+            return h._send_json({"ok": True, "book": book})
+    if p == "/workbench/reader/books/import-path" and method == "POST":
+        # 仅允许本机环回桌面端（Tauri 原生文件拖拽）按绝对路径导入，禁止远端/代理访问本机文件系统。
+        local_check = getattr(h, "_lan_local_request", None)
+        if callable(local_check) and not local_check():
+            return h._send_json({"error": "仅允许本机导入本地路径"}, 403)
+        import reader_store
+        from deskcfg import DATA_HOME
+        length = int(h.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(h.rfile.read(length) or b"{}")
+            assert isinstance(body, dict)
+        except Exception:
+            return h._send_json({"error": "需要 JSON body"}, 400)
+        book, err = reader_store.import_local_path(DATA_HOME, body.get("path") or "")
+        if err:
+            return h._send_json({"error": err}, 400)
+        return h._send_json({"ok": True, "book": book})
+    if p == "/workbench/reader/books/workspace" and method == "POST":
+        import reader_store
+        from deskcfg import DATA_HOME
+        length = int(h.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(h.rfile.read(length) or b"{}")
+            assert isinstance(body, dict)
+        except Exception:
+            return h._send_json({"error": "需要 JSON body"}, 400)
+        book, err = reader_store.register_workspace_book(
+            DATA_HOME,
+            root=body.get("root") or "",
+            path=body.get("path") or "",
+            base=body.get("base") or "",
+            name=body.get("name") or "",
+            size=body.get("size") or 0,
+        )
+        if err:
+            return h._send_json({"error": err}, 400)
+        return h._send_json({"ok": True, "book": book})
+    if p.startswith("/workbench/reader/books/"):
+        import reader_store
+        from deskcfg import DATA_HOME
+        tail = p[len("/workbench/reader/books/"):]
+        parts = tail.split("/")
+        bid = urllib.parse.unquote(parts[0])
+        if len(parts) == 2 and parts[1] == "file" and method == "GET":
+            res = reader_store.read_book_file(DATA_HOME, bid)
+            if not res:
+                return h._send_json({"error": "书籍文件不存在"}, 404)
+            ct, raw = res
+            h.send_response(200)
+            h.send_header("Content-Type", ct)
+            h.send_header("Cache-Control", "private, max-age=3600")
+            h.send_header("Content-Length", str(len(raw)))
+            h.end_headers()
+            h.wfile.write(raw)
+            return
+        if len(parts) == 2 and parts[1] == "cover":
+            if method == "GET":
+                res = reader_store.read_cover(DATA_HOME, bid)
+                if not res:
+                    return h._send_json({"error": "封面不存在"}, 404)
+                ct, raw = res
+                h.send_response(200)
+                h.send_header("Content-Type", ct)
+                h.send_header("Cache-Control", "private, max-age=86400")
+                h.send_header("Content-Length", str(len(raw)))
+                h.end_headers()
+                h.wfile.write(raw)
+                return
+            if method == "POST":
+                length = int(h.headers.get("Content-Length") or 0)
+                if length <= 0 or length > reader_store.MAX_COVER_BYTES:
+                    return h._send_json({"error": "封面大小无效"}, 400)
+                raw = h.rfile.read(length)
+                err = reader_store.save_cover(DATA_HOME, bid, h.headers.get("Content-Type"), raw)
+                return h._send_json({"ok": True}) if not err else h._send_json({"error": err}, 400)
+        if len(parts) == 1:
+            if method == "POST":
+                length = int(h.headers.get("Content-Length") or 0)
+                try:
+                    body = json.loads(h.rfile.read(length) or b"{}")
+                    assert isinstance(body, dict)
+                except Exception:
+                    return h._send_json({"error": "需要 JSON body"}, 400)
+                book, err = reader_store.update_book(DATA_HOME, bid, body)
+                return h._send_json({"ok": True, "book": book}) if not err else h._send_json({"error": err}, 404)
+            if method == "DELETE":
+                err = reader_store.remove_book(DATA_HOME, bid)
+                return h._send_json({"ok": True}) if not err else h._send_json({"error": err}, 404)
     if p == "/workbench/app-asset" and method == "GET":
         params = urllib.parse.parse_qs(q)
         aid = (params.get("id") or [""])[0]

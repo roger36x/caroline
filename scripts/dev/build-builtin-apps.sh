@@ -11,6 +11,8 @@ command -v npm >/dev/null 2>&1 || { echo "缺少 npm，无法构建内置 App" >
 
 if [ ! -d "$APP_ROOT/node_modules/@excalidraw/excalidraw" ] || \
    [ ! -d "$APP_ROOT/node_modules/monaco-editor" ] || \
+   [ ! -d "$APP_ROOT/node_modules/foliate-js" ] || \
+   [ ! -d "$APP_ROOT/node_modules/pdfjs-dist" ] || \
    [ ! -d "$APP_ROOT/node_modules/esbuild" ]; then
   echo "→ 安装内置 App 的锁定构建依赖"
   # 必须 cd 进去跑,不能用 --prefix:npm 11 下 --prefix 只改安装落点,package.json 仍按
@@ -21,11 +23,13 @@ fi
 
 EXCALIDRAW_OUT="$OUT_ROOT/excalidraw/vendor"
 FILES_OUT="$OUT_ROOT/files/vendor"
-rm -rf "$EXCALIDRAW_OUT" "$FILES_OUT"
-mkdir -p "$EXCALIDRAW_OUT" "$FILES_OUT"
+READER_OUT="$OUT_ROOT/reader/vendor"
+rm -rf "$EXCALIDRAW_OUT" "$FILES_OUT" "$READER_OUT"
+mkdir -p "$EXCALIDRAW_OUT" "$FILES_OUT" "$READER_OUT"
 
 node "$APP_ROOT/excalidraw/src/build.mjs" "$EXCALIDRAW_OUT"
 node "$APP_ROOT/files/src/build.mjs" "$FILES_OUT"
+node "$APP_ROOT/reader/src/build.mjs" "$READER_OUT"
 
 for rel in \
   excalidraw/vendor/app.bundle.js \
@@ -39,7 +43,9 @@ for rel in \
   files/vendor/json.worker.js \
   files/vendor/css.worker.js \
   files/vendor/html.worker.js \
-  files/vendor/ts.worker.js; do
+  files/vendor/ts.worker.js \
+  reader/vendor/app.bundle.js \
+  reader/vendor/pdf.worker.min.mjs; do
   if [ ! -s "$OUT_ROOT/$rel" ]; then
     echo "内置 App 构建产物缺失或为空: $rel" >&2
     exit 1
@@ -51,4 +57,4 @@ if ((${#_zh_cn_locales[@]} == 0)); then
   echo "内置 App 构建产物缺失: excalidraw/vendor/locales/zh-CN-*.js" >&2
   exit 1
 fi
-echo "→ 2 个内置 App 的静态资产已就绪"
+echo "→ 3 个内置 App 的静态资产已就绪"

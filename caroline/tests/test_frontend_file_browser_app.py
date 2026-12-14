@@ -131,12 +131,14 @@ for (const extra of ["", "sm"]) {
         apps = {a["id"]: a for a in data["desktopApps"]}
         self.assertEqual(apps["files"]["file_open"]["accept"], ["*"])
         self.assertIn("html", apps["browser"]["file_open"]["accept"])
+        for ext in ("epub", "pdf", "mobi", "azw3", "txt"):
+            self.assertIn(ext, apps["reader"]["file_open"]["accept"])
         self.assertNotIn("file_open", apps["taskpaper"])
 
         host = read("frontend/app-files.js")
         self.assertIn("function fileOpenCandidates(path)", host)
         self.assertIn("const cap = a && a.file_open", host)
-        self.assertIn('["ide", "browser"].includes(cap.handler)', host)
+        self.assertIn('["ide", "browser", "reader"].includes(cap.handler)', host)
         self.assertIn("function openFileInApp(key, root, rel)", host)
         self.assertIn("fileOpenCandidates(rel).find", host)
 
