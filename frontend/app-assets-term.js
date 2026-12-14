@@ -159,8 +159,8 @@ const TERM_THEMES = {
     blue: "#356fc7", magenta: "#80509e", cyan: "#237b84", white: "#e5e5e5",
     brightBlack: "#747474", brightRed: "#cf4652", brightGreen: "#618d4e", brightYellow: "#9a7000",
     brightBlue: "#437dd1", brightMagenta: "#925fae", brightCyan: "#318b94", brightWhite: "#ffffff",
-    selectionBackground: "rgba(79,70,184,0.20)",
-    selectionInactiveBackground: "rgba(79,70,184,0.11)",
+    selectionBackground: "rgba(57,104,168,0.20)",
+    selectionInactiveBackground: "rgba(57,104,168,0.11)",
   },
 };
 function termThemeId() {

@@ -1,7 +1,7 @@
 /* 同一套文件工具栏：工作台移到共用顶栏，独立预览仍在页内。 */
 #fbr-toolbar {
   --fbr-text: #d8d8d8; --fbr-muted: #a5a5a5; --fbr-faint: #777;
-  --fbr-line: #333; --fbr-panel: #1b1b1b; --fbr-hover: #242424; --fbr-accent: #9ca6f4;
+  --fbr-line: #333; --fbr-panel: #1b1b1b; --fbr-hover: #242424; --fbr-accent: #6d8fc8;
   --fbr-inset: 12px;
   box-sizing: border-box; position: relative; height: 42px; flex: 0 0 42px;
   container: fbr-toolbar / inline-size;
@@ -10,7 +10,7 @@
 }
 :root[data-theme="light"] #fbr-toolbar {
   --fbr-text: #333; --fbr-muted: #666; --fbr-faint: #888;
-  --fbr-line: #dedede; --fbr-panel: #f5f5f5; --fbr-hover: #ededed; --fbr-accent: #5853b8;
+  --fbr-line: #dedede; --fbr-panel: #f5f5f5; --fbr-hover: #ededed; --fbr-accent: #3968a8;
 }
 #overlay-title:has(> .fbr-head) {
   flex: 1 1 auto; max-width: none; display: flex; align-items: center;

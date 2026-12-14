@@ -22,8 +22,8 @@ class GithubDefaultTheme(unittest.TestCase):
 
     def test_深色映射参考主题且保留浅色(self):
         for value in ('"editor.background": "#1e1e1e"', '"editor.foreground": "#d4d4d4"',
-                      '"editorLineNumber.foreground": "#2b91af"', "CE9178", "569CD6", "#97a3f7",
-                      "#f9f9f9", "#393939", "777777", "CF222E", "#4f46b8",
+                      '"editorLineNumber.foreground": "#2b91af"', "CE9178", "569CD6", "#6d8fc8",
+                      "#f9f9f9", "#393939", "777777", "CF222E", "#3968a8",
                       "#23863626", "#ffcecb4d"):
             self.assertIn(value, ENTRY)
 
@@ -76,8 +76,8 @@ class FollowsDeskAppearance(unittest.TestCase):
                       "#e8e5e1", "#f4f3f1", "#ebe9e6"):
             self.assertNotIn(stale, HTML)
 
-    def test_交互色统一为品牌紫且标签不再使用蓝色顶边(self):
-        for value in ("--gh-accent: #97a3f7", "--gh-accent: #4f46b8"):
+    def test_交互色统一为会话蓝且标签不再使用蓝色顶边(self):
+        for value in ("--gh-accent: #6d8fc8", "--gh-accent: #3968a8"):
             self.assertIn(value, HTML)
         self.assertNotIn("inset 0 2px 0 var(--gh-accent)", HTML)
 
