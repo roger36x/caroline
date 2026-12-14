@@ -5344,11 +5344,11 @@ html[data-theme="light"] .hs-page .hs-context-status-popover { background: #fff;
 .hs-page .hs-peer-main { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; font-weight: 350; }
 
-/* 模型旁浮层使用灰底；输入框上方只有阻断提示使用淡底。 */
+/* 模型旁浮层使用灰底；输入框上方的提示都不加底色。 */
 .hs-page .hs-composer { --hs-notice-bg: var(--ink-16); }
 html[data-theme="light"] .hs-page .hs-composer { --hs-notice-bg: var(--ink-7); }
 /* 提示条仍跟随内容轨居中，两端各缩一个输入框圆角半径，对齐输入框顶边的直线段。
-   无底色的非阻断提示不额外留横向内距和透明边框，让文字与关闭钮直接落在圆角切点。 */
+   提示不额外留横向内距和透明边框，让文字与关闭钮直接落在圆角切点。 */
 .hs-page .hs-env { box-sizing: border-box; width: calc(100% - 2 * var(--hs-box-radius));
   max-width: calc(var(--hs-col) - 2 * var(--hs-box-radius));
   margin: 0 var(--hs-col-mr) 5px var(--hs-col-ml); padding: 2px 0;
@@ -5358,8 +5358,7 @@ html[data-theme="light"] .hs-page .hs-composer { --hs-notice-bg: var(--ink-7); }
 .hs-page .hs-env[hidden] { display: none; }
 .hs-page .hs-env.on { opacity: 1; }
 .hs-page .hs-env.out { opacity: 0; max-height: 0; overflow: hidden; margin-bottom: 0; }
-.hs-page .hs-env.blocking { padding: 4px 9px; border: 1px solid var(--lift-10);
-  background: var(--hs-notice-bg); color: var(--ink-89); }
+.hs-page .hs-env.blocking { color: var(--ink-89); }
 .hs-page .hs-env-bar { display: flex; align-items: baseline; gap: 3px 8px; padding: 2px 0; }
 .hs-page .hs-env.blocking .hs-env-bar { flex-wrap: wrap; }
 .hs-page .hs-env.has-detail .hs-env-bar { cursor: pointer; }

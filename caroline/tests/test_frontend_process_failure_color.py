@@ -54,7 +54,9 @@ def test_process_typography_is_half_a_pixel_larger_on_desktop_and_mobile():
 
 
 def test_actual_error_surfaces_still_keep_error_emphasis():
-    assert re.search(r"\.hs-page \.hs-env\.blocking \{[^}]*background: var\(--hs-notice-bg\)", CSS)
+    # 阻断提示不再用卡片底色区分，靠更亮的文字和操作链接。
+    assert re.search(r"\.hs-page \.hs-env\.blocking \{[^}]*color: var\(--ink-89\)", CSS)
+    assert not re.search(r"\.hs-page \.hs-env\.blocking \{[^}]*background", CSS)
     assert ".hs-page .hs-note { margin: 14px 0; color: #e08585;" in CSS
 
 
