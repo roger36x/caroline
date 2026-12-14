@@ -66,5 +66,5 @@ def test_reply_and_process_share_link_blue_without_tinting_other_text(theme, exp
         assert colors['plain'] != expected and colors['command'] != expected
         if theme == "cyan":
             assert colors['action'] == [143, 181, 238]
-            assert colors['other'] == [151, 163, 247]
+            assert colors['other'] == [109, 143, 200]
         browser.close()

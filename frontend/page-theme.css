@@ -1,13 +1,13 @@
 :root {
   color-scheme: dark;
   --pt-text: #eaeaea; --pt-strong: #fafafa; --pt-muted: #aeaeae; --pt-faint: #818181;
-  --pt-link: #97a3f7; --pt-surface: rgba(255,255,255,.03); --pt-code: rgba(255,255,255,.06);
+  --pt-link: #6d8fc8; --pt-surface: rgba(255,255,255,.03); --pt-code: rgba(255,255,255,.06);
   --pt-border: rgba(255,255,255,.09); --pt-input: #0d0b0b;
 }
 :root[data-theme="light"] {
   color-scheme: light;
   --pt-text: #333333; --pt-strong: #171717; --pt-muted: #6b6b6b; --pt-faint: #777777;
-  --pt-link: #4f46b8; --pt-surface: rgba(0,0,0,.025); --pt-code: rgba(0,0,0,.045);
+  --pt-link: #3968a8; --pt-surface: rgba(0,0,0,.025); --pt-code: rgba(0,0,0,.045);
   --pt-border: rgba(0,0,0,.11); --pt-input: #f7f7f5;
 }
 body { color: var(--pt-text) !important; }

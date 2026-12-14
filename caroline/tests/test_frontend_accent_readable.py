@@ -68,8 +68,9 @@ class 深色下的强调色(unittest.TestCase):
 class 浅色那一档的现状(unittest.TestCase):
     def test_已知未修_数值一变就回来重看(self):
         d = abs(lum(token("accent", True)) - lum(token("ink-71", True)))
-        self.assertAlmostEqual(d, 0.037, places=2,
+        self.assertAlmostEqual(d, 0.078, places=2,
                                msg="浅色的强调色动过了,顺带确认它与正文的亮度差是不是有意为之")
+        self.assertGreaterEqual(round(contrast(token("accent", True), token("ink-10", True)), 1), 4.5)
 
 
 class 不再各处手写一份(unittest.TestCase):

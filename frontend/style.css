@@ -117,9 +117,10 @@
    这个取舍与深色那次不是一回事,留着单独决定。
 
    2026-08-28 先后试过 #d946ef 与 Logo 粉紫 #e05ac8 作为混色端点,比例从 3% 到 20%;
-   用户最终否决整轮试色,恢复原值。保留这段排除记录,避免以后重复试同一组方向。 */
-  --accent: #97a3f7;
-  --accent-soft: rgba(151,163,247,.35);
+   2026-12-14 默认强调色从紫色 #97a3f7 改为会话链接蓝 #6d8fc8（与 --hs-link-color 一致，
+   亮度 0.271、与正文 --ink-71 差 0.288、对底对比度 5.4:1）。 */
+  --accent: #6d8fc8;
+  --accent-soft: rgba(109,143,200,.35);
   /* Terminal Chrome：终端应用与登录/配置终端共用。原先借 iTerm 的石墨层级(#303033 一档
      的灰框),放进右栏后与相邻的浏览器、文件应用读成两套界面(2026-09-23 用户实见)。
      改为 Caroline 自己的层级：正文 = 右栏底 --ink-10，外框 = 卡片面 --surface-card，
@@ -330,9 +331,9 @@ html[data-theme="light"] {
   --text-weak: #5d5d5d;
   --text-weaker: #8f8f8f;
   --pi-brand-icon: #525252;
-  /* 强调色压深:浅底上 #b0b9f9 的对比度不足 2:1,读不出是链接 */
-  --accent: #4f46b8;
-  --accent-soft: rgba(79,70,184,.28);
+  /* 强调色与浅色会话链接蓝一致，白底对比度 5.6:1 */
+  --accent: #3968a8;
+  --accent-soft: rgba(57,104,168,.25);
   --terminal-background: #fbfbfb;
   --terminal-chrome: #f7f7f8;
   --terminal-chrome-raised: #ededee;
@@ -4711,8 +4712,8 @@ html:not([data-theme="light"]) .overlay-content.hs-page {
 /* 页内查找(见 app-chat.js 的 hsFindScan 一带)。全部命中给一层底色,当前那一个换成实底
    反白——只靠"亮一点"区分不出当前是哪个,一屏十几个命中时尤其。
    用自定义高亮而不是包 <mark>:正文是 markdown 渲染出来的,插标签会打散它的结构。 */
-::highlight(hs-find) { background-color: rgba(151,163,247,.28); }
-::highlight(hs-find-cur) { background-color: #97a3f7; color: #16181d; }
+::highlight(hs-find) { background-color: rgba(109,143,200,.28); }
+::highlight(hs-find-cur) { background-color: #6d8fc8; color: #16181d; }
 /* 查找条:会话左上方的轻量工具栏,不占版面高度,也不随正文滚动。
    底色与聊天输入框同档,不叠外阴影或毛玻璃;窄屏只缩短输入区,保留操作按钮。 */
 .hs-page .hs-find { position: absolute; top: 10px; left: 18px; right: auto; z-index: 6;
@@ -7331,7 +7332,7 @@ html[data-theme="light"] .arr-freq input { color-scheme: light; }
 .arr-form-actions > button:not(.arr-primary):focus-visible {
   border-color: var(--ink-36); outline: 0; box-shadow: none; }
 .arr-form-actions > button:disabled { color: var(--ink-40); cursor: default; }
-.arr-test.testing { border-width: var(--menu-hairline); border-color: rgba(151,163,247,.28); }
+.arr-test.testing { border-width: var(--menu-hairline); border-color: rgba(109,143,200,.28); }
 .arr-test.passed { border-width: var(--menu-hairline); border-color: rgba(121,179,143,.34); }
 .arr-test.failed { border-width: var(--menu-hairline); border-color: rgba(215,123,123,.36); }
 .arr-form-actions { margin-top: 22px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
