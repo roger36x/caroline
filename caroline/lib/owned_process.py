@@ -34,8 +34,78 @@ def command(argv, *, lock_path='', cwd=''):
             str(lock_path), os.fspath(cwd) if cwd else '', '--', *argv]
 
 
-def _descendant_process_groups(root_pid):
-    """Return detached process groups below *root_pid* without touching peers."""
+def _libproc():
+    """libproc handle on Darwin, else None; resolved once per supervisor."""
+    global _LIBPROC
+    if _LIBPROC is None:
+        _LIBPROC = False
+        if sys.platform == 'darwin':
+            try:
+                import ctypes
+                lib = ctypes.CDLL('/usr/lib/libproc.dylib')
+                lib.proc_listchildpids.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+                lib.proc_listchildpids.restype = ctypes.c_int
+                _LIBPROC = lib
+            except (OSError, AttributeError):
+                pass
+    return _LIBPROC or None
+
+
+_LIBPROC = None
+
+
+def _child_pids(pid):
+    """Direct children (zombies included) via libproc; None when unavailable."""
+    lib = _libproc()
+    if lib is None:
+        return None
+    import ctypes
+    size = 64
+    while True:
+        buf = (ctypes.c_int * size)()
+        count = lib.proc_listchildpids(int(pid), buf, ctypes.sizeof(buf))
+        if count < 0:
+            return None
+        if count < size or size >= 65536:
+            return [child for child in buf[:count] if child > 0]
+        size *= 4
+
+
+def _parent_group(pid):
+    try:
+        from process_birth import darwin_parent_group
+        return darwin_parent_group(int(pid))
+    except Exception:
+        return None
+
+
+def _native_descendants(root_pid, visit=None):
+    """Return {pid: pgid} below *root_pid* without spawning ps; None if unsupported.
+
+    *visit(pid)* runs before a process's children are listed, so a fork that
+    happens after the listing is reported by the kevent it registers.
+    """
+    root = int(root_pid)
+    pending, found = [root], {}
+    while pending:
+        parent = pending.pop()
+        if visit is not None:
+            visit(parent)
+        children = _child_pids(parent)
+        if children is None:
+            if parent != root:
+                continue  # exited during the walk; the root decides support
+            return None
+        for child in children:
+            if child == root or child in found:
+                continue
+            info = _parent_group(child)
+            found[child] = info[1] if info else 0
+            pending.append(child)
+    return found
+
+
+def _ps_descendant_groups(root_pid):
     try:
         out = subprocess.run(['ps', '-axo', 'pid=,ppid=,pgid='], capture_output=True,
                              text=True, timeout=2, check=False).stdout
@@ -61,14 +131,23 @@ def _descendant_process_groups(root_pid):
     return {groups[pid] for pid in descendants if groups.get(pid) and groups[pid] != own}
 
 
+def _descendant_process_groups(root_pid):
+    """Return detached process groups below *root_pid* without touching peers."""
+    found = _native_descendants(root_pid)
+    if found is None:
+        return _ps_descendant_groups(root_pid)
+    own = os.getpgrp()
+    return {pgid for pgid in found.values() if pgid and pgid != own}
+
+
 def _kill_owned_descendants(root_pid, known_groups=(), known_pids=None):
     """Kill descendants without signalling the supervisor's own group."""
     detached = set(known_groups) | _descendant_process_groups(root_pid)
     for pgid in detached:
         try: os.killpg(pgid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError, OSError): pass
-    # macOS NOTE_TRACK follows descendants through double-fork/reparent. Verify
-    # the birth identity before signalling so a stale PID can never hit a peer.
+    # Descendants seen by the tracker may have been reparented by a double fork.
+    # Verify the birth identity before signalling so a stale PID can never hit a peer.
     for pid, token in dict(known_pids or {}).items():
         if _same_process(pid, token):
             try: os.kill(pid, signal.SIGKILL)
@@ -81,44 +160,104 @@ def _kill_owned_tree(root_pid, known_groups=(), known_pids=None):
     except (ProcessLookupError, PermissionError, OSError): pass
 
 
-def _proc_tracker(root_pid):
-    """Kernel fork tracking where available; returns (queue, tracked identities)."""
-    tracked = {}
-    if not all(hasattr(select, name) for name in
-               ('kqueue', 'kevent', 'KQ_FILTER_PROC', 'KQ_NOTE_FORK', 'KQ_NOTE_TRACK')):
-        return None, tracked
-    try:
-        queue = select.kqueue()
+def _diagnose(message):
+    print(f'Caroline native writer: {message}', file=sys.stderr, flush=True)
+
+
+class _Tracker:
+    """Descendant tracking for the supervisor.
+
+    Darwin: kqueue NOTE_FORK/NOTE_EXIT on every known descendant plus the parent,
+    and a libproc tree walk on each wake (event or IDLE_TIMEOUT). macOS rejects
+    NOTE_TRACK with ENOTSUP, so children are re-registered explicitly.
+    Elsewhere, or if the kernel path fails: the original 50 ms ps polling.
+    """
+    IDLE_TIMEOUT = 1.0
+    POLL_TIMEOUT = .05
+
+    def __init__(self, root_pid, parent_pid):
+        self.root = int(root_pid)
+        self.groups = set()
+        self.pids = {}  # pid -> birth token, used to kill reparented descendants
+        self.watched = set()
+        self.queue = None
+        self.lock = threading.RLock()
+        if not (sys.platform == 'darwin' and hasattr(select, 'kqueue')):
+            return
+        if _libproc() is None:
+            _diagnose('libproc unavailable; falling back to ps polling')
+            return
+        try:
+            self.queue = select.kqueue()
+        except OSError as exc:
+            _diagnose(f'kqueue unavailable ({exc}); falling back to ps polling')
+            return
+        if not self._watch(self.root):
+            _diagnose('kqueue process events rejected; falling back to ps polling')
+            self.queue.close(); self.queue = None
+            return
+        self.watched.add(self.root)
+        self._watch(parent_pid, exit_only=True)  # failure: parent already gone, getppid sees it
+
+    def _watch(self, pid, exit_only=False):
+        notes = select.KQ_NOTE_EXIT if exit_only else select.KQ_NOTE_FORK | select.KQ_NOTE_EXIT
         flags = select.KQ_EV_ADD | select.KQ_EV_ENABLE | select.KQ_EV_CLEAR
-        notes = select.KQ_NOTE_FORK | select.KQ_NOTE_TRACK | select.KQ_NOTE_EXIT
-        queue.control([select.kevent(root_pid, filter=select.KQ_FILTER_PROC,
-                                    flags=flags, fflags=notes)], 0, 0)
-        return queue, tracked
-    except Exception:
-        try: queue.close()
-        except Exception: pass
-        return None, tracked
+        try:
+            self.queue.control([select.kevent(pid, filter=select.KQ_FILTER_PROC,
+                                              flags=flags, fflags=notes)], 0, 0)
+            return True
+        except OSError:
+            return False
 
+    def _visit(self, pid):
+        if pid in self.watched:
+            return
+        self.watched.add(pid)
+        self._watch(pid)  # setuid or exiting children may refuse; the walk still sees them
+        token = _start_token(pid)
+        if token:
+            self.pids[pid] = token
 
-def _track_events(queue, tracked, timeout=.05):
-    if queue is None:
-        time.sleep(timeout)
-        return
-    try:
-        events = queue.control(None, 128, timeout)
-    except Exception:
-        time.sleep(timeout)
-        return
-    note_child = getattr(select, 'KQ_NOTE_CHILD', 0)
-    note_exit = getattr(select, 'KQ_NOTE_EXIT', 0)
-    for event in events:
-        pid = int(event.ident)
-        if event.fflags & note_exit:
-            tracked.pop(pid, None)
-        if event.fflags & note_child:
-            token = _start_token(pid)
-            if token:
-                tracked[pid] = token
+    def refresh(self):
+        with self.lock:
+            if self.queue is not None:
+                found = _native_descendants(self.root, self._visit)
+                if found is not None:
+                    own = os.getpgrp()
+                    self.groups.update(g for g in found.values() if g and g != own)
+                    return
+            self.groups.update(_ps_descendant_groups(self.root))
+
+    def _apply(self, events):
+        note_exit = select.KQ_NOTE_EXIT
+        with self.lock:
+            for event in events:
+                if event.fflags & note_exit:
+                    pid = int(event.ident)
+                    self.watched.discard(pid)
+                    self.pids.pop(pid, None)
+
+    def wait(self):
+        """Block until a process event or the idle timeout, then rescan."""
+        if self.queue is None:
+            time.sleep(self.POLL_TIMEOUT)
+        else:
+            try:
+                self._apply(self.queue.control(None, 128, self.IDLE_TIMEOUT))
+            except OSError:
+                time.sleep(self.POLL_TIMEOUT)
+        self.refresh()
+
+    def snapshot(self):
+        """Drain queued events, rescan, and return copies safe to use while the watcher runs."""
+        with self.lock:
+            if self.queue is not None:
+                try:
+                    self._apply(self.queue.control(None, 128, 0))
+                except OSError:
+                    pass
+            self.refresh()
+            return set(self.groups), dict(self.pids)
 
 
 def _start_token(pid):
@@ -225,24 +364,18 @@ def main():
         raise RuntimeError('owned writer requires a dedicated process group')
     # Native RPC cancellation is the graceful path. OS termination is the
     # bounded fallback, installed before spawn so no orphan window exists.
-    known_groups = set()
-    queue, known_pids = _proc_tracker(os.getpid())
-    event_lock = threading.Lock()
-    def drain_events(timeout=0):
-        with event_lock:
-            _track_events(queue, known_pids, timeout)
+    tracker = _Tracker(os.getpid(), parent)
     def stop_tree(*_):
-        # Include forks queued since the watcher's last sample before signalling.
-        drain_events(0)
-        _kill_owned_tree(os.getpid(), known_groups, known_pids)
+        # Include forks since the watcher's last wake before signalling.
+        groups, pids = tracker.snapshot()
+        _kill_owned_tree(os.getpid(), groups, pids)
     signal.signal(signal.SIGTERM, stop_tree)
 
     def parent_watch():
         while True:
-            # Drain fork events before checking parent death: a child can
-            # double-fork and reparent between two user-space process scans.
-            drain_events(.05)
-            known_groups.update(_descendant_process_groups(os.getpid()))
+            # Rescan before checking parent death: a child can double-fork and
+            # reparent between two wakes. Parent exit itself wakes the kqueue.
+            tracker.wait()
             if os.getppid() != parent:
                 stop_tree()
                 return
@@ -271,9 +404,8 @@ def main():
         # Strict short-lived callers must not leave a shell `&` descendant
         # behind after the foreground command returns.
         if os.environ.get('DESK_OWNED_STRICT_EXIT') == '1':
-            drain_events(.1)
-            known_groups.update(_descendant_process_groups(os.getpid()))
-            _kill_owned_descendants(os.getpid(), known_groups, known_pids)
+            groups, pids = tracker.snapshot()
+            _kill_owned_descendants(os.getpid(), groups, pids)
         return result if result >= 0 else 128 - result
     except Exception as exc:
         print(f'Caroline native writer: {exc}', file=sys.stderr, flush=True)
