@@ -26,6 +26,7 @@ from shepherd.harness import ExecutionHarness
 from shepherd.runner_process import NativeProcess
 
 
+
 class OwnedProcessTests(unittest.TestCase):
     def test_shepherd_constructor_failure_stops_registered_writer(self):
         registered = []
@@ -132,9 +133,59 @@ class OrdinaryOwnedWriterTests(unittest.TestCase):
     def test_supervisor_collects_detached_descendant_groups(self):
         from owned_process import _descendant_process_groups
         rows = '100 1 100\n101 100 100\n102 101 102\n103 102 102\n200 1 200\n'
-        with mock.patch('owned_process.subprocess.run', return_value=mock.Mock(stdout=rows)), \
+        with mock.patch('owned_process._native_descendants', return_value=None), \
+             mock.patch('owned_process.subprocess.run', return_value=mock.Mock(stdout=rows)), \
              mock.patch('owned_process.os.getpgrp', return_value=100):
             self.assertEqual(_descendant_process_groups(100), {102})
+
+    def test_supervisor_native_walk_skips_own_group_and_never_runs_ps(self):
+        from owned_process import _descendant_process_groups
+        with mock.patch('owned_process._native_descendants', return_value={101: 100, 102: 102, 103: 0}), \
+             mock.patch('owned_process.subprocess.run') as ps, \
+             mock.patch('owned_process.os.getpgrp', return_value=100):
+            self.assertEqual(_descendant_process_groups(100), {102})
+        ps.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'libproc walk is Darwin-only')
+    def test_native_walk_reports_zombie_group_holding_double_fork_daemon(self):
+        from owned_process import _native_descendants
+        code = r"""import os,sys,time
+middle = os.fork()
+if middle == 0:
+    os.setsid()
+    if os.fork() == 0:
+        time.sleep(30); os._exit(0)
+    os._exit(0)
+print(middle, flush=True); time.sleep(30)
+"""
+        holder = subprocess.Popen([sys.executable, '-c', code], stdout=subprocess.PIPE, text=True,
+                                  start_new_session=True)
+        try:
+            middle = int(holder.stdout.readline())
+            deadline = time.monotonic() + 2
+            found = {}
+            while time.monotonic() < deadline and found.get(middle) != middle:
+                found = _native_descendants(holder.pid) or {}
+                time.sleep(.02)
+            # The unreaped middle is a zombie (os.getpgid fails on it) whose group
+            # still contains the daemon; the walk must report it.
+            self.assertEqual(found.get(middle), middle)
+        finally:
+            for pgid in (middle, holder.pid):
+                try: os.killpg(pgid, signal.SIGKILL)
+                except OSError: pass
+            holder.wait(timeout=3); holder.stdout.close()
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'kqueue fork tracking is Darwin-only')
+    def test_idle_supervisor_does_not_poll_ps(self):
+        with tempfile.TemporaryDirectory() as root:
+            shim = Path(root)/'ps'; log = Path(root)/'calls'
+            shim.write_text(f'#!/bin/sh\necho x >> {log}\nexec /bin/ps "$@"\n'); shim.chmod(0o755)
+            env = dict(os.environ, PATH=f'{root}:{os.environ["PATH"]}')
+            result = subprocess.run(command(['sleep', '1.5']), start_new_session=True, env=env,
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual((result.returncode, result.stderr), (0, ''))
+            self.assertFalse(log.exists(), 'supervisor fell back to ps polling')
 
     def test_supervisor_kills_detached_groups_before_own_group(self):
         from owned_process import _kill_owned_tree
