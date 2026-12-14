@@ -453,6 +453,10 @@ raise SystemExit(0 if ok else 1)
     prepare_runtime
     echo "caroline: 构建内置 App 静态资源…"
     bash "$PROJECT_ROOT/scripts/dev/build-builtin-apps.sh"
+    # 后端启动时跑同一道前端检查门，失败即拒启；部署前先在源码上跑，避免把
+    # 会被拒启的 payload 同步出去，等到下一次重启才暴露。
+    python3 "$PROJECT_ROOT/scripts/check_frontend.py" \
+      || { echo "caroline: 前端启动检查未通过，未同步；家目录保持原样。" >&2; exit 1; }
 
     dest="$HOME/.local/share/caroline/home"
     mkdir -p "$dest"

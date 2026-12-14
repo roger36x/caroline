@@ -7,7 +7,9 @@ launches an app, creates a launchd job, drains conversations, or rebuilds RC.
 the request itself is a short local HTTP transaction.
 """
 import json
+import os
 import secrets
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -30,6 +32,37 @@ def request(path, body=None, timeout=10):
         except Exception:
             value = {"error": "HTTP %d" % exc.code}
         return {"ok": False, **value}
+
+
+HOME_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+
+
+def startup_check():
+    """Run the backend's own startup gate against the installed payload.
+
+    The backend refuses to start when scripts/check_frontend.py fails, and the
+    native host then stops retrying.  Checking before the request keeps a bad
+    payload from taking down a running backend.
+    """
+    script = os.path.join(HOME_ROOT, "scripts", "check_frontend.py")
+    if not os.path.isfile(script):
+        print("拒绝：找不到启动检查脚本 %s；未提交重启。" % script, file=sys.stderr)
+        return False
+    env = dict(os.environ)
+    try:
+        sys.path.insert(0, os.path.join(HOME_ROOT, "caroline", "lib"))
+        from provision.setup_runtime import node_command
+        node = node_command()
+        if node:
+            env["PATH"] = os.path.dirname(node) + os.pathsep + env.get("PATH", "")
+    except Exception as exc:
+        print("提示：无法定位托管 Node（%s），按当前 PATH 检查。" % exc, file=sys.stderr)
+    result = subprocess.run([sys.executable, script], env=env)
+    if result.returncode != 0:
+        print("拒绝：启动检查未通过，后端重启后会拒启；修复后先 sync-home。未提交重启。",
+              file=sys.stderr)
+        return False
+    return True
 
 
 def main(argv=None):
@@ -67,6 +100,8 @@ def main(argv=None):
     if not before.get("supervised"):
         print("拒绝：当前后端不由新版原生宿主监督。先从 Caroline 外安装并启动新版 Caroline.app。",
               file=sys.stderr)
+        return 1
+    if not startup_check():
         return 1
     operation = secrets.token_hex(16)
     result = request("/workbench/restart", {"operation_id": operation,
