@@ -39,6 +39,8 @@ WAIT = 30             # 给每次 npm view 的上限(本机实测最慢 3.7 秒,
 _cache = {}           # engine → {"have", "latest", "at"}
 _lock = threading.Lock()
 _busy = set()
+_updating = set()
+_generation = {}  # 升级前启动的后台探测不能把旧版本写回缓存
 
 
 def _ver(s):
@@ -71,7 +73,7 @@ def _latest(pkg, registry=""):
     return _ver((r.stdout or "").strip().splitlines()[-1] if (r.stdout or "").strip() else "")
 
 
-def _refresh(engine):
+def _refresh(engine, generation):
     have = latest = ""
     try:
         import check_deps
@@ -83,7 +85,7 @@ def _refresh(engine):
         pass
     with _lock:
         _busy.discard(engine)
-        if have or latest:
+        if (have or latest) and generation == _generation.get(engine, 0):
             _cache[engine] = {"have": have, "latest": latest, "at": time.time()}
 
 
@@ -98,9 +100,9 @@ def status(engine, install_cmd=""):
     with _lock:
         row = _cache.get(engine)
         stale = not row or time.time() - row["at"] > TTL
-        if stale and engine not in _busy:
+        if stale and engine not in _busy and engine not in _updating:
             _busy.add(engine)
-            threading.Thread(target=_refresh, args=(engine,), daemon=True,
+            threading.Thread(target=_refresh, args=(engine, _generation.get(engine, 0)), daemon=True,
                              name="engine-update-" + engine).start()
     if not row:
         return {}
@@ -132,6 +134,11 @@ def _owning_prefix(engine):
     if not (pkg and found):
         return ""
     real = os.path.realpath(found)
+    if os.name == 'nt':
+        # Windows 的 npm 全局入口是前缀根目录下的 .cmd，不是指向包的符号链接。
+        prefix = os.path.dirname(real)
+        manifest = os.path.join(prefix, 'node_modules', *pkg.split('/'), 'package.json')
+        return prefix if os.path.isfile(manifest) else ''
     marker = os.sep + os.path.join("lib", "node_modules", *pkg.split("/")) + os.sep
     i = real.find(marker)
     return real[:i] if i > 0 else ""
@@ -145,20 +152,26 @@ def _npm_argv(cmd, engine):
     （2026-10-15 实测），配置里其他命令的报错也会混进输出。这里改用拥有该引擎的前缀里的
     npm；找不到时用 Caroline 解析到的 npm。node 取 npm 同目录，保证 `env node` 与 npm 同架构。
     """
-    words = shlex.split(os.path.expandvars(cmd))
-    if not words or words[0] != "npm":
-        return None
     prefix = _owning_prefix(engine)
-    npm = os.path.join(prefix, "bin", "npm") if prefix else ""
+    if not prefix:
+        return None  # 不能证明安装归属时，不往 manifest 的默认目录另装一份。
+    if engine == 'claude':
+        # manifest 声明的是新装原生版，已有 npm 安装不能切换渠道。
+        words = ['npm', 'i', '-g', '--prefix', prefix, NPM[engine][0]]
+    else:
+        words = shlex.split(cmd)
+    if not words or words[0] != 'npm' or '--prefix' not in words:
+        return None
+    npm = os.path.join(prefix, 'npm.cmd') if os.name == 'nt' else os.path.join(prefix, 'bin', 'npm')
     if not (npm and os.access(npm, os.X_OK)):
         import cli_path
         npm = cli_path.which("npm") or ""
     if not npm:
         return None
-    if prefix and "--prefix" in words:
-        k = words.index("--prefix")
-        if k + 1 < len(words):
-            words[k + 1] = prefix
+    k = words.index('--prefix')
+    if k + 1 >= len(words):
+        return None
+    words[k + 1] = prefix
     env = dict(os.environ)
     env["PATH"] = os.path.dirname(os.path.abspath(npm)) + os.pathsep + env.get("PATH", "")
     return [npm] + words[1:], env
@@ -189,17 +202,50 @@ def _standalone_argv(engine):
     return None
 
 
+def _plan(cmd, engine):
+    """只更新当前命中的安装。展示与执行走同一条路径，不回退到新装命令。"""
+    if not cmd or engine not in NPM:
+        return None
+    own = _standalone_argv(engine)
+    if own:
+        return own, dict(os.environ)
+    if engine == 'claude':
+        found = shutil.which(engine)
+        if found and not _owning_prefix(engine):
+            real = os.path.realpath(found)
+            versions = os.path.dirname(real)
+            env = dict(os.environ)
+            # 原生版依据 XDG_DATA_HOME 选 versions 目录，不能继承另一个数据根。
+            if versions.endswith(os.sep + os.path.join('claude', 'versions')):
+                env['XDG_DATA_HOME'] = os.path.dirname(os.path.dirname(versions))
+            elif os.name != 'nt' or os.path.basename(real).lower() != 'claude.exe':
+                return None
+            return [found, 'update'], env
+    return _npm_argv(cmd, engine)
+
+
 def update_cmd(repo_root, engine):
-    """界面上展示的更新命令，与 run_update 实际执行的命令一致。"""
-    argv = _standalone_argv(str(engine or ""))
-    return shlex.join(argv) if argv else install_cmd(repo_root, engine)
+    """界面只展示能够在当前安装位置执行的命令。"""
+    plan = _plan(install_cmd(repo_root, engine), engine)
+    if not plan:
+        return ''
+    argv, env = plan
+    return _display_cmd(argv, env)
+
+
+def _display_cmd(argv, env):
+    if os.name == 'nt':
+        return subprocess.list2cmdline(argv)
+    if env.get('XDG_DATA_HOME') and env['XDG_DATA_HOME'] != os.environ.get('XDG_DATA_HOME'):
+        argv = ['env', 'XDG_DATA_HOME=' + env['XDG_DATA_HOME'], *argv]
+    return shlex.join(argv)
 
 
 def run_update(repo_root, engine, timeout=600):
     """按引擎渠道更新；执行准入另由协议能力检查负责。→ {"ok": bool, "out": 尾部输出, "cmd": 跑的那条}。
 
-    命令取自 manifest 的同一份声明(install_cmd),不接受调用方传进来的命令行——那等于开一个
-    任意执行的口子。能升的只有 NPM 那张表里登记过的几家,别的一律拒。
+    只用 manifest 和本模块登记的安装渠道，不接受调用方传进来的命令行或目录。
+    入口和实际安装位置都要保持一致；版本更新后重新探测，不能只相信安装器退出码。
 
     跑完把缓存作废:界面下一次问「有没有新版本」时要看到升完的结果,而不是等 TTL 过期。
     输出只回尾部:npm 一路刷几百行进度,界面上要的是「成没成、失败那几行说了什么」。
@@ -210,21 +256,43 @@ def run_update(repo_root, engine, timeout=600):
     cmd = install_cmd(repo_root, engine)
     if not cmd:
         return {"ok": False, "out": "manifest 里没有这家引擎的安装命令", "cmd": ""}
-    try:
-        own = _standalone_argv(engine)
-        planned = (own, dict(os.environ)) if own else _npm_argv(cmd, engine)
-        if planned:
-            argv, env = planned
-            cmd = shlex.join(argv)
-            r = subprocess.run(argv, capture_output=True, timeout=timeout, env=env)
-        else:
-            import oscompat
-            r = subprocess.run(oscompat.login_shell_argv(cmd), capture_output=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return {"ok": False, "out": "超过 %d 秒还没跑完,已放弃" % timeout, "cmd": cmd}
-    except Exception as exc:
-        return {"ok": False, "out": str(exc)[:400], "cmd": cmd}
-    out = (r.stdout + b"\n" + r.stderr).decode("utf-8", "replace").strip()
     with _lock:
-        _cache.pop(engine, None)   # 作废缓存:下一次问要问到升完之后的版本
-    return {"ok": r.returncode == 0, "out": out[-1200:], "cmd": cmd}
+        if engine in _updating:
+            return {'ok': False, 'out': '该引擎正在更新，请勿重复执行', 'cmd': ''}
+        _updating.add(engine)
+        _generation[engine] = _generation.get(engine, 0) + 1
+        target = _cache.get(engine, {}).get('latest', '')
+    try:
+        import check_deps
+        entry = shutil.which(engine)
+        planned = _plan(cmd, engine)
+        if not entry or not planned:
+            return {'ok': False, 'out': '无法确认当前安装渠道或更新工具，未在其他目录安装', 'cmd': ''}
+        argv, env = planned
+        cmd = _display_cmd(argv, env)
+        prefix = _owning_prefix(engine)
+        _, before = check_deps.probe(engine)
+        if not before or shutil.which(engine) != entry or _owning_prefix(engine) != prefix:
+            return {'ok': False, 'out': '无法确认当前引擎版本或入口已变化，未执行更新', 'cmd': cmd}
+        if target and not _newer(target, before):
+            return {'ok': True, 'out': f'{entry}: 已是 {before}，无需重复更新', 'cmd': cmd}
+        r = subprocess.run(argv, capture_output=True, timeout=timeout, env=env)
+        out = (r.stdout + b'\n' + r.stderr).decode('utf-8', 'replace').strip()
+        if r.returncode != 0:
+            return {'ok': False, 'out': out[-1200:], 'cmd': cmd}
+        # 命令退出成功不等于更新生效。重新通过后端 PATH 探测，而不是读取安装器输出。
+        _, after = check_deps.probe(engine)
+        verified = (shutil.which(engine) == entry and _owning_prefix(engine) == prefix
+                    and _newer(after, before) and not _newer(target, after))
+        detail = f'{entry}: {before} → {after or "?"}'
+        if not verified:
+            detail = '未验证到当前入口已升级：' + detail + (f'，目标 {target}' if target else '')
+        return {'ok': verified, 'out': detail, 'cmd': cmd}
+    except subprocess.TimeoutExpired:
+        return {'ok': False, 'unknown': True, 'out': '更新超时，请先核对当前版本，不要重复执行', 'cmd': cmd}
+    except Exception as exc:
+        return {'ok': False, 'out': str(exc)[:400], 'cmd': cmd}
+    finally:
+        with _lock:
+            _cache.pop(engine, None)
+            _updating.discard(engine)

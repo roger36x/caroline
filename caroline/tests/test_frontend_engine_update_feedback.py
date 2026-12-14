@@ -104,6 +104,11 @@ run(async()=>{
  api=async()=>{calls++;return '<html>unexpected response</html>';};
  hsUpdateNotice(v,update);await click();
  assert.equal(title(),'pi 更新结果未确认');assert.equal(calls,2);
+ v.engineUpdateNotice=null;
+ api=async()=>{calls++;return {ok:false,unknown:true,out:'timeout'};};
+ hsUpdateNotice(v,update);await click();
+ assert.equal(title(),'pi 更新结果未确认');assert.match(detail(),/timeout/);
+ await hsEngineUpdate(v,'pi',button);assert.equal(calls,3);
 });
 ''')
 
