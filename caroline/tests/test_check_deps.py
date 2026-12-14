@@ -21,18 +21,21 @@ class CodexInstallAdvice(unittest.TestCase):
         home = "/Users/tester"
         with mock.patch.dict(os.environ, {"HOME": home}, clear=False), \
              mock.patch("shutil.which", return_value=f"{home}/.local/bin/codex"), \
+             mock.patch('engine_updates._owning_prefix', return_value=f'{home}/tools/current'), \
+             mock.patch('cli_path.which', return_value='/usr/bin/npm'), \
              mock.patch("subprocess.run") as run:
             run.return_value = mock.Mock(returncode=0, stdout=f"{home}/.nvm/versions/node/v22.22.1\n", stderr="")
 
             detail = check_deps.engine_detail("codex", "0.142.5", "已装")
 
         self.assertIn("Caroline 优先使用 ~/.local/bin/codex", detail)
-        self.assertIn("npm i -g --prefix \"$HOME/.local\" @openai/codex", detail)
+        self.assertIn(f'npm i -g --prefix {home}/tools/current @openai/codex', detail)
 
     def test_does_not_warn_when_npm_prefix_matches_desk_prefix(self):
         home = "/Users/tester"
         with mock.patch.dict(os.environ, {"HOME": home}, clear=False), \
              mock.patch("shutil.which", return_value=f"{home}/.local/bin/codex"), \
+             mock.patch('engine_updates._owning_prefix', return_value=f'{home}/.local'), \
              mock.patch("subprocess.run") as run:
             run.return_value = mock.Mock(returncode=0, stdout=f"{home}/.local\n", stderr="")
 

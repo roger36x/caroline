@@ -89,12 +89,17 @@ def engine_detail(name, ver, fallback):
     codex_path = os.path.realpath(shutil.which("codex") or "")
     if codex_path != os.path.realpath(desk_codex):
         return fallback
+    # ~/.local/bin/codex 可能链接到独立安装包或其他 npm 前缀，不能按入口猜安装目录。
+    import engine_updates
+    owner = engine_updates._owning_prefix(name)
     npm_prefix = _npm_global_prefix()
-    if not npm_prefix or os.path.realpath(npm_prefix) == os.path.realpath(desk_prefix):
+    if not npm_prefix or (owner and os.path.realpath(npm_prefix) == owner):
         return fallback
-    install_cmd = 'npm i -g --prefix "$HOME/.local" @openai/codex'
+    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    cmd = engine_updates.update_cmd(repo_root, name)
+    advice = f'更新请用: {cmd}' if cmd else '无法确认安装渠道，请先核对入口，不要重复安装'
     return (f"{fallback}; Caroline 优先使用 ~/.local/bin/codex,但 npm -g 默认 prefix={npm_prefix}; "
-            f"更新请用: {install_cmd}")
+            f"{advice}")
 
 
 def emit_engines(repo):

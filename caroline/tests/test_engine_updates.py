@@ -118,6 +118,7 @@ class Status(unittest.TestCase):
             os.makedirs(os.path.dirname(link))
             os.symlink(entry, link)
             with mock.patch.object(eu.shutil, 'which', return_value=link), \
+                    mock.patch('check_deps.probe', side_effect=[(True, '0.159.2'), (True, '0.160.0')]), \
                     mock.patch.object(eu.subprocess, 'run', return_value=mock.Mock(
                         stdout=b'', stderr=b'', returncode=0)) as run:
                 result = eu.run_update(ROOT, 'codex')
@@ -129,6 +130,10 @@ class Status(unittest.TestCase):
 
     def test_codex_update_does_not_pin_an_executable_version(self):
         with mock.patch.object(eu, '_standalone_argv', return_value=None), \
+                mock.patch.object(eu.shutil, 'which', return_value='/prefix/bin/codex'), \
+                mock.patch.object(eu, '_owning_prefix', return_value='/prefix'), \
+                mock.patch('cli_path.which', return_value='/prefix/bin/npm'), \
+                mock.patch('check_deps.probe', side_effect=[(True, '0.159.2'), (True, '0.160.0')]), \
                 mock.patch.object(eu.subprocess, 'run', return_value=mock.Mock(
                 stdout=b'', stderr=b'', returncode=0)) as run:
             result = eu.run_update(ROOT, 'codex')
@@ -151,15 +156,84 @@ class Status(unittest.TestCase):
             open(npm, 'w').close()
             os.chmod(npm, 0o755)
             with mock.patch.object(eu.shutil, 'which', return_value=os.path.join(prefix, 'bin', 'pi')), \
+                    mock.patch('check_deps.probe', side_effect=[(True, '1.0.0'), (True, '1.1.0')]), \
                     mock.patch.object(eu.subprocess, 'run', return_value=mock.Mock(
                         stdout=b'', stderr=b'', returncode=0)) as run:
+                shown = eu.update_cmd(ROOT, 'pi')
                 result = eu.run_update(ROOT, 'pi')
+            self.assertEqual(shown, result['cmd'])
+            self.assertIn('1.0.0 → 1.1.0', result['out'])
             argv = run.call_args.args[0]
             self.assertTrue(result['ok'])
             self.assertEqual(argv[0], npm)
             self.assertEqual(argv[argv.index('--prefix') + 1], prefix)
             self.assertNotIn('bash', argv)
             self.assertTrue(run.call_args.kwargs['env']['PATH'].startswith(os.path.join(prefix, 'bin') + os.pathsep))
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX npm prefix')
+    def test_external_symlink_updates_real_owner_and_verifies_version(self):
+        from pathlib import Path
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            base = Path(root).resolve()
+            prefix = base / 'tool versions' / 'old'
+            entry = prefix / 'lib/node_modules/@openai/codex/bin/codex.js'
+            entry.parent.mkdir(parents=True)
+            entry.write_text('#!/bin/sh\necho codex-cli 0.172.0\n')
+            entry.chmod(0o755)
+            link = base / 'bin/codex'
+            link.parent.mkdir()
+            link.symlink_to(entry)
+            npm = base / 'bin/npm'
+            npm.write_text('#!/bin/sh\nexit 0\n')
+            npm.chmod(0o755)
+            with mock.patch.dict(os.environ, {'PATH': str(link.parent)}):
+                shown = eu.update_cmd(ROOT, 'codex')
+                self.assertIn(str(prefix), shown)
+                failed = eu.run_update(ROOT, 'codex')
+                self.assertEqual(failed['cmd'], shown)
+                self.assertFalse(failed['ok'])  # npm 返回 0 但生效版本没变
+                self.assertIn('0.172.0 → 0.172.0', failed['out'])
+                npm.write_text('#!/bin/sh\n[ "$3" = --prefix ] || exit 1\n'
+                               'printf "#!/bin/sh\\necho codex-cli 0.177.4\\n" > "$4/lib/node_modules/@openai/codex/bin/codex.js"\n')
+                result = eu.run_update(ROOT, 'codex')
+                self.assertTrue(result['ok'], result)
+                self.assertIn('0.172.0 → 0.177.4', result['out'])
+
+    def test_unknown_install_does_not_install_elsewhere(self):
+        with mock.patch.object(eu, '_owning_prefix', return_value=''), \
+                mock.patch.object(eu.shutil, 'which', return_value='/unknown/bin/pi'), \
+                mock.patch.object(eu.subprocess, 'run') as run:
+            self.assertEqual(eu.update_cmd(ROOT, 'pi'), '')
+            self.assertFalse(eu.run_update(ROOT, 'pi')['ok'])
+            run.assert_not_called()
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX Claude native layout')
+    def test_claude_native_keeps_original_data_home(self):
+        with mock.patch.object(eu.shutil, 'which', return_value='/other/claude/versions/2.1.1'), \
+                mock.patch.dict(os.environ, {'XDG_DATA_HOME': '/elsewhere'}):
+            argv, env = eu._plan(eu.install_cmd(ROOT, 'claude'), 'claude')
+            self.assertEqual(argv, ['/other/claude/versions/2.1.1', 'update'])
+            self.assertEqual(env['XDG_DATA_HOME'], '/other')
+            self.assertIn('XDG_DATA_HOME=/other', eu.update_cmd(ROOT, 'claude'))
+
+    def test_cached_target_checks_active_version_before_and_after_install(self):
+        with mock.patch.object(eu.shutil, 'which', return_value='/prefix/bin/pi'), \
+                mock.patch.object(eu, '_plan', return_value=(['npm'], {})), \
+                mock.patch('check_deps.probe', side_effect=[(True, '1.0.0'), (True, '1.1.0'), (True, '1.2.0')]), \
+                mock.patch.object(eu.subprocess, 'run', return_value=mock.Mock(
+                    stdout=b'', stderr=b'', returncode=0)) as run:
+            eu._cache['pi'] = {'latest': '1.2.0'}
+            self.assertFalse(eu.run_update(ROOT, 'pi')['ok'])
+            eu._cache['pi'] = {'latest': '1.2.0'}
+            self.assertTrue(eu.run_update(ROOT, 'pi')['ok'])
+            run.assert_called_once()
+
+    def test_stale_probe_cannot_overwrite_new_version(self):
+        with mock.patch('check_deps.probe', return_value=(True, '1.0.0')), \
+                mock.patch.object(eu, '_latest', return_value='1.1.0'):
+            eu._refresh('pi', eu._generation.get('pi', 0) - 1)
+        self.assertNotIn('pi', eu._cache)
 
     def test_pi查询和安装都显式走公共源(self):
         registry = 'https://registry.npmjs.org/'
@@ -242,8 +316,9 @@ class Notice(unittest.TestCase):
         i = CHAT.index("function hsUpdateNotice")
         self.assertIn("details: up.how", CHAT[i:i + 800])
 
-    def test_两处提示共用灰底(self):
-        self.assertEqual(CSS.count('background: var(--hs-notice-bg);'), 2)
+    def test_灰底只留给模型旁浮层(self):
+        # 2026-12-14 输入框上方的阻断提示也去掉底色，只剩模型旁浮层使用 --hs-notice-bg。
+        self.assertEqual(CSS.count('background: var(--hs-notice-bg);'), 1)
         self.assertNotIn('.hs-page .hs-env.update .hs-env-k', CSS)
 
 

@@ -511,7 +511,7 @@ async function hsEngineUpdate(v, engine, btn) {
     r = await api("/workbench/engine-update", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ engine }), timeout: 620000 });
-    unknown = !r || typeof r.ok !== "boolean";
+    unknown = !r || r.unknown === true || typeof r.ok !== "boolean";
   } catch (e) {
     const msg = (e && e.message) || String(e);
     // 404 表示旧后端缺少入口；其他连接/超时错误不能证明安装没有执行，不自动重试。
