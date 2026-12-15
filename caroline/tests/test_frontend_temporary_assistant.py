@@ -53,8 +53,12 @@ async function api(path, opts) {
   if (path.endsWith('/repos')) return {repos:[]};
   if (path === '/workbench/domains/as-main/assistant-children' && opts.method === 'POST') {
     creates++;
-    const {name} = JSON.parse(opts.body);
-    if (name !== childName) throw Error('name not submitted or trimmed');
+    const {name, source} = JSON.parse(opts.body);
+    if (source === 'adp_child') {
+      if (name !== '子分支') throw Error('forked child name mismatch: ' + name);
+      return {id:'adp_child2', assistant_parent:'as-main', assistant_child_name:name, forked_from:source, domain:'as-main', engine:'pi', time:{created:2}};
+    }
+    if (source || name !== childName) throw Error('name not submitted or trimmed');
     return {id:'adp_child', assistant_parent:'as-main', assistant_child_name:name, domain:'as-main', engine:'pi', time:{created:1}};
   }
   if (path === '/workbench/domains/as-main/assistant-children/adp_child' && opts.method === 'PUT') {
@@ -118,11 +122,12 @@ async function run() {
   if (activeTermId !== 'adp_main') throw Error('main did not open');
   $('.asst-child-item').click();
   if (activeTermId !== 'adp_child') throw Error('child did not reopen');
-  const childMenu = (label) => {
+  const childMenu = (label, sid = 'adp_child') => {
     items = null;
-    const nativeMenu = $('.asst-child-item').dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, button:2}));
-    if (nativeMenu || items?.map(i => i.label).join('|') !== [DeskI18n.t('menu.rename'), DeskI18n.t('assistant.clearChild')].join('|'))
-      throw Error('child right-click menu must expose Rename and Close and clear');
+    const btn = $(`.asst-child-item[data-sid="${sid}"]`);
+    const nativeMenu = btn.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, button:2}));
+    if (nativeMenu || items?.map(i => i.label).join('|') !== [DeskI18n.t('assistant.newChild'), DeskI18n.t('menu.rename'), DeskI18n.t('assistant.clearChild')].join('|'))
+      throw Error('child right-click menu must expose New sub-assistant, Rename and Close and clear');
     return items.find(i => i.label === label).fn();
   };
   const clearFromMenu = () => childMenu(DeskI18n.t('assistant.clearChild'));
@@ -134,13 +139,26 @@ async function run() {
   if (renames !== 1 || termById('adp_child').assistant_child_name !== '图标 <新>') throw Error('rename not applied');
   if ($('.asst-child-item .asst-name').textContent !== '图标 <新>') throw Error('sidebar name not refreshed');
   if ($('#overlay-title').textContent !== 'Caroline · 图标 <新>') throw Error('header not refreshed after rename');
+  // Fork a second sub-assistant from the renamed child.
+  childMenu(DeskI18n.t('assistant.newChild'), 'adp_child');
+  const forkDialog = $('.asst-child-modal[open]');
+  if (!forkDialog || !forkDialog.querySelector('.asst-hint')?.textContent.includes('图标 <新>'))
+    throw Error('fork dialog missing source child hint');
+  const forkForm = forkDialog.querySelector('form');
+  forkForm.elements.name.value = '  子分支  ';
+  await forkForm.onsubmit(new Event('submit'));
+  if (creates !== 2 || forkDialog.open || activeTermId !== 'adp_child2') throw Error('forked child did not open');
+  if ($('#overlay-title').textContent !== 'Caroline · 子分支') throw Error('forked child header wrong');
+  if (document.querySelectorAll('#asst-children-as-main .asst-child-row').length !== 2) throw Error('forked child must stay sibling under main');
+  $('.asst-child-item[data-sid="adp_child"]').click();
   await clearFromMenu();
-  if (clears || !$('.asst-child-row')) throw Error('cancel cleared the child');
+  if (clears || !$('.asst-child-row[data-sid="adp_child"]')) throw Error('cancel cleared the child');
   confirmed = true;
   localStorage.setItem(HS_DRAFT_KEY('adp_child'), 'temporary draft');
   localStorage.setItem(HS_DRAFT_KEY('adp_main'), 'main draft');
   await clearFromMenu();
-  if (clears !== 1 || $('.asst-child-row') || termById('adp_child')) throw Error('child was not cleared');
+  if (clears !== 1 || $('.asst-child-row[data-sid="adp_child"]') || termById('adp_child')) throw Error('child was not cleared');
+  if (!$('.asst-child-row[data-sid="adp_child2"]')) throw Error('clearing source child must keep forked sibling');
   if (localStorage.getItem(HS_DRAFT_KEY('adp_child')) !== null || localStorage.getItem(HS_DRAFT_KEY('adp_main')) !== 'main draft') throw Error('draft cleanup escaped child');
   if (activeTermId !== 'adp_main' || $('#overlay-title').textContent !== 'Caroline') throw Error('did not return to main');
 }

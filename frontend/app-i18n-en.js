@@ -263,6 +263,7 @@ DeskI18n.register("en", {
     // Assistant, workflow, conversation and task menus.
     "assistant.edit": "Edit assistant",
     "assistant.newChild": "New sub-assistant",
+    "assistant.forkChildFrom": "Branches from the latest completed reply of \u201c{name}\u201d",
     "assistant.childNamePlaceholder": "Enter a name for the sub-assistant",
     "assistant.childList": "Temporary assistants",
     "assistant.childNumber": "Temporary assistant {n}",

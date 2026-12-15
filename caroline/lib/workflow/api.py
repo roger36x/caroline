@@ -70,8 +70,8 @@ def _assistant_role_write(did, role):
 _CHILD_NAME_BAD = re.compile(r'[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]')
 
 
-def _child_name_body(h):
-    """Read {name} from the request; return (name, error_response_args)."""
+def _child_name_body(h, *, allow_source=False):
+    """Read {name[, source]} from the request; return (name, error) or (name, source, error)."""
     try:
         length = int(h.headers.get('Content-Length', 0))
         if not 0 <= length <= 4096:
@@ -80,12 +80,22 @@ def _child_name_body(h):
         if not isinstance(body, dict):
             raise ValueError
     except (ValueError, RecursionError):
-        return '', ({'error': '无效的请求内容'}, 400)
+        err = ({'error': '无效的请求内容'}, 400)
+        return ('', '', err) if allow_source else ('', err)
     raw_name = body.get('name')
     name = raw_name.strip() if isinstance(raw_name, str) else ''
     if not 1 <= len(name) <= 40 or _CHILD_NAME_BAD.search(name):
-        return '', ({'error': '请输入 1 至 40 个字符的单行名称'}, 422)
-    return name, None
+        err = ({'error': '请输入 1 至 40 个字符的单行名称'}, 422)
+        return ('', '', err) if allow_source else ('', err)
+    if not allow_source:
+        return name, None
+    raw_source = body.get('source')
+    if raw_source is None or raw_source == '':
+        return name, '', None
+    source = raw_source.strip() if isinstance(raw_source, str) else ''
+    if not source or len(source) > 200 or not re.fullmatch(r'[A-Za-z0-9._:-]+', source):
+        return '', '', ({'error': '无效的来源子助理会话'}, 422)
+    return name, source, None
 
 
 def _assistant_children(h, did, child, query, method):
@@ -104,17 +114,24 @@ def _assistant_children(h, did, child, query, method):
         return h._send_json({'id': child, 'assistant_parent': did, 'assistant_child_name': name})
 
     if not child and method == 'POST':
-        name, error = _child_name_body(h)
+        name, source, error = _child_name_body(h, allow_source=True)
         if error:
             return h._send_json(*error)
         parent = next((d for d in _wb_domains_read() if d.get('id') == did
                        and d.get('kind') == 'assistant'), None)
         if not parent:
             return h._send_json({'error': '主助理不存在'}, 404)
-        sid = parent.get('session') or ''
-        owner = h._adapter_owning(sid) if sid else None
-        if getattr(owner, 'name', None) != 'shepherd':
-            return h._send_json({'error': '请先在主助理的 Shepherd 会话中完成一轮对话'}, 409)
+        if source:
+            owner = h._adapter_owning(source)
+            source_row = (owner.index.get(source) or {}) if getattr(owner, 'name', None) == 'shepherd' else {}
+            if source_row.get('assistant_parent') != did or source_row.get('shepherd_fork_pending'):
+                return h._send_json({'error': '找不到此临时子助理'}, 404)
+            sid = source
+        else:
+            sid = parent.get('session') or ''
+            owner = h._adapter_owning(sid) if sid else None
+            if getattr(owner, 'name', None) != 'shepherd':
+                return h._send_json({'error': '请先在主助理的 Shepherd 会话中完成一轮对话'}, 409)
         try:
             with self_update.tracked_work(user_activity=True) as admitted:
                 if not admitted:
@@ -122,8 +139,11 @@ def _assistant_children(h, did, child, query, method):
                 row = owner.fork_session(sid, assistant_parent=did, assistant_child_name=name)
         except (Conflict, InvalidState) as exc:
             return h._send_json({'error': str(exc), 'code': 'fork_unavailable'}, 409)
-        return h._send_json({k: row[k] for k in ('id', 'assistant_parent', 'assistant_child_name', 'domain',
-                                                'engine', 'shepherd_mode', 'shepherd_trial', 'time')}, 201)
+        resp = {k: row[k] for k in ('id', 'assistant_parent', 'assistant_child_name', 'domain',
+                                    'engine', 'shepherd_mode', 'shepherd_trial', 'time')}
+        if row.get('forked_from'):
+            resp['forked_from'] = row['forked_from']
+        return h._send_json(resp, 201)
 
     if child and method == 'DELETE':
         from session.api import _delete_session_permanently

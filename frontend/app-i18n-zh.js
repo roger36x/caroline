@@ -263,6 +263,7 @@ DeskI18n.register("zh", {
     // Assistant, workflow, conversation and task menus.
     "assistant.edit": "编辑助理",
     "assistant.newChild": "新建子助理",
+    "assistant.forkChildFrom": "基于「{name}」最近一条已完成回复创建",
     "assistant.childNamePlaceholder": "输入子助理名称",
     "assistant.childList": "临时子助理列表",
     "assistant.childNumber": "临时子助理 {n}",

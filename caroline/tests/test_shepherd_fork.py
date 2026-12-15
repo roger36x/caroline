@@ -204,13 +204,33 @@ class ForkFacade(unittest.TestCase):
             arm.assert_not_called()
         assert [m['info']['id'] for m in ad.messages(child)] == ['user', 'assistant']
         assert ad.service.active(sid)['binding']['native_session_id'] != ad.service.active(child)['binding']['native_session_id']
+        # A sub-assistant can fork another sub-assistant under the same main assistant,
+        # but cannot create an unparented ordinary branch or cross into another parent.
+        assert not ad.can_fork_session(child)
         with self.assertRaises(Conflict):
-            ad.fork_session(child, assistant_parent='as-parent')
+            ad.fork_session(child, 'assistant')
+        with self.assertRaises(Conflict):
+            ad.fork_session(child, assistant_parent='as-other')
+        chained = ad.fork_session(child, assistant_parent='as-parent', assistant_child_name='二次分支')
+        sibling = chained['id']
+        assert chained['assistant_parent'] == chained['domain'] == 'as-parent'
+        assert chained['assistant_child_name'] == '二次分支'
+        assert chained['forked_from'] == child
+        assert ad.selected_engine(sibling) == 'codex'
+        assert ad.session_options(sibling)['model'] == 'fixture'
+        assert not ad.session_options(sibling).get('runtime_roots')
+        assert ad.session_options(sibling)['sandbox'] != 'danger-full-access'
+        assert ad.service.active(sibling)['binding']['native_session_id'] != ad.service.active(child)['binding']['native_session_id']
+        assert [m['info']['id'] for m in ad.messages(sibling)] == ['user', 'assistant']
         with self.assertRaises(Conflict):
             ad.fork_session(sid, assistant_parent='as-other')
         assert not ad.move_session_domain(child, 'as-other')[0]
         ad.delete_session(child)
         assert child not in ad.index
+        # The chained fork stays self-contained after its source sub-assistant is cleared.
+        assert [m['info']['id'] for m in ad.messages(sibling)] == ['user', 'assistant']
+        assert len(ad.service.store.load_raw(sibling)['turns']) == 1
+        ad.delete_session(sibling)
         assert ad.messages(sid) == messages
         assert note.read_text() == 'untouched'
 
