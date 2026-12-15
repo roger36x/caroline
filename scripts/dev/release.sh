@@ -368,16 +368,19 @@ if [ -n "$SITE_BASE" ]; then
     *) echo "[site] .app 里没有 arm64(实际:${_archs:-读不出}),不该发布。" >&2
        rm -rf "$WORK"; exit 2 ;;
   esac
+  # 字节相同就只放一份 universal 包,两条清单都指向它。复制成两个文件会让上传量翻倍,
+  # 包到 25MiB 时合计已贴近常见静态托管 50MiB 的单次上传上限。
   case " $_archs " in
     *" x86_64 "*)
-      for _a in arm64 x86_64; do cp "$OUT" "$PUB/caroline-latest-$_a.tgz"; done
+      _pub_file="caroline-latest-universal.tgz"
       _pub_archs='"arm64", "x86_64"' ;;
     *)
       echo "[site] 注意:.app 只有 ${_archs}——只发这一个架构,清单里不登记 x86_64。"
       echo "           (要发 Intel 的话先让 app-install 编出 universal)"
-      cp "$OUT" "$PUB/caroline-latest-arm64.tgz"
+      _pub_file="caroline-latest-arm64.tgz"
       _pub_archs='"arm64"' ;;
   esac
+  cp "$OUT" "$PUB/$_pub_file"
   # 发布清单:版本、校验和、架构索引、过期时间集中一处。
   # 没有它的话每一样都要单独打补丁——架构靠拼 uname、版本靠 git、校验没有、过期没人管。
   # 有效期:发布时 365 天。写进清单,装机时临近会提醒,避免托管到期后静默 404。
@@ -396,16 +399,16 @@ if [ -n "$SITE_BASE" ]; then
   "reason": $_update_reason_json,
   "artifacts": {
 $(for _a in $(echo "$_pub_archs" | tr -d '",'); do
-    printf '    "%s": { "file": "caroline-latest-%s.tgz", "sha256": "%s", "bytes": %s }' "$_a" "$_a" "$_sha" "$_size"
+    printf '    "%s": { "file": "%s", "sha256": "%s", "bytes": %s }' "$_a" "$_pub_file" "$_sha" "$_size"
     [ "$_a" = "$(echo "$_pub_archs" | tr -d '",' | awk '{print $NF}')" ] || printf ',\n'
   done)
   }
 }
 JSON
-  _arm_file="caroline-latest-arm64.tgz"
+  _arm_file="$_pub_file"
   _x86_file=""; _x86_sha=""
   case " $_pub_archs " in
-    *' "x86_64" '*) _x86_file="caroline-latest-x86_64.tgz"; _x86_sha="$_sha" ;;
+    *' "x86_64" '*) _x86_file="$_pub_file"; _x86_sha="$_sha" ;;
   esac
   render_bootstrap "$PUB/install" "$RBASE" "$_rev" "site" "$_exp" \
     "$_arm_file" "$_sha" "$_x86_file" "$_x86_sha"
@@ -425,7 +428,17 @@ pre{background:#f4f4f5;padding:14px 16px;border-radius:8px;overflow-x:auto}
 按顺序准备运行环境并登录引擎。</p>
 <p class="m">构建 $NAME · $(date '+%Y-%m-%d %H:%M')</p>
 HTML
-  echo "[site] 已生成: $PUB"
+  # 按常见静态托管上传时的 tar 参数量一次上传归档，超过 50MiB 时现在就失败。
+  _site_tgz="$WORK/site-upload.tar.gz"
+  tar --exclude=.DS_Store '--exclude=*/.DS_Store' -czf "$_site_tgz" -C "$PUB" .
+  _site_bytes="$(wc -c < "$_site_tgz" | tr -d ' ')"
+  _site_mib=$(( (_site_bytes + 1048575) / 1048576 ))
+  if [ "$_site_bytes" -gt $((50 * 1024 * 1024)) ]; then
+    echo "[site] 上传归档 ${_site_bytes} bytes(约 ${_site_mib}MiB),超过 50MiB 的上传上限。" >&2
+    rm -rf "$WORK"; exit 2
+  fi
+  [ "$_site_bytes" -lt $((40 * 1024 * 1024)) ] || echo "[site] 注意:上传归档约 ${_site_mib}MiB,离 50MiB 上限不足 10MiB。"
+  echo "[site] 已生成: $PUB(上传归档约 ${_site_mib}MiB)"
   echo "[site] 托管后安装: curl -fsSL $RBASE/install | bash"
 fi
 
