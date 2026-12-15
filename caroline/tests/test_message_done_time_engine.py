@@ -237,6 +237,53 @@ assert.equal(el.hidden,false);
         self.assertIn("on_model_selected=lambda model:event('model/selected'", runners)
         self.assertIn("on_model_selected=lambda model:event('model/selected'", unified)
 
+    def test_切引擎后历史回合仍按各自引擎目录解析模型名(self):
+        self.run_js(
+            [('app-chat-opts.js', f) for f in ('hsUI', 'hsModels', 'hsModelsForEngine', 'hsRuntimeModelLabel')]
+            + [('app-chat-refs.js', f) for f in ('hsCompactCount', 'hsUsageLabel', 'hsGenModelLabel', 'hsGenLabel')],
+            r'''
+const assert = require('node:assert/strict');
+const HS_GEN_NAMES = { claude: "Claude", codex: "Codex", pi: "Pi", antigravity: "Antigravity" };
+const HS_UI_NONE = {};
+const HS_ENGINE_UI = { claude: { models: [{ id: "opus", label: "Opus 5.5" }] } };
+const recalled = {
+  pi: { models: [{ id: "example-gw/example-pi-model", label: "Example Pi Model · 额度 90%" }] },
+  antigravity: { models: [{ id: "example-agy-model", label: "Example Agy Model" }] },
+};
+function hsCatalogRecall(eng) { return recalled[eng] || null; }
+function hsPrettyModel() { return ""; }
+function hsCollapsedModelLabel(s) { return String(s || "").split(" · ")[0]; }
+
+// 当前切到 Antigravity，历史 Pi 回合仍解析出 Example Pi Model，不退化成光秃秃的 Pi
+const onAgy = {
+  shepherdMode: true,
+  engine: "antigravity",
+  catalog: recalled.antigravity,
+  shepherdEngineState: {},
+};
+assert.equal(
+  hsGenLabel(onAgy, { engine: "pi", model: "example-gw/example-pi-model", usage: { tokens: 551676, cached: 411069 } }),
+  "tokens 551.7k cached 411.1k Example Pi Model"
+);
+// 反向切到 Pi，历史 Antigravity 回合仍通过 shepherdEngineState / hsCatalogRecall 解析出 Example Agy Model
+const onPi = {
+  shepherdMode: true,
+  engine: "pi",
+  catalog: recalled.pi,
+  shepherdEngineState: { antigravity: { catalog: recalled.antigravity } },
+};
+assert.equal(
+  hsGenLabel(onPi, { engine: "antigravity", model: "example-agy-model" }),
+  "Example Agy Model"
+);
+// 未知内部模型仍退回该回合自身引擎名，不串成当前选中引擎
+assert.equal(
+  hsGenLabel(onAgy, { engine: "pi", model: "unknown/internal-id" }),
+  "Pi"
+);
+''',
+        )
+
     def test_收尾帧改写已建操作行的时间与引擎(self):
         src = open(os.path.join(ROOT, "frontend", "app-chat-core.js"), encoding="utf-8").read()
         body = src[src.index("function hsTurnSettled"):]

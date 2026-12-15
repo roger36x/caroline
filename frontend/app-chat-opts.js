@@ -158,12 +158,28 @@ function hsModelRoutePatch(model, route) {
 function hsVariants(v) {
   return (hsModel(v) || {}).variants || [];
 }
-function hsRuntimeModelLabel(v, value) {
+function hsModelsForEngine(v, engine) {
+  if (!engine || engine === (v && v.engine)) return hsModels(v);
+  const slot = (((v || {}).shepherdEngineState || {})[engine] || {}).catalog;
+  if (Array.isArray(slot?.models) && slot.models.length) return slot.models;
+  const recalled = typeof hsCatalogRecall === "function" ? hsCatalogRecall(engine) : null;
+  if (Array.isArray(recalled?.models) && recalled.models.length) return recalled.models;
+  return (HS_ENGINE_UI[engine] || HS_UI_NONE).models || [];
+}
+function hsRuntimeModelLabel(v, value, engine) {
   const id = String(value || "");
-  for (const model of hsModels(v)) {
-    if (model.id === id || (model.variants || []).some((route) => route.id === id)) return model.label;
+  if (!id) return "";
+  const findIn = (list) => {
+    for (const model of list || []) {
+      if (model.id === id || (model.variants || []).some((route) => route.id === id)) return model.label;
+    }
+    return "";
+  };
+  if (engine) {
+    const hit = findIn(hsModelsForEngine(v, engine));
+    if (hit) return hit;
   }
-  return id;
+  return findIn(hsModels(v)) || id;
 }
 // 选项标签存的是中文（HS_MODELS、HS_AUTOCOMPACTS），只在显示处随界面语言变化。
 function hsOptLabel(label) {
@@ -649,6 +665,9 @@ function hsRefreshDynamicModels(v, active) {
       if (!Array.isArray(cf.options?.models)) return false;
       v.catalog = cf.options;
       hsCatalogRemember(engine, cf.options);
+      if (typeof hsGenPaint === "function") {
+        for (const t of v.turns || []) if (t.engine === engine && t.model) hsGenPaint(v, t);
+      }
       const state = cf.model_catalog_refresh;
       return !state || state.fresh === true;
     } catch { return false; }
