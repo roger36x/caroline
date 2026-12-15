@@ -18,7 +18,7 @@ class SingleRepoDistribution(unittest.TestCase):
         apps = data.get("desktopApps") or []
         expected = {
             "notepad", "excalidraw", "shell",
-            "browser", "files", "file-browser", "taskpaper",
+            "browser", "files", "file-browser", "taskpaper", "reader",
         }
         self.assertEqual({a.get("id") for a in apps}, expected)
         self.assertEqual(len(apps), len(expected))
@@ -29,7 +29,7 @@ class SingleRepoDistribution(unittest.TestCase):
     def test_builtin_build_is_locked_and_release_owned(self):
         pkg = json.loads(_read("frontend/app-assets/package.json"))
         deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}
-        for name in ("@excalidraw/excalidraw", "monaco-editor", "esbuild"):
+        for name in ("@excalidraw/excalidraw", "monaco-editor", "esbuild", "foliate-js", "pdfjs-dist"):
             self.assertIn(name, deps)
             self.assertNotRegex(deps[name], r"^[~^><=*]")
         release = _read("scripts/dev/release.sh")

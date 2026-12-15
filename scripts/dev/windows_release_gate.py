@@ -82,6 +82,9 @@ REQUIRED_CASES = {
 }
 REGRESSION = (
     "test_windows_port.py",
+    "test_frontend_windows_typography.py",
+    "test_frontend_files_app.py",
+    "test_frontend_browser_app.py",
     "test_durable_json.py",
     "test_install_acceptance.py",
     "test_codex_appserver.py",

@@ -1,3 +1,5 @@
 # Public-tree review uses exact byte hashes. Keep text bytes identical across
 # fresh Windows/macOS/Linux checkouts; preserve binary files and UTF-8 BOMs.
 * text=auto eol=lf
+# cmd.exe requires CRLF in the working copy. Git keeps the index normalized.
+/caroline/bin/caroline.cmd text eol=crlf

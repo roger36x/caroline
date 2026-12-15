@@ -143,7 +143,7 @@ def test_project_font_and_conditional_spacing_are_windows_scoped():
     ('.hs-page .hs-peer-label', '450'),
     ('.resource-center .ap-create', '450'),
     ('.hs-sit-project-add', '400'),
-    ('.fb-edit-ta', '400'),
+    ('.hs-sit-task-add', '400'),
 ])
 def test_windows_shared_components_keep_baseline_weights(selector, weight):
     rules = re.findall(r'([^{}]+)\{([^{}]*)\}', re.sub(r'/\*.*?\*/', '', STYLE, flags=re.S))
@@ -182,7 +182,9 @@ def test_windows_reading_in_edge_preserves_code_controls_and_other_platforms():
 <div class="resource-center"><button id="actionWeight" class="ap-create">新建</button></div>
 <div class="auth-tui-terminal"><div class="auth-tui-title"><strong id="authWeight">登录</strong></div></div>
 <div class="hs-page"><div id="taskWeight" class="hs-current-task-title">任务</div><div id="stepWeight" class="hs-step-n">步骤</div><span id="peerWeight" class="hs-peer-label">子代理</span></div>
-<textarea id="editWeight" class="fb-edit-ta">编辑</textarea><button id="plainButtonWeight">普通按钮</button>
+<textarea id="editWeight">编辑</textarea><button id="plainButtonWeight">普通按钮</button>
+<button id="projectAdd" class="hs-sit-project-add">添加项目</button><button id="taskAdd" class="hs-sit-task-add">添加任务</button>
+<div class="asst-head"><h2 id="assistantTitle">新建助理</h2></div><input id="assistantName" class="asst-name-input">
 <div id="overlay-title">标题</div><p id="reference" style='font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px;font-weight:430;line-height:1.625;letter-spacing:0;font-synthesis-weight:none'>参考</p><pre id="result">pending</pre>'''
     script = r'''
 const $=id=>document.getElementById(id), style=id=>getComputedStyle($(id));
@@ -191,7 +193,7 @@ const snapshot=id=>{const s=style(id);return [s.fontSize,s.fontWeight,s.lineHeig
 const renderer=mdWithHanParagraphs(window.markdownit({html:false,linkify:true}));
 for(const [id,text] of Object.entries({hanRoot:'中文第一段\n\n第二段**中文**\n\n末段中文',latinRoot:'English first\n\nEnglish next\n\nEnglish last',mixedRoot:'中文 first\n\nEnglish next\n\n中文 last',execRoot:'代理报告中文\n\n第二段中文',listRoot:'- 第一段\n\n  列表第二段\n\n- 最后一项',quoteRoot:'> 引文中文\n>\n> 第二段',headingRoot:'# 中文标题\n\n标题后正文\n\n```text\ncode\n```\n\n代码后正文'})) $(id).innerHTML=renderer.render(text);
 $('liteRoot').innerHTML=hsLiteHtml('正在输出中文\n\n第二段中文');
-const sharedWeights={menuWeight:400,'term-head':600,settingsWeight:700,settingsSectionWeight:620,actionWeight:450,authWeight:560,taskWeight:560,stepWeight:600,peerWeight:450,editWeight:400,plainButtonWeight:400};
+const sharedWeights={menuWeight:400,'term-head':600,settingsWeight:700,settingsSectionWeight:620,actionWeight:450,authWeight:560,taskWeight:560,stepWeight:600,peerWeight:450,editWeight:400,plainButtonWeight:400,projectAdd:400,taskAdd:400};
 const sharedBaseline=Object.fromEntries(Object.keys(sharedWeights).map(id=>[id,style(id).fontWeight]));
 const rootSnapshot=()=>Object.fromEntries(['hanRoot','latinRoot','mixedRoot','execRoot','listRoot','quoteRoot','headingRoot','liteRoot'].map(id=>[id,[...$(id).querySelectorAll('p')].map(p=>{const s=getComputedStyle(p);return [s.marginTop,s.marginBottom,s.fontSize,s.fontWeight];})]));
 try {
@@ -206,6 +208,7 @@ try {
         assert(s.fontSize==='14px' && s.fontWeight==='350' && s.lineHeight==='22.75px' && s.letterSpacing==='normal',id+' reading parameters '+JSON.stringify([s.fontSize,s.fontWeight,s.lineHeight,s.letterSpacing]));
       }
       for(const [id,weight] of Object.entries(sharedWeights)) assert(style(id).fontWeight===String(weight),id+' shared Windows baseline '+style(id).fontWeight);
+      for(const id of ['assistantTitle','assistantName']) assert(style(id).letterSpacing==='normal',id+' Windows tracking');
       assert(style('input').fontSize==='14px' && style('input').lineHeight==='20px' && style('input').fontWeight==='350','editor is not prose');
       assert(style('paragraph').marginTop==='7px' && style('paragraph').marginBottom==='3.5px','h5/h6 predecessor uses paragraph unit');
       assert(style('userP').marginBottom==='4px','adjacent Han paragraphs');

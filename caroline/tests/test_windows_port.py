@@ -224,8 +224,38 @@ class NoFollowOpen(unittest.TestCase):
 class ImportsCompatLayer(unittest.TestCase):
     """用到 POSIX 专有接口的后端模块必须先导入 oscompat，Windows 上才有对应实现。"""
 
-    PATTERN = re.compile(r"import fcntl|fcntl\.|os\.O_NOFOLLOW|os\.O_NONBLOCK|os\.O_DIRECTORY|os\.fchmod|"
-                         r"os\.killpg|os\.getpgid|os\.getpgrp|os\.getsid|signal\.SIGKILL|os\.getuid|os\.kill\(")
+    POSIX = {
+        'os': {'O_NOFOLLOW', 'O_NONBLOCK', 'O_DIRECTORY', 'fchmod', 'killpg',
+               'getpgid', 'getpgrp', 'getsid', 'getuid', 'kill'},
+        'signal': {'SIGKILL'},
+    }
+
+    @classmethod
+    def missing_compat(cls, text):
+        # Inspect code, not examples in comments and docstrings. Include aliased imports.
+        tree = ast.parse(text)
+        imports = {item.asname or item.name: item.name for node in ast.walk(tree)
+                   if isinstance(node, ast.Import) for item in node.names}
+        if 'oscompat' in imports.values():
+            return False
+        if 'fcntl' in imports.values():
+            return True
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and not node.level:
+                if node.module == 'fcntl' or any(item.name in cls.POSIX.get(node.module, ()) for item in node.names):
+                    return True
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                module = imports.get(node.value.id, node.value.id)
+                if module == 'fcntl' or node.attr in cls.POSIX.get(module, ()):
+                    return True
+        return False
+
+    def test_compat_check_distinguishes_code_from_documentation(self):
+        self.assertFalse(self.missing_compat('"os.getpgid()"  # import fcntl'))
+        self.assertTrue(self.missing_compat('import os as system\nsystem.getpgid(1)'))
+        self.assertTrue(self.missing_compat('from os import killpg'))
+        self.assertTrue(self.missing_compat('from fcntl import flock'))
+        self.assertFalse(self.missing_compat('import oscompat\nimport fcntl'))
 
     def test_modules_import_oscompat(self):
         missing = []
@@ -238,7 +268,7 @@ class ImportsCompatLayer(unittest.TestCase):
                 continue
             if not text.startswith("#!/usr/bin/env python3") and path.suffix != ".py":
                 continue
-            if self.PATTERN.search(text) and not re.search(r"(?m)^\s*import oscompat\b", text):
+            if self.missing_compat(text):
                 missing.append(str(path.relative_to(ROOT)))
         self.assertEqual(missing, [], "这些模块用到 POSIX 专有接口但未导入 oscompat")
 
@@ -587,6 +617,35 @@ class WindowsTerminalReader(unittest.TestCase):
 
 
 class Launcher(unittest.TestCase):
+    def test_sync_checks_built_frontend_before_copy(self):
+        import desk_launcher as launcher
+        import payload
+        for codes, expected in [([1], ['build_builtin_apps.py']),
+                                ([0, 1], ['build_builtin_apps.py', 'check_frontend.py'])]:
+            with self.subTest(codes=codes), mock.patch.object(launcher, 'prepare_runtime'), \
+                    mock.patch.object(launcher.subprocess, 'run', side_effect=[mock.Mock(returncode=c) for c in codes]) as run, \
+                    mock.patch.object(payload, 'sync') as sync:
+                self.assertNotEqual(launcher.cmd_sync_home([]), 0)
+                self.assertEqual([Path(c.args[0][1]).name for c in run.call_args_list], expected)
+                sync.assert_not_called()
+
+    def test_dev_install_checks_target_and_frontend_before_replacement(self):
+        import desk_launcher as launcher
+        import windows_host as host
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(host, 'sys', platform='win32'), \
+                mock.patch.object(host, 'install_dir', return_value=tmp), \
+                mock.patch.object(launcher.shutil, 'which', return_value='cargo'), \
+                mock.patch.object(launcher, 'prepare_dev_frontend', side_effect=[1, 0]) as prepare, \
+                mock.patch.object(host, 'running', side_effect=[True, False, False, True]), \
+                mock.patch.object(host, 'build_exe') as build:
+            self.assertEqual(launcher.cmd_app_install([]), 2)  # already running
+            prepare.assert_not_called()
+            self.assertEqual(launcher.cmd_app_install([]), 1)  # frontend failed
+            build.assert_not_called()
+            self.assertEqual(launcher.cmd_app_install([]), 2)  # started during build
+            build.assert_called_once()
+            self.assertEqual(os.listdir(tmp), [])
+
     def test_secrets_parsing_keeps_launcher_path(self):
         import desk_launcher
         with tempfile.TemporaryDirectory() as tmp:
@@ -627,6 +686,22 @@ class Launcher(unittest.TestCase):
         raw = (ROOT / "caroline" / "bin" / "caroline.cmd").read_bytes()
         raw.decode("ascii")
         self.assertNotIn(b"\n", raw.replace(b"\r\n", b""))
+        # A block expands %ERRORLEVEL% before Python runs, masking launcher failures.
+        self.assertNotIn(b'%ERRORLEVEL%', raw.upper())
+
+    @unittest.skipUnless(sys.platform == 'win32', 'requires cmd.exe')
+    def test_batch_entry_propagates_launcher_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'test installation'
+            (root / 'bin').mkdir(parents=True)
+            (root / 'lib').mkdir()
+            shutil.copyfile(ROOT / 'caroline/bin/caroline.cmd', root / 'bin/caroline.cmd')
+            (root / 'lib/desk_launcher.py').write_text('import sys\nsys.exit(int(sys.argv[1]))\n', encoding='ascii')
+            for status in (0, 37):
+                result = subprocess.run(['cmd.exe', '/d', '/c', 'caroline.cmd', str(status)],
+                                        cwd=root / 'bin', env=dict(os.environ, CAROLINE_PYTHON=sys.executable),
+                                        capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, status)
 
 
 class AppControlChannel(unittest.TestCase):

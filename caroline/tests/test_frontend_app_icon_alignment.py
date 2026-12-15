@@ -31,7 +31,7 @@ def test_all_official_app_icon_wrappers_have_no_added_shadow():
     apps = json.loads((FRONT / 'workbench.json').read_text(encoding='utf-8'))['desktopApps']
     code = 'const escapeHtml=s=>String(s);\n' + snippet + '\nconsole.log(JSON.stringify(' + json.dumps(apps, ensure_ascii=False) + '.map(a=>_appIconHTML(a.label,a.uid,"sm",a.desc,a.icon))));'
     htmls = json.loads(subprocess.check_output(['node', '-e', code], text=True, encoding='utf-8'))
-    assert len(htmls) == 7
+    assert len(htmls) == 8  # includes the built-in reader
     for html in htmls:
         assert 'ap-ic tile sm' in html or 'ap-ic img sm' in html
     css = (FRONT / 'style.css').read_text(encoding='utf-8')

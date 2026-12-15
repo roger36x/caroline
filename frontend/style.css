@@ -8252,7 +8252,9 @@ html[data-theme="light"] .tu-host { --tu-a0: #eff2f5; --tu-a1: #aceebb; --tu-a2:
 :where(html.os-windows) .hs-lr-reaction b { font-weight: 400; }
 :where(html.os-windows) .hs-lr-empty strong { font-weight: 500; }
 :where(html.os-windows) .hs-sit h2, :where(html.os-windows) .hs-sit-change-title { font-weight: 400; }
-:where(html.os-windows) .hs-sit-tooltip { font-weight: 400; }
+:where(html.os-windows) .hs-sit-tooltip,
+:where(html.os-windows) .hs-sit-project-add,
+:where(html.os-windows) .hs-sit-task-add { font-weight: 400; }
 :where(html.os-windows) .arr-primary { font-weight: 600; }
 :where(html.os-windows) .arr-list-head b { font-weight: 600; }
 :where(html.os-windows) .arr-copy b { font-weight: 580; }
@@ -8446,13 +8448,13 @@ html[data-theme="light"] .asst-modal::backdrop { background: rgba(22, 22, 20, .1
 .asst-form { --asst-gutter: clamp(18px, 5vw, 22px); }
 .asst-head { display: flex; align-items: center; justify-content: space-between; gap: 16px;
   padding: 17px var(--asst-gutter) 0; }
-.asst-head h2 { margin: 0; color: var(--asst-title); font-size: 14px; line-height: 20px; font-weight: 540; letter-spacing: -.01em; }
+.asst-head h2 { margin: 0; color: var(--asst-title); font-size: 14px; line-height: 20px; font-weight: 540; letter-spacing: calc(-.01em * var(--tracking-tight, 1)); }
 .asst-fields { display: block; padding: 16px var(--asst-gutter) 0; }
 .asst-child-modal .asst-fields { display: grid; gap: 14px; }
 .asst-name-input { appearance: none; display: block; width: 100%; box-sizing: border-box;
   padding: 2px 0 11px; border: 0; border-bottom: 1px solid var(--asst-hairline); border-radius: 0;
   background: transparent; color: var(--asst-text); outline: none; font: inherit;
-  font-size: 17px; font-weight: 500; line-height: 25px; letter-spacing: -.015em;
+  font-size: 17px; font-weight: 500; line-height: 25px; letter-spacing: calc(-.015em * var(--tracking-tight, 1));
   transition: border-color .14s ease; }
 .asst-name-input:focus { border-bottom-color: var(--asst-hairline-focus); }
 .asst-name-input[aria-invalid="true"] { border-bottom-color: var(--asst-err-line); }
