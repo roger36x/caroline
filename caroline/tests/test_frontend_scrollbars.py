@@ -660,6 +660,13 @@ run().then(result=>document.getElementById('result').textContent=JSON.stringify(
         self.assertIn("target !== inner", wheel)
         self.assertIn('stale.classList.remove("sb-show")', wheel)
 
+    def test_browser_tab_strip_hides_overlay_and_native_scrollbars(self):
+        self.assertNotIn('".br-tabs"', self.source)
+        scrollable = re.search(r"function scrollable\(key\) \{.*?\n  \}", self.source, re.S).group(0)
+        self.assertIn(".br-tabs", scrollable)
+        css = (Path(ROOT) / "frontend/style.css").read_text(encoding="utf-8")
+        self.assertIn(".br-tabs::-webkit-scrollbar, .fa-tabs::-webkit-scrollbar { display: none; }", css)
+
 
 if __name__ == "__main__":
     unittest.main()

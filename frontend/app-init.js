@@ -483,7 +483,7 @@ async function onAppsChanged(rev) {
     ".hs-rv-files", ".hs-rv-body", ".hs-lr-body", ".hs-fp", ".hs-fp-md",
     ".wf-sheet-body", ".ri-list", ".arr-sys-logs", ".arr-result-full",
     "#logdock-body",
-    ".md pre", ".md table", ".br-tabs", ".fa-tabs", ".tm-tabs", ".tu-heat-scroll",
+    ".md pre", ".md table", ".fa-tabs", ".tm-tabs", ".tu-heat-scroll",
   ].join(", ");
   // container(滚动元素)→ 滑块 div,懒建复用;每个滚动容器一个滑块,不是每个选择器一个——
   // 文件浏览左树与右内容同时可见、各自独立滚动位置,必须分开。容器从 DOM 摘除(切页/关窗/会话被
@@ -525,9 +525,9 @@ async function onAppsChanged(rev) {
   // 只接管原生 overflow，不碰 Monaco 等组件自绘的滚动条或跨域浏览器页面。
   function scrollable(key) {
     if (!key?.matches || key.closest(".sb-thumb")) return false;
-    // 输入框底栏和会话刻度列保留滚动，但不绘制滑块；CSS 已隐藏原生条。
+    // 输入框底栏、会话刻度列与浏览器标签条保留滚动，但不绘制滑块；CSS 已隐藏原生条。
     // 必须在计算 overflow 前排除，否则自动扫描仍会补回覆盖条。
-    if (key.matches(".hs-row, .frw-composer-row, .hs-toc")) return false;
+    if (key.matches(".hs-row, .frw-composer-row, .hs-toc, .br-tabs")) return false;
     // 手机设置导航保留横向滑动和原生条隐藏样式，不再绘制顶部覆盖条。
     // 桌面左侧设置导航仍保留纵向滑块。
     if (key.matches(".settings-center-live .sm-inner-nav") &&
