@@ -360,6 +360,10 @@ function desktopSidebarWidth() {
   };
   document.addEventListener("touchstart", (ev) => {
     if (!narrow() || ev.touches.length !== 1) return;
+    // 左上角导航钮横跨 x≈14–45，左半落在 22px 热区里。touchstart 一旦 preventDefault，
+    // 浏览器就不再合成 click，点侧栏钮便毫无反应（2026-12-15 手机经中继实见）。
+    // 导航钮自己处理点击，手势不碰它。
+    if (ev.target.closest && ev.target.closest("#top-nav")) return;
     const t = ev.touches[0];
     gWasOpen = document.body.classList.contains("mo-drawer");
     // 起手点:抽屉关着时看左缘那一条;开着时抽屉本身就是可推的面
