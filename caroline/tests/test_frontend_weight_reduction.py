@@ -36,7 +36,7 @@ def test_regular_and_medium_tokens_are_reduced_once():
     ('.auth-tui-kicker', 600),
     ('.auth-tui-terminal .auth-tui-title strong', 510),
     ('.sm-group-title', 650),
-    ('.setup-score strong', 600),
+    ('.setup-steps-head b', 600),
     ('.settings-center-live .sm-section > .sm-title', 570),
     ('.arr-sys-status-intro h2', 530),
     ('.hs-page .hs-peer-label', 400),

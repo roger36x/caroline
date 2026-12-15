@@ -130,7 +130,7 @@ class 主题适配(unittest.TestCase):
     def test_设置选中态由主题变量自然适配深浅色(self):
         self.assertNotIn('html[data-theme="light"] .sm-inner-nav .sm-nav-row.active', CSS)
         self.assertNotIn('html[data-theme="light"] .settings-center-live .sm-engine-entry', CSS)
-        self.assertIn('html[data-theme="light"] .setup-system-node.selected', CSS)
+        self.assertNotIn('.setup-system-node', CSS)
 
 
 class 文案与层级(unittest.TestCase):

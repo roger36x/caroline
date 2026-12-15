@@ -123,4 +123,4 @@ console.log(JSON.stringify({
         missing = self._render_antigravity({"supported": True, "installed": False, "logged_in": False, "unknown": False})
         self.assertEqual(missing["text"], "尚未安装官方 agy CLI")
         self.assertFalse(missing["ready"])
-        self.assertEqual(missing["action"], "查看 Google 官方安装说明")
+        self.assertEqual(missing["action"], "安装 Antigravity CLI")

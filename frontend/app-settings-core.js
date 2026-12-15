@@ -442,9 +442,10 @@ async function renderSettings() {
       login.onclick = () => openAntigravityLogin();
       row.appendChild(login);
     } else {
-      const install = document.createElement('a');
-      install.href = 'https://antigravity.google/cli'; install.target = '_blank'; install.rel = 'noopener noreferrer';
-      install.textContent = t('install', '查看 Google 官方安装说明');
+      // 安装入口与其他引擎同在首次设置的「AI 引擎」一栏，这里直接定位过去。
+      const install = document.createElement('button'); install.className = 'sm-link-btn';
+      install.textContent = t('installCli', '安装 Antigravity CLI');
+      install.onclick = () => openSetupGuide({ card: 'engines' });
       row.appendChild(install);
     }
     agy.appendChild(row);

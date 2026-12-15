@@ -1,5 +1,6 @@
 // 首次设置就绪中心。状态只来自 /workbench/setup；本文件只负责信息结构与真实动作入口。
 // 首启自动打开一次，之后从设置页进入。进度严格采用后端 required，可选项不计入。
+// 布局：左侧步骤栏给进度，右侧当前步骤是行列表，安装、登录按钮放在各自那一行。
 
 let _setupBack = null;
 let _setupResumeButton = null;
@@ -7,6 +8,13 @@ let _setupResumeButton = null;
 const _SETUP_CARD_IDS = ["runtime", "engines", "tools"];
 const _SETUP_NEXT_CARD = {
   runtime: "runtime", engines: "engines", engine_login: "engines",
+};
+// 引擎行左侧的字标取厂商首字母；说明写登录要用的账号，而不是“可选引擎”这类空话。
+const _SETUP_ENGINE_META = {
+  claude: ["A", "Anthropic 账号或 API Key"],
+  codex: ["O", "OpenAI 账号或 API Key"],
+  pi: ["π", "多家模型服务，进入后输入 /login"],
+  antigravity: ["A", "Google 账号 · 仅 macOS"],
 };
 
 function _setupIcon(name) {
@@ -29,17 +37,17 @@ function _setupCardData(st) {
   const tools = groups.intranet || {};
   return [
     {
-      id: "runtime", icon: "laptop", title: "本机环境",
+      id: "runtime", title: "本机环境",
       caption: rt.ok ? "Python · Node · Git" : "存在缺失或版本过低",
       done: !!rt.ok, pending: !!rt.pending, optional: false,
     },
     {
-      id: "engines", icon: "code", title: "AI 引擎",
+      id: "engines", title: "AI 引擎",
       caption: `${eng.installed.length} 个已安装 · ${eng.ready} 个可用`,
       done: !!((groups.engines || {}).ok && login.ok), pending: eng.unknown > 0, optional: false,
     },
     {
-      id: "tools", icon: "lock", title: "工作工具",
+      id: "tools", title: "工作工具",
       caption: tools.pending ? "正在确认登录状态" : "lark-cli",
       done: !!tools.ok && !tools.pending, pending: !!tools.pending, optional: true,
     },
@@ -49,22 +57,6 @@ function _setupCardData(st) {
 function _setupDefaultCard(st) {
   const next = _SETUP_NEXT_CARD[st.next];
   return next || "runtime";
-}
-
-function _setupIntro(st) {
-  if (st.complete) {
-    return {
-      title: "Caroline 已经可以开始工作",
-      lead: "本机环境与 AI 引擎均已就绪。工作工具是可选项，需要时再连接。",
-    };
-  }
-  const copy = {
-    runtime: ["先补齐这台电脑的运行环境", "Python、Node 或 Git 未达到运行要求。补齐后重新检查即可。"],
-    engines: ["安装一个 AI 引擎", "选择你常用的引擎。安装脚本会自动执行，完成后再登录。"],
-    engine_login: ["连接一个 AI 引擎", "尚未安装时先选择一家；授权页面会自动打开。"],
-  };
-  const [title, lead] = copy[st.next] || ["完成 Caroline 的运行准备", "依次处理下方尚未就绪的项目。"];
-  return { title, lead };
 }
 
 function _setupAction(label, action, kind = "secondary", extra = {}) {
@@ -77,11 +69,13 @@ function _setupEngineLogin(key) {
   return ({ claude: "claude auth login", codex: "codex login", pi: "pi" })[key] || "";
 }
 
-function _setupDetailRow(icon, name, note, status, tone = "") {
+// tone：ready 绿点；none 空心点（未安装）；muted 与默认都是中性灰。未登录不另上色，页面只留一种状态色。
+function _setupDetailRow(mark, name, note, status, tone = "", action = "") {
   return `<div class="setup-detail-row">
-    <div class="setup-detail-main"><span class="setup-detail-icon">${_setupIcon(icon)}</span>
-      <span class="setup-detail-name">${DeskI18n.txh(name)}${note ? `<small>${DeskI18n.txh(note)}</small>` : ""}</span></div>
+    <span class="setup-detail-icon" translate="no">${escapeHtml(mark)}</span>
+    <span class="setup-detail-name"><b>${DeskI18n.txh(name)}</b>${note ? `<small>${DeskI18n.txh(note)}</small>` : ""}</span>
     <span class="setup-detail-status ${tone}">${DeskI18n.txh(status)}</span>
+    <span class="setup-detail-action">${action}</span>
   </div>`;
 }
 
@@ -95,84 +89,82 @@ function _setupRuntimePanel(st) {
     const minimum = r.min ? DeskI18n.tx("最低 {version}", { version: r.min }) : "运行依赖";
     const need = r.ok ? minimum : (r.hint || minimum);
     const status = r.ok ? (r.version || "已安装") : (r.version ? DeskI18n.tx("{version} · 版本过低", { version: r.version }) : "未安装");
-    return _setupDetailRow("terminal", r.name, need, status, r.ok ? "ready" : "attention");
+    // 缺依赖是死路,不是提示:Caroline 起不来、引擎也装不上。安装钮只给缺的那几条
+    // (2026-09-02 复盘:node 在新 Mac 上最常缺)。
+    const action = !r.ok && r.install ? _setupAction("安装", "command", bad[0] === r ? "primary" : "secondary",
+      { command: r.install, head: DeskI18n.tx("安装 {name}", { name: r.name }) + " · " + r.install }) : "";
+    return _setupDetailRow("›_", r.name, need, status, r.ok ? "ready" : (r.version ? "" : "none"), action);
   }).join("");
-  // 缺依赖是死路,不是提示:Caroline 起不来、引擎也装不上。原来这里只有「重新检查」,
-  // 等于让人自己去别处找装法(2026-09-02 复盘:node 在新 Mac 上最常缺)。
-  const actions = bad.filter((r) => r.install).map((r) =>
-    _setupAction(DeskI18n.tx("安装 {name}", { name: r.name }), "command", "primary",
-      { command: r.install, head: DeskI18n.tx("安装 {name}", { name: r.name }) + " · " + r.install }));
-  actions.push(_setupAction("重新检查本机", "refresh", actions.length ? "secondary" : "secondary"));
-  return `<div class="setup-focus-meta"><span>${_setupIcon("laptop")}</span><b>${DeskI18n.txh("本机环境")}</b></div>
-    <h2>${g.ok ? DeskI18n.txh("这台电脑可以运行 Caroline") : DeskI18n.txh("运行环境还未就绪")}</h2>
-    <div class="setup-detail-list">${rows || _setupDetailRow("terminal", "运行环境", "manifest", "暂时无法读取")}</div>
-    <div class="setup-focus-actions">${actions.join("")}</div>`;
+  return `<h2>${g.ok ? DeskI18n.txh("这台电脑可以运行 Caroline") : DeskI18n.txh("运行环境还未就绪")}</h2>
+    <p>${DeskI18n.txh("Caroline 和各引擎依赖这几项。缺少或版本过低时，在这里补装。")}</p>
+    <div class="setup-detail-list">${rows || _setupDetailRow("›_", "运行环境", "manifest", "暂时无法读取", "muted")}</div>`;
 }
 
 function _setupEnginesPanel(st) {
   const groups = st.groups || {};
   const eng = _setupEngineSummary(st);
+  let firstInstall = !eng.installed.length;
   const rows = eng.all.map((e) => {
-    let status = "未安装", tone = "";
+    const [mark, note] = _SETUP_ENGINE_META[e.key] || [String(e.label || "?").slice(0, 1), ""];
+    let status = "未安装", tone = "none", action = "";
     if (e.installed && e.unknown) { status = "状态未知"; tone = "muted"; }
     else if (e.installed && e.logged_in) { status = "已登录"; tone = "ready"; }
-    else if (e.installed) { status = "未登录"; tone = "attention"; }
-    return _setupDetailRow("code", e.label, e.installed ? "已安装" : "可选引擎", status, tone);
+    else if (e.installed) {
+      status = "未登录"; tone = "";
+      if (e.key === "antigravity") {
+        // Antigravity 登录要带专用 profile 目录，由后端拼命令并打开系统终端，不在面板里跑。
+        action = _setupAction("登录", "antigravity-login", "primary");
+      } else {
+        const cmd = _setupEngineLogin(e.key);
+        if (cmd) action = _setupAction("登录", "command", "primary",
+          { command: cmd, head: e.key === "pi" ? DeskI18n.tx("Pi 登录 · 进入后输入 /login")
+            : DeskI18n.tx("{name} 登录", { name: e.label }) + " · " + cmd });
+      }
+    } else if (e.install) {
+      action = _setupAction("安装", "command", firstInstall ? "primary" : "secondary",
+        { command: e.install, head: DeskI18n.tx("安装 {name}", { name: e.label }) + " · " + e.install });
+      firstInstall = false;
+    }
+    return _setupDetailRow(mark, e.label, note || (e.installed ? "已安装" : "可选引擎"), status, tone, action);
   }).join("");
-  const actions = [];
-  const missing = eng.all.filter((e) => e.installed && !e.logged_in && !e.unknown);
-  missing.forEach((e) => {
-    const cmd = _setupEngineLogin(e.key);
-    if (cmd) actions.push(_setupAction(DeskI18n.tx("登录 {name}", { name: e.label }), "command", "primary",
-      { command: cmd, head: e.key === "pi" ? DeskI18n.tx("Pi 登录 · 进入后输入 /login")
-        : DeskI18n.tx("{name} 登录", { name: e.label }) + " · " + cmd }));
-  });
-  const uninstalled = eng.all.filter((e) => !e.installed && e.install);
-  uninstalled.forEach((e, index) => actions.push(_setupAction(DeskI18n.tx("安装 {name}", { name: e.label }), "command",
-    !eng.installed.length && index === 0 ? "primary" : "secondary",
-    { command: e.install, head: DeskI18n.tx("安装 {name}", { name: e.label }) + " · " + e.install })));
-  actions.push(_setupAction("重新检查", "refresh", "secondary"));
-  return `<div class="setup-focus-meta"><span>${_setupIcon("code")}</span><b>${DeskI18n.txh("AI 引擎")}</b></div>
-    <h2>${groups.engine_login?.ok ? DeskI18n.txh("AI 引擎已经连接") : (groups.engines?.ok ? DeskI18n.txh("登录一个已安装的引擎") : DeskI18n.txh("选择并安装一个引擎"))}</h2>
-    <p>${DeskI18n.txh("选择一家即可。脚本负责安装，密码、扫码与网页授权由你确认。")}</p>
+  const agy = eng.all.some((e) => e.key === "antigravity" && !e.installed);
+  return `<h2>${groups.engine_login?.ok ? DeskI18n.txh("AI 引擎已经连接") : (groups.engines?.ok ? DeskI18n.txh("登录一个已安装的引擎") : DeskI18n.txh("选择并安装一个引擎"))}</h2>
+    <p>${DeskI18n.txh("装好并登录一家即可开始，其余可以随时添加。脚本负责安装，密码、扫码与网页授权由你确认。")}</p>
     <div class="setup-detail-list">${rows}</div>
-    <div class="setup-focus-actions">${actions.join("")}</div>`;
+    ${agy ? `<p class="setup-note">${DeskI18n.txh("Antigravity 只提供 macOS 安装脚本；已安装时脚本不会升级。")}</p>` : ""}`;
 }
 
 function _setupToolsPanel(st) {
   const g = (st.groups || {}).intranet || {};
   const rows = (g.detail || []);
-  const body = rows.map((r) => {
-    let status = "未安装", tone = "";
-    if (r.unknown) { status = g.pending ? "查询中" : "状态未知"; tone = "muted"; }
-    else if (r.keychain) { status = "钥匙串受阻"; tone = "attention"; }
-    else if (r.logged_in) { status = "已登录"; tone = "ready"; }
-    else if (r.installed) { status = "未登录"; tone = "attention"; }
-    return _setupDetailRow("lock", r.label, r.hint, status, tone);
-  }).join("");
-  const actions = [];
+  const actions = new Map();
   for (const r of rows) {
     // 钥匙串这一档不是没登录,给的是 lark-cli 自己的解法;登录按钮在这里帮不上忙。
     if (r.installed && r.keychain) {
       const cmd = r.fix || "lark-cli config keychain-downgrade";
-      actions.push(_setupAction(DeskI18n.tx("修复 {name} 钥匙串", { name: r.label }), "command", "primary",
+      actions.set(r, _setupAction("修复", "command", "primary",
         { command: cmd, head: DeskI18n.tx("解除钥匙串限制 · {command}", { command: cmd }) }));
       continue;
     }
     if (r.installed && !r.logged_in && !r.unknown) {
       // lark-cli 的 broad setup 必须明确授权域；不带参数会把权限选择重新留给用户。
       const cmd = "lark-cli auth login --domain all";
-      actions.push(_setupAction(DeskI18n.tx("登录 {name}", { name: r.label }), "command", "primary",
+      actions.set(r, _setupAction("登录", "command", "secondary",
         { command: cmd, head: DeskI18n.tx("{name} 登录", { name: r.label }) + " · " + cmd }));
     }
   }
-  actions.push(_setupAction(g.pending ? "更新状态" : "重新检查", "refresh", "secondary"));
-  return `<div class="setup-focus-meta"><span>${_setupIcon("lock")}</span><b>${DeskI18n.txh("工作工具")}</b></div>
-    <h2>${g.pending ? DeskI18n.txh("正在确认登录状态") : (g.ok ? DeskI18n.txh("工作工具已经连接") : DeskI18n.txh("连接工作工具（可选）"))}</h2>
+  const body = rows.map((r) => {
+    let status = "未安装", tone = "none";
+    if (r.unknown) { status = g.pending ? "查询中" : "状态未知"; tone = "muted"; }
+    else if (r.keychain) { status = "钥匙串受阻"; tone = ""; }
+    else if (r.logged_in) { status = "已登录"; tone = "ready"; }
+    else if (r.installed) { status = "未登录"; tone = ""; }
+    return _setupDetailRow("L", r.label, r.hint, status, tone, actions.get(r) || "");
+  }).join("");
+  return `<h2>${g.pending ? DeskI18n.txh("正在确认登录状态") : (g.ok ? DeskI18n.txh("工作工具已经连接") : DeskI18n.txh("连接工作工具（可选）"))}</h2>
     <p>${DeskI18n.txh("lark-cli 让 Agent 读写飞书文档、消息与日历。不使用飞书可以跳过。")}${rows.some((r) => !r.installed)
       ? " " + DeskI18n.txh("尚未安装时，请按 https://github.com/larksuite/cli 的说明安装后重新检查。") : ""}</p>
-    <div class="setup-detail-list">${body}</div>
-    <div class="setup-focus-actions">${actions.join("")}</div>`;
+    <div class="setup-detail-list">${body}</div>`;
 }
 
 function _setupFocusPanel(st, selected, back) {
@@ -199,24 +191,25 @@ async function openSetupGuide(opts) {
   const back = document.createElement("div");
   back.className = "auth-tui-back setup-back";
   back._setupState = st;
-  back._setupSelected = _setupDefaultCard(st);
+  back._setupSelected = (opts && _SETUP_CARD_IDS.includes(opts.card)) ? opts.card : _setupDefaultCard(st);
   back.innerHTML = `<div class="auth-tui-panel setup-panel" role="dialog" aria-modal="true" aria-label="设置 Caroline">
-    <header class="setup-head">
-      <div class="setup-brand"><span>${_setupIcon("laptop")}</span><b>Caroline</b></div>
-      <div class="setup-head-actions"><button data-setup-action="resume-operation" type="button" hidden>查看安装进度</button>
-        <button class="setup-rescan" data-setup-action="refresh" type="button">重新检查</button>
-        <button class="auth-tui-x" data-setup-action="close" aria-label="关闭">×</button></div>
-    </header>
-    <div class="setup-workspace"><div class="setup-page">
-      <section class="setup-intro"><div><div class="setup-eyebrow">首次设置 · 本机</div><h1></h1><p></p></div>
-        <div class="setup-score"><strong></strong><span>必要项已就绪</span></div></section>
+    <aside class="setup-steps">
+      <div class="setup-steps-head"><b>设置 Caroline</b><small class="setup-eyebrow">首次设置 · 本机</small></div>
       <nav class="setup-readiness" aria-label="Caroline 就绪状态"></nav>
-      <section class="setup-content-grid"><article class="setup-focus-panel"><div class="setup-focus-body"></div></article></section>
+      <div class="setup-progress"><span class="setup-progress-text"></span><div class="setup-progress-bar"><span></span></div></div>
+    </aside>
+    <section class="setup-main">
+      <header class="setup-head"><div class="setup-head-actions"><button class="setup-ghost" data-setup-action="resume-operation" type="button" hidden>查看安装进度</button>
+        <button class="setup-ghost setup-rescan" data-setup-action="refresh" type="button">重新检查</button>
+        <button class="auth-tui-x" data-setup-action="close" aria-label="关闭">×</button></div>
+      </header>
+      <div class="setup-workspace"><section class="setup-content-grid"><article class="setup-focus-panel"><div class="setup-focus-body"></div></article></section></div>
       <footer class="setup-footer"><span class="setup-checked-at"></span><div>
-        <button class="setup-button secondary setup-skip" data-setup-action="close" type="button">稍后继续</button>
-        <button class="setup-button primary setup-enter" data-setup-action="close" type="button">开始使用 Caroline</button>
+        <button class="setup-ghost setup-skip" data-setup-action="close" type="button">稍后继续</button>
+        <button class="setup-button secondary setup-next" data-setup-action="next" type="button" hidden></button>
+        <button class="setup-button primary setup-enter" data-setup-action="close" type="button" hidden>开始使用 Caroline</button>
       </div></footer>
-    </div></div>
+    </section>
     <div class="setup-operation" hidden><section class="setup-operation-panel" role="dialog" aria-modal="true" aria-label="操作助手">
       <header class="setup-operation-head"><div><small>操作助手</small><b class="setup-termtt">准备操作</b></div>
         <button data-setup-action="hide-terminal" type="button" aria-label="返回设置">×</button></header>
@@ -230,7 +223,7 @@ async function openSetupGuide(opts) {
         <button class="primary" data-setup-action="finish-terminal" type="button">完成后检查状态</button></footer>
     </section></div></div>`;
   DeskI18n.localize(back);   // 模板里的固定文字；动态部分由 _setupPaint 与各反馈函数生成
-  back.querySelector('.setup-head-actions').prepend(DeskI18n.picker());
+  back.querySelector('.setup-rescan').before(DeskI18n.picker());
   for (const [selector, key, attr] of [
     ['.setup-eyebrow', 'setup.title'], ['.setup-rescan', 'setup.check'],
     ['.auth-tui-x', 'setup.close', 'aria-label'],
@@ -336,68 +329,48 @@ function _setupPaint(back, st) {
   back._setupState = st;
   setupResumeEntry(st);
   if (!_SETUP_CARD_IDS.includes(back._setupSelected)) back._setupSelected = _setupDefaultCard(st);
-  const intro = _setupIntro(st);
-  back.querySelector(".setup-intro h1").textContent = intro.title;
-  back.querySelector(".setup-intro p").textContent = intro.lead;
-  const introKey = st.complete ? 'complete' : (['runtime', 'engines', 'engine_login'].includes(st.next) ? st.next : 'default');
-  DeskI18n.bind(back.querySelector('.setup-intro h1'), 'setup.' + introKey + '.title', {}, 'text', intro.title);
-  DeskI18n.bind(back.querySelector('.setup-intro p'), 'setup.' + introKey + '.lead', {}, 'text', intro.lead);
   const done = st.done || 0;
   const total = st.total || 0;
   const remaining = Math.max(0, total - done);
-  const score = back.querySelector(".setup-score");
-  score.classList.toggle("ready", !!st.complete);
-  score.classList.toggle("attention", !st.complete);
-  score.querySelector("strong").textContent = st.complete ? "已就绪" : `还需完成 ${remaining} 项`;
-  score.querySelector("span").textContent = st.complete ? `${done}/${total} 项必要能力可用` : "处理下方“当前步骤”后即可开始";
-  const scoreLabel = score.querySelector('strong'), scoreNote = score.querySelector('span');
-  DeskI18n.bind(scoreLabel, st.complete ? 'setup.ready' : 'setup.remaining', {count: remaining}, 'text', scoreLabel.textContent);
-  DeskI18n.bind(scoreNote, st.complete ? 'setup.scoreComplete' : 'setup.scoreNext', {done, total}, 'text', scoreNote.textContent);
+  const progress = back.querySelector(".setup-progress-text");
+  progress.textContent = st.complete ? "已就绪" : `还需完成 ${remaining} 项`;
+  DeskI18n.bind(progress, st.complete ? 'setup.ready' : 'setup.remaining', {count: remaining}, 'text', progress.textContent);
+  back.querySelector(".setup-progress-bar span").style.width = `${total ? Math.round(done / total * 100) : 0}%`;
 
   const nextCard = _SETUP_NEXT_CARD[st.next] || "";
-  back.querySelector(".setup-readiness").innerHTML = _setupCardData(st).map((card) => {
-    const label = card.pending ? "查询中" : (card.done ? "已就绪" : (card.optional ? "可选" : (card.id === nextCard ? "现在处理" : "稍后处理")));
-    const cls = [card.done ? "done" : "", card.pending ? "pending" : "", card.id === nextCard ? "current" : "",
-      card.id === back._setupSelected ? "selected" : ""].filter(Boolean).join(" ");
-    return `<button class="setup-system-node ${cls}" data-setup-select="${card.id}" type="button" aria-pressed="${card.id === back._setupSelected}"${card.id === nextCard ? ' aria-current="step"' : ""}>
-      <span class="setup-node-top"><span class="setup-node-icon">${_setupIcon(card.icon)}</span><span class="setup-node-state">${label}</span></span>
-      <b>${escapeHtml(card.title)}</b><small>${escapeHtml(card.caption)}</small></button>`;
-  }).join("");
   const cards = _setupCardData(st);
-  back.querySelectorAll('.setup-system-node').forEach((node, index) => {
+  back.querySelector(".setup-readiness").innerHTML = cards.map((card) => {
+    const cls = [card.done ? "done" : "", card.pending ? "pending" : "", card.optional ? "optional" : "",
+      card.id === nextCard ? "current" : "", card.id === back._setupSelected ? "selected" : ""].filter(Boolean).join(" ");
+    return `<button class="setup-step ${cls}" data-setup-select="${card.id}" type="button" aria-pressed="${card.id === back._setupSelected}"${card.id === nextCard ? ' aria-current="step"' : ""}>
+      <span class="setup-step-mark" aria-hidden="true"></span><span class="setup-step-text"><b>${escapeHtml(card.title)}</b><small>${escapeHtml(card.caption)}</small></span></button>`;
+  }).join("");
+  const eng = _setupEngineSummary(st);
+  back.querySelectorAll('.setup-step').forEach((node, index) => {
     const card = cards[index];
-    const stateNode = node.querySelector('.setup-node-state');
     DeskI18n.bind(node.querySelector('b'), 'setup.' + card.id, {}, 'text', card.title);
-    DeskI18n.bind(stateNode, 'setup.' + (card.pending ? 'pending' : card.done ? 'ready' : card.optional ? 'optional' : card.id === nextCard ? 'current' : 'later'), {}, 'text', stateNode.textContent);
-    const eng = _setupEngineSummary(st);
     const captionKey = card.id === 'runtime' ? (st.groups?.runtime?.ok ? 'runtimeOK' : 'runtimeMissing') :
       card.id === 'engines' ? 'engineCount' : (st.groups?.intranet?.pending ? 'toolsChecking' : 'toolsNames');
     DeskI18n.bind(node.querySelector('small'), 'setup.' + captionKey, {installed: eng.installed.length, ready: eng.ready}, 'text', card.caption);
   });
   back.querySelector(".setup-focus-body").innerHTML = _setupFocusPanel(st, back._setupSelected, back);
-  const focus = back.querySelector(".setup-focus-panel");
-  const isCurrent = !st.complete && back._setupSelected === nextCard;
-  focus.classList.toggle("is-current-step", isCurrent);
-  const primary = focus.querySelector(".setup-focus-actions .primary");
-  if (isCurrent && primary) {
-    primary.classList.add("setup-next-action");
-    const prompt = document.createElement("div");
-    prompt.className = "setup-action-prompt";
-    prompt.innerHTML = `<span>${DeskI18n.txh("当前步骤")}</span><b></b>`;
-    prompt.querySelector("b").textContent = DeskI18n.tx("点击“{action}”继续", { action: primary.textContent.trim() });
-    primary.closest(".setup-focus-actions").before(prompt);
-  }
+
+  // 当前步骤已完成时，底栏给出下一个未完成的步骤；全部必要项就绪后主按钮是“开始使用”。
+  const at = cards.findIndex((card) => card.id === back._setupSelected);
+  const ahead = at >= 0 && cards[at].done ? cards.slice(at + 1).find((card) => !card.done && !card.pending) : null;
+  const next = back.querySelector(".setup-next");
+  next.hidden = !ahead;
+  next.dataset.setupTarget = ahead ? ahead.id : "";
+  const step = ahead ? DeskI18n.t('setup.' + ahead.id, {}, ahead.title) : "";
+  if (ahead) DeskI18n.bind(next, 'setup.next', {step}, 'text', `下一步：${step}`);
   const enter = back.querySelector(".setup-enter");
   const skip = back.querySelector(".setup-skip");
-  enter.textContent = st.complete ? "开始使用 Caroline" : "暂不处理，进入 Caroline";
-  enter.dataset.setupAction = "close";
-  skip.textContent = "稍后继续";
+  enter.hidden = !st.complete;
   skip.hidden = !!st.complete;
-  DeskI18n.bind(enter, st.complete ? 'setup.enter' : 'setup.enterAnyway', {}, 'text', enter.textContent);
-  DeskI18n.bind(skip, 'setup.skip', {}, 'text', skip.textContent);
-  back.querySelector(".setup-checked-at").textContent = "刚刚检查 · 状态保存在这台电脑";
+  DeskI18n.bind(enter, 'setup.enter', {}, 'text', "开始使用 Caroline");
+  DeskI18n.bind(skip, 'setup.skip', {}, 'text', "稍后继续");
   const checkedAt = back.querySelector('.setup-checked-at');
-  DeskI18n.bind(checkedAt, 'setup.checked', {}, 'text', checkedAt.textContent);
+  DeskI18n.bind(checkedAt, 'setup.checked', {}, 'text', "刚刚检查 · 状态保存在这台电脑");
 }
 
 async function _setupHandleClick(back, event) {
@@ -412,6 +385,13 @@ async function _setupHandleClick(back, event) {
   const action = button.dataset.setupAction;
   if (action === "resume-operation") { await _setupResumeTask(back); return; }
   if (action === "close") { back._setupClose(); return; }
+  if (action === "next") {
+    if (_SETUP_CARD_IDS.includes(button.dataset.setupTarget)) {
+      back._setupSelected = button.dataset.setupTarget;
+      _setupPaint(back, back._setupState);
+    }
+    return;
+  }
   if (action === "hide-terminal") { back.querySelector(".setup-operation").hidden = true; return; }
   if (action === "finish-terminal") {
     back.querySelector(".setup-operation").hidden = true;
@@ -433,6 +413,11 @@ async function _setupHandleClick(back, event) {
     return;
   }
   if (action === "refresh") { await _setupRefresh(back, true, button); return; }
+  if (action === "antigravity-login") {
+    // 登录在系统终端里完成，回来后点「重新检查」读取结果。
+    if (typeof openAntigravityLogin === "function") await openAntigravityLogin();
+    return;
+  }
   if (action === "command") {
     const cmd = decodeURIComponent(button.dataset.command || "");
     const head = decodeURIComponent(button.dataset.head || DeskI18n.tx("操作记录"));
