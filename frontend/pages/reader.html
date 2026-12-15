@@ -296,6 +296,8 @@ body.toc-open .top-l { opacity: 0; pointer-events: none; }
 .edge-nav svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.5; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 #edge-prev { left: 10px; }
 #edge-next { right: 10px; }
+/* 滚动模式下正文滚动条贴在右缘，右箭头再往里让出滚动条的宽度。 */
+#reader-view[data-flow="scrolled"] #edge-next { right: 20px; }
 
 /* Loading / Error banner */
 #rd-loading {
