@@ -154,9 +154,34 @@ def payload_hygiene(dest):
     return hits
 
 
+def verify_gate_receipt(root, expected_rev):
+    """Require a matching clean-HEAD gate receipt before honoring --skip-gate."""
+    proc = subprocess.run(["git", "-C", root, "rev-parse", "--git-dir"],
+                          capture_output=True, text=True, encoding="utf-8", check=False)
+    git_dir = proc.stdout.strip()
+    if proc.returncode != 0 or not git_dir:
+        raise ValueError("Missing Git directory for --skip-gate receipt")
+    receipt_path = os.path.join(git_dir if os.path.isabs(git_dir) else os.path.join(root, git_dir),
+                                "caroline-gate-pass.json")
+    try:
+        with open(receipt_path, encoding="utf-8") as stream:
+            data = json.load(stream)
+    except (OSError, ValueError) as exc:
+        raise ValueError("Missing or unreadable gate receipt for --skip-gate") from exc
+    if (not isinstance(data, dict) or data.get("schema") != 1
+            or data.get("rev") != expected_rev
+            or data.get("mode") not in ("full", "release", "windows-delivery")):
+        raise ValueError("Gate receipt does not match current HEAD")
+    return data["mode"]
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--allow-dirty", action="store_true", help="允许未提交改动(仅试打包)")
+    parser.add_argument("--skip-gate", action="store_true",
+                        help="跳过前置 Windows 交付专项单测(同一干净快照已跑过门禁时使用；仍做卫生与最终 ZIP 验收)")
+    parser.add_argument("--public", action="store_true",
+                        help="打包前额外执行完整公开树审查(默认只执行硬红线卫生检查)")
     parser.add_argument("--target", default="x86_64-pc-windows-msvc", choices=sorted(ARCH))
     args = parser.parse_args(argv)
     if sys.platform != "win32":
@@ -187,18 +212,27 @@ def main(argv):
     work = tempfile.mkdtemp(prefix="desk-release-")
     stage = os.path.join(work, name)
     try:
-        print("[1/7] 公共树审查与 Windows 离线交付门禁 …")
-        if subprocess.run([sys.executable, os.path.join(ROOT, "scripts/check_public_tree.py"),
-                           "--reviewed"], cwd=ROOT, timeout=120).returncode:
+        print("[1/7] 仓库卫生检查与 Windows 离线交付门禁 …")
+        guard_argv = [sys.executable, os.path.join(ROOT, "scripts/check_public_tree.py"), "--reviewed"]
+        if not args.public:
+            guard_argv.insert(2, "--hygiene")
+        if subprocess.run(guard_argv, cwd=ROOT, timeout=120).returncode:
             return 1
-        gate_path = os.path.join(work, "windows-delivery-gate.json")
-        if subprocess.run([sys.executable, os.path.join(ROOT, "scripts/dev/windows_release_gate.py"),
-                           "--report", gate_path], cwd=ROOT, timeout=1800).returncode:
-            return 1
-        with open(gate_path, encoding="utf-8") as stream:
-            gate = json.load(stream)
-        if gate.get("ok") is not True or gate.get("model_requests") != "not_run":
-            return 1
+        if args.skip_gate:
+            if dirty:
+                raise ValueError("--skip-gate cannot be combined with a dirty tree")
+            receipt_mode = verify_gate_receipt(ROOT, rev)
+            gate = {"ok": True, "skipped": True, "mode": "receipt:" + receipt_mode,
+                    "rev": rev, "model_requests": "not_run"}
+        else:
+            gate_path = os.path.join(work, "windows-delivery-gate.json")
+            if subprocess.run([sys.executable, os.path.join(ROOT, "scripts/dev/windows_release_gate.py"),
+                               "--report", gate_path], cwd=ROOT, timeout=1800).returncode:
+                return 1
+            with open(gate_path, encoding="utf-8") as stream:
+                gate = json.load(stream)
+            if gate.get("ok") is not True or gate.get("model_requests") != "not_run":
+                return 1
         print("[2/7] 构建 Windows 原生壳 …")
         exe = windows_host.build_exe(ROOT, args.target)
         os.makedirs(stage)

@@ -110,6 +110,16 @@ class DesktopBoundary(unittest.TestCase):
         with mock.patch.dict(os.environ, {'CAROLINE_TEST_JOBS':'8'}):
             self.assertEqual(runner.resolve_jobs(runner.parser().parse_args(['--desktop'])), 1)
             self.assertEqual(runner.resolve_jobs(runner.parser().parse_args(['--desktop', '-j', '8'])), 1)
+            self.assertEqual(runner.resolve_jobs(runner.parser().parse_args(['--desktop-smoke'])), 1)
+            self.assertEqual(runner.resolve_jobs(runner.parser().parse_args(['--desktop-smoke', '-j', '8'])), 1)
+
+    def test_desktop_smoke_selects_curated_subset_and_rejects_missing_files(self):
+        all_tests = runner.discover_tests()
+        smoke = runner.desktop_smoke_tests(all_tests)
+        self.assertEqual([p.name for p in smoke], list(runner.DESKTOP_SMOKE_FILES))
+        self.assertLess(len(smoke), len(runner.desktop_tests(all_tests)))
+        with self.assertRaises(ValueError):
+            runner.desktop_smoke_tests([])
 
     def test_daily_worker_cannot_inherit_desktop_opt_in_or_debug(self):
         flags = {'CAROLINE_DESKTOP_TESTS':'1', 'DESK_WEBKIT_TESTS':'1',
@@ -235,9 +245,16 @@ class Reporting(unittest.TestCase):
 
 class Execution(unittest.TestCase):
     def test_worker_does_not_inherit_host_conversation_writer(self):
-        with mock.patch.dict(os.environ, {'CAROLINE_NATIVE_WRITER_SESSION_ID': 'host-session'}):
-            self.assertNotIn('CAROLINE_NATIVE_WRITER_SESSION_ID', runner.worker_env())
-            self.assertEqual(os.environ['CAROLINE_NATIVE_WRITER_SESSION_ID'], 'host-session')
+        host_vars = {
+            'CAROLINE_NATIVE_WRITER_SESSION_ID': 'host-session',
+            'CAROLINE_TEMPORARY_ASSISTANT': '1',
+            'CAROLINE_RECAP_REQUEST_PATH': '/tmp/host-recap-marker',
+        }
+        with mock.patch.dict(os.environ, host_vars):
+            env = runner.worker_env()
+            for key, value in host_vars.items():
+                self.assertNotIn(key, env)
+                self.assertEqual(os.environ[key], value)
 
     def test_纯native文件不让默认门禁误报空测试(self):
         with tempfile.TemporaryDirectory() as td:

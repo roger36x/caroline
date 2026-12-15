@@ -53,16 +53,37 @@ def test_missing_node_and_pi_cannot_silently_skip_the_required_sdk_suite(tmp_pat
     result = json.loads(report.read_text(encoding="utf-8"))
     assert proc.returncode != 0 and not result["ok"]
     assert result["skipped"] > 0
-    assert result["missing_required_cases"]
 
 
-def test_named_delivery_scenarios_cannot_be_removed_or_under_parameterized():
+def test_required_module_rejects_any_skip_or_deselection_without_hardcoded_case_list():
     coverage = gate.Coverage()
     coverage.collected = coverage.passed = {"test_proxy.py::test_route[environment]"}
     assert coverage.result(0, True)["ok"]
-    result = coverage.result(0, True, {"test_route": 4, "test_state": 1})
-    assert not result["ok"]
-    assert result["missing_required_cases"] == ["test_route", "test_state"]
+    coverage.deselected = {"test_proxy.py::test_other"}
+    assert not coverage.result(0, True)["ok"]
+
+
+def test_default_gate_runs_only_required_suites_unless_with_regression(tmp_path, monkeypatch):
+    monkeypatch.setattr(gate.sys, "platform", "win32")
+    spec = json.loads((ROOT / "caroline/lib/provision/python-runtime.json").read_text(encoding="utf-8"))
+    monkeypatch.setattr(gate.platform, "python_version", lambda: spec["version"])
+    seen = []
+
+    def fake_run(argv, **kwargs):
+        if argv[0] == "git":
+            return SimpleNamespace(returncode=1, stdout="")
+        selector = Path(argv[argv.index("--worker") + 1]).name
+        seen.append(selector)
+        out = Path(argv[argv.index("--report") + 1])
+        out.write_text(json.dumps({"ok": True, "required": "--required" in argv}), encoding="utf-8")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(gate.subprocess, "run", fake_run)
+    assert gate.run(tmp_path / "default.json") == 0
+    assert seen == list(gate.REQUIRED)
+    seen.clear()
+    assert gate.run(tmp_path / "full.json", include_regression=True) == 0
+    assert seen == list((*gate.REQUIRED, *gate.REGRESSION))
 
 
 def test_optional_platform_skips_are_distinct_from_required_dependency_skips():
@@ -235,6 +256,8 @@ def _mock_release(tmp_path, monkeypatch, *, dirty=False, changed=False):
             count = sum("status" in call for call in calls)
             status = " M fixture.py\n" if dirty or (changed and count > 1) else ""
             return SimpleNamespace(returncode=0, stdout=status)
+        if "rev-parse" in argv and "--git-dir" in argv:
+            return SimpleNamespace(returncode=0, stdout=".git\n")
         if argv[1].endswith("windows_release_gate.py"):
             Path(argv[argv.index("--report") + 1]).write_text(
                 json.dumps({"ok": True, "model_requests": "not_run"}), encoding="utf-8")
@@ -291,24 +314,77 @@ def test_experimental_zip_and_evidence_are_bound_to_same_bytes(tmp_path, monkeyp
     assert not list((root / "dist").glob("*.partial"))
 
 
+def _write_receipt(root, rev="fixture-revision", mode="release"):
+    git_dir = root / ".git"
+    git_dir.mkdir(exist_ok=True)
+    (git_dir / "caroline-gate-pass.json").write_text(
+        json.dumps({"schema": 1, "rev": rev, "mode": mode}), encoding="utf-8")
+
+
+def test_skip_gate_requires_matching_receipt_and_still_runs_hygiene_and_zip_acceptance(tmp_path, monkeypatch):
+    root, calls = _mock_release(tmp_path, monkeypatch)
+    # Without a matching gate receipt, --skip-gate must fail closed.
+    assert release.main(["--skip-gate"]) == 1
+    assert not (root / "dist").exists()
+    # Wrong HEAD revision in receipt must also fail closed.
+    _write_receipt(root, rev="other-revision", mode="release")
+    assert release.main(["--skip-gate"]) == 1
+    assert not (root / "dist").exists()
+    # Matching clean HEAD receipt succeeds and skips redundant windows_release_gate.
+    calls.clear()
+    _write_receipt(root, rev="fixture-revision", mode="release")
+    assert release.main(["--skip-gate"]) == 0
+    assert any("check_public_tree.py" in str(c[1]) and "--hygiene" in c for c in calls if len(c) > 1)
+    assert not any("windows_release_gate.py" in str(c[1]) for c in calls if len(c) > 1)
+    archives = list((root / "dist").glob("*.zip"))
+    assert len(archives) == 1
+    evidence = json.loads(Path(str(archives[0]) + ".acceptance.json").read_text(encoding="utf-8"))
+    assert evidence["delivery_gate"]["skipped"] is True
+    assert evidence["delivery_gate"]["mode"] == "receipt:release"
+    assert evidence["artifact_acceptance"]["ok"] is True
+
+
+def test_skip_gate_refuses_dirty_tree(tmp_path, monkeypatch):
+    root, _ = _mock_release(tmp_path, monkeypatch, dirty=True)
+    _write_receipt(root, rev="fixture-revision", mode="release")
+    assert release.main(["--allow-dirty", "--skip-gate"]) == 1
+    assert not (root / "dist").exists()
+
+
+def test_public_flag_runs_full_public_tree_review(tmp_path, monkeypatch):
+    root, calls = _mock_release(tmp_path, monkeypatch)
+    _write_receipt(root, rev="fixture-revision", mode="full")
+    assert release.main(["--public", "--skip-gate"]) == 0
+    guard_calls = [c for c in calls if len(c) > 1 and "check_public_tree.py" in str(c[1])]
+    assert len(guard_calls) == 1
+    assert "--reviewed" in guard_calls[0] and "--hygiene" not in guard_calls[0]
+
+
 def test_ci_prepares_sdk_and_runs_final_zip_gate_in_both_utf8_modes():
     source = (ROOT / ".github/workflows/check.yml").read_text(encoding="utf-8")
-    assert "python-utf8: ['0', '1']" in source
+    assert 'PYTHONUTF8: "0"' in source
+    assert 'PYTHONUTF8: "1"' in source
     assert "@earendil-works/pi-coding-agent@1.0.2" in source
-    assert "run: python scripts/dev/release_windows.py" in source
+    assert "python scripts/dev/windows_release_gate.py" in source
+    assert "python scripts/dev/release_windows.py" in source
     assert "dist/caroline-windows-*.zip.acceptance.json" in source
-    for name in gate.REQUIRED:
-        assert name in gate.REQUIRED_CASES
+    assert len(gate.REQUIRED) == 8
 
 
 def test_checkout_byte_policy_and_updated_reviews_agree():
+    import importlib.util
     attrs = (ROOT / ".gitattributes").read_text(encoding="utf-8")
     assert "* text=auto eol=lf" in attrs
+    spec = importlib.util.spec_from_file_location("public_guard", ROOT / "scripts/check_public_tree.py")
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
     reviews = json.loads((ROOT / "scripts/public-tree-review.json").read_text(encoding="utf-8"))
+    assert reviews["schema"] == 2
     entries = {row["path"]: row for row in reviews["reviews"]}
-    for name in ("docs/release.md", "caroline/tests/test_codex_appserver.py"):
-        data = (ROOT / name).read_bytes().replace(b"\r\n", b"\n")
-        assert hashlib.sha256(data).hexdigest() == entries[name]["sha256"]
+    data = (ROOT / "caroline/tests/test_codex_appserver.py").read_bytes()
+    rules, digest = guard._inspect_blob("caroline/tests/test_codex_appserver.py", data)
+    assert sorted(rules) == entries["caroline/tests/test_codex_appserver.py"]["rules"]
+    assert digest == entries["caroline/tests/test_codex_appserver.py"]["findings_sha256"]
 
 
 def test_installer_refuses_live_app_before_any_provisioning_or_payload_write():

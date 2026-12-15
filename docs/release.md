@@ -32,30 +32,30 @@
 
 ## 源码交付
 
-先盘点共享树和其他会话改动，完成验证，再按变更范围提交。默认本地产物与站点产物都拒绝脏工作树。发布从干净克隆或干净快照构建，避免混入本机运行数据；构建器先重建内置应用并执行 `full` 离线门禁，不能凭开发机残留资产打包。删除模块时搜索残余引用，后端启动验收应覆盖其真实导入路径。
+先盘点共享树和其他会话改动，完成验证，再按变更范围提交。默认本地产物与站点产物都拒绝脏工作树。发布从干净克隆或干净快照构建，避免混入本机运行数据；内置应用在单次发布过程中只从锁定依赖重建一次，打包后对解包出的最终 payload 复验稳定签名、前端静态检查和隔离后端启动（`install_check.py`）。删除模块时搜索残余引用，后端启动验收应覆盖其真实导入路径。
 
-待发布快照还需执行一次发布级门禁；它包含离线全量测试和显式标记的真实引擎原生协议测试，不应在每个开发小改动后重复运行。
+待发布快照在干净工作树上执行一次发布级门禁（`full` 或 `release` 通过后会在 `.git/caroline-gate-pass.json` 写入对应 `HEAD` 与模式回执），随后带 `--skip-gate` 打包即可核对回执并跳过重复全量单测；未找到当前 `HEAD` 的匹配回执时会拒绝 `--skip-gate`。直接运行裸 `caroline release` 则会自动先执行一次离线 `full` 门禁。推公开仓前另跑 `bash scripts/dev/refactor-gate.sh public`。
 
 ```bash
 bash scripts/dev/refactor-gate.sh release
-bash caroline/bin/caroline release
+bash caroline/bin/caroline release --skip-gate
 ```
 
 该命令默认只生成本地产物。需要自行托管安装页时，传入静态托管地址：
 
 ```bash
-bash caroline/bin/caroline release --site https://example.com/caroline
+bash caroline/bin/caroline release --skip-gate --site https://example.com/caroline
 ```
 
-[release.sh](../scripts/dev/release.sh)会在 `dist/site/` 下生成 `release.json`、`install` 与 `index.html`，并把安装脚本的读取地址写成该托管地址。脚本不上传任何内容；上传到哪里、由谁授权，由发布者自行决定。上传后下载线上包，核对版本、架构和 SHA-256。
+[release.sh](../scripts/dev/release.sh)会在 `dist/site/` 下生成单一通用包 `caroline-latest-universal.tgz`、`release.json`、`install` 与 `index.html`，把安装脚本的读取地址写成该托管地址，并按相同 `tar` 参数校验上传归档不超过 50 MiB。脚本不上传任何内容；上传到哪里、由谁授权，由发布者自行决定。上传后下载线上包，核对版本、架构和 SHA-256。
 
 ## Windows 离线交付门禁
 
-Windows 使用 `python scripts/dev/release_windows.py`，必须在原生目标架构、干净快照和托管 Python 上构建。该入口先执行公共树审查及 `windows_release_gate.py`，然后构建壳、重建内置资产、写入逐文件 SHA-256 与版本清单。候选 ZIP 暂存于临时目录；解包验证后对实际 payload 执行 `install_check.py`，必须通过所有离线检查且 `model_requests=not_run`，才发布同一个 ZIP。构建期间源码变脏或 revision 改变会拒绝发布；已有同名包不会覆盖。
+Windows 使用 `python scripts/dev/release_windows.py`，必须在原生目标架构、干净快照和托管 Python 上构建。该入口默认先执行硬红线仓库卫生检查（`--public` 可切换完整公开树复核）及 `windows_release_gate.py`（同一干净快照刚跑过门禁时可用 `--skip-gate` 跳过重复单测），然后构建壳、重建内置资产、写入逐文件 SHA-256 与版本清单。候选 ZIP 暂存于临时目录；解包验证后对实际 payload 执行 `install_check.py`，必须通过所有离线检查且 `model_requests=not_run`，才发布同一个 ZIP。构建期间源码变脏或 revision 改变会拒绝发布；已有同名包不会覆盖。
 
 每个包附带 `.sha256` 和 `.acceptance.json`，包内含 `release-manifest.json`；证据记录 commit、build、架构、Python/Node/Pi SDK 测试版本、必测项执行数量和最终 payload 验收，不保存 pytest 输出、用户凭证或会话正文。摘要用于完整性和证据绑定，不代替发行签名或可信下载来源。`--allow-dirty` 只生成 `-experimental` 试验包，清单与证据明确 `release_eligible=false`。
 
-CI 在 Windows 的 Python UTF-8 模式开/关两种配置下运行此入口。必测模块拒绝 skip、deselect、xfail/xpass、空收集、缺失关键参数场景及线程/清理错误。平台通用回归里的 POSIX 专属跳过另计；Windows 排除不适用的 POSIX 信号中断语义，不默认执行真实引擎请求或 GUI 测试。
+CI 在单一 Windows Job 内验证双 UTF-8 模式：`PYTHONUTF8=0` 执行 `refactor-gate.sh full` 并运行 `release_windows.py` 打包及最终 ZIP 验收，`PYTHONUTF8=1` 执行 `windows_release_gate.py` 的 8 项必测交付模块。必测模块按文件级严格拒绝 skip、deselect、xfail/xpass、空收集及线程/清理错误（独立运行时可用 `--with-regression` 追加 12 项通用回归）。Windows 不默认执行真实引擎请求或 GUI 测试。
 
 **上述通过仅获得离线候选资格，不证明安装器、原生 GUI 冷启动或模型访问。** 正式交付前仍须在干净 Windows 账户/虚拟机安装同一个包，从开始菜单冷启动、完全退出重开、验证升级与回滚；获明确授权后用合成提示做最小模型回合，并把阶段结果绑定 ZIP 哈希。不得用开发终端偶然继承的代理或已有 SDK 代替用户安装环境。安装器会在修改运行时或 payload 前拒绝目标应用仍运行的安装；`-SkipInstallCheck` 仅用于排障，不能作为验收通过证据。
 

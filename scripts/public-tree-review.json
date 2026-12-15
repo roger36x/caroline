@@ -1,178 +1,33 @@
 {
-  "schema": 1,
+  "schema": 2,
   "reviews": [
     {
-      "path": "caroline-docs/settings.md",
-      "sha256": "ba14c333f864960613394d4d13ca20f8b2a80ac5c377eb18f1ad7d9963c5f695",
-      "rules": [
-        "private-ip-review"
-      ],
-      "reason": "Generic RFC1918 address/prefix documentation example and CGNAT exclusion, not deployment data."
-    },
-    {
       "path": "caroline-docs/en/settings.md",
-      "sha256": "7058520bfaf27b1cd4884eade74fd5014e54fc9196a2c09f22d596a609bb4c6f",
+      "findings_sha256": "1592770d21267551c10edd12985c4c2e490d2d06fd48651f64ea07e3faf1f843",
       "rules": [
         "private-ip-review"
       ],
       "reason": "English translation of caroline-docs/settings.md; same generic RFC1918 address/prefix example and CGNAT exclusion, not deployment data."
     },
     {
-      "path": "AGENTS.en.md",
-      "sha256": "b3094c48e2fabcb179a666934b2ffd52043449ce6e4343b012dcc488ce946d1c",
+      "path": "caroline-docs/settings.md",
+      "findings_sha256": "1592770d21267551c10edd12985c4c2e490d2d06fd48651f64ea07e3faf1f843",
       "rules": [
-        "personal-home-path"
+        "private-ip-review"
       ],
-      "reason": "English translation of AGENTS.md; portable $HOME product subdirectory is mistaken for an OS home; no personal absolute path."
-    },
-    {
-      "path": "caroline-docs/en/sessions.md",
-      "sha256": "fab303f36f533c1fa093149139a4649f9635e7a0caf2dbd385374c131053e19d",
-      "rules": [
-        "personal-home-path"
-      ],
-      "reason": "English translation of caroline-docs/sessions.md; portable environment-based product command path, no user path, token or credential."
+      "reason": "Generic RFC1918 address/prefix documentation example and CGNAT exclusion, not deployment data."
     },
     {
       "path": "caroline/lib/lan_settings.py",
-      "sha256": "d2c3b427a7b0347b0b036e722ef33fb6eeb9d2d2ec378065e1f33ed876b82f62",
+      "findings_sha256": "03703352247da9ccb3b9d3a157f854d1e12a5d8e15c55c04366513347906ed02",
       "rules": [
         "private-ip-review"
       ],
       "reason": "RFC1918 allowlist ranges and a generic private IPv4 UI example; no deployment endpoints or credentials."
     },
     {
-      "path": "caroline/tests/test_frontend_lan_settings.py",
-      "sha256": "f3a03bc4c4d4ff9e99e494b38d4f43126cce989c7692f60ea934fbf8c0e9eebf",
-      "rules": [
-        "private-ip-review"
-      ],
-      "reason": "Synthetic LAN URLs in stubbed browser responses; no requests to these endpoints, no real pairing credentials."
-    },
-    {
-      "path": "caroline/tests/test_lan_listener.py",
-      "sha256": "999864c2ec14f0cc476902e2f9fd270aae8ff8ec399f4dcd0623eb843998d513",
-      "rules": [
-        "private-ip-review"
-      ],
-      "reason": "Synthetic RFC1918 fixtures exercise mocked listener address changes; no real endpoint or network connection."
-    },
-    {
-      "path": "caroline/tests/test_lan_address_drift.py",
-      "sha256": "e5f53447ce212b02cb40585ce1c3ded8a0f5909afe274f55c1d474cea6e8edfe",
-      "rules": [
-        "private-ip-review"
-      ],
-      "reason": "Generic RFC1918 example addresses used as fixtures for LAN address drift detection, not deployment data."
-    },
-    {
-      "path": "caroline/tests/test_lan_settings.py",
-      "sha256": "4c78cbde532b69a6d7875e03e4d45e7f8f7484233a31f13c95d735ae156df382",
-      "rules": [
-        "private-ip-review"
-      ],
-      "reason": "Synthetic RFC1918 policies and peers; ownership and discovery mocked, no network connections."
-    },
-    {
-      "path": "frontend/app-settings-core.js",
-      "sha256": "365c33f5130fc9e2874ec66704b118e987884e44e12ae85177f998c72d9115b8",
-      "rules": [
-        "private-ip-review"
-      ],
-      "reason": "Generic private IPv4/prefix form placeholder, not a configured network endpoint."
-    },
-    {
-      "path": "caroline/tests/test_tailscale_windows.py",
-      "sha256": "3199b8012656fcfd72bc17dc9d1d2934a6a99eecdb4a82d779795dca8e39f6b8",
-      "rules": [
-        "url-userinfo"
-      ],
-      "reason": "Synthetic user@localhost URL is a rejected upstream fixture only; pure-function input, no network request, real account or credential."
-    },
-    {
-      "path": "frontend/icons/app-monaco-ide-original-00700ed9f4c1.png",
-      "sha256": "00700ed9f4c1e9e20f625b90f2e93075369677907fc15ebeaab7b0d17d24779a",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded PNG visually reviewed: white rounded IDE tile with gray angle brackets and an orange-red slash; no user content. Security review only; redistribution rights are not established."
-    },
-    {
-      "path": "frontend/icons/app-monaco-ide-original-e1a88b339d2f.png",
-      "sha256": "e1a88b339d2fa89ce5499f323529bc0e6492bd31fcd0b6c87e467d4710fbdb86",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded PNG visually reviewed: white rounded IDE tile with a dark-blue left angle bracket and a light-blue right angle bracket; no user content. Security review only; redistribution rights are not established."
-    },
-    {
-      "path": "caroline/tests/test_launcher_path_order.py",
-      "sha256": "d786b6e896211f5c2796f89c70dc1478f727d4ee0f837c19fb418f01aac0a2bf",
-      "rules": [
-        "personal-home-path"
-      ],
-      "reason": "Synthetic HOME fixture used only to test launcher PATH ordering; no real user's home path or personal data."
-    },
-    {
-      "path": "caroline/tests/test_network_proxy.py",
-      "sha256": "492879978f62b25fd7786c292733e5ca08ea525222999bbcfbf71b9eacf87830",
-      "rules": [
-        "credential-assignment-review",
-        "private-host"
-      ],
-      "reason": "Synthetic rejected password and .internal.example/.corp.example bypass fixtures; temporary policy files and loopback servers only, no user credentials or private destinations."
-    },
-    {
-      "path": "AGENTS.md",
-      "sha256": "4dc6cb411aa20e9171f6e67c3fcddd1e40cc79ab7e04fec6e7ed710361a383b8",
-      "rules": [
-        "personal-home-path"
-      ],
-      "reason": "Portable $HOME product subdirectory is mistaken for an OS home; no personal absolute path."
-    },
-    {
-      "path": "CONTRIBUTING.md",
-      "sha256": "a835eb5c8b14dcc0c49b7f15b3f50b00720cc068eb5d58ffc8ae8ef5d54075c6",
-      "rules": [
-        "personal-home-path"
-      ],
-      "reason": "Explicit alice placeholder illustrating forbidden personal paths; not a contributor directory."
-    },
-    {
-      "path": "desktop/icons/icon.icns",
-      "sha256": "f7a656eecf8aba7c72cf57c3bd3cb79cc3f7f787858af76015cdc56232154fa0",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded product branding asset visually reviewed: blue tick ring on white rounded background; no personal data or credentials. Security review only."
-    },
-    {
-      "path": "desktop/icons/icon.png",
-      "sha256": "398da9a832f38bd92b93ad741a790866bd1404716bd8f468d0dfb88c200a501b",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded product branding asset visually reviewed: blue tick ring on white rounded background; no personal data or credentials. Security review only."
-    },
-    {
-      "path": "desktop/windows/icons/caroline-64.rgba",
-      "sha256": "e3b8715d948e07b8850158b45150578471400acd214896c1e78733b94701277a",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Raw 64x64 RGBA tick-ring icon matches the decoded Windows ICO image byte for byte. Binary pixel data, including NUL bytes. Security review only."
-    },
-    {
-      "path": "desktop/windows/icons/caroline.ico",
-      "sha256": "f446984796a5d9fad1638cddccea9980391ce45264b616bcea49048a12c5e128",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded product branding asset visually reviewed: blue tick ring on white rounded background; no personal data or credentials. Security review only."
-    },
-    {
       "path": "caroline/lib/remote_auth.py",
-      "sha256": "58ed896702d09582e93bc1bc0d2375fe0a52047ecb2c5abf8345cc58c206c460",
+      "findings_sha256": "97828a78a0aadb9ac03d0ad649118accfe21b46ba2427f70eb676a5c9b2d179c",
       "rules": [
         "private-ip-review"
       ],
@@ -180,7 +35,7 @@
     },
     {
       "path": "caroline/lib/web_tools/core.mjs",
-      "sha256": "01bb37947d6f7ed3c68925e0afb5c1212e04c1893f06be96938678ee6b037869",
+      "findings_sha256": "36e01987fb852db8742ce91a8161f14d8bdd3277d6e2d6de27768e2e69b47317",
       "rules": [
         "private-host",
         "private-ip-review"
@@ -188,8 +43,16 @@
       "reason": "SSRF deny policy uses standard private ranges and cloud metadata hostnames, not private upstreams."
     },
     {
+      "path": "caroline/tests/browser_search_optimization.test.mjs",
+      "findings_sha256": "1a919ad439e0ffa51de7bd3864fb6b0eda6d8092bf86f0b2cb2813b79ff26882",
+      "rules": [
+        "url-userinfo"
+      ],
+      "reason": "Synthetic userinfo URL tests rejection by the search-page parser; no password or real identity. example domains, mocked browser clients and local DNS fixtures only."
+    },
+    {
       "path": "caroline/tests/pi_kv_warmup.test.mjs",
-      "sha256": "496060975dfec41b47915c378e1509de0f285af907d947b513c2927512cafd76",
+      "findings_sha256": "16571c0f1fb9d45a00eaad039cb75bb3c1d8841ec9456d700501af324c5315b7",
       "rules": [
         "credential-assignment-review",
         "url-userinfo"
@@ -198,72 +61,31 @@
     },
     {
       "path": "caroline/tests/provider_runtime_contract.test.mjs",
-      "sha256": "682e0ea9081fd1daa7a518cd730e4787497e9214db72a782d4d4d6d0c2d0f89e",
+      "findings_sha256": "12864dc29d7f41a01e6819f1061ec32a87ed93181be0dfffa4a9069b280b2c6c",
       "rules": [
         "private-host"
       ],
       "reason": "example internal URL is synthetic trust assertion input; deterministic HMAC key/random fixtures."
     },
     {
-      "path": "caroline/tests/shepherd_product_fixture.py",
-      "sha256": "aea0e74419d7ac8361aed83c0eb65b72d052078718173342d34271265b0aae97",
-      "rules": [
-        "credential-assignment-review"
-      ],
-      "reason": "Reviewed complete product fixture: synthetic fixture credentials target only random-port loopback ImageModel; temporary provider config and synthetic grounding, no user credentials."
-    },
-    {
       "path": "caroline/tests/test_approval_notify.py",
-      "sha256": "31cfdf65b92a644ea777ee49f311f5783fe28b58052187a9c15f0eb2ccf1ece8",
+      "findings_sha256": "80e951e43087c89c1a5ca3a49793431ce0e3faa587b1db3ebcc19148718c0f1b",
       "rules": [
         "private-ip-review"
       ],
       "reason": "Explicit SYNTHETIC_OUTER private endpoint only returned by notification stubs, never contacted."
     },
     {
-      "path": "caroline/tests/test_check_deps.py",
-      "sha256": "5889baba4308835125881b5aa9762eedb0d0d9fd20077401a4c40c970b742d1f",
-      "rules": [
-        "personal-home-path"
-      ],
-      "reason": "tester placeholder supplied through mocked HOME, which and npm-prefix outputs."
-    },
-    {
-      "path": "caroline/tests/test_claude_relocated_transcript.py",
-      "sha256": "42fec005f0b6f19cca45c70aab238afc125a8bb3375e3d70941f14eb2d881f42",
-      "rules": [
-        "personal-home-path"
-      ],
-      "reason": "somebody placeholder used for encoding/ownership; transcripts are created in temporary HOME."
-    },
-    {
       "path": "caroline/tests/test_claude_subscription_refresh.py",
-      "sha256": "d8bf70b1e7062fc2ed83bea15c02f5c52e0baf7b018f2d1b8ec1b03b4700a5a2",
+      "findings_sha256": "5c4f183fb8acad765814a697037c3dff46493e2038380a51248efe4bd6f50fda",
       "rules": [
-        "credential-assignment-review",
-        "personal-home-path"
+        "credential-assignment-review"
       ],
       "reason": "Single-character fake credentials/keychain responses and x placeholder HOME in environment tests."
     },
     {
-      "path": "caroline/tests/test_claude_transcript_path.py",
-      "sha256": "785868ece6b2f88647d7666ea00749c410dbfe07643561074811082399c8faf1",
-      "rules": [
-        "personal-home-path"
-      ],
-      "reason": "alice/somebody placeholder path fixtures; transcripts are created in temporary HOME."
-    },
-    {
-      "path": "caroline/tests/test_codex_approval.py",
-      "sha256": "1570c7c8e000db81178da8046a9f88a17eaf7e03214f20054a10617bb9258f47",
-      "rules": [
-        "personal-home-path"
-      ],
-      "reason": "me placeholder in static synthetic permission request handled by FakeConn."
-    },
-    {
       "path": "caroline/tests/test_codex_appserver.py",
-      "sha256": "78e68048711529084408d68a0e0a6af8011ade4ce211bfdc20ba44c562befd64",
+      "findings_sha256": "6e598c9e6e6d77163a83cb9e43053d2984b50a40b2944be075f4efea0e5e06b9",
       "rules": [
         "credential-assignment-review",
         "private-ip-review"
@@ -271,56 +93,24 @@
       "reason": "Short synthetic markers and fictitious bearer inputs verify diagnostic credential removal. The RFC1918 /8 is a synthetic proxy exclusion in a mocked system configuration."
     },
     {
-      "path": "caroline/tests/test_codex_intent_comment.py",
-      "sha256": "860e934e981dc71fa44d017518d483cd50da985ab5b2457bd51c5b13b03e2e65",
+      "path": "caroline/tests/test_frontend_lan_settings.py",
+      "findings_sha256": "54f2451167e25c4196e8c5be3e07894c73ad211694f909e02fb89f2c8d580ce3",
       "rules": [
-        "personal-home-path"
+        "private-ip-review"
       ],
-      "reason": "x placeholder in command-summary parser input, not an executed command."
+      "reason": "Synthetic LAN URLs in stubbed browser responses; no requests to these endpoints, no real pairing credentials."
     },
     {
       "path": "caroline/tests/test_frontend_phone_connection.py",
-      "sha256": "cd67b0d2e1fc3e99d6aa6cecb2d598cc27c9da6b10dafffaa57014724426530f",
+      "findings_sha256": "80e951e43087c89c1a5ca3a49793431ce0e3faa587b1db3ebcc19148718c0f1b",
       "rules": [
         "private-ip-review"
       ],
       "reason": "Explicit synthetic private URL and phone-test-fixture marker; page fetch mocked, no LAN request."
     },
     {
-      "path": "caroline/tests/test_frontend_term_path.py",
-      "sha256": "80d8175b722e5eedfa241173be56f3c3823758f3a31487c017ba679faa47ae59",
-      "rules": [
-        "personal-home-path"
-      ],
-      "reason": "x placeholder input to directory-label string processing."
-    },
-    {
-      "path": "caroline/tests/test_frontend_relative_path_link.py",
-      "sha256": "2354e003de9c8ba7e0c3167c4c441d043227e55bf73946e88c53db3614508359",
-      "rules": [
-        "personal-home-path"
-      ],
-      "reason": "Synthetic single-letter home in macOS and Windows file URL parsing fixtures. No local files are accessed."
-    },
-    {
-      "path": "caroline/tests/test_frontend_tool_object.py",
-      "sha256": "77a3a5a9ef1dcbf40fe7f002f45714cce06dc5c9a7ce584b5ce4715b3054bfef",
-      "rules": [
-        "personal-home-path"
-      ],
-      "reason": "alice/x placeholders in task and command summary rendering inputs."
-    },
-    {
-      "path": "caroline/tests/test_frontend_user_bubble.py",
-      "sha256": "d54b6ca03efe306c4e34781c34576eadd23c5c4226644919207596bf709136c2",
-      "rules": [
-        "personal-home-path"
-      ],
-      "reason": "alice placeholder verifies literal bubble rendering rather than execution."
-    },
-    {
       "path": "caroline/tests/test_http_proxy.py",
-      "sha256": "a20fda903f999fc7e6b10f3584e20f4dcba0310eef444bd72bd6c6fc864f05ea",
+      "findings_sha256": "8481cc3f44e05901595a572170ee288fd52b6049ee1ec1407b8d15f3b0dbd26f",
       "rules": [
         "private-host"
       ],
@@ -328,15 +118,39 @@
     },
     {
       "path": "caroline/tests/test_lan_access.py",
-      "sha256": "a6910c9903eb44db00648680893a8dd1ebe5326dbd21c040ea1f8e6afd16aff5",
+      "findings_sha256": "40a4e4cc672ff1c5d2e3d79a26b46ced6a391d6800b55aa73b3696ad59c36730",
       "rules": [
         "private-ip-review"
       ],
       "reason": "Explicit SYNTHETIC_LAN_HOST/PEER topology used as mocked identities; actual HTTP server binds loopback."
     },
     {
+      "path": "caroline/tests/test_lan_address_drift.py",
+      "findings_sha256": "219bef7ed16cadff69ddebdf44743871f2a07d5bc66370f6d12c69b82d10f58e",
+      "rules": [
+        "private-ip-review"
+      ],
+      "reason": "Generic RFC1918 example addresses used as fixtures for LAN address drift detection, not deployment data."
+    },
+    {
+      "path": "caroline/tests/test_lan_listener.py",
+      "findings_sha256": "1c394ac398fe8d6001cb4743544895672f874d87ac08ce4ca24bc72c7b7bb2f2",
+      "rules": [
+        "private-ip-review"
+      ],
+      "reason": "Synthetic RFC1918 fixtures exercise mocked listener address changes; no real endpoint or network connection."
+    },
+    {
+      "path": "caroline/tests/test_lan_settings.py",
+      "findings_sha256": "c30887c3811ddbf696b20fe00fe3172c720980caa2e7eb2833d35787035fc7d1",
+      "rules": [
+        "private-ip-review"
+      ],
+      "reason": "Synthetic RFC1918 policies and peers; ownership and discovery mocked, no network connections."
+    },
+    {
       "path": "caroline/tests/test_larkbot_chain.py",
-      "sha256": "d70608252db5b9fba1d83b384fd274764b8b636ab214b5bb2fb00e2669f38290",
+      "findings_sha256": "ad761ae9f4703da3003dc73f0974ad9589c56e3a754778b353c3d863ceb12ac9",
       "rules": [
         "credential-token"
       ],
@@ -344,23 +158,15 @@
     },
     {
       "path": "caroline/tests/test_larkbot_e2e.py",
-      "sha256": "fc02a4f87b401f9bf541ca9159c9ef02dec39f02f5d73860401a75ea5a204292",
+      "findings_sha256": "ad761ae9f4703da3003dc73f0974ad9589c56e3a754778b353c3d863ceb12ac9",
       "rules": [
         "credential-token"
       ],
       "reason": "Sequential synthetic token injected into fake model output verifies no outbound send/history persistence."
     },
     {
-      "path": "caroline/tests/test_context_delivery_native.py",
-      "sha256": "8888465df5af236445e8882fc7160ea2769e51849e102d0036cb72afe3f116d3",
-      "rules": [
-        "credential-assignment-review"
-      ],
-      "reason": "Synthetic-test-only credentials in temporary Claude and Pi provider configs target loopback fixture servers; no user credentials or external model requests."
-    },
-    {
       "path": "caroline/tests/test_larkbot_peers.py",
-      "sha256": "a70f53b8ec67a93f2ec53a263abe585dfda2f43243f0ec956d13bf0a98356121",
+      "findings_sha256": "17b05469def30e66900a74c83fe9ce0fa463d36f04ff5259a42634792af09afc",
       "rules": [
         "private-ip-review"
       ],
@@ -368,7 +174,7 @@
     },
     {
       "path": "caroline/tests/test_larkbot_route.py",
-      "sha256": "13d3c7d536368a8383442bc1c72de7b73ee356d7bd3e0437f35b2da32ba82a3f",
+      "findings_sha256": "7513d4123a9406de68bed32642acc22262286c8225c575c69a154b5752970c81",
       "rules": [
         "credential-assignment-review",
         "credential-token",
@@ -377,32 +183,16 @@
       "reason": "Repeated/sequential synthetic tokens, JWT fixture and PEM header without key material verify redline blocking."
     },
     {
-      "path": "caroline/tests/test_pi_engine.py",
-      "sha256": "27f96d9ec9d9e17e76f0a59b0bed814851a1fc794898d80006c15cb969c488c9",
+      "path": "caroline/tests/test_launcher_path_order.py",
+      "findings_sha256": "aa2df09db90456bef2e585b9c20c24328e56bcdd80a01d213057c61acda3c3a2",
       "rules": [
         "personal-home-path"
       ],
-      "reason": "x placeholder input to cwd encoding assertion."
-    },
-    {
-      "path": "caroline/tests/test_pi_exit_native.py",
-      "sha256": "89bc0a3327151fc10465ef27aa570faf3d471afc4d8a1e95872ecfb971df2b99",
-      "rules": [
-        "credential-assignment-review"
-      ],
-      "reason": "Short fixture credential in temporary provider config targeting loopback ImageModel."
-    },
-    {
-      "path": "caroline/tests/test_pi_subagents_native.py",
-      "sha256": "3226f8d2e76a897b96a0923eec8f1602c5fbe82e7f96533b749d8f95f89ba3f3",
-      "rules": [
-        "credential-assignment-review"
-      ],
-      "reason": "Reviewed host-manifest/chord compatibility fixtures and version-derived runtime slot; unchanged synthetic fixture credential targets only this file's loopback SubagentModel, with no user credentials or external model requests."
+      "reason": "Synthetic HOME fixture used only to test launcher PATH ordering; no real user's home path or personal data."
     },
     {
       "path": "caroline/tests/test_remote_auth.py",
-      "sha256": "33a24c7d6b4e395e96e8d1b646fd731709b4bb80b96e1c056c2a8fb968cedddf",
+      "findings_sha256": "35568f5431ddac6da58628f3d3eb0e1bda68f48e39b62c7711fb27a38c753c8f",
       "rules": [
         "private-ip-review"
       ],
@@ -410,63 +200,15 @@
     },
     {
       "path": "caroline/tests/test_restart_drain_api.py",
-      "sha256": "dd010548290937cd97866f3c63e763a46fcf51ba5860b76a7b794c392d9e52bb",
+      "findings_sha256": "420726edc60a5c4b785b83d25216f22f50d8961eaceb5b0700400861c53f4ea4",
       "rules": [
         "private-ip-review"
       ],
       "reason": "Simple synthetic private peer on fake Handler/SimpleNamespace verifies remote rejection, no network request."
     },
     {
-      "path": "caroline/tests/test_shepherd_fallback_native.py",
-      "sha256": "3387dcc2b96fa241f0aca0073ba6b3f81489c7732a232439fd91eaa1308e5d02",
-      "rules": [
-        "credential-assignment-review"
-      ],
-      "reason": "Short fixture credential in isolated HOME targeting loopback ImageModel with global hooks disabled."
-    },
-    {
-      "path": "caroline/tests/test_shepherd_image_execution.py",
-      "sha256": "3335b50c37b1faa086954bde7068f2bdf4bbfc72c7b7c344beb29cf2a0f82946",
-      "rules": [
-        "credential-assignment-review"
-      ],
-      "reason": "Short fixture credential authenticates the file local random-port loopback ImageModel."
-    },
-    {
-      "path": "caroline/tests/test_shepherd_peer_context.py",
-      "sha256": "c729a01442952477929c11964419f8794f43cfdef5fac0c0304cb05c06f1252d",
-      "rules": [
-        "credential-assignment-review"
-      ],
-      "reason": "Short fixture credential in temporary agent config targeting loopback ImageModel."
-    },
-    {
-      "path": "caroline/tests/test_shepherd_pi_execution.py",
-      "sha256": "9c76164967ffef037c2af9f08955174440fbbd8b30e64b76fae4cf036796121a",
-      "rules": [
-        "credential-assignment-review"
-      ],
-      "reason": "Short fixture credential in temporary config using dynamically supplied loopback fixture-server port."
-    },
-    {
-      "path": "caroline/tests/test_shepherd_recap_native.py",
-      "sha256": "06f55ac5a4ef00c47c71531eb03f4a76b912d6779ec2fb6e316ad31f24e7d6fa",
-      "rules": [
-        "credential-assignment-review"
-      ],
-      "reason": "Short Pi/Claude fixture credentials in temporary configs targeting loopback ImageModel."
-    },
-    {
-      "path": "caroline/tests/test_shepherd_unified_native.py",
-      "sha256": "c0c6123bc4bd92fccb5cda3ac41d1729a8f62cbe8fd581eed291e9dcf56622a9",
-      "rules": [
-        "credential-assignment-review"
-      ],
-      "reason": "Short fixture credentials in three temporary provider configs targeting loopback ImageModel."
-    },
-    {
       "path": "caroline/tests/test_shepherd_unified_storage.py",
-      "sha256": "7a2f83bb705ab6ba16bcee9bbf538e604d0d332e570518075689ba8e7fb1eb0d",
+      "findings_sha256": "6a45855bf688495db548699a6217996323ba8c7c9dbbc438473180ec48b2191a",
       "rules": [
         "private-key",
         "url-userinfo"
@@ -475,23 +217,23 @@
     },
     {
       "path": "caroline/tests/test_tailscale_serve_entry.py",
-      "sha256": "364c96c1b83476af8ecca07e21a43c60c58c07fe8d7a0c6b0359be457bba1254",
+      "findings_sha256": "e5698317c01b94f31a8cf4abedee42e87771b74b7b7671002348d160e047cf84",
       "rules": [
         "private-ip-review"
       ],
       "reason": "Explicit SYNTHETIC_LAN_PEER and SYNTHETIC_FOREIGN_UPSTREAM pure-function inputs; HTTP server binds loopback, Tailscale CLI mocked."
     },
     {
-      "path": "caroline/tests/test_term_resume_cwd.py",
-      "sha256": "cf64c2ed50111698e9d16c581b446ffc1a49fc4df70b0419b05bd00d7b56351f",
+      "path": "caroline/tests/test_tailscale_windows.py",
+      "findings_sha256": "9bfadfff70c529b2edc665aad3d0077015d0706bdf46e75861ab0958144c6392",
       "rules": [
-        "personal-home-path"
+        "url-userinfo"
       ],
-      "reason": "somebody placeholder cwd fixtures; transcripts are created in temporary HOME."
+      "reason": "Synthetic user@localhost URL is a rejected upstream fixture only; pure-function input, no network request, real account or credential."
     },
     {
       "path": "caroline/tests/web_tools_core.test.mjs",
-      "sha256": "abc10049bfa18543585480f94b802388936fc6f4b7cfb9978463859e9dade693",
+      "findings_sha256": "b876fcff0a36e7c7334acc732348aa367de08d8ed4b5e74cb1ce36466d70abe7",
       "rules": [
         "private-host",
         "private-ip-review",
@@ -500,58 +242,72 @@
       "reason": "Standard private/metadata/example URLs and fictitious userinfo are SSRF/redirect/redaction negative fixtures."
     },
     {
-      "path": "caroline-docs/sessions.md",
-      "sha256": "c994d6479991bbbd7a52c644f813e64de22c65b682d448744ae9d5aaa1ef6d3f",
+      "path": "desktop/icons/icon.icns",
+      "findings_sha256": "f7a656eecf8aba7c72cf57c3bd3cb79cc3f7f787858af76015cdc56232154fa0",
       "rules": [
-        "personal-home-path"
+        "binary-file-review"
       ],
-      "reason": "Portable environment-based product command path is mistaken for a personal home; no user path, token or credential is included."
+      "reason": "Decoded product branding asset visually reviewed: blue tick ring on white rounded background; no personal data or credentials. Security review only."
     },
     {
-      "path": "docs/release.md",
-      "sha256": "c20c7633e75ba9a6ebbdbd2b60ce29753eafe64c1a7276a9b64338066ac0a711",
+      "path": "desktop/icons/icon.png",
+      "findings_sha256": "398da9a832f38bd92b93ad741a790866bd1404716bd8f468d0dfb88c200a501b",
       "rules": [
-        "personal-home-path"
+        "binary-file-review"
       ],
-      "reason": "Portable $HOME product subdirectory is mistaken for an OS home; no personal absolute path."
+      "reason": "Decoded product branding asset visually reviewed: blue tick ring on white rounded background; no personal data or credentials. Security review only."
+    },
+    {
+      "path": "desktop/windows/icons/caroline-64.rgba",
+      "findings_sha256": "e3b8715d948e07b8850158b45150578471400acd214896c1e78733b94701277a",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Raw 64x64 RGBA tick-ring icon matches the decoded Windows ICO image byte for byte. Binary pixel data, including NUL bytes. Security review only."
+    },
+    {
+      "path": "desktop/windows/icons/caroline.ico",
+      "findings_sha256": "f446984796a5d9fad1638cddccea9980391ce45264b616bcea49048a12c5e128",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded product branding asset visually reviewed: blue tick ring on white rounded background; no personal data or credentials. Security review only."
     },
     {
       "path": "frontend/app-assets/excalidraw/icon.png",
-      "sha256": "b6a6c4464319a3b1faeb310bcb8ac24061b2301ce19ddc81453675bbd461ed8f",
+      "findings_sha256": "b6a6c4464319a3b1faeb310bcb8ac24061b2301ce19ddc81453675bbd461ed8f",
       "rules": [
         "binary-file-review"
       ],
       "reason": "Decoded official Excalidraw v0.18.1 apple-touch PNG visually reviewed: purple pen/ruler on white, no user content. Exact source bytes and MIT are bound in icon-source.json; security review is separate from trademark rights."
     },
     {
-      "path": "frontend/app-chat-refs.js",
-      "sha256": "8105e0fbed90c4e961ea0c226cd011d60fb7da1b98d1f1afbb2f3f6633e7ea17",
-      "rules": [
-        "personal-home-path"
-      ],
-      "reason": "Ellipsis path in renderer comment has no personal username."
-    },
-    {
       "path": "frontend/app-i18n-en.js",
-      "sha256": "78b2a8c5936517c0f05a6f0dd68e8ea1907eb004eda9a9e017f61ffbd110c37b",
+      "findings_sha256": "3c0967b933f70c439d99b7c25aa3cb892b8c82580f20d1d98e56e42783064b42",
       "rules": [
-        "personal-home-path",
         "private-host"
       ],
-      "reason": "Intranet-section localization keys are not DNS hostnames; the home path is a generic placeholder example in input help."
+      "reason": "Intranet-section localization keys are not DNS hostnames."
     },
     {
       "path": "frontend/app-i18n-zh.js",
-      "sha256": "4ab3eef11de54ea73fa01923f32d06ab907a8a47ff3271d62cff17a851d9b664",
+      "findings_sha256": "3c0967b933f70c439d99b7c25aa3cb892b8c82580f20d1d98e56e42783064b42",
       "rules": [
-        "personal-home-path",
         "private-host"
       ],
-      "reason": "Intranet-section localization keys are not DNS hostnames; the home path is a generic placeholder example in input help."
+      "reason": "Intranet-section localization keys are not DNS hostnames."
+    },
+    {
+      "path": "frontend/app-settings-core.js",
+      "findings_sha256": "1592770d21267551c10edd12985c4c2e490d2d06fd48651f64ea07e3faf1f843",
+      "rules": [
+        "private-ip-review"
+      ],
+      "reason": "Generic private IPv4/prefix form placeholder, not a configured network endpoint."
     },
     {
       "path": "frontend/app-settings-setup.js",
-      "sha256": "85be7406a06742f5cec4b67c5c496cef458ac681662f91c8f2771a73c3732497",
+      "findings_sha256": "74ef0e8bedef8c288c5a1bb80e47e4d68ab2666d28ae1b2f1b81f3f4a052e441",
       "rules": [
         "private-host"
       ],
@@ -559,7 +315,7 @@
     },
     {
       "path": "frontend/brand-logo-light.png",
-      "sha256": "9c35bc7ce258762ca5ff0e0551461992c7e1702b8fb3d4fe1512ed9e8da3edce",
+      "findings_sha256": "9c35bc7ce258762ca5ff0e0551461992c7e1702b8fb3d4fe1512ed9e8da3edce",
       "rules": [
         "binary-file-review"
       ],
@@ -567,7 +323,7 @@
     },
     {
       "path": "frontend/brand-logo.png",
-      "sha256": "9c35bc7ce258762ca5ff0e0551461992c7e1702b8fb3d4fe1512ed9e8da3edce",
+      "findings_sha256": "9c35bc7ce258762ca5ff0e0551461992c7e1702b8fb3d4fe1512ed9e8da3edce",
       "rules": [
         "binary-file-review"
       ],
@@ -575,7 +331,7 @@
     },
     {
       "path": "frontend/icon-180.png",
-      "sha256": "d3e10873c205cff0f204de875badd45ea30b7ab2dbea506ecd113b3e5cf5f5a5",
+      "findings_sha256": "d3e10873c205cff0f204de875badd45ea30b7ab2dbea506ecd113b3e5cf5f5a5",
       "rules": [
         "binary-file-review"
       ],
@@ -583,7 +339,7 @@
     },
     {
       "path": "frontend/icon-192.png",
-      "sha256": "620a27381e805158aeca719e2aea454b9301e7efbf0c6ded6ec2ddc802a07cec",
+      "findings_sha256": "620a27381e805158aeca719e2aea454b9301e7efbf0c6ded6ec2ddc802a07cec",
       "rules": [
         "binary-file-review"
       ],
@@ -591,7 +347,7 @@
     },
     {
       "path": "frontend/icon-512.png",
-      "sha256": "a32b25e8e2eed195c010d75ec25ce2673611f86072ce722525172ed9183b0795",
+      "findings_sha256": "a32b25e8e2eed195c010d75ec25ce2673611f86072ce722525172ed9183b0795",
       "rules": [
         "binary-file-review"
       ],
@@ -599,15 +355,55 @@
     },
     {
       "path": "frontend/icon-folder.png",
-      "sha256": "905d2778fcb2f600152afd35134aa34fe0a5653ef63373c4bfa9b2c8d3daadf2",
+      "findings_sha256": "905d2778fcb2f600152afd35134aa34fe0a5653ef63373c4bfa9b2c8d3daadf2",
       "rules": [
         "binary-file-review"
       ],
       "reason": "Decoded PNG UI asset visually reviewed: icon-folder; not user content. Security review only; see asset notices for redistribution rights."
     },
     {
+      "path": "frontend/icons/app-browser-original-5d5d9b828321.png",
+      "findings_sha256": "5d5d9b8283214245ced2cf8aa5a26e3fbf46a630b35613295cd6512459da08ed",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded 512px RGBA PNG visually reviewed: project-authored white globe on purple tile, matches supplemental-original-manifest.json and editable SVG; EXIF only numeric color-space and dimensions, no personal content. Apache-2.0 recorded in ICONS-LICENSE.txt; not the excluded historical user-reference globe."
+    },
+    {
+      "path": "frontend/icons/app-file-browser-original-9e9ed7073d57.png",
+      "findings_sha256": "9e9ed7073d57e8758adc7e158a14cd3c71649c68b207f65f408e45e341a9a758",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded 512px RGBA PNG visually reviewed: project-authored yellow folder and papers, matches editable SVG and test-pinned SHA-256; EXIF only numeric color-space and dimensions, no personal content. Apache-2.0 recorded in ICONS-LICENSE.txt."
+    },
+    {
+      "path": "frontend/icons/app-monaco-ide-original-00700ed9f4c1.png",
+      "findings_sha256": "00700ed9f4c1e9e20f625b90f2e93075369677907fc15ebeaab7b0d17d24779a",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded PNG visually reviewed: white rounded IDE tile with gray angle brackets and an orange-red slash; no user content. Security review only; redistribution rights are not established."
+    },
+    {
+      "path": "frontend/icons/app-monaco-ide-original-e1a88b339d2f.png",
+      "findings_sha256": "e1a88b339d2fa89ce5499f323529bc0e6492bd31fcd0b6c87e467d4710fbdb86",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded PNG visually reviewed: white rounded IDE tile with a dark-blue left angle bracket and a light-blue right angle bracket; no user content. Security review only; redistribution rights are not established."
+    },
+    {
+      "path": "frontend/icons/app-terminal-3b65e9edf830.png",
+      "findings_sha256": "3b65e9edf830e3eb909b24ad7ec0cca9f133aad95435866d37f6d5a58d103d6d",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded 512px RGBA PNG visually reviewed: white terminal prompt on charcoal rounded tile, byte-identical to app-terminal.png; no PNG metadata or personal content. Security review only; asset notice records Caroline artwork."
+    },
+    {
       "path": "frontend/icons/app-terminal.png",
-      "sha256": "3b65e9edf830e3eb909b24ad7ec0cca9f133aad95435866d37f6d5a58d103d6d",
+      "findings_sha256": "3b65e9edf830e3eb909b24ad7ec0cca9f133aad95435866d37f6d5a58d103d6d",
       "rules": [
         "binary-file-review"
       ],
@@ -615,7 +411,7 @@
     },
     {
       "path": "frontend/icons/arrangement.png",
-      "sha256": "53bbe2f3446db6ce69bde9c3c5e9fd7433e0393bfc34675d1ca7becee40742a3",
+      "findings_sha256": "53bbe2f3446db6ce69bde9c3c5e9fd7433e0393bfc34675d1ca7becee40742a3",
       "rules": [
         "binary-file-review"
       ],
@@ -623,15 +419,23 @@
     },
     {
       "path": "frontend/icons/bell.png",
-      "sha256": "04fd8a9e27d48deacdf691fe6d81f887e2ed3d0f7088eb0023287f05ce53092f",
+      "findings_sha256": "04fd8a9e27d48deacdf691fe6d81f887e2ed3d0f7088eb0023287f05ce53092f",
       "rules": [
         "binary-file-review"
       ],
       "reason": "Decoded 512px RGBA PNG visually reviewed on light/dark backgrounds: project-authored solid bell body, original outer bounds retained; SVG and SHA-256 match supplemental-original-manifest.json. EXIF contains only numeric color-space and dimensions, no personal content. Apache-2.0 recorded in ICONS-LICENSE.txt."
     },
     {
+      "path": "frontend/icons/chat-branch-4626029.png",
+      "findings_sha256": "2ac938814b5ea1a97bf00b5a6cad8717f2063cf716d96cae77d108247196bd63",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded 512px RGBA PNG visually reviewed: project-authored branch outline, matches rounded-original-manifest.json and editable SVG; EXIF only numeric color-space and dimensions, no personal content. Apache-2.0 recorded in ICONS-LICENSE.txt; compatibility filename does not denote original Flaticon bytes."
+    },
+    {
       "path": "frontend/icons/composer-lock.png",
-      "sha256": "44e316980e4d6a11bea9132acd18c85c90cca8d8da55c2ddf80dd85f58c2109c",
+      "findings_sha256": "44e316980e4d6a11bea9132acd18c85c90cca8d8da55c2ddf80dd85f58c2109c",
       "rules": [
         "binary-file-review"
       ],
@@ -639,7 +443,7 @@
     },
     {
       "path": "frontend/icons/composer-mode.png",
-      "sha256": "cd7d674c7b58f5a84c5c36b103ce8f093f3a7a96478e01a60db6a12398de918a",
+      "findings_sha256": "cd7d674c7b58f5a84c5c36b103ce8f093f3a7a96478e01a60db6a12398de918a",
       "rules": [
         "binary-file-review"
       ],
@@ -647,151 +451,23 @@
     },
     {
       "path": "frontend/icons/current-session-task.png",
-      "sha256": "13994f7d2322dddce020f4129e4085f7c155b93d76a0451c20d771422d0f12fb",
+      "findings_sha256": "13994f7d2322dddce020f4129e4085f7c155b93d76a0451c20d771422d0f12fb",
       "rules": [
         "binary-file-review"
       ],
       "reason": "Decoded PNG UI asset visually reviewed: current-session-task; not user content. Security review only; see asset notices for redistribution rights."
     },
     {
-      "path": "frontend/icons/menu-delete.png",
-      "sha256": "d82867c17d955f56a43c3951bb6cbe7a6476682beef7a2ff162e9e28e36d58fe",
+      "path": "frontend/icons/file-browser-document-original-d8bd1e3d7169.png",
+      "findings_sha256": "d8bd1e3d716928fce1827bcab3f77fc10796df1efb4c26ef722bbe87f58dc2a9",
       "rules": [
         "binary-file-review"
       ],
-      "reason": "Decoded PNG UI asset visually reviewed: menu-delete; not user content. Security review only; see asset notices for redistribution rights."
-    },
-    {
-      "path": "frontend/icons/menu-move.png",
-      "sha256": "a68617b0085836305a22341b4241ac73a0faae725d7d6c9bdf6ca7cd297aa34e",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded 512px RGBA PNG visually reviewed: project-authored rounded move-action outline; matches supplemental-original-manifest.json and editable SVG. EXIF contains only numeric color-space and dimensions; no personal content. Current artwork is Apache-2.0 per ICONS-LICENSE.txt; historical replaced artwork rights are unchanged."
-    },
-    {
-      "path": "frontend/icons/menu-rename.png",
-      "sha256": "c2ec882a806358a8fb2e5364b1798f3f651ee9163daf52e52f4eb193fba2b289",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded PNG UI asset visually reviewed: menu-rename; not user content. Security review only; see asset notices for redistribution rights."
-    },
-    {
-      "path": "frontend/icons/right-arrow.png",
-      "sha256": "429c6299f667f577075c6ce23caa44b5726d1cd7f90828eaed60e297f6a6b962",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded PNG UI asset visually reviewed: right-arrow; not user content. Security review only; see asset notices for redistribution rights."
-    },
-    {
-      "path": "frontend/icons/shepherd.png",
-      "sha256": "f41929a2ad9d89a0268580809af22251755139c702a941fd9815ec2c3bf524a3",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded PNG UI asset visually reviewed: shepherd; not user content. Security review only; see asset notices for redistribution rights."
-    },
-    {
-      "path": "frontend/icons/sidebar-apps.png",
-      "sha256": "e0845c3d8f4e91e1d23ee35b3351e5cd4b9a5ddf3d878bdc3ec7ad90862383aa",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded PNG UI asset visually reviewed: sidebar-apps; not user content. Security review only; see asset notices for redistribution rights."
-    },
-    {
-      "path": "frontend/icons/sidebar-chat.png",
-      "sha256": "6d652276dd3ad6e626ea4d418ef0fc4de8d644ed3a473851067e5a85fc447cc7",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded PNG UI asset visually reviewed: sidebar-chat; not user content. Security review only; see asset notices for redistribution rights."
-    },
-    {
-      "path": "frontend/icons/sidebar-settings.png",
-      "sha256": "e7e9e5858bd9e23ca07f97f40cc2085491eb1a1fbe09ab5ac9a8a8f4ffb8730f",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded PNG UI asset visually reviewed: sidebar-settings; not user content. Security review only; see asset notices for redistribution rights."
-    },
-    {
-      "path": "frontend/icons/status-alert.png",
-      "sha256": "731b79ce10eabc82c0670f0376ec6d957db9702c6c12e4f62e0360d51145d31b",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded PNG UI asset visually reviewed: status-alert; not user content. Security review only; see asset notices for redistribution rights."
-    },
-    {
-      "path": "frontend/icons/status-login.png",
-      "sha256": "5db6f441ed97b84d2f58a056a534766edae7f47f8208b19d273358b9399324ae",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded PNG UI asset visually reviewed: status-login; not user content. Security review only; see asset notices for redistribution rights."
-    },
-    {
-      "path": "frontend/icons/status.png",
-      "sha256": "2aca4e970376b457d56ff03c5cc5864bf1d332c6e42305a57a1526325ce1dda9",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded PNG UI asset visually reviewed: status; not user content. Security review only; see asset notices for redistribution rights."
-    },
-    {
-      "path": "frontend/icons/task.png",
-      "sha256": "3018c5bcc2165c73c1e1fe25d896e8424eded929a81963179691d78d660527e9",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded PNG UI asset visually reviewed: task; not user content. Security review only; see asset notices for redistribution rights."
-    },
-    {
-      "path": "frontend/icons/menu-memory.png",
-      "sha256": "de101ab8bdbd06c38bf06a9683edfc8852d290ccd3bd98f7bcca4551f3d96645",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded 512px RGBA PNG visually reviewed: project-authored note/pencil menu outline; matches rounded-original-manifest.json and editable SVG. EXIF contains only numeric color-space and dimensions; no personal content. Current artwork is Apache-2.0 per ICONS-LICENSE.txt; historical replaced artwork rights are unchanged."
-    },
-    {
-      "path": "frontend/vendor/fonts/JetBrainsMono-Regular.woff2",
-      "sha256": "f1a7a03672cdd494ce0d5543fac6e4360fe22403c6de297fdc2e55a815f7baff",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "WOFF2 JetBrains Mono regular font resource with font notice, not user data; security review only."
-    },
-    {
-      "path": "frontend/icons/app-browser-original-5d5d9b828321.png",
-      "sha256": "5d5d9b8283214245ced2cf8aa5a26e3fbf46a630b35613295cd6512459da08ed",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded 512px RGBA PNG visually reviewed: project-authored white globe on purple tile, matches supplemental-original-manifest.json and editable SVG; EXIF only numeric color-space and dimensions, no personal content. Apache-2.0 recorded in ICONS-LICENSE.txt; not the excluded historical user-reference globe."
-    },
-    {
-      "path": "frontend/icons/chat-branch-4626029.png",
-      "sha256": "2ac938814b5ea1a97bf00b5a6cad8717f2063cf716d96cae77d108247196bd63",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded 512px RGBA PNG visually reviewed: project-authored branch outline, matches rounded-original-manifest.json and editable SVG; EXIF only numeric color-space and dimensions, no personal content. Apache-2.0 recorded in ICONS-LICENSE.txt; compatibility filename does not denote original Flaticon bytes."
-    },
-    {
-      "path": "frontend/icons/app-file-browser-original-9e9ed7073d57.png",
-      "sha256": "9e9ed7073d57e8758adc7e158a14cd3c71649c68b207f65f408e45e341a9a758",
-      "rules": [
-        "binary-file-review"
-      ],
-      "reason": "Decoded 512px RGBA PNG visually reviewed: project-authored yellow folder and papers, matches editable SVG and test-pinned SHA-256; EXIF only numeric color-space and dimensions, no personal content. Apache-2.0 recorded in ICONS-LICENSE.txt."
+      "reason": "Decoded 512px RGBA PNG visually reviewed: project-authored document outline with editable SVG; EXIF only numeric color-space and dimensions, no personal content. Apache-2.0 recorded in ICONS-LICENSE.txt."
     },
     {
       "path": "frontend/icons/file-browser-folder-closed-original-34d18b546b71.png",
-      "sha256": "34d18b546b71d7e2c08a543e7b4f63fe3aef79d1795959f86bf5963ff19dd2f0",
+      "findings_sha256": "34d18b546b71d7e2c08a543e7b4f63fe3aef79d1795959f86bf5963ff19dd2f0",
       "rules": [
         "binary-file-review"
       ],
@@ -799,7 +475,7 @@
     },
     {
       "path": "frontend/icons/file-browser-folder-open-original-615e0fce22fa.png",
-      "sha256": "615e0fce22fafccaecd1cea4bd6ed659e5366206e1456ffa7bf8034641abc290",
+      "findings_sha256": "615e0fce22fafccaecd1cea4bd6ed659e5366206e1456ffa7bf8034641abc290",
       "rules": [
         "binary-file-review"
       ],
@@ -807,7 +483,7 @@
     },
     {
       "path": "frontend/icons/ide-folder-closed-original-905d2778fcb2.png",
-      "sha256": "905d2778fcb2f600152afd35134aa34fe0a5653ef63373c4bfa9b2c8d3daadf2",
+      "findings_sha256": "905d2778fcb2f600152afd35134aa34fe0a5653ef63373c4bfa9b2c8d3daadf2",
       "rules": [
         "binary-file-review"
       ],
@@ -815,39 +491,135 @@
     },
     {
       "path": "frontend/icons/ide-folder-open-original-b95c700a1abe.png",
-      "sha256": "b95c700a1abe9dcaf1d8d7c0a650f3ceb0963ae4a6da98a5416d9d557c0f70e0",
+      "findings_sha256": "b95c700a1abe9dcaf1d8d7c0a650f3ceb0963ae4a6da98a5416d9d557c0f70e0",
       "rules": [
         "binary-file-review"
       ],
       "reason": "Decoded 512px RGBA PNG visually reviewed: project-authored open blue folder with editable SVG; EXIF only numeric color-space and dimensions, no personal content. Apache-2.0 recorded in ICONS-LICENSE.txt."
     },
     {
-      "path": "frontend/icons/file-browser-document-original-d8bd1e3d7169.png",
-      "sha256": "d8bd1e3d716928fce1827bcab3f77fc10796df1efb4c26ef722bbe87f58dc2a9",
+      "path": "frontend/icons/menu-delete.png",
+      "findings_sha256": "d82867c17d955f56a43c3951bb6cbe7a6476682beef7a2ff162e9e28e36d58fe",
       "rules": [
         "binary-file-review"
       ],
-      "reason": "Decoded 512px RGBA PNG visually reviewed: project-authored document outline with editable SVG; EXIF only numeric color-space and dimensions, no personal content. Apache-2.0 recorded in ICONS-LICENSE.txt."
+      "reason": "Decoded PNG UI asset visually reviewed: menu-delete; not user content. Security review only; see asset notices for redistribution rights."
     },
     {
-      "path": "frontend/icons/app-terminal-3b65e9edf830.png",
-      "sha256": "3b65e9edf830e3eb909b24ad7ec0cca9f133aad95435866d37f6d5a58d103d6d",
+      "path": "frontend/icons/menu-memory.png",
+      "findings_sha256": "de101ab8bdbd06c38bf06a9683edfc8852d290ccd3bd98f7bcca4551f3d96645",
       "rules": [
         "binary-file-review"
       ],
-      "reason": "Decoded 512px RGBA PNG visually reviewed: white terminal prompt on charcoal rounded tile, byte-identical to app-terminal.png; no PNG metadata or personal content. Security review only; asset notice records Caroline artwork."
+      "reason": "Decoded 512px RGBA PNG visually reviewed: project-authored note/pencil menu outline; matches rounded-original-manifest.json and editable SVG. EXIF contains only numeric color-space and dimensions; no personal content. Current artwork is Apache-2.0 per ICONS-LICENSE.txt; historical replaced artwork rights are unchanged."
+    },
+    {
+      "path": "frontend/icons/menu-move.png",
+      "findings_sha256": "a68617b0085836305a22341b4241ac73a0faae725d7d6c9bdf6ca7cd297aa34e",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded 512px RGBA PNG visually reviewed: project-authored rounded move-action outline; matches supplemental-original-manifest.json and editable SVG. EXIF contains only numeric color-space and dimensions; no personal content. Current artwork is Apache-2.0 per ICONS-LICENSE.txt; historical replaced artwork rights are unchanged."
+    },
+    {
+      "path": "frontend/icons/menu-rename.png",
+      "findings_sha256": "c2ec882a806358a8fb2e5364b1798f3f651ee9163daf52e52f4eb193fba2b289",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded PNG UI asset visually reviewed: menu-rename; not user content. Security review only; see asset notices for redistribution rights."
+    },
+    {
+      "path": "frontend/icons/right-arrow.png",
+      "findings_sha256": "429c6299f667f577075c6ce23caa44b5726d1cd7f90828eaed60e297f6a6b962",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded PNG UI asset visually reviewed: right-arrow; not user content. Security review only; see asset notices for redistribution rights."
+    },
+    {
+      "path": "frontend/icons/shepherd.png",
+      "findings_sha256": "f41929a2ad9d89a0268580809af22251755139c702a941fd9815ec2c3bf524a3",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded PNG UI asset visually reviewed: shepherd; not user content. Security review only; see asset notices for redistribution rights."
+    },
+    {
+      "path": "frontend/icons/sidebar-apps.png",
+      "findings_sha256": "e0845c3d8f4e91e1d23ee35b3351e5cd4b9a5ddf3d878bdc3ec7ad90862383aa",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded PNG UI asset visually reviewed: sidebar-apps; not user content. Security review only; see asset notices for redistribution rights."
+    },
+    {
+      "path": "frontend/icons/sidebar-chat.png",
+      "findings_sha256": "6d652276dd3ad6e626ea4d418ef0fc4de8d644ed3a473851067e5a85fc447cc7",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded PNG UI asset visually reviewed: sidebar-chat; not user content. Security review only; see asset notices for redistribution rights."
+    },
+    {
+      "path": "frontend/icons/sidebar-settings.png",
+      "findings_sha256": "e7e9e5858bd9e23ca07f97f40cc2085491eb1a1fbe09ab5ac9a8a8f4ffb8730f",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded PNG UI asset visually reviewed: sidebar-settings; not user content. Security review only; see asset notices for redistribution rights."
+    },
+    {
+      "path": "frontend/icons/status-alert.png",
+      "findings_sha256": "731b79ce10eabc82c0670f0376ec6d957db9702c6c12e4f62e0360d51145d31b",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded PNG UI asset visually reviewed: status-alert; not user content. Security review only; see asset notices for redistribution rights."
+    },
+    {
+      "path": "frontend/icons/status-login.png",
+      "findings_sha256": "5db6f441ed97b84d2f58a056a534766edae7f47f8208b19d273358b9399324ae",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded PNG UI asset visually reviewed: status-login; not user content. Security review only; see asset notices for redistribution rights."
+    },
+    {
+      "path": "frontend/icons/status.png",
+      "findings_sha256": "2aca4e970376b457d56ff03c5cc5864bf1d332c6e42305a57a1526325ce1dda9",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded PNG UI asset visually reviewed: status; not user content. Security review only; see asset notices for redistribution rights."
+    },
+    {
+      "path": "frontend/icons/task.png",
+      "findings_sha256": "3018c5bcc2165c73c1e1fe25d896e8424eded929a81963179691d78d660527e9",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "Decoded PNG UI asset visually reviewed: task; not user content. Security review only; see asset notices for redistribution rights."
     },
     {
       "path": "frontend/sidebar-brand-logo.png",
-      "sha256": "668a7ab2ff682dcf5703f69e57ebde3be6139111c1e5928c4c148b1a8899cb8e",
+      "findings_sha256": "668a7ab2ff682dcf5703f69e57ebde3be6139111c1e5928c4c148b1a8899cb8e",
       "rules": [
         "binary-file-review"
       ],
       "reason": "Transparent blue tick ring; decoded pixels match the approved source rendered by build_macos_icon.py; no PNG metadata."
     },
     {
+      "path": "frontend/vendor/fonts/JetBrainsMono-Regular.woff2",
+      "findings_sha256": "f1a7a03672cdd494ce0d5543fac6e4360fe22403c6de297fdc2e55a815f7baff",
+      "rules": [
+        "binary-file-review"
+      ],
+      "reason": "WOFF2 JetBrains Mono regular font resource with font notice, not user data; security review only."
+    },
+    {
       "path": "frontend/welcome-logo-light.png",
-      "sha256": "668a7ab2ff682dcf5703f69e57ebde3be6139111c1e5928c4c148b1a8899cb8e",
+      "findings_sha256": "668a7ab2ff682dcf5703f69e57ebde3be6139111c1e5928c4c148b1a8899cb8e",
       "rules": [
         "binary-file-review"
       ],
@@ -855,35 +627,11 @@
     },
     {
       "path": "frontend/welcome-logo.png",
-      "sha256": "668a7ab2ff682dcf5703f69e57ebde3be6139111c1e5928c4c148b1a8899cb8e",
+      "findings_sha256": "668a7ab2ff682dcf5703f69e57ebde3be6139111c1e5928c4c148b1a8899cb8e",
       "rules": [
         "binary-file-review"
       ],
       "reason": "Transparent blue tick-ring PNG, byte-identical to the reviewed sidebar-brand-logo.png; no PNG metadata."
-    },
-    {
-      "path": "scripts/dev/shepherd-storage-bench.py",
-      "sha256": "6a6e9f6ed3116a5f19fc8c8bde6996d6ef0a1862e8f5dd4ca9a1634e51fa7202",
-      "rules": [
-        "credential-assignment-review"
-      ],
-      "reason": "Short local ImageModel credential; seed creates synthetic benchmark history in temporary data root."
-    },
-    {
-      "path": "caroline/tests/browser_search_optimization.test.mjs",
-      "sha256": "5f37743d3303ab6cda62951ebfbd8b1f74e2bc7de4e285166bb530b098fe395d",
-      "rules": [
-        "url-userinfo"
-      ],
-      "reason": "Synthetic userinfo URL tests rejection by the search-page parser; no password or real identity. example domains, mocked browser clients and local DNS fixtures only."
-    },
-    {
-      "path": "caroline/tests/test_pi_child_join_native.py",
-      "sha256": "1a3bb7af10197c2e7e73d3f01f501bc368f9794bd281167a51bdd9c315b9c4bf",
-      "rules": [
-        "credential-assignment-review"
-      ],
-      "reason": "Fixed fixture provider marker targets a random-port loopback JoinModel only; temporary agent configuration and synthetic model responses, no user credentials or external model calls."
     }
   ]
 }

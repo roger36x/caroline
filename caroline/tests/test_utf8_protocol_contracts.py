@@ -99,16 +99,19 @@ def test_pi_child_sidebar_reads_native_utf8_sidecar(tmp_path):
     assert projected[0]['last'] == '合成结果'
 
 
-def test_ci_keeps_full_regression_in_both_utf8_modes():
+def test_ci_keeps_windows_utf8_coverage_in_both_modes():
     import yaml
     workflow = yaml.safe_load((ROOT / '.github/workflows/check.yml').read_text(encoding='utf-8'))
     windows = workflow['jobs']['windows-checks']
-    assert windows['strategy']['matrix']['python-utf8'] == ['0', '1']
-    step = next(s for s in windows['steps'] if s.get('name') == 'Windows offline full gate in both UTF-8 modes')
-    assert 'bash scripts/dev/refactor-gate.sh full' in step['run']
-    assert step['env']['PYTHONUTF8'] == '${{ matrix.python-utf8 }}'
-    assert step['env']['PYTHONIOENCODING'] == 'utf-8'
-    assert '$LASTEXITCODE' in step['run']
+    steps = windows['steps']
+    full = next(s for s in steps if 'refactor-gate.sh full' in (s.get('run') or ''))
+    utf8_gate = next(s for s in steps if 'windows_release_gate.py' in (s.get('run') or ''))
+    assert full['env']['PYTHONUTF8'] == '0'
+    assert full['env']['PYTHONIOENCODING'] == 'utf-8'
+    assert utf8_gate['env']['PYTHONUTF8'] == '1'
+    assert utf8_gate['env']['PYTHONIOENCODING'] == 'utf-8'
+    assert '$LASTEXITCODE' in full['run']
+    assert '$LASTEXITCODE' in utf8_gate['run']
 
 
 def test_json_engine_pipe_declarations_do_not_depend_on_locale():

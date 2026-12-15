@@ -202,15 +202,16 @@ def test_report_saved_atomically_without_credentials(tmp_path):
     assert list(target.parent.iterdir()) == [target]
 
 
-def test_quick_gate_and_installation_use_same_offline_acceptance():
+def test_module_full_release_and_installation_use_same_offline_acceptance():
     gate = (ROOT / 'scripts/dev/refactor-gate.sh').read_text(encoding='utf-8')
     release = (ROOT / 'scripts/dev/release.sh').read_text(encoding='utf-8')
     launcher = (ROOT / 'caroline/bin/caroline').read_text(encoding='utf-8')
     assert 'provision/install_check.py' in gate
-    assert gate.index('provision/install_check.py') < gate.index('run-tests.py')
+    assert 'if [[ "$mode" == module || "$mode" == full || "$mode" == release ]]; then' in gate
     assert 'install-check)' in launcher
     assert 'provision/install_check.py' in launcher
     assert 'install-check.json' in release
+    assert 'provision/install_check.py' in release
     assert release.index('caroline" prepare') < release.index('caroline" install-check')
     assert release.index('caroline" install-check') < release.index('open "$HOME/Applications/Caroline.app"')
 

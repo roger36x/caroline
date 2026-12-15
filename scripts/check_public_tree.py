@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Offline heuristic publication guard. Never print matched file contents.
+"""Offline heuristic publication and hygiene guard. Never print matched file contents.
 
 Default: tracked and non-ignored untracked files in the working tree.
 --staged: every file blob in the index, including unchanged staged content.
---reviewed: accept only exact byte/rule matches in the checked review manifest.
+--hygiene: hard redlines only (forbidden paths/types, private keys, credential tokens);
+  safe for both internal and public builds.
+--reviewed: accept only exact finding-set / binary-digest matches in the checked
+  review manifest (schema 2). Unrelated edits outside matched findings do not churn.
 Neither mode scans history or establishes redistribution rights.
 """
 
@@ -24,17 +27,27 @@ FORBIDDEN_DIRS = {
 # .claude/ ships product skills and hooks; its *.local.json files are still caught below.
 PRIVATE_ROOTS = {"data", "workspace", "config", ".agents", ".codex"}
 FORBIDDEN_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".sqlite", ".sqlite3", ".db", ".log"}
-TEXT_RULES = (
+HYGIENE_TEXT_RULES = (
     ("private-key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----")),
     ("credential-token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})\b")),
-    ("personal-home-path", re.compile(r"/(?:Users|home)/[A-Za-z0-9_.-]+(?:/|\b)")),
-    ("private-host", re.compile(r"\b(?:[A-Za-z0-9-]+\.)+(?:internal|corp|intranet)\b", re.I)),
+)
+PUBLIC_TEXT_RULES = (
+    ("private-host", re.compile(r"\b(?:[A-Za-z0-9-]+\.)+(?:internal|corp|intranet)\b(?!\.(?:example|test|invalid|localhost)\b)", re.I)),
     ("url-userinfo", re.compile(r"\b(?:https?|wss?)://[^\s/@]+@", re.I)),
 )
+PERSONAL_HOME_RE = re.compile(r"(?<![A-Za-z0-9_-])/(?:Users|home)/([A-Za-z0-9_.-]+)(?:/|\b)")
+HOME_PLACEHOLDERS = {
+    "alice", "bob", "user", "username", "somebody", "tester", "me",
+    "example", "you", "yourname",
+}
+TEXT_RULES = HYGIENE_TEXT_RULES + (("personal-home-path", PERSONAL_HOME_RE),) + PUBLIC_TEXT_RULES
 ASSIGNMENT = re.compile(
     r'''(?im)["']?\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|password|relay[_-]?secret)\b["']?\s*[:=]\s*["']([^"'\r\n]+)["']'''
 )
-PLACEHOLDERS = {"", "placeholder", "changeme", "example", "replace-me", "your-key-here", "<redacted>"}
+PLACEHOLDERS = {
+    "", "placeholder", "changeme", "example", "replace-me", "your-key-here",
+    "<redacted>", "fixture", "synthetic", "synthetic-test-only", "dummy", "sample",
+}
 IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])")
 # RFC 1918 network addresses as integers; do not exempt CIDR text from scans.
 PRIVATE_NETS = tuple(ipaddress.ip_network(net) for net in (
@@ -64,20 +77,43 @@ def path_rules(name):
     return rules
 
 
-def text_rules(text):
-    rules = {name for name, pattern in TEXT_RULES if pattern.search(text)}
+def text_findings(text, *, hygiene_only=False):
+    findings = set()
+    for name, pattern in HYGIENE_TEXT_RULES:
+        for match in pattern.finditer(text):
+            findings.add((name, match.group(0)))
+    if hygiene_only:
+        return sorted(findings)
+    for match in PERSONAL_HOME_RE.finditer(text):
+        user = match.group(1)
+        if user.lower() in HOME_PLACEHOLDERS or len(user) == 1 or set(user) == {"."}:
+            continue
+        findings.add(("personal-home-path", match.group(0)))
+    for name, pattern in PUBLIC_TEXT_RULES:
+        for match in pattern.finditer(text):
+            findings.add((name, match.group(0)))
     for match in ASSIGNMENT.finditer(text):
         value = match.group(1).strip()
         if value.lower() not in PLACEHOLDERS and not (value.startswith("${") and value.endswith("}")):
-            rules.add("credential-assignment-review")
+            findings.add(("credential-assignment-review", match.group(0).strip()))
     for match in IPV4.finditer(text):
         try:
             address = ipaddress.ip_address(match.group())
         except ValueError:
             continue
         if any(address in network for network in PRIVATE_NETS):
-            rules.add("private-ip-review")
-    return rules
+            findings.add(("private-ip-review", match.group(0)))
+    return sorted(findings)
+
+
+def text_rules(text, *, hygiene_only=False):
+    return {rule for rule, _ in text_findings(text, hygiene_only=hygiene_only)}
+
+
+def digest_findings(findings):
+    payload = json.dumps([[rule, value] for rule, value in sorted(set(findings))],
+                         ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
 
 
 def entries(root, staged):
@@ -98,6 +134,7 @@ REVIEWABLE_RULES = {name for name, _ in TEXT_RULES} | {
     "credential-assignment-review", "private-ip-review",
     "binary-file-review", "non-utf8-file-review",
 }
+HYGIENE_RULE_NAMES = {name for name, _ in HYGIENE_TEXT_RULES}
 
 
 def _unique_object(pairs):
@@ -129,13 +166,13 @@ def load_reviews(root, staged):
     document = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_object)
     if not isinstance(document, dict) or set(document) != {"schema", "reviews"}:
         raise ValueError("Invalid review manifest")
-    if type(document["schema"]) is not int or document["schema"] != 1 or not isinstance(document["reviews"], list):
+    if type(document["schema"]) is not int or document["schema"] != 2 or not isinstance(document["reviews"], list):
         raise ValueError("Invalid review schema")
     reviews = {}
     for row in document["reviews"]:
-        if not isinstance(row, dict) or set(row) != {"path", "sha256", "rules", "reason"}:
+        if not isinstance(row, dict) or set(row) != {"path", "findings_sha256", "rules", "reason"}:
             raise ValueError("Invalid review entry")
-        name, sha, rules, reason = (row[key] for key in ("path", "sha256", "rules", "reason"))
+        name, sha, rules, reason = (row[key] for key in ("path", "findings_sha256", "rules", "reason"))
         if (not isinstance(name, str) or not name or name in reviews or path_rules(name)
                 or PurePosixPath(name).as_posix() != name or name == REVIEW_MANIFEST):
             raise ValueError("Invalid review path")
@@ -150,7 +187,26 @@ def load_reviews(root, staged):
     return reviews
 
 
-def inspect(root, staged=False, reviewed=False):
+def _inspect_blob(name, data, *, hygiene_only=False):
+    rules = set()
+    if b"\0" in data:
+        if not hygiene_only:
+            rules.add("binary-file-review")
+            return rules, hashlib.sha256(data).hexdigest()
+        return rules, None
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        if not hygiene_only:
+            rules.add("non-utf8-file-review")
+            return rules, hashlib.sha256(data).hexdigest()
+        return rules, None
+    matches = text_findings(text, hygiene_only=hygiene_only)
+    rules.update(rule for rule, _ in matches)
+    return rules, digest_findings(matches) if matches else None
+
+
+def inspect(root, staged=False, reviewed=False, hygiene_only=False):
     root = Path(root).resolve()
     if Path(git(root, "rev-parse", "--show-toplevel").decode().strip()).resolve() != root:
         raise ValueError("The scan root must be the Git repository root")
@@ -170,49 +226,62 @@ def inspect(root, staged=False, reviewed=False):
                 if stage != "0":
                     rules.add("unmerged-index")
                 if mode not in {"100644", "100755"}:
-                    rules.add("symlink-or-submodule-review")
+                    if not hygiene_only:
+                        rules.add("symlink-or-submodule-review")
                     data = None
                 elif int(git(root, "cat-file", "-s", oid)) > MAX_BYTES:
-                    rules.add("oversized-file-review")
+                    if not hygiene_only:
+                        rules.add("oversized-file-review")
                     data = None
                 else:
                     data = git(root, "cat-file", "blob", oid)
             else:
                 path = root / name
                 if any(parent.is_symlink() for parent in (path, *path.parents) if parent != root):
-                    rules.add("symlink-review")
+                    if not hygiene_only:
+                        rules.add("symlink-review")
                     data = None
                 elif not path.exists():
                     # Tracked deletions are absent from the proposed working tree.
                     continue
                 elif not path.is_file():
-                    rules.add("non-regular-file-review")
+                    if not hygiene_only:
+                        rules.add("non-regular-file-review")
                     data = None
                 elif path.stat().st_size > MAX_BYTES:
-                    rules.add("oversized-file-review")
+                    if not hygiene_only:
+                        rules.add("oversized-file-review")
                     data = None
                 else:
                     data = path.read_bytes()
+            blob_digest = None
             if data is not None:
-                if b"\0" in data:
-                    rules.add("binary-file-review")
-                else:
-                    try:
-                        rules.update(text_rules(data.decode("utf-8")))
-                    except UnicodeDecodeError:
-                        rules.add("non-utf8-file-review")
+                blob_rules, blob_digest = _inspect_blob(name, data, hygiene_only=hygiene_only)
+                rules.update(blob_rules)
+                if hygiene_only and reviewed and rules and not path_rules(name):
+                    # Verify against the file's full reviewed finding digest so hygiene
+                    # exemptions stay bound to the same reviewed synthetic fixtures.
+                    full_rules, full_digest = _inspect_blob(name, data, hygiene_only=False)
+                    if full_digest is not None:
+                        observed[name] = (full_digest, sorted(full_rules))
         except (OSError, subprocess.CalledProcessError):
             rules.add("unreadable-file")
-        if data is not None:
-            observed[name] = (hashlib.sha256(data).hexdigest(), sorted(rules))
+            blob_digest = None
+        if not hygiene_only and data is not None and blob_digest is not None:
+            observed[name] = (blob_digest, sorted(rules))
         if rules:
             findings[name] = rules
-    for name, expected in reviews.items():
-        if observed.get(name) == expected:
-            findings.pop(name, None)
-        else:
-            # Changed, deleted, unsafe or now-clean files also need fresh review.
-            findings.setdefault(name, set()).add("review-manifest-mismatch")
+    if hygiene_only:
+        for name in list(findings):
+            if name in reviews and observed.get(name) == reviews[name]:
+                findings.pop(name, None)
+    else:
+        for name, expected in reviews.items():
+            if observed.get(name) == expected:
+                findings.pop(name, None)
+            else:
+                # Changed findings, deleted, unsafe or now-clean files need fresh review.
+                findings.setdefault(name, set()).add("review-manifest-mismatch")
     return scanned, [(name, sorted(rules)) for name, rules in sorted(findings.items())]
 
 
@@ -220,18 +289,21 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--staged", action="store_true")
-    parser.add_argument("--reviewed", action="store_true", help="Apply exact reviewed byte/rule baseline")
+    parser.add_argument("--hygiene", action="store_true",
+                        help="Check hard secret/forbidden-path redlines only (internal and public builds)")
+    parser.add_argument("--reviewed", action="store_true", help="Apply exact reviewed finding/binary baseline")
     args = parser.parse_args(argv)
     try:
-        scanned, findings = inspect(args.root, args.staged, args.reviewed)
+        scanned, findings = inspect(args.root, args.staged, args.reviewed, args.hygiene)
     except (OSError, ValueError, UnicodeError, subprocess.CalledProcessError):
         print("Scan failed: cannot inspect repository. No file content was logged.")
         return 2
     for name, rules in findings:
         print(json.dumps({"path": name, "rules": rules}, ensure_ascii=True))
-    print(f"Scanned {scanned} files; {len(findings)} files require review. Heuristic scan only; history not scanned.")
+    mode = "Hygiene" if args.hygiene else "Heuristic"
+    print(f"Scanned {scanned} files; {len(findings)} files require review. {mode} scan only; history not scanned.")
     if args.reviewed:
-        print("Exact reviewed byte/rule baseline applied; redistribution rights are not established.")
+        print("Exact reviewed finding/binary baseline applied; redistribution rights are not established.")
     return 1 if findings else 0
 
 
