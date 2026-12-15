@@ -166,10 +166,10 @@ function _browserBuild(host) {
     '<div class="browser-app">' +
     '<div class="br-bar">' +
     '<span class="head-actions br-nav">' +
-    `<button class="br-back" type="button" title="后退" disabled>${_BR_ICON_BACK}</button>` +
-    `<button class="br-fwd" type="button" title="前进" disabled>${_BR_ICON_FWD}</button>` +
-    `<button class="br-reload" type="button" title="刷新" disabled>${_BR_ICON_RELOAD}</button>` +
-    '<button class="br-agent" type="button" title="把当前标签页交给 Agent">交给 Agent</button>' +
+    `<button class="br-back" type="button" aria-label="后退" disabled>${_BR_ICON_BACK}</button>` +
+    `<button class="br-fwd" type="button" aria-label="前进" disabled>${_BR_ICON_FWD}</button>` +
+    `<button class="br-reload" type="button" aria-label="刷新" disabled>${_BR_ICON_RELOAD}</button>` +
+    '<button class="br-agent" type="button">交给 Agent</button>' +
     '</span>' +
     '<input class="ov-url br-url" spellcheck="false" autocomplete="off" placeholder="输入网址或搜索">' +
     '<div class="br-progress" role="progressbar" aria-label="网页加载进度" aria-hidden="true"><span></span></div>' +
@@ -449,7 +449,7 @@ function browserRenderTabs() {
     d.title = t.title + "\n" + (t.curUrl || t.url);
     d.innerHTML = '<span class="ps-ic"></span>'
       + `<span class="ps-title">${escapeHtml(t.title)}</span>`
-      + `<span class="ps-x" title="关闭">${ICONS.close}</span>`;
+      + `<span class="ps-x" aria-label="关闭">${ICONS.close}</span>`;
     const slot = d.querySelector(".ps-ic");
     if (slot) { slot.innerHTML = _TAB_WINDOW; _tabFav({ url: t.url, curUrl: t.curUrl }, slot); }
     d.onclick = () => browserActivateTab(t.id);
@@ -461,7 +461,7 @@ function browserRenderTabs() {
     browserRenderTabs(); persistBrowserTabs();
   });
   const add = document.createElement("button");
-  add.className = "br-new"; add.type = "button"; add.title = "新建标签";
+  add.className = "br-new"; add.type = "button"; add.setAttribute("aria-label", "新建标签");
   add.innerHTML = _BR_ICON_PLUS;
   add.onclick = () => browserNewTab();
   strip.appendChild(add);
@@ -556,10 +556,10 @@ function browserRenderAgentControl() {
   // 暂停不是失败,也不是没委托:你正在动手,Agent 停手了,静默几秒会自己接回去。
   // 过去这一刻直接把租约销毁、按钮弹回「Agent」,人只看到「点一下就没了」。
   button.textContent = paused ? "已暂停" : (delegated ? "收回" : (failed ? "失败" : "Agent"));
-  button.title = paused ? "你正在操作页面,Agent 已暂停;停手后交还控制,须重新观察再操作(点此彻底收回)"
-    : (delegated ? "暂停 Agent 并收回当前标签页"
-    : (failed ? "委托失败:" + (state.error || "未知原因") + "(再点一次重试)"
-    : "把当前可见标签页交给 Agent"));
+  // 悬停只交代按钮文字看不出的状态：暂停的原因和失败的原因。
+  const tip = paused ? "你正在操作页面,Agent 已暂停;停手后交还控制,须重新观察再操作(点此彻底收回)"
+    : (failed ? "委托失败:" + (state.error || "未知原因") + "(再点一次重试)" : "");
+  button.title = tip;   // 空串不弹提示
   button.classList.toggle("err", failed);
   button.classList.toggle("paused", paused);
   button.disabled = !NATIVE_BROWSER || !t || !t.url;

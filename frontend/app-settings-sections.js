@@ -93,7 +93,7 @@ function keyField(placeholder, masked, full) {
   if (masked) { inp.type = "text"; inp.value = masked; }
   else { inp.type = "password"; }
   const eye = document.createElement("button"); eye.className = "sm-eye"; eye.type = "button";
-  eye.innerHTML = EYE_SVG; eye.title = DeskI18n.tx("显示 / 隐藏");
+  eye.innerHTML = EYE_SVG; eye.setAttribute("aria-label", DeskI18n.tx("显示 / 隐藏"));
   eye.onclick = () => {
     if (masked && (inp.value === masked || inp.value === full)) {
       const showFull = inp.value === masked;
@@ -351,7 +351,8 @@ function _paintUpdateStatus(st) {
     button.setAttribute("aria-label", action);
     const versions = st?.host_identity_known
       ? DeskI18n.tx("载荷 {payload} · 宿主 {host}", { payload: st.current || DeskI18n.tx("未知"), host: st.host_current || DeskI18n.tx("未知") }) : "";
-    button.title = [action, versions, st?.error, st?.fix].filter(Boolean).join(" · ");
+    const tip = [versions, st?.error, st?.fix].filter(Boolean).join(" · ");   // 按钮文字已写出动作
+    button.title = tip;
   }
 }
 

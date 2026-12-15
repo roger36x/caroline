@@ -131,12 +131,12 @@ body.col-dragging { user-select:none; -webkit-user-select:none; cursor:col-resiz
         <svg viewBox="0 0 32 32" data-desk-scattered="36" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.7" cy="13.7" r="8.7"/><path d="m20.1 20.1 6.7 6.7"/></g></svg>
         <input id="searchInput" type="search" placeholder="搜索" aria-label="搜索备忘录" autocomplete="off">
       </div>
-      <button class="tb-btn" id="btnNew" title="新建备忘录" aria-label="新建备忘录">
+      <button class="tb-btn" id="btnNew" aria-label="新建备忘录">
         <svg viewBox="0 0 32 32" data-desk-scattered="30" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(-3.08656 -2.14561) scale(1.13189)"><path d="m7.2 20.7 12.7-14.5a3.5 3.5 0 0 1 5.3 4.7l-12.7 14.5-6.3 2.1Z"/><path d="m17.4 9.1 5.3 4.7M18.5 28h9"/></g></g></svg>
       </button>
     </div>
     <div class="pane-head list-head" id="trashHead" hidden>
-      <button class="tb-btn" id="btnTrashBack" title="返回全部备忘录" aria-label="返回全部备忘录" type="button">
+      <button class="tb-btn" id="btnTrashBack" aria-label="返回全部备忘录" type="button">
         <svg viewBox="0 0 32 32" width="17" height="17" data-desk-scattered="29" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(32 0) scale(-1 1)"><g transform="translate(-1.65323 -1.08592) scale(1.06787)"><path d="m11 3.5 10.2 10.6c1.1 1.1 1.1 2.7 0 3.8L11 28.5" stroke-width="2.6"/></g></g></g></svg>
       </button>
       <span class="list-title">最近删除</span>
@@ -145,28 +145,28 @@ body.col-dragging { user-select:none; -webkit-user-select:none; cursor:col-resiz
     <div class="note-list" id="noteList"></div>
     <button class="trash-entry" id="btnTrash" type="button" hidden></button>
   </section>
-  <div class="divider" id="divList" title="拖动调整列表宽度"></div>
+  <div class="divider" id="divList"></div>
 
   <section class="editor-pane">
     <div class="pane-head editor-head">
-      <button class="tb-btn m-back" id="mBackList" title="回到列表" aria-label="回到列表" type="button">
+      <button class="tb-btn m-back" id="mBackList" aria-label="回到列表" type="button">
         <svg viewBox="0 0 32 32" width="17" height="17" data-desk-scattered="29" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(32 0) scale(-1 1)"><g transform="translate(-1.65323 -1.08592) scale(1.06787)"><path d="m11 3.5 10.2 10.6c1.1 1.1 1.1 2.7 0 3.8L11 28.5" stroke-width="2.6"/></g></g></g></svg>
       </button>
-      <button class="tb-btn" id="btnListToggle" title="收起列表" aria-label="收起列表" aria-pressed="false" type="button">
+      <button class="tb-btn" id="btnListToggle" aria-label="收起列表" aria-pressed="false" type="button">
         <svg viewBox="0 0 32 32" data-desk-scattered="27" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="25" height="22" rx="5"/><path d="M12 5.8v20.4"/></g></svg>
       </button>
       <span class="tb-sep" aria-hidden="true"></span>
       <div class="format-tools" role="group" aria-label="文字样式" id="formatTools">
-        <button type="button" class="tb-btn" data-format="heading" title="标题 / 正文" aria-label="标题" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g><path d="M7.45 3.5v25M24.55 3.5v25M7.45 16h17.1"/></g></svg></button>
+        <button type="button" class="tb-btn" data-format="heading" aria-label="标题" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g><path d="M7.45 3.5v25M24.55 3.5v25M7.45 16h17.1"/></g></svg></button>
         <button type="button" class="tb-btn" data-format="bold" title="加粗（⌘/Ctrl+B）" aria-label="加粗" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g><path d="M7.9 3.5h9.45c4.14 0 6.3 2.6 6.3 6.2S21.49 16 17.35 16H7.9V3.5Zm0 12.5h9.9c4.5 0 6.75 2.6 6.75 6.3s-2.25 6.2-6.75 6.2H7.9V16Z"/></g></svg></button>
         <button type="button" class="tb-btn" data-format="italic" title="斜体（⌘/Ctrl+I）" aria-label="斜体" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g><path d="M19.6 4.25l-7.2 23.5" stroke-linecap="butt"/><path d="M11.5 3.5h12.6M7.9 28.5h12.6"/></g></svg></button>
         <button type="button" class="tb-btn" data-format="underline" title="下划线（⌘/Ctrl+U）" aria-label="下划线" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g><path d="M7.45 3.5v10c0 6.2 3.06 9.5 8.55 9.5s8.55-3.3 8.55-9.5v-10M6.55 28.5h18.9"/></g></svg></button>
-        <button type="button" class="tb-btn" data-format="strikeThrough" title="删除线" aria-label="删除线" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g><path d="M23.2 7c-1.71-2.3-4.05-3.5-7.2-3.5-4.77 0-8.1 2.6-8.1 6.5 0 8 16.2 4 16.2 12 0 3.9-3.33 6.5-8.1 6.5-3.15 0-5.85-1.2-7.65-3.7M5.65 16h20.7"/></g></svg></button>
+        <button type="button" class="tb-btn" data-format="strikeThrough" aria-label="删除线" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g><path d="M23.2 7c-1.71-2.3-4.05-3.5-7.2-3.5-4.77 0-8.1 2.6-8.1 6.5 0 8 16.2 4 16.2 12 0 3.9-3.33 6.5-8.1 6.5-3.15 0-5.85-1.2-7.65-3.7M5.65 16h20.7"/></g></svg></button>
         <button type="button" class="tb-btn" data-format="insertUnorderedList" title="列表（行首输入 - 加空格）" aria-label="列表" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g><circle cx="5.5" cy="5.1" r="1.6" fill="currentColor" stroke="none"/><circle cx="5.5" cy="16" r="1.6" fill="currentColor" stroke="none"/><circle cx="5.5" cy="26.9" r="1.6" fill="currentColor" stroke="none"/><path d="M12 5.1h15.5M12 16h15.5M12 26.9h15.5"/></g></svg></button>
       </div>
       <span class="tb-spacer"></span>
       <button class="text-btn" id="btnRestore" type="button" hidden>恢复</button>
-      <button class="tb-btn" id="btnDelete" title="删除" aria-label="删除" type="button">
+      <button class="tb-btn" id="btnDelete" aria-label="删除" type="button">
         <svg viewBox="0 0 32 32" data-desk-scattered="31" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(-1.17296 -1.07234) scale(1.07331)"><path d="M6.5 10v13.5c0 3 1.8 5 4.8 5h9.4c3 0 4.8-2 4.8-5V10M4 7.8h24M10.5 7.8V5.4c0-1.4.8-2.1 2.3-2.1h6.4c1.5 0 2.3.7 2.3 2.1v2.4M12.3 13.8v9M19.7 13.8v9"/></g></g></svg>
       </button>
     </div>
@@ -525,7 +525,7 @@ function renderEditor() {
   const inView = n && visibleNotes().some(x => x.id === n.id);
   const inTrash = view.kind === 'trash';
   el('btnRestore').hidden = !(inView && inTrash);
-  el('btnDelete').title = inTrash ? '彻底删除' : '删除';
+  el('btnDelete').setAttribute('aria-label', inTrash ? '彻底删除' : '删除');
   if (!n || !inView) {
     ed.hidden = true; blank.hidden = false; date.textContent = '';
     savedEditorRange = null; renderedNoteId = null;
@@ -574,7 +574,7 @@ function syncNotepadLayout() {
   notepadApp.classList.toggle('stack-layout', stacked);
   notepadApp.classList.toggle('list-collapsed', listCollapsed && !stacked);
   const toggle = el('btnListToggle');
-  toggle.title = listCollapsed ? '展开列表' : '收起列表';
+  toggle.setAttribute('aria-label', listCollapsed ? '展开列表' : '收起列表');
   toggle.setAttribute('aria-label', toggle.title);
   toggle.setAttribute('aria-pressed', String(listCollapsed));
   if (!stacked) {

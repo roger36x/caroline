@@ -329,7 +329,6 @@ async function setupResumeEntry(state) {
     _setupResumeButton = button;
   }
   DeskI18n.bind(_setupResumeButton, st.complete ? "setup.progress" : "setup.resume");
-  DeskI18n.bind(_setupResumeButton, st.complete ? "setup.progressHint" : "setup.resumeHint", {}, "title");
 }
 
 function _setupPaint(back, st) {

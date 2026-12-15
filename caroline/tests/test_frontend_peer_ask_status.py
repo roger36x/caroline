@@ -65,7 +65,6 @@ const v={{peerEl:el,peerAsk:null,peerEpoch:'',peerRevision:0}};
 ctx.hsPeerSync(v,{{active:true,epoch:'old',revision:2,phase:'running',source:'desktop · 来源会话:'}});
 assert.equal(el.hidden,false);
 assert.equal(main.textContent,'desktop · 来源会话');
-assert.equal(main.title,main.textContent);
 assert.equal(phase.textContent,'正在处理');
 ctx.hsPeerSync(v,{{active:false,epoch:'old',revision:1}});
 assert.equal(el.hidden,false);
@@ -78,7 +77,7 @@ ctx.hsPeerSync(v,{{active:true,epoch:'new',revision:1,phase:'queued',source:'重
 assert.equal(el.hidden,false);
 assert.equal(v.peerRevision,1);
 assert.equal(phase.textContent,'等待处理');
-assert.equal(main.title,'重启后会话');
+assert.equal(main.textContent,'重启后会话');
 """
         result = subprocess.run(["node", "-e", script], cwd=ROOT,
                                 text=True, capture_output=True, encoding='utf-8')

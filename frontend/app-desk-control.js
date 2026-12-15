@@ -34,9 +34,8 @@
   button.id = "desk-agent-control";
   button.className = "sm-switch";
   button.type = "button";
-  button.title = "把当前导航区域交给本会话 Agent 观察";
   button.setAttribute("role", "switch");
-  button.setAttribute("aria-label", button.title);
+  button.setAttribute("aria-label", "把当前导航区域交给本会话 Agent 观察");
   button.setAttribute("aria-checked", "false");
   button.setAttribute("data-app-control-protected", "true");
   button.setAttribute("data-app-control-control-plane", "true");
@@ -84,12 +83,12 @@
     button.dataset.state = state;
     button.setAttribute("aria-checked", on ? "true" : "false");
     info.textContent = `${!session ? "请先打开一个会话" : stateLabels[state] || stateLabels.idle}。${description}`;
-    button.title = !session ? "请先打开要使用此能力的会话" :
+    button.setAttribute("aria-label", !session ? "请先打开要使用此能力的会话" :
       (state === "delegated" ? "收回 Caroline 导航观察权" :
       (state === "paused" ? "你正在操作，Agent 已暂停；点此彻底收回" :
       (state === "pending" ? "正在委托 Caroline 导航观察权" :
       (state === "error" ? "委托失败，点此重试" :
-      "把当前导航区域交给本会话 Agent 观察"))));
+      "把当前导航区域交给本会话 Agent 观察")))));
     button.setAttribute("aria-label", button.title);
   };
   // 设置页每次重绘都重新挂载同一个入口，不创建重复监听器或丢失委托状态。

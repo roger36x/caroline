@@ -142,7 +142,6 @@ function hsUserBubbleText(v, bub, text, peerHead) {
     const head = document.createElement("div");
     head.className = "hs-u-peer-head";
     head.textContent = hsPeerHeadText(title, peer ? rest : "");
-    if (child) head.title = "run_id=" + child[1];
     bub.appendChild(head);
     if (child || childBatch) {
       rest = rest.slice((child || childBatch)[0].length);

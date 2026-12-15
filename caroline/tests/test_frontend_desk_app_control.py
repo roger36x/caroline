@@ -42,7 +42,7 @@ class DeskAppControlFrontend(unittest.TestCase):
         self.assertIn("const stateLabels", JS)
         self.assertIn('button.setAttribute("role", "switch")', JS)
         self.assertIn('button.setAttribute("aria-checked", on ? "true" : "false")', JS)
-        self.assertIn('button.setAttribute("aria-label", button.title)', JS)
+        self.assertIn('button.setAttribute("aria-label", "把当前导航区域交给本会话 Agent 观察")', JS)
         self.assertIn('info.setAttribute("role", "status")', JS)
         self.assertIn('info.setAttribute("aria-live", "polite")', JS)
 

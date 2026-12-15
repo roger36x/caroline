@@ -64,9 +64,11 @@ class 返回钮的语义(unittest.TestCase):
         m = re.search(r'<button class="hs-agv-x"[^>]*>[\s\S]{0,200}?</button>', JS).group(0)
         self.assertNotIn("qclose", m)
 
-    def test_有提示说明子代理还在跑(self):
+    def test_不弹悬浮提示但保留读屏名称(self):
+        """按钮已写「主线」，悬停提示属重复信息，2026-12-15 统一清理时删去。"""
         m = re.search(r'<button class="hs-agv-x"([^>]*)>', JS).group(1)
-        self.assertIn("title=", m)
+        self.assertNotIn("title=", m)
+        self.assertIn("aria-label=", m)
 
     def test_切换菜单里那条主线用同一个函数(self):
         """两处都是「回主线」,不该一处收起一处另做一套。"""

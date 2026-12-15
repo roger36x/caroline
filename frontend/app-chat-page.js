@@ -23,8 +23,8 @@ function hsComposerI18n(el) {
   bind(".hs-context-status-meta", "ctx.ready");
   bind(".hs-context-status-title", "ctx.ready");
   bind(".hs-inp", "composer.placeholder", "data-ph");
-  bind(".hs-clip", "composer.attach", "data-tip");
-  bind(".hs-send", "composer.send", "data-tip");
+  bind(".hs-clip", "composer.attach", "aria-label");
+  bind(".hs-send", "composer.send", "aria-label");
 }
 
 function hsBuild(el, sid, title) {
@@ -124,7 +124,7 @@ function hsBuild(el, sid, title) {
       '<div class="hs-inp" contenteditable="true" data-ph="写点什么…"></div>' +
       '<div class="hs-atts" hidden></div>' +
       '<div class="hs-row">' +
-        '<button class="hs-clip" data-tip="附件">' + HS_ICONS.clip + "</button>" +
+        '<button class="hs-clip" aria-label="附件">' + HS_ICONS.clip + "</button>" +
         '<input class="hs-file" type="file" multiple hidden>' +
         '<span class="hs-mode"><span class="hs-composer-icon is-lock" aria-hidden="true"></span><span class="hs-mode-t">…</span></span>' +
         '<span class="hs-sandbox" hidden><span class="hs-composer-icon is-lock" aria-hidden="true"></span><span class="hs-sandbox-t">…</span></span>' +
@@ -142,7 +142,7 @@ function hsBuild(el, sid, title) {
           '<svg class="hs-model-update-ok" viewBox="0 0 20 20" aria-hidden="true"><path d="m3.5 10 4 4 9-9"/></svg>' +
           '<svg class="hs-model-update-issue" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v8m0 4v.2"/></svg>' +
           '<span class="hs-model-status-text"></span></button>' +
-        '<button class="hs-send" data-tip="发送"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="6"/><polyline points="6 12 12 6 18 12"/></svg></button>' +
+        '<button class="hs-send" aria-label="发送"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="6"/><polyline points="6 12 12 6 18 12"/></svg></button>' +
       "</div>" +
       '<div class="hs-model-status-panel" tabindex="-1" hidden>' +
         '<div class="hs-model-version" hidden><strong class="hs-model-notice-title" role="status"></strong>' +
@@ -308,7 +308,7 @@ function hsBuild(el, sid, title) {
   });
   const down = document.createElement("button");
   down.className = "hs-down";
-  down.title = "回到最新";
+  down.setAttribute("aria-label", "回到最新");
   down.innerHTML = HS_ICONS.down;
   v.down = down;
   down.onclick = async () => {
@@ -1092,7 +1092,7 @@ async function hsLoadAnchor(v, anchor) {
   v.historyReady = true;
   hsReconcileAfterLoad(v);
   if (typeof apprRenderView === "function") apprRenderView(v);
-  if (v.down) { v.down.classList.add("on"); v.down.title = "回到最新"; }
+  if (v.down) { v.down.classList.add("on"); }
   if (viewportEpoch === hsViewport(v).epoch) {
     hsMeasureBubbles(v);
     const mid = String(anchor.message_id || "");

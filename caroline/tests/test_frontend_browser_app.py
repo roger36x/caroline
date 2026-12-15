@@ -145,7 +145,8 @@ for (const extra of ["", "sm"]) {
         script = _fn(BROWSER, "browserRenderTabs") + _fn(BROWSER, "browserRenderEmpty") + r"""
 const assert = require("node:assert/strict");
 const node = (cls) => ({ className: cls, dataset: {}, hidden: false, children: [], innerHTML: "",
-  title: "", textContent: "", querySelector: () => node(""), appendChild(c) { this.children.push(c); } });
+  title: "", textContent: "", querySelector: () => node(""), appendChild(c) { this.children.push(c); },
+  setAttribute(k, v) { this[k] = v; } });
 const empty = node("br-empty"), strip = node("br-tabs");
 strip.querySelector = () => null;
 const pageEl = { _headNode: { querySelector: (s) => (s === ".br-tabs" ? strip : null) },

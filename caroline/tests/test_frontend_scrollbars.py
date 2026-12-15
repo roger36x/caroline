@@ -427,16 +427,15 @@ const barOf=key=>[...document.querySelectorAll('.sb-horizontal')].find(t=>t._key
 async function run() {
   const page=document.createElement('div'); page.className='hs-page';
   page.style.cssText='position:fixed;inset:0;display:block';
-  // Keep production data-tip attributes: even an invisible pseudo-element contributes to scrollWidth.
   page.innerHTML='<div class="hs-box hs-col" style="margin:30px">'
     +'<div class="hs-inp" contenteditable="true" data-ph="写点什么…"></div><div class="hs-row">'
-    +'<button class="hs-clip" data-tip="附件"><svg width="16" height="16"></svg></button>'
+    +'<button class="hs-clip" aria-label="附件"><svg width="16" height="16"></svg></button>'
     +'<input class="hs-file" type="file" hidden>'
     +'<span class="hs-mode"><span class="hs-composer-icon is-lock"></span><span>bypass permissions mode</span></span>'
     +'<span class="hs-sandbox" hidden>Full access</span><span class="hs-agent" hidden></span>'
     +'<span class="hs-bash" hidden></span><span class="hs-sp"></span>'
     +'<span class="hs-model"><span class="hs-m1">Pi Coding · GPT-6.1 Synthetic</span><span class="hs-m2">High</span></span>'
-    +'<button class="hs-send" data-tip="发送"></button></div></div>';
+    +'<button class="hs-send" aria-label="发送"></button></div></div>';
   document.body.appendChild(page);
   const box=page.querySelector('.hs-box'), row=page.querySelector('.hs-row'), send=page.querySelector('.hs-send');
   const hover=()=>row.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));

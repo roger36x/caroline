@@ -619,7 +619,7 @@ class CarolineReader {
       const del = document.createElement("button");
       del.type = "button";
       del.className = "book-del";
-      del.title = book.source === "library" ? "从书架删除" : "从书架移除记录";
+      del.setAttribute("aria-label", book.source === "library" ? "从书架删除" : "从书架移除记录");
       del.textContent = "×";
       del.addEventListener("click", async (e) => {
         e.stopPropagation();
@@ -1052,12 +1052,8 @@ class CarolineReader {
       const nextLabel = isPag ? "下一页" : "下一章";
       $("#edge-prev").hidden = false;
       $("#edge-next").hidden = false;
-      $("#edge-prev").title = prevLabel;
-      $("#edge-next").title = nextLabel;
       $("#edge-prev").setAttribute("aria-label", prevLabel);
       $("#edge-next").setAttribute("aria-label", nextLabel);
-      $("#folio-prev").title = prevLabel;
-      $("#folio-next").title = nextLabel;
       $("#folio-prev").setAttribute("aria-label", prevLabel);
       $("#folio-next").setAttribute("aria-label", nextLabel);
     };

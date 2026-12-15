@@ -92,7 +92,6 @@ for(const [i,label] of ['已完成','失败','已停止'].entries()) {
   const [head,content,more]=bubble.children;
   assert.equal(head.className,'hs-u-peer-head');
   assert.equal(head.textContent,'Pi 子代理 · '+label);
-  assert.match(head.title,/^run_id=pi_/);
   assert.equal(content.className,'hs-u-body');
   assert.equal(content.classes.has('md'),true);
   assert.equal(content.innerHTML,'<rendered>'+body+'</rendered>');

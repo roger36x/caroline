@@ -10,7 +10,6 @@ CASES = [
     (".ap-inst:hover::after", '<div class="ap-inst" data-name="文件浏览器">应用</div>', "::after", True),
     (".wf-chart-tip", '<div class="wf-chart-tip">任务图表提示</div>', None, False),
     (".hs-page .hs-peek", '<div class="hs-page"><div class="hs-peek on">刻度内容预览</div></div>', None, False),
-    (".hs-page [data-tip]::after", '<div class="hs-page"><button data-tip="发送">发送</button></div>', "::after", True),
     (".wf-toc.ticks:hover", '<div class="wf-toc ticks"><div>工作流目录</div></div>', None, True),
 ]
 
@@ -50,7 +49,6 @@ def test_webkit_hover_radius_and_geometry(theme):
               .wf-chart-tip { display: block; }
               .wf-toc { left: 50px; }
               .ap-inst { position: absolute; top: 100px; left: 300px; width: 50px; height: 40px; }
-              .hs-page [data-tip] { position: absolute; top: 120px; left: 500px; }
             ''')
             page.evaluate("t => document.documentElement.dataset.theme=t", theme)
             target = re.sub(r"::(?:before|after)|:hover", "", selector)

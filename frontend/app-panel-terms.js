@@ -77,7 +77,6 @@ function paintTermCompletion(row, t) {
   if (!marker) {
     marker = document.createElement('span'); marker.className = 'ti-completed-unread';
     marker.setAttribute('role', 'img'); marker.setAttribute('aria-label', '刚完成，未读');
-    marker.title = '刚完成，未读';
     row.appendChild(marker);
   }
 }
@@ -292,7 +291,7 @@ function setSidebarFoldCount(head, count, labelSelector, unit) {
     label.after(badge);
   }
   badge.textContent = String(count);
-  badge.title = `${count} 个${unit}`;
+  badge.setAttribute("aria-label", `${count} 个${unit}`);
 }
 
 // 数量与展开后的列表同口径：工作流会话含引用，聊天排除有工作流关联的会话。
@@ -458,7 +457,6 @@ async function renderTermSessions(container, gen, domainId, noPoll, aliasDom) {
     r.className = "session-item term-item" + (termMatchesId(s, activeTermId) ? " active" : "") + (dormant ? " dormant" : "") + (s.unread && !s.busy ? " unread" : "");
     // 标题后标出会话所在目录:项目实体退役后,来源靠路径分辨,不再靠分组
   r.innerHTML = `${termStatHTML(s)}<span class="ti-main"><span class="ti-label">${escapeHtml(stripTitleGlyph(s.title))}</span>${termPathHTML(s, domId)}${termBranchHTML(s)}${termRecordHTML(s)}</span>`;
-    r.title = s.id;
     bindTermRowIdentity(r, s);
     r.onclick = () => {   // 活=附着,休眠=恢复(WS 端按 uuid 自动 --resume)
       clearTermCompletion(s);
@@ -503,7 +501,7 @@ function termInfoNode(s, domId) {
   // 不再重复会话名:右键的那一行就在眼前,菜单里再写一遍是同一句话说两遍。
   // 留下的是这一行看不出来的两件事——它落在哪个目录、在哪条分支上。
   box.innerHTML =
-    (dir ? `<div class="tc-r tc-dir" title="在标签页里打开这个目录"><span class="ico-folder-open"></span>`
+    (dir ? `<div class="tc-r tc-dir"><span class="ico-folder-open"></span>`
            + `<span>${escapeHtml(dir)}</span></div>` : "")
     + (branch ? `<div class="tc-r">${ICONS.branch}<span>${escapeHtml(branch)}</span></div>` : "");
   const d = box.querySelector(".tc-dir");
@@ -967,12 +965,12 @@ function appMark(a) {
 function appRow(a, domainId, projectDomain) {
   const d = document.createElement("div");
   d.className = "app-item";
-  d.title = (a.desc ? `${a.label} — ${a.desc}` : a.label) + (a.uid ? `\nuid: ${a.uid}` : "");
+  if (a.desc) d.title = a.desc;
   const mark = appMark(a);
   const n = appUseCount(a, domainId);
   d.innerHTML = `<span class="ai-mark">${mark}</span><div class="ai-text"><span class="ai-label">${escapeHtml(a.label)}</span>`
     + (a.desc ? `<span class="ai-desc">${escapeHtml(a.desc)}</span>` : "") + `</div>`
-    + (n ? `<span class="ai-count" title="执行 ${n} 次">${n}</span>` : "");
+    + (n ? `<span class="ai-count" aria-label="执行 ${n} 次">${n}</span>` : "");
   // 终端:后端起一个真的 PTY,前端用 xterm 挂上去。它不是一张 HTML 页,所以不走 iframe 那条路。
   // 做成应用是为了给它一个入口——「+」改成直接开地址行之后,原来那个菜单里的「打开终端」没了着落。
   if (a.page === "shell")
@@ -1029,7 +1027,7 @@ function openAgenticApp(a, domainId) {
     middle +
     `<div class="ad-actions"><button class="ad-run">执行</button>` +
     (when !== "manual" ? `<span class="ad-trig">触发：${escapeHtml(TRIGGER_LABEL[when] || when)}</span>` : "") +
-    `</div><div class="ad-runs-head"><span class="ad-sub">执行记录</span><button class="ad-clear" title="清空执行记录" hidden></button></div><div class="ad-runs"></div>`;
+    `</div><div class="ad-runs-head"><span class="ad-sub">执行记录</span><button class="ad-clear" aria-label="清空执行记录" hidden></button></div><div class="ad-runs"></div>`;
   body.appendChild(det);
 
   const runsBox = det.querySelector(".ad-runs");

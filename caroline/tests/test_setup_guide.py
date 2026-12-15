@@ -185,7 +185,7 @@ ctx.openSetupGuide = () => { opens++; };
       const button = buttons[0];
       if (previous) assert.equal(button, previous);
       assert.equal(button.textContent, st.complete ? '查看安装进度' : '继续设置');
-      assert.equal(button.title, st.complete ? '查看首次设置操作进度' : '继续完成 Caroline 首次设置');
+      assert.ok(!button.title, '按钮文字已说明用途，不再挂悬浮提示');
       button.onclick();
       assert.ok(opens > 0);
     }

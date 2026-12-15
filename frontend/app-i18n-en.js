@@ -239,8 +239,6 @@ DeskI18n.register("en", {
     "engineMenu.desc.pi": "Open source with multiple providers; credentials managed by Pi",
     "engineMenu.notInstalled": "Local CLI not installed",
     "engineMenu.shepherdDesc": "Continue one conversation across engines",
-    "engineMenu.titleShepherd": "Shepherd (running on {engine})",
-    "engineMenu.title": "Engine: {engine} (click to switch)",
     // Model menu.
     "model.default": "Default",
     "model.auto": "Auto",
@@ -404,8 +402,6 @@ DeskI18n.register("en", {
     "arr.inHours": "in {n} h",
     "chat.newDraft": "New conversation",
     "setup.resume": "Continue setup",
-    "setup.resumeHint": "Continue Caroline initial setup",
-    "setup.progressHint": "View initial setup progress",
     // Process area: status line
     "status.working": "Working",
     "status.sending": "Sending",
@@ -536,7 +532,6 @@ DeskI18n.register("en", {
     "agent.queued": "Queued",
     "agent.idle": "No response for {n} min",
     "agent.backToMain": "Back to main",
-    "agent.backHint": "Back to the main thread; the subagent keeps running",
     "agent.unreadable": "Could not read this subagent’s record",
     // Process area: subagents
     "agent.scriptsRunning": { one: "{count} script running", other: "{count} scripts running" },

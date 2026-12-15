@@ -165,14 +165,13 @@ function _dockRow(t, key) {
   row.className = "td-row st-" + t.state;
   const ledger = t.ledger || {}, primary = (ledger.sessions || []).find((s) => s.role === "primary") || (ledger.sessions || [])[0];
   const provenance = [key && key !== DESKTOP ? key : "", primary && (primary.title || primary.engine)].filter(Boolean).join(" · ");
-  row.innerHTML = `<span class="td-mark" title="${t.state === "done" ? "标回待办" : "标记完成"}"></span><span class="td-title" title="点击编辑">${escapeHtml(t.title)}${provenance ? `<small>${escapeHtml(provenance)}</small>` : ""}</span>`;
+  row.innerHTML = `<span class="td-mark" aria-label="${t.state === "done" ? "标回待办" : "标记完成"}"></span><span class="td-title">${escapeHtml(t.title)}${provenance ? `<small>${escapeHtml(provenance)}</small>` : ""}</span>`;
   row.querySelector(".td-mark").onclick = (ev) => {
     ev.stopPropagation();
     taskSetState(key, t, t.state === "done" ? "todo" : "done");
   };
   const source = row.querySelector("small");
   if (source && primary && primary.id) {
-    source.title = "打开关联会话";
     source.onclick = (ev) => {
       ev.stopPropagation();
       attachTerminal(primary.id, primary.engine || curEngine, { title: primary.title || "" });
@@ -226,7 +225,6 @@ function _dockPaint(host, src, data) {
     if (done.length) {
       const dl = document.createElement("div"); dl.className = "td-done-line";
       dl.textContent = `已完成 ${done.length}`;
-      dl.title = _dock.doneOpen ? "收起已完成" : "展开已完成(可勾回)";
       dl.onclick = () => { _dock.doneOpen = !_dock.doneOpen; renderTaskDock(true); };
       host.appendChild(dl);
       if (_dock.doneOpen) for (const t of done) host.appendChild(_dockRow(t, t.domain || src.key));
@@ -243,7 +241,7 @@ function _dockPaint(host, src, data) {
     if (!open.length && g.key !== curId) continue;
     any = true;
     const hd = document.createElement("div"); hd.className = "td-grp";
-    hd.textContent = g.label; hd.title = `在侧栏定位「${g.label}」`;
+    hd.textContent = g.label;
     hd.onclick = () => _revealWorkflowInSidebar(g.key);
     host.appendChild(hd);
     for (const t of open) host.appendChild(_dockRow(t, g.key));

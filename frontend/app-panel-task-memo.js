@@ -95,7 +95,7 @@ function openFloatSheet(opts) {
         (opts.titleAct || "") +
       `</span>` +
       (opts.act || "") +
-      `<button class="wf-sheet-x" title="关闭">${_WF_XMARK}</button>` +
+      `<button class="wf-sheet-x" aria-label="关闭">${_WF_XMARK}</button>` +
     `</div><div class="wf-sheet-body"></div>`;
   sheet.querySelector(".wf-sheet-title").textContent = opts.title || "";
   const body = sheet.querySelector(".wf-sheet-body");
@@ -181,7 +181,6 @@ async function _wfTaskMarkdownMount(host, domId, t) {
       const index = Number((link.getAttribute("href") || "").split("-").pop());
       const session = detail.sessions[index];
       if (!session) return;
-      link.title = "打开关联会话";
       link.onclick = (ev) => {
         ev.preventDefault(); ev.stopPropagation();
         wfCloseTaskSheet();
@@ -270,7 +269,7 @@ function wfOpenTaskSheet(t, domId) {
   const { sheet, body } = openFloatSheet({
     title: t.title,
     lead: `<span class="wt-cb wf-cb-static${t.state === "done" ? " on" : (t.state === "doing" ? " doing" : "")}">${taskCbSvg(t.state)}</span>`,
-    act: `<button class="wf-task-menu" title="任务操作">${_WF_DOTS}</button>`,
+    act: `<button class="wf-task-menu" aria-label="任务操作">${_WF_DOTS}</button>`,
   });
   const back = _wfSheet;
   back._taskRef = { domId, t: t.t || "", line: t.line, title: t.title, task: t };
@@ -561,7 +560,6 @@ function _wfImgSelect(img, ed) {
   img.classList.add("wf-img-sel");
   const h = document.createElement("div");
   h.className = "wf-img-handle";
-  h.title = "拖动调整大小";
   document.body.appendChild(h);
   const place = () => { const r = img.getBoundingClientRect(); h.style.left = (r.right - 7) + "px"; h.style.top = (r.bottom - 7) + "px"; };
   place();
@@ -734,11 +732,11 @@ function _wfNoteRender(host, domId, t, body) {
     const row = document.createElement("div");
     row.className = "wf-node-row";
     const tid = links.get(coord);
-    const tag = tid ? `<span class="wf-node-link" title="已关联任务">${escapeHtml(byTid.get(tid) || "已关联")}</span>` : "";
+    const tag = tid ? `<span class="wf-node-link">${escapeHtml(byTid.get(tid) || "已关联")}</span>` : "";
     // 行首圆点 = 节点完成态,与上方流程图同义同形(点它即勾/取消,同图上点节点);
     // 「备忘里有没有内容」挪到节点名之后的小点上——两种信息共用一个圆点会互相冒充。
-    row.innerHTML = `<span class="wf-node-dot${doneSet.has(coord) ? " done" : ""}" title="标记完成/取消"></span>`
-      + `<span>${escapeHtml(label)}</span><span class="wf-node-memo" title="已有备忘"></span>${tag}`;
+    row.innerHTML = `<span class="wf-node-dot${doneSet.has(coord) ? " done" : ""}" aria-label="标记完成/取消"></span>`
+      + `<span>${escapeHtml(label)}</span><span class="wf-node-memo" aria-label="已有备忘"></span>${tag}`;
     row.oncontextmenu = (ev) => _wfNodeLinkMenu(ev, domId, t, coord, () => {});   // 右键=关联/取消关联到已有任务
     const child = document.createElement("div");
     child.className = "wf-node-child";
@@ -806,7 +804,7 @@ function _wfFlowBuilder(wrap, t, domId, stages0) {
     stages.forEach((st, i) => {
       const pill = document.createElement("span");
       pill.className = "wf-fpill";
-      pill.innerHTML = `<span class="wf-fpt" title="点击编辑">${escapeHtml(st.join(" + "))}</span><b title="移除">×</b>`;
+      pill.innerHTML = `<span class="wf-fpt">${escapeHtml(st.join(" + "))}</span><b aria-label="移除">×</b>`;
       pill.querySelector("b").onclick = () => { stages.splice(i, 1); paint(); };
       pill.querySelector(".wf-fpt").onclick = () => {   // 点文本=就地改这一阶段(并行仍用 + 分隔)
         const ed = document.createElement("input");

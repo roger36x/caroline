@@ -589,7 +589,7 @@ async function _renderAppsPage(host) {
     const list = document.createElement("div"); list.className = "ap-grid";
     for (const { a, domainId } of rows) {
       const tile = document.createElement("button"); tile.type = "button"; tile.className = "ap-tile";
-      tile.title = a.desc ? a.label + "\n" + a.desc : a.label;
+      if (a.desc) tile.title = a.desc;
       tile.innerHTML = _appIconHTML(a.label, a.uid || a.id || a.label, "lg", a.desc, a.icon)
         + '<span class="ap-tname">' + escapeHtml(a.label) + '</span>';
       tile.onclick = () => _openDomainApp(a, domainId);

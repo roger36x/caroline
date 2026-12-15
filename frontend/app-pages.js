@@ -600,13 +600,11 @@ function syncOverlayCornerAction() {
     ? hsSituationCornerState() : { available: false, inline: false, open: false };
   const sideLabel = chat ? (appSidePages().length ? "收起侧边栏" : "打开侧边栏") : "关闭";
   sideBtn.disabled = false;
-  sideBtn.title = sideLabel;
   sideBtn.setAttribute("aria-label", sideLabel);
   const infoLabel = info.inline ? "信息栏已显示" : (info.open ? "收起信息栏" : "打开信息栏");
   infoBtn.disabled = !chat || !info.available || info.inline;
   infoBtn.classList.toggle("on", !!(chat && info.open));
   infoBtn.setAttribute("aria-expanded", chat ? String(info.inline || info.open) : "false");
-  infoBtn.title = infoLabel;
   infoBtn.setAttribute("aria-label", infoLabel);
 }
 
@@ -1186,7 +1184,6 @@ function renderSideFullActions(side, p) {
     btn.querySelector('.ov-side-icon')?.remove();
     btn.hidden = false;
     btn.dataset.action = action;
-    btn.title = label;
     btn.setAttribute('aria-label', label);
     btn.onclick = run;
     group.appendChild(btn);

@@ -181,10 +181,10 @@ def test_controls_no_scrollbar_under_overflow_hover_and_resize(page, theme, row_
       host.innerHTML='<div class="hs-box" style="width:340px;margin:30px">'
         +'<div class="hs-inp" contenteditable="true">示例草稿</div>'
         +'<div class="'+rowClass+'">'
-        +'<button class="hs-clip" data-tip="附件" style="flex:0 0 auto">附件</button>'
+        +'<button class="hs-clip" aria-label="附件" style="flex:0 0 auto">附件</button>'
         +'<span class="hs-mode" style="flex:0 0 auto">bypass permissions mode</span>'
         +'<span class="hs-model" style="flex:0 0 auto"><span class="hs-m1">Pi Coding Synthetic Model</span></span>'
-        +'<button class="hs-send" data-tip="发送">↑</button></div></div>';
+        +'<button class="hs-send" aria-label="发送">↑</button></div></div>';
     }''', {'theme': theme, 'rowClass': row_class})
     row = page.locator('.'+row_class)
     page.wait_for_function('(cls)=>document.querySelector("."+cls).scrollWidth>document.querySelector("."+cls).clientWidth+1', arg=row_class)

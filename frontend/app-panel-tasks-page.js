@@ -223,7 +223,7 @@ async function openTasksPage(repaint) {
     `<div class="tp-wfs">${byOpen.map((r) =>
       `<div class="tp-wf" data-dom="${escapeHtml(r.d.id)}">` +
         `<span class="tp-wf-n">${escapeHtml(r.d.name)}</span>` +
-        `<span class="tp-num" title="待办">${r.open.length}</span>` +
+        `<span class="tp-num" aria-label="待办">${r.open.length}</span>` +
         `<span class="tp-wf-go">${_TP_CHEV}</span></div>`
     ).join("") || '<div class="wf-empty">还没有助理。</div>'}</div>` +
 
@@ -382,7 +382,7 @@ function _wfChatComposer(domId, ph, onCreated) {
   ta.spellcheck = false;
   const btn = document.createElement("button");
   btn.className = "wf-chat-send";
-  btn.title = "发送并开会话";
+  btn.setAttribute("aria-label", "发送并开会话");
   btn.disabled = true;
   btn.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>';
   let busy = false;

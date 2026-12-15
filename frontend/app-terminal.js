@@ -441,10 +441,10 @@ function termAppRenderTabs() {
     const d = document.createElement("div");
     d.className = "ps-item tm-tab" + (t.id === termAppActiveId ? " active" : "");
     d.dataset.id = t.id;   // 拖动改位按它认标签(见 app-pages.js 的 psTabsBindDrag)
-    d.title = t.title + "\n" + t.id;
+    d.title = t.title;
     d.innerHTML = `<span class="ps-ic">${_tmIconTabHtml()}</span>`
       + `<span class="ps-title">${escapeHtml(t.title)}</span>`
-      + `<span class="ps-x" title="关闭">${ICONS.close}</span>`;
+      + `<span class="ps-x" aria-label="关闭">${ICONS.close}</span>`;
     d.onclick = () => termAppActivateTab(t.id);
     d.querySelector(".ps-x").onclick = (ev) => { ev.stopPropagation(); termAppCloseTab(t.id); };
     strip.appendChild(d);
@@ -454,7 +454,7 @@ function termAppRenderTabs() {
     termAppRenderTabs(); persistTerminalTabs();
   });
   const add = document.createElement("button");
-  add.className = "tm-new"; add.type = "button"; add.title = "新建终端";
+  add.className = "tm-new"; add.type = "button"; add.setAttribute("aria-label", "新建终端");
   add.innerHTML = _TM_ICON_PLUS;
   add.onclick = () => openShellTerminal();
   strip.appendChild(add);

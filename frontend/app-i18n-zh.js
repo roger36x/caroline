@@ -239,8 +239,6 @@ DeskI18n.register("zh", {
     "engineMenu.desc.pi": "开源多 provider，本机凭证由 Pi 管理",
     "engineMenu.notInstalled": "未安装本机 CLI",
     "engineMenu.shepherdDesc": "同一会话可在多个引擎间接续",
-    "engineMenu.titleShepherd": "Shepherd（当前执行引擎：{engine}）",
-    "engineMenu.title": "引擎：{engine}（点击切换）",
     // Model menu.
     "model.default": "默认",
     "model.auto": "自动",
@@ -404,8 +402,6 @@ DeskI18n.register("zh", {
     "arr.inHours": "{n} 小时后",
     "chat.newDraft": "新会话",
     "setup.resume": "继续设置",
-    "setup.resumeHint": "继续完成 Caroline 首次设置",
-    "setup.progressHint": "查看首次设置操作进度",
     // Process area: status line
     "status.working": "处理中",
     "status.sending": "发送中",
@@ -536,7 +532,6 @@ DeskI18n.register("zh", {
     "agent.queued": "排队中",
     "agent.idle": "无响应 {n} 分钟",
     "agent.backToMain": "返回主线",
-    "agent.backHint": "返回主线，子代理继续在后台跑",
     "agent.unreadable": "读不到这个子代理的记录",
     // Process area: subagents
     "agent.scriptsRunning": "{count} 个脚本运行中",

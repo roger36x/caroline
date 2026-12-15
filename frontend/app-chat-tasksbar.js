@@ -190,9 +190,7 @@ function hsSituationTaskRow(t, dom) {
   row.type = "button";
   row.className = "hs-sit-task-row";
   row.innerHTML = '<span class="hs-sit-task-dot" aria-hidden="true"></span><span class="hs-task-t"></span><span class="hs-sit-task-meta"></span>';
-  const taskID = String(t.t || "").trim();
   row.querySelector(".hs-task-t").textContent = t.title;
-  row.title = taskID ? `${taskID} ${t.title}` : t.title;
   const state = t.state === "doing" ? "task.doing" : "task.todo";
   const meta = row.querySelector(".hs-sit-task-meta");
   DeskI18n.bind(meta, state);
@@ -779,7 +777,7 @@ async function hsAgentOpen(v, a) {
       // 它清轮询、摘掉浮层、重算入口就完了)。原来画的是一个 ×,读起来像「终止」——
       // 同一个位置在别处(提问面板、审阅侧栏)确实是关掉一件事,这里却不是
       // (2026-08-24 用户问到时发现)。保留「主线」文字,但方向提示用图标而不是文字箭头。
-      + '<button class="hs-agv-x" title="' + hsEsc(DeskI18n.t("agent.backHint")) + '" aria-label="'
+      + '<button class="hs-agv-x" aria-label="'
         + hsEsc(DeskI18n.t("agent.backToMain")) + '">'
         + '<span class="ui-arrow-icon is-left" aria-hidden="true"></span><span>' + hsEsc(DeskI18n.t("ctx.main"))
         + '</span></button></div></div>'

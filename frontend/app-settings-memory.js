@@ -62,7 +62,7 @@ function projectMemoryReaderNav(sheet, body) {
     const fullLabel = heading.textContent.trim();
     button.textContent = labels.get(fullLabel) || fullLabel;
     button.setAttribute("aria-label", fullLabel);
-    button.title = fullLabel;
+    if (button.textContent !== fullLabel) button.title = fullLabel;   // 缩写时才补全称
     button.onclick = () => {
       body.scrollTop += heading.getBoundingClientRect().top - body.getBoundingClientRect().top - 24;
       heading.tabIndex = -1;

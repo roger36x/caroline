@@ -166,7 +166,6 @@
     if (on && !dock) {
       dock = document.createElement("button");
       dock.id = "logdock-btn"; dock.type = "button"; dock.textContent = "DEBUG";
-      dock.title = "实时日志,可拖动(设置·Debug 里可关闭悬浮窗)";
       let dragged = false;
       dock.onclick = () => { if (!dragged) (panel ? closePanel() : openPanel()); };
       // 拖动换位:pointer capture(同 panelResize 的手法),移动超 4px 算拖不算点,松手存位置

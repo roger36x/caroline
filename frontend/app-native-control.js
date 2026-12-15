@@ -39,10 +39,12 @@
       button.dataset.state = app.state;
       button.setAttribute("aria-checked", on ? "true" : "false");
       button.disabled = !session || app.state === "pending" || (!on && !trusted);
-      button.title = !session ? "请先打开要使用此能力的会话" :
-        (!trusted && !on ? "Caroline 尚未获得辅助功能权限" :
-        (on ? `收回 ${app.label} 观察权` : `把 ${app.label} 窗口交给本会话 Agent 观察`));
-      button.setAttribute("aria-label", button.title);
+      // 悬停只说明按钮为什么不能用；能用时开关的含义由旁边的文字交代。
+      const blocked = !session ? "请先打开要使用此能力的会话"
+        : (!trusted && !on ? "Caroline 尚未获得辅助功能权限" : "");
+      button.title = blocked;   // 空串不弹提示
+      button.setAttribute("aria-label", blocked
+        || (on ? `收回 ${app.label} 观察权` : `把 ${app.label} 窗口交给本会话 Agent 观察`));
       button.addEventListener("click", () => {
         const sessionId = currentSession();
         if (!sessionId) return;

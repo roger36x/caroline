@@ -274,7 +274,7 @@ function showHandoffProgress(sourceEngine, targetEngine, title, activeStep, run)
   const steps = ["读取旧会话", "整理旧会话摘要", "创建无角色会话"];
   _termWatermark.className = "term-pane term-watermark handoff-progress";
   _termWatermark.innerHTML = '<div class="handoff-box" role="status" aria-live="polite"><div class="handoff-title">无角色接续</div>'
-    + '<button class="handoff-cancel" title="留在当前会话">' + (ICONS.close || '×') + '</button>'
+    + '<button class="handoff-cancel" aria-label="留在当前会话">' + (ICONS.close || '×') + '</button>'
     + '<div class="handoff-sub">' + escapeHtml(termEngineLabel(sourceEngine)) + '<span class="ui-arrow-icon" aria-hidden="true"></span>' + escapeHtml(termEngineLabel(targetEngine)) + '</div>'
     + '<div class="handoff-name">' + escapeHtml(title || '') + '</div>'
     + '<div class="handoff-steps">' + steps.map((step, i) => '<div class="handoff-step ' + (i < activeStep ? 'done' : i === activeStep ? 'active' : '') + '"><span></span>' + escapeHtml(step) + '</div>').join('') + '</div>'
@@ -436,7 +436,7 @@ async function openAsset(title, path) {
   showView("asset");
   // 单文件详情页从技能/知识/文件浏览等多处进入,自己不带任何返回入口,顶部补一个退回上一站的箭头
   const ct = $("#conv-title");
-  ct.innerHTML = `<button class="cv-back" title="返回" type="button">${ICONS.back}</button><span class="cv-back-label"></span>`;
+  ct.innerHTML = `<button class="cv-back" aria-label="返回" type="button">${ICONS.back}</button><span class="cv-back-label"></span>`;
   ct.querySelector(".cv-back-label").textContent = title;
   ct.querySelector(".cv-back").onclick = () => navGo(-1);
   const body = $("#asset-body");

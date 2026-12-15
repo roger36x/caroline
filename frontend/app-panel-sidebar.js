@@ -164,11 +164,11 @@ function renderSessionPanel() {
   lh.className = "side-sec loose-head"; lh.dataset.group = "chat";
   const moreIcoLoose = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>';
   lh.innerHTML = '<span>聊天</span>'
-    + '<button class="sec-fold sec-more" type="button" title="聊天操作">' + moreIcoLoose + '</button>'
-    + '<button class="sec-fold" type="button" title="折叠 / 展开"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>';
+    + '<button class="sec-fold sec-more" type="button" aria-label="聊天操作">' + moreIcoLoose + '</button>'
+    + '<button class="sec-fold" type="button" aria-label="折叠 / 展开"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>';
   DeskI18n.bind(lh.querySelector("span"), "nav.chat");
-  DeskI18n.bind(lh.querySelector(".sec-more"), "nav.chatActions", {}, "title");
-  DeskI18n.bind(lh.querySelector(".sec-fold:not(.sec-more)"), "nav.fold", {}, "title");
+  DeskI18n.bind(lh.querySelector(".sec-more"), "nav.chatActions", {}, "aria-label");
+  DeskI18n.bind(lh.querySelector(".sec-fold:not(.sec-more)"), "nav.fold", {}, "aria-label");
   el.appendChild(lh);
   const secMore = lh.querySelector(".sec-more");
   secMore.onclick = (ev) => {
@@ -217,7 +217,7 @@ function projectFold(p) {
   // 行尾箭头与分组标题的折叠箭头同一几何(24 画布、1.8 描边);ICONS.enter 是 32 画布满幅大箭头,放这里明显偏大。
   const chevIco = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>';
   const typeIco = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" stroke="none"><path d="M12 2c.6 5.5 4.5 9.4 10 10-5.5.6-9.4 4.5-10 10-.6-5.5-4.5-9.4-10-10 5.5-.6 9.4-4.5 10-10z"/></svg>';
-  det.innerHTML = `<summary><span class="pf-ico">${typeIco}</span><span class="pf-name">${escapeHtml(p.name)}</span><span class="pf-btns"><button class="pg-add proj-more" title="助理操作">${moreIco}</button></span><span class="pf-chev">${chevIco}</span></summary>`;
+  det.innerHTML = `<summary><span class="pf-ico">${typeIco}</span><span class="pf-name">${escapeHtml(p.name)}</span><span class="pf-btns"><button class="pg-add proj-more" aria-label="助理操作">${moreIco}</button></span><span class="pf-chev">${chevIco}</span></summary>`;
   // 折叠块下只列会话；会话关联任务在右侧信息栏查看。
   const body = document.createElement("div"); body.className = "proj-sessions";
   const sessHost = document.createElement("div"); sessHost.className = "pf-sess";
@@ -531,7 +531,7 @@ function setTermHead(s) {
   const th = $("#term-tohtml");
   if (th) {
     th.hidden = false;
-    th.title = "网页视图";
+    th.setAttribute("aria-label", "网页视图");
     th.onclick = async () => {
       let adoptable = false;
       try {
@@ -561,7 +561,7 @@ function setTermHead(s) {
   let fb = head.querySelector("#term-files");
   if (!fb) {
     fb = document.createElement("button");
-    fb.id = "term-files"; fb.type = "button"; fb.title = "打开工作目录";
+    fb.id = "term-files"; fb.type = "button"; fb.setAttribute("aria-label", "打开工作目录");
     fb.innerHTML = '<span class="ico-share"></span>';
     head.appendChild(fb);
   }
@@ -600,7 +600,7 @@ function workspaceRow(d) {
   const row = document.createElement("div");
   row.className = "asset-item ws-row";
   const glyph = ICONS[d.icon] || "";
-  row.innerHTML = `<span class="ws-glyph">${glyph}<button class="ws-hide" title="从 desktop 移除（可恢复，不删官方定义）">${ICONS.hide}</button></span><div class="ws-text"><div class="ai-title">${escapeHtml(d.name)}</div>${d.desc ? `<div class="ai-sub">${escapeHtml(d.desc)}</div>` : ""}</div><button class="ws-enter" title="进入工作区">${ICONS.enter}</button>`;
+  row.innerHTML = `<span class="ws-glyph">${glyph}<button class="ws-hide" aria-label="从 desktop 移除（可恢复，不删官方定义）">${ICONS.hide}</button></span><div class="ws-text"><div class="ai-title">${escapeHtml(d.name)}</div>${d.desc ? `<div class="ai-sub">${escapeHtml(d.desc)}</div>` : ""}</div><button class="ws-enter" aria-label="进入工作区">${ICONS.enter}</button>`;
   row.onclick = () => _revealWorkflowInSidebar(d.id);
   row.querySelector(".ws-enter").onclick = (ev) => { ev.stopPropagation(); selectNav("domain", d.id); };   // 箭头=进入工作区
   row.querySelector(".ws-hide").onclick = (ev) => { ev.stopPropagation(); hideDomain(d.id); };   // 名字后的眼睛=隐藏
@@ -630,7 +630,7 @@ function hiddenWorkspaces(list) {
   for (const dom of list) {
     const r = document.createElement("div");
     r.className = "asset-item ws-row hidden-row";
-    r.innerHTML = `<span class="ws-glyph">${ICONS[dom.icon] || ""}</span><div class="ws-text"><div class="ai-title">${escapeHtml(dom.name)}</div></div><button class="ws-enter" title="恢复到 desktop">${ICONS.resume}</button>`;
+    r.innerHTML = `<span class="ws-glyph">${ICONS[dom.icon] || ""}</span><div class="ws-text"><div class="ai-title">${escapeHtml(dom.name)}</div></div><button class="ws-enter" aria-label="恢复到 desktop">${ICONS.resume}</button>`;
     r.querySelector(".ws-enter").onclick = (ev) => { ev.stopPropagation(); unhideDomain(dom.id); };
     det.appendChild(r);
   }

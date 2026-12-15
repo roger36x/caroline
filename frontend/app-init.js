@@ -45,7 +45,6 @@ async function init() {
   DeskI18n.apply();
   for (const [id, key] of [['tn-side', 'nav.toggle'], ['tn-back', 'nav.back'], ['tn-fwd', 'nav.forward'],
     ['side-search-btn', 'nav.search'], ['proj-add', 'nav.newWorkflow'], ['proj-fold-all', 'nav.collapse'], ['settings-btn', 'nav.settings']]) {
-    DeskI18n.bind(document.getElementById(id), key, {}, 'title');
     DeskI18n.bind(document.getElementById(id), key, {}, 'aria-label');
   }
   DeskI18n.bind(document.getElementById('side-search-inp'), 'nav.searchHint', {}, 'placeholder');
@@ -970,19 +969,19 @@ async function onAppsChanged(rev) {
     mode = next;
     if (next === "work") {
       DeskI18n.bind(label, "nav.workflows");
-      DeskI18n.bind(addBtn, "nav.newWorkflow", {}, "title"); addBtn.onclick = origAdd;
-      DeskI18n.bind(foldBtn, "nav.collapse", {}, "title"); foldBtn.onclick = origFold;
+      DeskI18n.bind(addBtn, "nav.newWorkflow", {}, "aria-label"); addBtn.onclick = origAdd;
+      DeskI18n.bind(foldBtn, "nav.collapse", {}, "aria-label"); foldBtn.onclick = origFold;
     } else if (next === "proj") {
       label.textContent = "项目";
-      addBtn.title = "打开代码仓…";
+      addBtn.setAttribute("aria-label", "打开代码仓…");
       addBtn.onclick = () => looseHead("项目")?.querySelector(".pg-add")?.click();
-      foldBtn.title = "全部折叠";
+      foldBtn.setAttribute("aria-label", "全部折叠");
       foldBtn.onclick = () => looseHead("项目")?.querySelector(".sec-fold:not(.sec-more)")?.click();
     } else {
       DeskI18n.bind(label, "nav.chat");
-      DeskI18n.bind(addBtn, "nav.newChat", {}, "title");
+      DeskI18n.bind(addBtn, "nav.newChat", {}, "aria-label");
       addBtn.onclick = () => openDraftChat();   // 先开前端空会话，第一条消息发送时才真正落后端
-      DeskI18n.bind(foldBtn, "nav.fold", {}, "title");
+      DeskI18n.bind(foldBtn, "nav.fold", {}, "aria-label");
       foldBtn.onclick = () => looseHead("聊天")?.querySelector(".sec-fold:not(.sec-more)")?.click();
     }
   }

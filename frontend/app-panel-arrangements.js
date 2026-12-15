@@ -346,7 +346,7 @@ function _arrEditSheet(item, options) {
   host.innerHTML = `<form class="arr-form">`
     + `<div class="arr-field full"><label for="arr-instruction">要做什么</label>`
     + `<div class="arr-compose"><textarea id="arr-instruction" name="instruction" required placeholder="例如：汇总我的日程与未读消息，标出需要处理的。">${escapeHtml((item && item.instruction) || "")}</textarea>`
-    + `<div class="arr-compose-foot"><label class="arr-chip" title="谁来做">${_ARR_ICONS.who}<select name="agent" aria-label="谁来做">${_arrAgentOptions(selected, editing ? (item.backend || "desktop") : defaultBackend)}</select></label></div></div></div>`
+    + `<div class="arr-compose-foot"><label class="arr-chip">${_ARR_ICONS.who}<select name="agent" aria-label="谁来做">${_arrAgentOptions(selected, editing ? (item.backend || "desktop") : defaultBackend)}</select></label></div></div></div>`
     + `<div class="arr-freq"><label for="arr-kind">频率</label><select id="arr-kind" name="kind"><option value="manual">仅手动</option><option value="once">指定日期，仅一次</option><option value="daily">每天</option><option value="weekdays">工作日</option><option value="weekly">每周</option><option value="interval">每隔一段时间</option><option value="custom">自定义重复</option></select></div>`
     + `<div class="arr-freq arr-timing"><span>执行时间</span>`
     + `<input name="date" type="date" aria-label="执行日期" value="${escapeHtml(trig.date || "")}">`
