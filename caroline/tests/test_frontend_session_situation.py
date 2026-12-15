@@ -144,13 +144,14 @@ class SessionSituationCard(unittest.TestCase):
         self.assertNotIn("--hs-pad-r: 444px", CSS)
         self.assertNotIn("@container hs-chat (max-width: 1260px)", CSS)
 
-    def test_侧栏底色与浏览器空标签共用且不单独覆盖(self):
+    def test_侧栏底色比正文亮一层_浏览器空标签仍用面板底色(self):
+        """2026-12-09 用户反馈与正文同色太黑,深色主题下信息栏单独取亮一层的 #1c1c1e。"""
         self.assertIn("--app-pane-bg: var(--ink-9)", CSS)
         sidebar = CSS[CSS.index(".hs-sit {"):CSS.index(".hs-sit-sec {")]
         browser = re.search(r"\.br-view \{([^}]+)\}", CSS).group(1)
-        self.assertIn("background: var(--app-pane-bg)", sidebar)
+        self.assertIn("background: var(--ink-10);", sidebar)
+        self.assertIn('html:not([data-theme="light"]) .hs-sit { background: #1c1c1e;', sidebar)
         self.assertIn("background: var(--app-pane-bg)", browser)
-        self.assertEqual(sidebar.count("background:"), 1)
 
     def test_侧栏打开后正文列不再按黄金分割偏移(self):
         self.assertNotIn("--hs-col-ml: calc(61.8% - 454.8px)", CSS)

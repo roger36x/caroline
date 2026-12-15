@@ -19,7 +19,12 @@ ROWS = ("hs-stream", "hs-goal", "hs-context", "hs-env", "hs-box", "hs-qp")
 
 class 同一内容轨(unittest.TestCase):
     def test_正文列宽度只定义一处(self):
-        self.assertEqual(len(re.findall(r"--hs-col:\s*\d+px", CSS)), 1)
+        """默认宽度只在 .hs-page 上定义一次;唯一的覆盖是普通桌面窗口的加宽档。"""
+        defs = [m.start() for m in re.finditer(r"--hs-col:\s*\d+px", CSS)]
+        self.assertEqual(len(defs), 2)
+        self.assertIn(".overlay-content.hs-page {", CSS[CSS.rfind("}", 0, defs[0]):defs[0]])
+        self.assertIn("html.hs-regular-window .overlay-content.hs-page:not(.hs-touch-gutters) {",
+                      CSS[CSS.rfind("}", 0, defs[1]):defs[1]])
 
     def test_正文与输入区各块都挂内容轨(self):
         for cls in ROWS:

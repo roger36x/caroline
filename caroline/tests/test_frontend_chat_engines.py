@@ -400,13 +400,17 @@ class ProcessRendering(unittest.TestCase):
         # 普通 ready 短暂显示，引擎更新回执保留供用户查看。
         self.assertIn('if (state === "ready" && p.stage !== "version")', CHAT)
         self.assertIn("hsEnvironmentSnapshot(v, cf.environment, cf.environment_revision)", CHAT)
-        self.assertIn(".hs-page .hs-env.warning, .hs-page .hs-env.error { border-color: var(--lift-18); }", CSS)
+        # 阻断与普通提示不靠卡片边框区分(2026-12 决定),警告和错误不再单独描边。
+        self.assertNotIn(".hs-page .hs-env.warning, .hs-page .hs-env.error { border-color", CSS)
         self.assertIn("background: var(--hs-notice-bg);", CSS)
 
     def test_codex环境状态用右箭头展开且可关闭(self):
         build = re.search(r"function hsBuild\(el, sid, title\)[\s\S]+?const v =", CHAT).group(0)
-        self.assertIn('class="hs-env-chev" aria-label="展开详情">\' + HS_ICONS.chev', build)
-        self.assertIn('class="hs-env-x" aria-label="关闭">×</button>', build)
+        self.assertIn('class="hs-env-chev" aria-expanded="false">', build)
+        self.assertIn("+ HS_ICONS.chev", build)
+        # 读屏名称随语言和展开状态由脚本绑定,不写死在模板里。
+        self.assertIn('DeskI18n.bind(disclosure, key, {}, "aria-label");', CHAT)
+        self.assertIn('class="hs-env-x" aria-label="关闭"><svg viewBox="0 0 16 16" aria-hidden="true">', build)
         self.assertIn('querySelector(".hs-env-x").onclick', CHAT)
         self.assertIn("hsEnvironmentHide(v, true)", CHAT)
         self.assertIn("rotate(90deg)", CSS)
@@ -921,7 +925,7 @@ class ToolTargetColor(unittest.TestCase):
         self.assertNotIn("color:", parent.group(1))
         self.assertIn("font-family: var(--mono-action)", locator.group(1))
         self.assertIn("font-size: 13px", locator.group(1))
-        self.assertIn("color: var(--accent)", locator.group(1))
+        self.assertIn("color: var(--hs-link-color, var(--accent))", locator.group(1))
 
     def test_site定位符与自然语言实际拆成两个节点(self):
         parts = []

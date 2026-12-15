@@ -58,7 +58,8 @@ class RecapFailureNotice(unittest.TestCase):
         self.assertIn('ad.recap_notice()', contract)
         core = (ROOT/'frontend/app-chat-core.js').read_text(encoding='utf-8')
         # The strip must clear itself once /config no longer reports the failure.
-        self.assertIn("['auth', 'recap'].includes(v.envCurrent.stage)", core)
+        self.assertIn("['auth', 'recap'].includes(current.stage)", core)
+        self.assertIn('v.envCurrent = null; v.envSig = \'\'; hsEnvironmentHide(v, true);', core)
 
 
 if __name__ == '__main__':

@@ -51,7 +51,7 @@ def test_explicit_component_weights_keep_their_hierarchy(selector, weight):
 def test_font_shorthand_does_not_reset_controls_to_old_normal_weight():
     values = re.findall(r'(?<![\w-])font:\s*([^;{}]+)', CLEAN)
     concrete = [value for value in values if value != 'inherit']
-    assert len(concrete) >= 14
+    assert len(concrete) >= 8   # 只防正则失效；部分控件已改为 font: inherit，数量会随之减少
     assert all(re.match(r'(350|510)\s+\d', value) for value in concrete)
     assert 'font-weight: inherit;' in block('.hs-page .hs-step-h .hs-step-a')
     # No parent-relative subtraction, which would compound for nested elements.

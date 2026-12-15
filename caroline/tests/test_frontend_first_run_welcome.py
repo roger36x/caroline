@@ -417,7 +417,9 @@ class MinimalWelcomePresentation(unittest.TestCase):
 
     def test_attachment_reuses_session_icon_without_geometry_overrides(self):
         self.assertIn('const attachIcon = HS_ICONS.clip;', _fn('_welcomeHTML'))
-        self.assertNotIn('.frw-attach svg', CSS)
+        # 只允许与会话回形针共用同一条规则(手机端两者一起放大),不单独调欢迎页图标几何。
+        self.assertEqual(CSS.count('.frw-attach svg'), 1)
+        self.assertIn('html:not(.os-windows) .frw-attach svg,\n  html:not(.os-windows) .hs-page .hs-clip svg {', CSS)
 
     def test_destination_has_no_native_or_highlight_border(self):
         domain = re.search(r'\.frw-domain \{([^}]*)\}', CSS).group(1)

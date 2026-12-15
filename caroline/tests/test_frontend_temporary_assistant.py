@@ -335,11 +335,15 @@ async function run() {
   const clipA = csA.webkitBackgroundClip || csA.backgroundClip;
   if (clipA !== 'text') throw Error('expected background-clip:text, got ' + clipA);
   const period = parseFloat(csA.backgroundSize);
+  // 并行门禁下离屏 WebKit 的动画首帧可能晚于 140ms 才推进；最多等十轮，等到位置变化为止。
   const x0 = parseFloat(getComputedStyle(nameA).backgroundPositionX);
-  await new Promise(r => setTimeout(r, 140));
-  const x1 = parseFloat(getComputedStyle(nameA).backgroundPositionX);
-  let delta = x1 - x0;
-  if (delta < -period / 2) delta += period;
+  let x1 = x0, delta = 0;
+  for (let i = 0; i < 10 && !(delta > 0.5); i++) {
+    await new Promise(r => setTimeout(r, 140));
+    x1 = parseFloat(getComputedStyle(nameA).backgroundPositionX);
+    delta = x1 - x0;
+    if (delta < -period / 2) delta += period;
+  }
   if (!(delta > 0.5)) throw Error(`expected left-to-right shimmer on assistant name: x0=${x0}, x1=${x1}`);
 
   // Live view turning busy activates shimmer on selected child immediately; turning idle stops mainA immediately.

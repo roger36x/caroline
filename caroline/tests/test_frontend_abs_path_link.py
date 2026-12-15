@@ -91,8 +91,7 @@ class 整条路径不被推出可视区(unittest.TestCase):
 
     def test_句中的相对引用仍连着读(self):
         """放开断行的代价是路径会在斜杠与连字符处折行。短引用本来就放得下,不必付这个代价。"""
-        self.assertIn(".hs-page .hs-file { color: var(--accent); text-decoration: none; "
-                      "white-space: nowrap; }", CSS)
+        self.assertIn(".hs-page .hs-file { text-decoration: none; white-space: nowrap; }", CSS)
         self.assertIn("white-space: nowrap; }", CSS[CSS.index("code.hs-path {"):][:220])
 
 
