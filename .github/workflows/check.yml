@@ -40,14 +40,11 @@ jobs:
         run: bash scripts/dev/refactor-gate.sh full
 
   windows-checks:
-    # Required SDK/proxy/pipe regressions cannot skip. Verify the final ZIP's
-    # extracted payload, not just the source checkout. No model requests.
+    # Run full offline regression under default Windows locale (PYTHONUTF8=0),
+    # verify UTF-8 mode parity (PYTHONUTF8=1) on the strict Windows delivery gate,
+    # then build and accept one candidate ZIP without duplicating the whole job.
     runs-on: windows-latest
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        python-utf8: ['0', '1']
     defaults:
       run:
         shell: pwsh
@@ -88,9 +85,9 @@ jobs:
         run: |
           bash scripts/dev/build-builtin-apps.sh
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Windows offline full gate in both UTF-8 modes
+      - name: Windows offline full gate (PYTHONUTF8=0)
         env:
-          PYTHONUTF8: ${{ matrix.python-utf8 }}
+          PYTHONUTF8: "0"
           PYTHONIOENCODING: utf-8
           # Hosted Windows runners are much slower than local machines; the largest
           # Shepherd files took 74-120+ s there (run 37659906654).
@@ -98,14 +95,23 @@ jobs:
         run: |
           bash scripts/dev/refactor-gate.sh full
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Windows delivery gate and final ZIP acceptance
+      - name: Windows UTF-8 mode delivery gate (PYTHONUTF8=1)
         env:
-          PYTHONUTF8: ${{ matrix.python-utf8 }}
+          PYTHONUTF8: "1"
           PYTHONIOENCODING: utf-8
-        run: python scripts/dev/release_windows.py
+        run: |
+          python scripts/dev/windows_release_gate.py --report "$env:RUNNER_TEMP/windows-delivery-utf8-1.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Windows delivery gate and final ZIP acceptance (PYTHONUTF8=0)
+        env:
+          PYTHONUTF8: "0"
+          PYTHONIOENCODING: utf-8
+        run: |
+          python scripts/dev/release_windows.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: caroline-windows-utf8-${{ matrix.python-utf8 }}
+          name: caroline-windows-utf8-0
           path: |
             dist/caroline-windows-*.zip
             dist/caroline-windows-*.zip.sha256

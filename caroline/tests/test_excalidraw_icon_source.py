@@ -43,4 +43,4 @@ def test_security_review_tracks_new_icon_not_retired_600px_image():
     reviews = json.loads((ROOT / 'scripts/public-tree-review.json').read_text(encoding='utf-8'))
     row, = [r for r in reviews['reviews'] if r['path'] == 'frontend/app-assets/excalidraw/icon.png']
     assert row['rules'] == ['binary-file-review']
-    assert row['sha256'] == hashlib.sha256((FOLDER / 'icon.png').read_bytes()).hexdigest()
+    assert row['findings_sha256'] == hashlib.sha256((FOLDER / 'icon.png').read_bytes()).hexdigest()

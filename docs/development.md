@@ -18,14 +18,19 @@ bash caroline/bin/caroline ui
 
 ## 测试
 
-日常入口按风险分四级，桌面浏览器验收单独显式运行。`full/release` 先执行带精确审核清单的公开树扫描；原始扫描仍可单独运行以查看全部待审命中。清单按路径、SHA-256、规则和理由记录非敏感样例及二进制安全审核，不证明图标或其他资源的再分发许可；内容变化、未审文件及不安全路径仍阻断。各入口均先检查 Python 下限、前端静态规则及真实后端隔离启动（含 `/caroline-probe` 身份核验、页面入口和 `shepherd status --offline`（仅连接器声明，不启动引擎协议探测））；后端导入失败必须在进入 pytest 之前阻断。隔离验收不发送模型请求，不使用开发者凭证，也不运行后台安排或 Bot。pytest 按文件隔离并最多 8 路运行，重叠选集自动去重。
+日常入口按风险分级：`quick` 做编辑中快速反馈（不启隔离后端），`module` 补上隔离后端启动验收与分拆邻接测试，`full` 跑完整离线回归并执行硬红线仓库卫生检查（`check_public_tree.py --hygiene --reviewed`，仅拦私钥、真凭证令牌与禁止目录/后缀，内部与公开仓一致），`public` 执行完整公开树复核（`check_public_tree.py --reviewed`，GitHub CI 同步运行），`release` 在 `full` 基础上追加 `--native` 协议慢测与 8 个核心端到端桌面冒烟集（`--desktop-smoke`），完整 72 项视觉/布局桌面回归通过 `desktop` 显式运行。
+
+公开树复核清单 `scripts/public-tree-review.json` 采用 schema 2：文本文件按命中集合摘要（`findings_sha256`）登记，只改动无关代码或文案不会失效，新增或变更命中仍失败关闭；所有二进制文件（含图标、字体等）仍按整文件 SHA-256 逐项登记，保留截图脱敏与第三方图标授权复核。不安全路径与禁止目录始终阻断。
+
+`module/full/release` 在进入 pytest 前先检查 Python 下限、前端静态规则及真实后端隔离启动（含 `/caroline-probe` 身份核验、页面入口、空会话创建和 `shepherd status --offline`）；后端导入失败会在进入 pytest 之前阻断。隔离验收不发送模型请求，不使用开发者凭证，也不运行后台安排或 Bot。pytest 按文件隔离并最多 8 路运行，重叠选集自动去重。
 
 ```bash
-bash scripts/dev/refactor-gate.sh quick    # 编辑中：当前 Git 改动的直接测试
-bash scripts/dev/refactor-gate.sh module   # 功能完成：加跑分拆模块的邻接测试
-bash scripts/dev/refactor-gate.sh full     # 准备合并：可重复、离线的全量门禁
-bash scripts/dev/refactor-gate.sh release  # 准备发布：full + 原生协议慢测 + 桌面验收
-bash scripts/dev/refactor-gate.sh desktop  # 显式桌面验收：可能显示窗口和程序坞图标
+bash scripts/dev/refactor-gate.sh quick    # 编辑中：前端静态检查 + 当前 Git 改动的直接测试
+bash scripts/dev/refactor-gate.sh module   # 功能完成：加跑隔离后端验收 + 分拆模块的邻接测试
+bash scripts/dev/refactor-gate.sh full     # 准备合并：硬红线卫生检查 + 离线全量门禁
+bash scripts/dev/refactor-gate.sh public   # 准备推公开仓：完整公开树启发式复核
+bash scripts/dev/refactor-gate.sh release  # 准备发布：full + 原生协议慢测 + 核心桌面冒烟集
+bash scripts/dev/refactor-gate.sh desktop  # 显式全量桌面验收：可能显示窗口和程序坞图标
 ```
 
 需要精确定位时，可直接使用底层运行器：
@@ -35,17 +40,18 @@ python3 scripts/dev/run-tests.py caroline/tests/test_deploy_diagnostics.py
 python3 scripts/dev/run-tests.py --changed --list
 python3 scripts/dev/run-tests.py --module --list
 python3 scripts/dev/run-tests.py --native --list
-python3 scripts/dev/run-tests.py --desktop --list  # 仅列出，不启动浏览器
-python3 scripts/dev/run-tests.py --desktop        # 显式运行，固定单路
+python3 scripts/dev/run-tests.py --desktop-smoke --list  # 核心桌面冒烟集
+python3 scripts/dev/run-tests.py --desktop --list        # 全部桌面用例，仅列出
+python3 scripts/dev/run-tests.py --desktop               # 显式运行，固定单路
 ```
 
 运行器需要 pytest。日常改动从 `quick` 开始；跨分拆文件、公共契约或风险边界的功能完成后运行 `module`；同一代码快照已通过的层级不重复运行。`full` 每个待合并快照一次，`release` 每个待发布快照一次。权限、安全、恢复、更新安装、数据迁移等高风险变更即使选集较小，也应显式补对应测试文件。
 
 不要直接将所有 pytest 模块放进一个进程替代正式门禁；原生进程、端口、全局生命周期及更新状态需隔离，混跑失败不能直接归因于待发布代码。
 
-Windows CI 在 `PYTHONUTF8=0/1` 两种模式分别执行 `full`，再执行交付专项与 ZIP 验收。`PYTHONIOENCODING=utf-8` 仅约束 Python 标准流，不替代文件或子进程编码契约。仓库源码、JSON、合成夹具与 Node JSON 管道必须显式使用 UTF-8；不要在测试入口全局替换默认编码来掩盖运行代码遗漏。`test_utf8_protocol_contracts.py` 补测中文及 emoji，并验证无环境标准流覆盖的历史读取、非法字节拒绝和 CI 双模式合同。
+Windows CI 在单一 Job 内完成双 UTF-8 模式验证：`PYTHONUTF8=0`（Windows 默认本地编码）执行 `refactor-gate.sh full` 与 `release_windows.py` 打包及最终 ZIP 验收，`PYTHONUTF8=1` 执行 `windows_release_gate.py` 的 8 项必测交付专项，避免重复构建原生壳和双跑 658 个测试文件。`PYTHONIOENCODING=utf-8` 仅约束 Python 标准流，不替代文件或子进程编码契约。仓库源码、JSON、合成夹具与 Node JSON 管道必须显式使用 UTF-8；不要在测试入口全局替换默认编码来掩盖运行代码遗漏。`test_utf8_protocol_contracts.py` 补测中文及 emoji，并验证无环境标准流覆盖的历史读取、非法字节拒绝和 CI 双模式合同。
 
-没有测试映射的运行时代码改动会让 `quick/module` 失败，而不是静默放行。纯文档改动可直接返回无需 pytest。`quick/module/full` 与底层默认运行均排除 `desktop` 标记的用例，保留同文件内的静态及后台测试。安装 Playwright 不会自动启用桌面测试；直接 pytest 也默认跳过它们。`--desktop` 固定单路，忽略并发参数及环境值，启用浏览器和原生 WebKit 验收。它仍可能影响窗口或程序坞，不承诺无界面。新增浏览器启动或原生窗口用例必须标记 `@pytest.mark.desktop`；无浏览器测试通过不能代替界面验收。真实 CLI、登录与远端连接仍归发布或对应环境验收。
+没有测试映射的运行时代码改动会让 `quick/module` 失败，而不是静默放行。纯文档改动可直接返回无需 pytest。`quick/module/full` 与底层默认运行均排除 `desktop` 标记的用例，保留同文件内的静态及后台测试。安装 Playwright 不会自动启用桌面测试；直接 pytest 也默认跳过它们。`--desktop` 与 `--desktop-smoke` 均固定单路，忽略并发参数及环境值，启用浏览器和原生 WebKit 验收。它仍可能影响窗口或程序坞，不承诺无界面。新增浏览器启动或原生窗口用例必须标记 `@pytest.mark.desktop`；无浏览器测试通过不能代替界面验收。真实 CLI、登录与远端连接仍归发布或对应环境验收。
 
 ## 交付说明
 

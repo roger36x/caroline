@@ -62,6 +62,18 @@ class 发布通道(unittest.TestCase):
         self.assertLess(i, REL.index('refactor-gate.sh" full'))
         self.assertLess(REL.index('build-builtin-apps.sh"\n'), REL.index('refactor-gate.sh" full'))
 
+    def test_支持跳过重复门禁但必须核对回执并校验解包载荷(self):
+        """--skip-gate 必须核对当前 HEAD 的门禁通过回执；内置 App 动态遍历且不写死应用名。"""
+        self.assertIn("--skip-gate)", REL)
+        self.assertIn("caroline-gate-pass.json", REL)
+        self.assertIn("check_public_tree.py\" --hygiene --reviewed", REL)
+        self.assertIn('"$ROOT/frontend/app-assets"/*/vendor', REL)
+        self.assertNotIn("for _app in excalidraw files reader", REL)
+        self.assertIn('$_archive_root/payload/scripts/check_frontend.py', REL)
+        self.assertIn('$_archive_root/payload/caroline/lib/provision/install_check.py', REL)
+        gate = Path(ROOT, "scripts", "dev", "refactor-gate.sh").read_text(encoding="utf-8")
+        self.assertIn("caroline-gate-pass.json", gate)
+
     def test_读地址注进_bootstrap(self):
         """bootstrap 仓库里存的是带占位符的模板,发布时统一注入。"""
         self.assertIn("__READ_BASE__", BOOT)

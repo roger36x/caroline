@@ -6,14 +6,22 @@
 set -euo pipefail
 
 # 默认只产本地 tarball;--site <base-url> 额外生成可静态托管的安装目录(不上传)。
+# --skip-gate 跳过前置全量单测(当同一干净 HEAD 刚跑过 refactor-gate.sh full/release 时使用);
+# 干净树检查、仓库卫生检查、锁定资产构建与最终解包验收仍始终执行。
 SITE_BASE=""
-case "${1:-}" in
-  "") ;;
-  --site)
-    SITE_BASE="${2:-}"
-    [ -n "$SITE_BASE" ] || { echo "release: --site 需要托管地址,例如 --site https://example.com/caroline" >&2; exit 2; } ;;
-  *) echo "release: 未知参数 $1(可用:--site <base-url>)" >&2; exit 2 ;;
-esac
+SKIP_GATE=false
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --site)
+      SITE_BASE="${2:-}"
+      [ -n "$SITE_BASE" ] || { echo "release: --site 需要托管地址,例如 --site https://example.com/caroline" >&2; exit 2; }
+      shift 2 ;;
+    --skip-gate)
+      SKIP_GATE=true
+      shift ;;
+    *) echo "release: 未知参数 $1(可用:--site <base-url> [--skip-gate])" >&2; exit 2 ;;
+  esac
+done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"   # scripts/dev/ → 仓库根(上两级)
 EXC="$ROOT/scripts/payload-excludes.txt"                     # 排除清单留 scripts/(随 payload,记录边界)
@@ -43,12 +51,46 @@ if [ -n "$(git -C "$ROOT" status --porcelain)" ]; then
   echo "发布被拒绝:工作树含未提交改动。先完成评审并形成干净快照。" >&2
   exit 2
 fi
-# 默认本地产物也属于交付快照：先从锁定依赖重建，再运行离线全量门禁。
-# 真实引擎请求仍由独立的 release 门禁显式授权执行，不在构建时偷偷发送。
-bash "$ROOT/scripts/dev/build-builtin-apps.sh"
-bash "$ROOT/scripts/dev/refactor-gate.sh" full
 VER="$(sed -n 's/^version:[[:space:]]*\([0-9]\{1,\}\).*/\1/p' "$ROOT/manifest.yaml" | head -1)"
 _release_rev="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)"
+# 内置 App 在整个发布过程中只从锁定依赖重建一次：
+# - 默认模式：重建到源码目录后跑离线全量门禁，再把本次新产物拷入 payload；
+# - --skip-gate：核对 .git/caroline-gate-pass.json 与当前 HEAD 一致后跳过重复单测，
+#   只跑硬红线卫生检查，直接把锁定资产构建进 payload。
+if $SKIP_GATE; then
+  _git_dir="$(git -C "$ROOT" rev-parse --git-dir 2>/dev/null || true)"
+  if [ -z "$_git_dir" ] || [ -z "$_release_rev" ]; then
+    echo "release: --skip-gate 需要有效的 Git 仓库与 HEAD 提交。" >&2
+    exit 2
+  fi
+  case "$_git_dir" in
+    /*) _gate_receipt="$_git_dir/caroline-gate-pass.json" ;;
+    *)  _gate_receipt="$ROOT/$_git_dir/caroline-gate-pass.json" ;;
+  esac
+  if ! _gate_mode="$(python3 - "$_gate_receipt" "$_release_rev" <<'PYVERIFY'
+import json, sys
+path, want_rev = sys.argv[1:3]
+try:
+    with open(path, encoding="utf-8") as stream:
+        data = json.load(stream)
+except (OSError, ValueError):
+    sys.exit(1)
+if (not isinstance(data, dict) or data.get("schema") != 1
+        or data.get("rev") != want_rev
+        or data.get("mode") not in ("full", "release")):
+    sys.exit(1)
+print(data["mode"])
+PYVERIFY
+  )"; then
+    echo "release: --skip-gate 被拒绝：当前 HEAD (${_release_rev:0:12}) 缺少匹配的门禁通过记录。请先运行 refactor-gate.sh release（或 full），或去掉 --skip-gate。" >&2
+    exit 2
+  fi
+  echo "  已核对当前 HEAD 的门禁通过记录（mode=${_gate_mode}）"
+  python3 "$ROOT/scripts/check_public_tree.py" --hygiene --reviewed
+else
+  bash "$ROOT/scripts/dev/build-builtin-apps.sh"
+  bash "$ROOT/scripts/dev/refactor-gate.sh" full
+fi
 # 构建序号只承担发布先后排序，不能用提交数量：分支切换或历史整理会让计数倒退。
 # 流水线可显式给定；本地发布默认使用 UTC 秒级时间戳。
 _build_number="${CAROLINE_BUILD_NUMBER:-$(date -u '+%Y%m%d%H%M%S')}"
@@ -56,6 +98,7 @@ case "$_build_number" in *[!0-9]*|'') echo "CAROLINE_BUILD_NUMBER 必须是正�
 STAMP="$(date +%Y%m%d-%H%M)"
 NAME="caroline-v${VER:-0}-${STAMP}"
 WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
 STAGE="$WORK/$NAME"
 mkdir -p "$STAGE/payload"
 
@@ -91,8 +134,24 @@ rsync -a --exclude-from="$EXC" "$RAW/" "$STAGE/payload/"
 rm -rf "$RAW"
 
 # 官方 App 必须由锁定依赖在干净源码上可重建，不能依赖发布机碰巧残留的 ignored vendor/。
-echo "  构建官方 App 静态资产…"
-bash "$ROOT/scripts/dev/build-builtin-apps.sh" "$STAGE/payload/frontend/app-assets"
+if $SKIP_GATE; then
+  echo "  构建官方 App 静态资产…"
+  bash "$ROOT/scripts/dev/build-builtin-apps.sh" "$STAGE/payload/frontend/app-assets"
+else
+  echo "  复用本次刚重建的官方 App 静态资产…"
+  shopt -s nullglob
+  _vendors=("$ROOT/frontend/app-assets"/*/vendor)
+  shopt -u nullglob
+  if ((${#_vendors[@]} == 0)); then
+    echo "release: 未找到已构建的官方 App 静态资产目录。" >&2
+    exit 1
+  fi
+  for _vdir in "${_vendors[@]}"; do
+    _app="$(basename "$(dirname "$_vdir")")"
+    mkdir -p "$STAGE/payload/frontend/app-assets/$_app"
+    cp -R "$_vdir" "$STAGE/payload/frontend/app-assets/$_app/vendor"
+  done
+fi
 
 # payload 卫生检查:Caroline 文档扫描 PII/凭证模式；运行态 knowledge 不得进入发行包。
 echo "  payload 卫生检查…"
@@ -272,8 +331,6 @@ if [ "$_PLATFORM" = Darwin ]; then
   _app_new_moved=true
   _compat_current="$_CURRENT_APP"
   [ -e "$_APP_PREV" ] && _compat_current="$_APP_PREV"
-  python3 "$DEST/caroline/lib/macos_codesign.py" verify-compatible \
-    "$_APP_TARGET" "$_compat_current" --requirement-marker "$_MARKER_SIGNATURE"
   xattr -dr com.apple.quarantine "$_APP_TARGET" 2>/dev/null || true
   python3 "$DEST/caroline/lib/macos_codesign.py" verify-compatible \
     "$_APP_TARGET" "$_compat_current" --requirement-marker "$_MARKER_SIGNATURE"
@@ -325,15 +382,21 @@ mkdir -p "$ROOT/dist"
 OUT="$ROOT/dist/${NAME}.tgz"
 # macOS 扩展属性会生成额外的 ._* 顶层成员，破坏更新器的单目录契约。
 COPYFILE_DISABLE=1 tar --no-xattrs --exclude=.DS_Store '--exclude=._*' -czf "$OUT" -C "$WORK" "$NAME"
-# 用客户端更新器实际解包一次，确保发行归档满足客户端契约后再上传。
-python3 - "$ROOT/caroline/lib" "$OUT" "$WORK/archive-check" <<'PYCHECK'
+# 用客户端更新器实际解包一次，校验稳定签名、前端静态检查和解包后的隔离后端启动。
+_archive_root="$(python3 - "$ROOT/caroline/lib" "$OUT" "$WORK/archive-check" <<'PYCHECK'
 import os, sys
 sys.path.insert(0, sys.argv[1])
 from macos_codesign import verify_stable_app
 from self_update_apply import safe_extract
 root = safe_extract(sys.argv[2], sys.argv[3])
 verify_stable_app(os.path.join(root, 'Caroline.app'))
+print(root)
 PYCHECK
+)"
+CAROLINE_FRONTEND_CHECK_CACHE="$WORK/frontend-check.json" \
+  python3 "$_archive_root/payload/scripts/check_frontend.py" >/dev/null
+python3 "$_archive_root/payload/caroline/lib/provision/install_check.py" \
+  --root "$_archive_root/payload" >/dev/null
 SIZE="$(du -h "$OUT" | cut -f1)"
 echo "产出: $OUT ($SIZE)"
 _sha="$(shasum -a 256 "$OUT" | awk '{print $1}')"

@@ -12,13 +12,14 @@ bash scripts/dev/refactor-gate.sh quick
 python3 scripts/dev/run-tests.py            # full offline suite, one file per process
 python3 scripts/check_public_tree.py
 python3 scripts/check_public_tree.py --staged --reviewed
+bash scripts/dev/refactor-gate.sh public
 ```
 
 Tests marked `native` start real engine CLIs and are skipped unless explicitly selected. Do not start a service or alter an existing installation merely to run a test.
 
 `check_public_tree.py` is a heuristic scan of the working tree or index; it does not scan history, and it does not establish ownership or license compatibility. Run an independent secret scan and review the complete diff before publishing.
 
-CI and the `full`/`release` gates use `--reviewed`. The versioned `scripts/public-tree-review.json` records reviewed non-sensitive fixtures, network-policy examples and product binaries by exact path, SHA-256, detected rules and reason. Changed bytes, new rules/files, stale entries and malformed manifests fail closed. Forbidden directories/configuration, unsafe paths and symlinks cannot be approved. `--staged --reviewed` reads both the complete index and its manifest, never an unstaged approval. The default raw scan still reports every heuristic finding; there is no automatic baseline-generation or bypass option. Review each match before updating an entry, and never approve real credentials or personal data. Binary security review does not resolve an asset's redistribution rights; missing licenses remain a merge/release blocker.
+CI and `refactor-gate.sh public` run `check_public_tree.py --reviewed`; `refactor-gate.sh full` and `release` run `check_public_tree.py --hygiene --reviewed` (hard redlines only: forbidden paths/types, private keys, and credential tokens). The versioned `scripts/public-tree-review.json` (schema 2) records reviewed non-sensitive fixtures, network-policy examples, and product binaries by path, `findings_sha256` (digest of the canonical matched finding set for text files, or raw file bytes for binaries), detected rules, and reason. Unrelated text edits outside matched findings do not require refreshing the manifest, while any new/changed finding, new/changed binary, new rule/file, stale entry, or malformed manifest fails closed. Forbidden directories/configuration, unsafe paths, and symlinks cannot be approved. `--staged --reviewed` reads both the complete index and its manifest, never an unstaged approval. The default raw scan still reports every heuristic finding; there is no automatic baseline-generation or bypass option. Review each match before updating an entry, and never approve real credentials or personal data. Binary security review does not resolve an asset's redistribution rights; missing licenses remain a merge/release blocker.
 
 ## Data you must not commit
 

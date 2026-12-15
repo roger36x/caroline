@@ -47,6 +47,18 @@ SOURCE_GROUPS = (
     ("caroline/lib/term", ("_srcmap.term_src()",)),
 )
 RUNTIME_PREFIXES = ("frontend/", "caroline/lib/", "caroline/bin/", "scripts/")
+# Core end-to-end desktop/WebKit surfaces run by `refactor-gate.sh release`.
+# The full 72-file visual/layout desktop suite stays available via `--desktop`.
+DESKTOP_SMOKE_FILES = (
+    "test_app_control_webkit.py",
+    "test_frontend_apps_grid.py",
+    "test_frontend_artifact_preview.py",
+    "test_frontend_first_run_welcome.py",
+    "test_frontend_session_delete.py",
+    "test_frontend_settings_mobile.py",
+    "test_frontend_sidebar_actions.py",
+    "test_shepherd_mode.py",
+)
 
 
 def discover_tests(paths: list[str] | None = None) -> list[Path]:
@@ -158,6 +170,14 @@ def desktop_tests(tests: list[Path]) -> list[Path]:
     return [path for path in tests if _has_marker(path, 'desktop')]
 
 
+def desktop_smoke_tests(tests: list[Path]) -> list[Path]:
+    by_name = {path.name: path for path in desktop_tests(tests)}
+    missing = [name for name in DESKTOP_SMOKE_FILES if name not in by_name]
+    if missing:
+        raise ValueError("缺少桌面冒烟测试文件：" + ", ".join(missing))
+    return [by_name[name] for name in DESKTOP_SMOKE_FILES]
+
+
 DEFAULT_MARKER = 'not native and not desktop'
 
 
@@ -180,9 +200,14 @@ def worker_env(marker: str = DEFAULT_MARKER) -> dict[str, str]:
         env['DESK_WEBKIT_TESTS'] = '1'
         env['DESK_SHEPHERD_IMAGE_UI'] = '1'
     # Native fixtures own their writer identity; never inherit the hosting Caroline
-    # conversation's lock name into otherwise isolated test data directories.
-    env.pop("CAROLINE_NATIVE_WRITER_SESSION_ID", None)
-    env.pop("CAROLINE_DATA_HOME", None)  # conftest owns an isolated data root.
+    # conversation's lock name, temporary-assistant flag or recap marker into tests.
+    for name in (
+        "CAROLINE_NATIVE_WRITER_SESSION_ID",
+        "CAROLINE_TEMPORARY_ASSISTANT",
+        "CAROLINE_RECAP_REQUEST_PATH",
+        "CAROLINE_DATA_HOME",  # conftest owns an isolated data root.
+    ):
+        env.pop(name, None)
     paths = [str(ROOT / "caroline" / "lib"), str(TEST_ROOT)]
     if env.get("PYTHONPATH"):
         paths.append(env["PYTHONPATH"])
@@ -283,7 +308,9 @@ def parser() -> argparse.ArgumentParser:
     mode.add_argument("--native", action="store_true",
                       help="只运行显式标记的真实引擎/原生协议慢测")
     mode.add_argument('--desktop', action='store_true',
-                      help='显式运行浏览器/原生窗口测试（可能影响程序坞，固定单路）')
+                      help='显式运行全部浏览器/原生窗口测试（可能影响程序坞，固定单路）')
+    mode.add_argument('--desktop-smoke', action='store_true',
+                      help='运行核心桌面/原生窗口冒烟集（发布门禁使用，固定单路）')
     ap.add_argument("--list", action="store_true", help="只列出会运行的测试文件")
     ap.add_argument("--worker", metavar="FILE", help=argparse.SUPPRESS)
     ap.add_argument("--marker", default=DEFAULT_MARKER, help=argparse.SUPPRESS)
@@ -292,7 +319,7 @@ def parser() -> argparse.ArgumentParser:
 
 def resolve_jobs(args) -> int:
     """Native files share installed-engine resident pools; serialize by default."""
-    if args.desktop:
+    if args.desktop or args.desktop_smoke:
         return 1
     if args.jobs is not None:
         return args.jobs
@@ -340,6 +367,8 @@ def main(argv: list[str] | None = None) -> int:
             files = native_tests(files)
         elif args.desktop:
             files = desktop_tests(files)
+        elif args.desktop_smoke:
+            files = desktop_smoke_tests(files)
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 2
@@ -354,11 +383,13 @@ def main(argv: list[str] | None = None) -> int:
         print("pytest 未安装；先运行 python3 -m pip install pytest", file=sys.stderr)
         return 2
 
-    if args.desktop:
-        print('桌面验收：可能短暂显示窗口或程序坞图标；浏览器测试固定单路。')
+    is_desktop = args.desktop or args.desktop_smoke
+    if is_desktop:
+        scope = '核心冒烟' if args.desktop_smoke else '全量'
+        print(f'桌面验收（{scope}，{len(files)} 个文件）：可能短暂显示窗口或程序坞图标；浏览器测试固定单路。')
     else:
         desktop_files = len(desktop_tests(files))
-        print(f'后台回归：排除桌面浏览器用例（涉及 {desktop_files} 个文件）；另用 --desktop 显式验收。')
+        print(f'后台回归：排除桌面浏览器用例（涉及 {desktop_files} 个文件）；另用 --desktop / --desktop-smoke 显式验收。')
     started = time.monotonic()
     results = []
     cancelled = threading.Event()
@@ -366,7 +397,7 @@ def main(argv: list[str] | None = None) -> int:
                     for sig in (signal.SIGINT, signal.SIGTERM)}
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            marker = 'desktop' if args.desktop else 'native and not desktop' if args.native else DEFAULT_MARKER
+            marker = 'desktop' if is_desktop else 'native and not desktop' if args.native else DEFAULT_MARKER
             futures = {pool.submit(run_file, path, timeout, cancelled, marker): path for path in files}
             for future in concurrent.futures.as_completed(futures):
                 result = future.result()
