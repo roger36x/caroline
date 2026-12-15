@@ -267,7 +267,6 @@ async function applyEnginePick(e) {
     const pickIcon = shepherdMode ? BRAND_ICONS.shepherd : ico;
     const pickLabel = shepherdMode ? "Shepherd" : curLabel;
     btn.innerHTML = `<span class="fx-ic">${pickIcon}</span><span>${escapeHtml(pickLabel)}</span>`;   // 模式开启后只显示 Shepherd，避免与当前执行引擎形成双选中
-    DeskI18n.bind(btn, shepherdMode ? "engineMenu.titleShepherd" : "engineMenu.title", { engine: curLabel }, "title");
     btn.onclick = (ev) => {
       ev.stopPropagation();
       const activeView = typeof hsSituationCurrentView === "function" ? hsSituationCurrentView() : null;

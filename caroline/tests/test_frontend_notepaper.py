@@ -24,7 +24,7 @@ def test_official_catalog_renames_in_place_and_removes_timeline():
 
 def test_page_fallback_names_change_but_registry_and_task_routes_do_not():
     page = (FRONT / 'pages/taskpaper.html').read_text(encoding='utf-8')
-    assert 'title="双击改名">TaskNote</div>' in page
+    assert 'id="appname">TaskNote</div>' in page
     assert 'id="dtitle">TaskNote</div>' in page
     assert "APP.label || 'TaskNote'" in page
     assert "a.page === 'taskpaper'" in page

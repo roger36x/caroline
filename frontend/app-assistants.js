@@ -122,7 +122,7 @@ function renderAssistants() {
     const name = escapeHtml(row.assistant_child_name || DeskI18n.t("assistant.childNumber", { n: i + 1 }));
     const sid = escapeHtml(row.id);
     return `<div class="asst-child-row" data-sid="${sid}">`
-      + `<button class="side-fx asst-child-item" type="button" data-sid="${sid}" title="${name}">`
+      + `<button class="side-fx asst-child-item" type="button" data-sid="${sid}">`
       + `<span class="asst-name">${name}</span></button></div>`;
   };
   host.innerHTML = assistantList().map((a) => {
@@ -130,12 +130,21 @@ function renderAssistants() {
     const nested = orderAssistantChildren(a.id, children.filter((row) => row.assistant_parent === a.id));
     const expanded = !_asstChildFolded.has(a.id);
     return `<div class="asst-group"><div class="asst-row">`
-      + `<button class="side-fx asst-item" type="button" data-id="${id}" data-sid="${escapeHtml(a.session || "")}" title="${name}">`
+      + `<button class="side-fx asst-item" type="button" data-id="${id}" data-sid="${escapeHtml(a.session || "")}">`
       + assistantAvatarHtml(a) + `<span class="asst-name">${name}</span></button>`
       + (nested.length ? `<button class="asst-child-fold asst-row-action" type="button" data-id="${id}" aria-label="${label("childList")} · ${name}" aria-controls="asst-children-${id}" aria-expanded="${expanded}"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="m7 11 9 10 9-10"/></svg></button>` : "")
       + `</div>` + (nested.length ? `<div class="asst-children" id="asst-children-${id}" data-parent="${id}" ${expanded ? "" : "hidden"}>`
       + nested.map(childMarkup).join("") + `</div>` : "") + `</div>`;
   }).join("") + children.filter((row) => !registered.has(row.assistant_parent)).map(childMarkup).join("");
+  // 名字被截断时才补全称；未截断时悬停不弹提示。宽度随侧栏变化，所以在悬停时判断。
+  host.querySelectorAll(".asst-item, .asst-child-item").forEach((b) => {
+    b.onmouseenter = () => {
+      const n = b.querySelector(".asst-name");
+      if (!n) return;
+      if (n.scrollWidth > n.clientWidth + 1) b.title = n.textContent;
+      else b.removeAttribute("title");
+    };
+  });
   host.querySelectorAll(".asst-item").forEach((b) => {
     b.onclick = () => openAssistantById(b.dataset.id);
     b.oncontextmenu = (e) => {

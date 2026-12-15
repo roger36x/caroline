@@ -10,7 +10,7 @@ const CD_COPY_ICON = '<svg viewBox="0 0 32 32" width="14" height="14" data-desk-
 function cdCodeBlock(bodyHtml, lang) {
   return '<div class="cd-code"><div class="cd-code-h">'
     + '<span class="cd-code-lang">' + escapeHtml(lang || "text") + "</span>"
-    + '<button class="cd-code-copy" type="button" title="复制">' + CD_COPY_ICON + "</button></div>"
+    + '<button class="cd-code-copy" type="button" aria-label="复制">' + CD_COPY_ICON + "</button></div>"
     + '<pre class="hljs"><code>' + bodyHtml + "</code></pre></div>";
 }
 // Codex 按可见行内文字的 Han script 标记段落，链接地址与图片 alt 不参与。

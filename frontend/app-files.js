@@ -365,10 +365,10 @@ function filesRenderHead() {
     const d = document.createElement("div");
     d.className = "ps-item fa-tab" + (filesCurrent && r.id === filesCurrent.id ? " active" : "");
     d.dataset.id = r.id;
-    d.title = `${r.name}\n${r.id}`;
+    d.title = r.name;
     d.innerHTML = '<span class="ps-ic"><img src="/icon-folder.png" alt=""></span>'
       + `<span class="ps-title">${escapeHtml(r.name)}</span>`
-      + `<span class="ps-x" title="关闭">${ICONS.close}</span>`;
+      + `<span class="ps-x" aria-label="关闭">${ICONS.close}</span>`;
     d.onclick = () => filesActivateRoot(r.id);
     d.querySelector(".ps-x").onclick = (ev) => { ev.stopPropagation(); filesCloseRoot(r.id); };
     strip.appendChild(d);
@@ -378,7 +378,7 @@ function filesRenderHead() {
     filesRenderHead(); persistFilesPage();
   });
   const add = document.createElement("button");
-  add.className = "fa-new"; add.type = "button"; add.title = DeskI18n.t("ide.openFolder");
+  add.className = "fa-new"; add.type = "button"; add.setAttribute("aria-label", DeskI18n.t("ide.openFolder"));
   add.setAttribute("aria-label", add.title);
   add.innerHTML = ICONS.plus || "+";
   add.onclick = (ev) => { ev.stopPropagation(); filesPickRoot(ev.currentTarget); };

@@ -521,7 +521,7 @@ function paintTabs() {
     el.className = "tab" + (rel === current ? " on" : "") + (t.dirty ? " dirty" : "");
     el.title = rel;
     el.innerHTML = `<span class="tb-ic">${setiFileIcon(t.name)}</span>`
-      + '<span class="tb-n"></span><span class="tb-x" title="关闭">×</span>';
+      + '<span class="tb-n"></span><span class="tb-x" aria-label="关闭">×</span>';
     el.querySelector(".tb-n").textContent = t.name;
     el.onclick = (ev) => { if (!ev.target.classList.contains("tb-x")) activate(rel); };
     el.querySelector(".tb-x").onclick = (ev) => { ev.stopPropagation(); closeTab(rel); };
@@ -742,8 +742,7 @@ function initSearch() {
   const refresh = $('#refresh-search'), clear = $('#clear-search');
   function showSearch(open) {
     search.hidden = !open;
-    toggle.title = open ? '返回资源管理器' : '搜索文件与内容';
-    toggle.setAttribute('aria-label', toggle.title);
+    toggle.setAttribute('aria-label', open ? '返回资源管理器' : '搜索文件与内容');
     input.placeholder = open ? '搜索' : '搜索文件与内容';
     toggle.setAttribute('aria-expanded', String(open));
     if (open) input.focus();
@@ -856,7 +855,7 @@ async function main() {
   const rootHead = $('#workspace-head');
   if (rootHead) {
     const label = ROOT.replace(/^abs:/, '').split(/[\\/]/).filter(Boolean).pop() || '工作区';
-    rootHead.querySelector('span').textContent = rootHead.title = label;
+    rootHead.querySelector('span').textContent = label;
     rootHead.onclick = () => rootHead.setAttribute('aria-expanded', String(rootHead.getAttribute('aria-expanded') !== 'true'));
   }
   $("#m-side").onclick = () => {

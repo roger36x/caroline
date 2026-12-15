@@ -156,11 +156,10 @@ function _renderSettingsNav() {
   }
   const update = document.createElement("div");
   update.className = "sm-nav-update";
-  update.innerHTML = '<button type="button" id="smp-update" aria-label="检查更新" title="检查更新">'
+  update.innerHTML = '<button type="button" id="smp-update" aria-label="检查更新">'
     + '<span class="sm-update-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'
     + '<path d="M12 3v11m-4-4 4 4 4-4"/><path d="M5 15v4h14v-4"/></svg></span>'
     + '<small id="smp-update-status" role="status" aria-live="polite"></small></button>';
-  DeskI18n.bind(update.querySelector('#smp-update'), 'settings.update', {}, 'title');
   DeskI18n.bind(update.querySelector('#smp-update'), 'settings.update', {}, 'aria-label');
   update.querySelector("#smp-update").onclick = () => openUpdateTUI();
   el.appendChild(update);
@@ -579,7 +578,7 @@ async function renderSettings() {
   dbgTitle.style.display = "flex"; dbgTitle.style.alignItems = "center";
   const sw = document.createElement("button"); sw.type = "button";
   sw.className = "sm-switch" + (s.ui && s.ui.log_overlay ? " on" : "");
-  sw.title = DeskI18n.tx("日志悬浮窗"); sw.style.marginLeft = "auto";
+  sw.setAttribute("aria-label", DeskI18n.tx("日志悬浮窗")); sw.style.marginLeft = "auto";
   sw.onclick = () => {
     const v = !sw.classList.contains("on");
     sw.classList.toggle("on", v);

@@ -28,7 +28,6 @@ function hsCodePaths(root) {
     const m = HS_FILE_RE.exec(txt);
     if (!m || m[0] !== txt) return;   // 只有整段就是一个真实文件时才挂点击
     c.classList.add("hs-path-a");
-    c.title = txt;
     c.onclick = () => hsOpenFile(m[1], m[2] || m[3] || "", c);
   });
 }
@@ -531,7 +530,7 @@ function hsUFoot(v, t, u) {
   el.className = "hs-foot hs-foot-u";
   el.innerHTML =
     '<span class="hs-time"></span>' +
-    '<button class="hs-fb" data-a="ucopy" data-tip="复制">' + HS_ICONS.copy + "</button>";
+    '<button class="hs-fb" data-a="ucopy" aria-label="复制">' + HS_ICONS.copy + "</button>";
   const time = el.querySelector(".hs-time");
   time.textContent = hsWhen(t.uat || hsMsgMs(t.uid) || t.uts);
   if (!time.textContent) time.remove();
@@ -547,11 +546,11 @@ function hsFoot(v, t) {
   const el = document.createElement("div");
   el.className = "hs-foot";
   el.innerHTML =
-    '<button class="hs-fb" data-a="copy" data-tip="复制">' + HS_ICONS.copy + "</button>" +
-    '<button class="hs-fb" data-a="fork" data-tip="分支">' + HS_ICONS.fork + "</button>" +
+    '<button class="hs-fb" data-a="copy" aria-label="复制">' + HS_ICONS.copy + "</button>" +
+    '<button class="hs-fb" data-a="fork" aria-label="分支">' + HS_ICONS.fork + "</button>" +
     // 回退挂在回复下面而不是发言下面:要撤的是这一轮产生的文件改动,
     // 它是回复的结果,人也是看完回复才决定不要的。
-    '<button class="hs-fb" data-a="rewind" data-tip="回退" hidden>' + HS_ICONS.rewind + "</button>" +
+    '<button class="hs-fb" data-a="rewind" aria-label="回退" hidden>' + HS_ICONS.rewind + "</button>" +
     '<span class="hs-time"></span>' +
     '<span class="hs-gen" hidden><span class="hs-gen-usage" hidden></span><span class="hs-gen-model" hidden></span></span>';
   el.querySelector(".hs-time").textContent = hsWhen(t.at || hsMsgMs(t.msgId));

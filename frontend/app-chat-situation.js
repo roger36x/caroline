@@ -124,7 +124,6 @@ function hsSituationI18n(el) {
   bind('.hs-sit-approval-clear', 'sit.clear');
   bind('.hs-sit-tasks-head h2', 'ctx.task');
   bind('.hs-sit-task-add', 'sit.newTask', 'aria-label');
-  bind('.hs-sit-task-add', 'sit.newTask', 'title');
   bind('.hs-sit-projects .hs-sit-head h2', 'sit.projects');
   bind('.hs-sit-artifact-head h2', 'sit.artifacts');
   bind('.hs-sit-recap .hs-sit-head h2', 'sit.recap');

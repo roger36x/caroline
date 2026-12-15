@@ -352,7 +352,6 @@ function hsQPaint(v) {
     // 只弹队尾那条,点其余几条会跟它的语义对不上——点了却编辑的是另一条。
     if (i === list.length - 1) {
       row.classList.add("hs-q-editable");
-      row.title = "点击编辑（同 ↑ 键）";
       row.onclick = (e) => { if (e.target.closest(".hs-q-x")) return; hsQPop(v); };
     }
     const t = document.createElement("span");

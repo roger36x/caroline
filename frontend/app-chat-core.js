@@ -372,7 +372,6 @@ function hsModelStatusPaint(v) {
   if (button.hidden) { hsModelStatusClose(v); return; }
   const hint = DeskI18n.t(notice ? ({ update: "ctx.modelUpdate", working: "ctx.updating", ready: "ctx.modelUpdated", error: "ctx.modelUpdateFailed" }[notice.state]
     || "ctx.modelUpdateResult") : "ctx.modelProgress");
-  button.title = hint;
   button.setAttribute("aria-label", hint);
   button.setAttribute("aria-busy", String(notice?.state === "working"));
   button.querySelector(".hs-model-status-text").textContent = hint;
@@ -733,7 +732,6 @@ function hsPeerSync(v, peer) {
   const phase = peer.phase === "queued" ? "等待处理" : "正在处理";
   const main = v.peerEl.querySelector(".hs-peer-main");
   main.textContent = source;
-  main.title = source;
   v.peerEl.querySelector(".hs-peer-phase").textContent = phase;
   v.peerEl.hidden = false;
 }
