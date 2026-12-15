@@ -156,10 +156,23 @@ function renderAssistants() {
     b.onclick = () => openAssistantChild(termById(b.dataset.sid));
     b.oncontextmenu = (e) => {
       e.preventDefault(); e.stopPropagation();
-      openCtxMenu(e.clientX, e.clientY, [
+      const row = termById(b.dataset.sid);
+      const parent = row?.assistant_parent ? assistantList().find((d) => d.id === row.assistant_parent) : null;
+      const menu = [];
+      if (parent) {
+        menu.push({
+          ico: ICONS.plus,
+          label: DeskI18n.t("assistant.newChild"),
+          disabled: _asstChildCreating.has(row.id) || _asstChildClearing.has(row.id),
+          fn: () => openAssistantChildDialog(parent, row),
+        });
+      }
+      menu.push(
         { ico: WF_MENU_ICONS.rename, label: DeskI18n.t("menu.rename"), fn: () => renameAssistantChild(b.dataset.sid) },
         { ico: ICONS.close, label: DeskI18n.t("assistant.clearChild"), danger: true, sep: true,
-          fn: () => clearAssistantChild(b.dataset.sid) }]);
+          fn: () => clearAssistantChild(b.dataset.sid) },
+      );
+      openCtxMenu(e.clientX, e.clientY, menu);
     };
   });
   bindAssistantChildReorder(host);
@@ -179,10 +192,15 @@ function openAssistantChild(row) {
   navPush({ kind: "sess", id: row.id, domain: row.domain });
 }
 
-function openAssistantChildDialog(a) {
-  if (_asstChildCreating.has(a.id) || document.querySelector(".asst-modal[open]")) return;
-  const t = (key) => DeskI18n.t("assistant." + key);
-  const html = (key) => escapeHtml(t(key));
+function openAssistantChildDialog(a, sourceChild = null) {
+  const createKey = sourceChild ? sourceChild.id : a.id;
+  if (_asstChildCreating.has(createKey) || (sourceChild && _asstChildClearing.has(sourceChild.id))
+      || document.querySelector(".asst-modal[open]")) return;
+  const t = (key, params) => DeskI18n.t("assistant." + key, params);
+  const html = (key, params) => escapeHtml(t(key, params));
+  const sourceHint = sourceChild
+    ? `<p class="asst-hint">${html("forkChildFrom", { name: sourceChild.assistant_child_name || t("childSession") })}</p>`
+    : "";
   const dialog = document.createElement("dialog");
   dialog.className = "asst-modal asst-child-modal";
   dialog.setAttribute("role", "dialog");
@@ -192,6 +210,7 @@ function openAssistantChildDialog(a) {
     <div class="asst-fields">
       <label class="arr-field asst-field"><span>${html("name")}</span>
         <input name="name" required maxlength="40" autofocus placeholder="${html("childNamePlaceholder")}"></label>
+      ${sourceHint}
       <p class="asst-err" role="alert" hidden></p>
     </div>
     <footer class="asst-foot"><div class="asst-actions">
@@ -204,21 +223,22 @@ function openAssistantChildDialog(a) {
   const cancel = form.querySelector(".asst-cancel"), submit = form.querySelector(".arr-primary");
   const showError = (message) => { error.textContent = message; error.hidden = !message; };
   cancel.onclick = () => dialog.close();
-  dialog.addEventListener("cancel", (e) => { if (_asstChildCreating.has(a.id)) e.preventDefault(); });
+  dialog.addEventListener("cancel", (e) => { if (_asstChildCreating.has(createKey)) e.preventDefault(); });
   dialog.addEventListener("close", () => dialog.remove(), { once: true });
   form.onsubmit = async (e) => {
     e.preventDefault();
-    if (_asstChildCreating.has(a.id)) return;
+    if (_asstChildCreating.has(createKey)) return;
     const name = input.value.trim();
     if (!name) { showError(t("nameRequired")); input.focus(); return; }
-    _asstChildCreating.add(a.id);
+    _asstChildCreating.add(createKey);
     input.readOnly = cancel.disabled = submit.disabled = true;
     showError("");
     let child;
     try {
+      const payload = sourceChild ? { name, source: sourceChild.id } : { name };
       child = await api(assistantChildrenPath(a.id), {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name }), timeout: 90000,
+        body: JSON.stringify(payload), timeout: 90000,
       });
       if (!child?.id || child.assistant_parent !== a.id || child.assistant_child_name !== name) throw new Error();
     } catch (error) {
@@ -234,7 +254,7 @@ function openAssistantChildDialog(a) {
       }
       return;
     } finally {
-      _asstChildCreating.delete(a.id);
+      _asstChildCreating.delete(createKey);
     }
     dialog.close();
     const row = { ...child, created: child.time?.created, time: child.time?.updated, session_id: child.id };

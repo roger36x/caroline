@@ -77,9 +77,10 @@ def test_temporary_assistant_api_uses_registered_parent_and_requires_owned_child
 
     def fork(sid, *, assistant_parent, assistant_child_name):
         events.append(('fork', sid, assistant_parent, assistant_child_name))
-        return {'id': 'adp_child', 'assistant_parent': assistant_parent, 'domain': assistant_parent,
-                'assistant_child_name': assistant_child_name, 'engine': 'pi', 'shepherd_mode': True,
-                'shepherd_trial': False, 'time': {}}
+        cid = 'adp_child2' if sid == 'adp_child' else 'adp_child'
+        return {'id': cid, 'assistant_parent': assistant_parent, 'domain': assistant_parent,
+                'assistant_child_name': assistant_child_name, 'forked_from': sid,
+                'engine': 'pi', 'shepherd_mode': True, 'shepherd_trial': False, 'time': {}}
 
     def stop(sid):
         events.append(('stop', sid))
@@ -94,16 +95,24 @@ def test_temporary_assistant_api_uses_registered_parent_and_requires_owned_child
 
     for bad in (None, '', '  ', 123, 'A' * 41, '一\n二', 'a\ud800'):
         assert request(path, 'POST', body={'name': bad})[0] == 422
+    for bad_src in (123, '  ', '../bad', 'a' * 201):
+        assert request(path, 'POST', body={'name': '子分支', 'source': bad_src})[0] == 422
+    for wrong_src in ('adp_parent', 'adp_other', 'adp_missing'):
+        assert request(path, 'POST', body={'name': '子分支', 'source': wrong_src})[0] == 404
     assert not events
     status, row = request(path, 'POST', body={'name': '  界面检查  '})
     assert status == 201 and row['assistant_child_name'] == '界面检查'
-    assert events == [('fork', 'adp_parent', 'as-parent', '界面检查')]
+    status2, row2 = request(path, 'POST', body={'name': '  二次检查  ', 'source': 'adp_child'})
+    assert status2 == 201 and row2['id'] == 'adp_child2'
+    assert row2['assistant_parent'] == 'as-parent' and row2['forked_from'] == 'adp_child'
+    assert events == [('fork', 'adp_parent', 'as-parent', '界面检查'),
+                      ('fork', 'adp_child', 'as-parent', '二次检查')]
     for sid in ('adp_parent', 'adp_other', 'adp_missing'):
         assert request(f'{path}/{sid}', 'DELETE', 'stop=1')[0] == 404
     assert request(path + '/adp_child', 'DELETE')[1]['code'] == 'assistant_child_busy'
-    assert len(events) == 1
+    assert len(events) == 2
     assert request(path + '/adp_child', 'DELETE', 'stop=1') == (200, {'ok': True, 'id': 'adp_child'})
-    assert events[1:] == [('stop', 'adp_child'), ('delete', 'adp_child')]
+    assert events[2:] == [('stop', 'adp_child'), ('delete', 'adp_child')]
 
 
 def test_temporary_assistant_rename_validates_name_and_only_touches_owned_child():

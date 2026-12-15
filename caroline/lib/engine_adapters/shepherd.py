@@ -314,9 +314,14 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
                 source = copy.deepcopy(self.index.get(sid))
             if not source or source.get('shepherd_fork_pending'):
                 raise Conflict('Shepherd 会话不存在')
-            if source.get('assistant_parent'):
+            source_parent = source.get('assistant_parent') or ''
+            if not assistant_parent and source_parent:
                 raise Conflict('临时子助理不能继续分支')
-            if assistant_parent and (source.get('domain') != assistant_parent or source.get('task')):
+            if assistant_parent and (
+                source.get('domain') != assistant_parent
+                or source.get('task')
+                or (source_parent and source_parent != assistant_parent)
+            ):
                 raise Conflict('当前会话不属于指定主助理')
             state = self.service.store.load_raw(sid)
             if (not state or state.get('active_turn') or state.get('pending_switch')
