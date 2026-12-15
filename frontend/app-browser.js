@@ -13,6 +13,12 @@ const BROWSER_APP_UID = "caroline.browser.0001";  // 与 .workbench/apps.json �
 let browserTabs = [];        // {id, url, curUrl, title, native, el, canBack, canFwd, nativeMode, chatId, chatName, tagName}
 let browserActiveId = "";
 let _browserSeq = 0;
+const _browserRunTag = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+function _browserNextId() { return "browser:" + _browserRunTag + "-" + (++_browserSeq); }
+function _browserUsablePersistedId(id) {
+  return typeof id === "string" && id.startsWith("browser:") && !/^browser:\d+$/.test(id)
+    && !browserTabs.some((x) => x.id === id);
+}
 let _browserShownNative = "";   // 当前正显示的原生面板 id(空=没有)。用它判断该 open 还是 rect
 let _browserRestoring = false;
 const browserControlState = new Map();   // tab id → {status,lease_id,error};宿主令牌始终只在 Swift 内
@@ -275,10 +281,10 @@ function browserOpenTab(url, title, opts = {}, show = true) {
   const p = browserEnsurePage(false);
   if (!p) return null;
   const nat = resolveNativeOpts(url, opts);
-  let t = browserTabs.find((x) => !x.agent && x.url === url);
+  let t = browserTabs.find((x) => !x.agent && (x.curUrl || x.url) === url);
   if (!t) {
     t = {
-      id: "browser:" + (++_browserSeq),
+      id: _browserUsablePersistedId(opts.id) ? opts.id : _browserNextId(),
       url,
       curUrl: "",
       title: title || url,
@@ -331,7 +337,7 @@ function browserNewTab(show = true) {
   const blank = browserTabs.find((x) => !x.url && !x.curUrl);
   if (blank) { browserActivateTab(blank.id, show); return; }   // 已经有一张空白页就切过去,不重复开
   browserTabs.push({
-    id: "browser:" + (++_browserSeq), url: "", curUrl: "", title: "新标签页",
+    id: _browserNextId(), url: "", curUrl: "", title: "新标签页",
     canBack: false, canFwd: false, nativeMode: "", chatId: "", chatName: "", tagName: "",
     native: NATIVE_BROWSER, el: null, loading: false, loadProgress: 0, loadTimer: 0,
     // 没有地址,不建 iframe / 原生面板,等提交时再落
@@ -830,6 +836,7 @@ function persistBrowserTabsNow() {
   // Agent 自建临时标签不落浏览器标签 localStorage，也不进入“重新打开已关闭标签”；
   // 关闭后不会被浏览器会话恢复。
   const list = browserTabs.filter((t) => !t.agent).map((t) => ({
+    id: t.id,
     url: t.curUrl || t.url,
     title: t.title,
     nativeMode: t.nativeMode || "",
@@ -838,7 +845,11 @@ function persistBrowserTabsNow() {
     tagName: t.tagName || "",
   }));
   const act = browserActiveTab();
-  const blob = JSON.stringify({ list, active: act && !act.agent ? (act.curUrl || act.url) : "" });
+  const blob = JSON.stringify({
+    list,
+    active: act && !act.agent ? (act.curUrl || act.url) : "",
+    activeId: act && !act.agent ? act.id : "",
+  });
   if (blob === _persistLast) return;
   _persistLast = blob;
   try { localStorage.setItem("cd_browser", blob); } catch {}
@@ -849,10 +860,11 @@ function restoreBrowserTabs() {
   if (!d || !Array.isArray(d.list) || !d.list.length) return;
   _browserRestoring = true;
   for (const x of d.list) {
-    browserOpenTab(x.url, x.title, { nativeMode: x.nativeMode, chatId: x.chatId, chatName: x.chatName, tagName: x.tagName }, false);
+    browserOpenTab(x.url, x.title, { id: x.id, nativeMode: x.nativeMode, chatId: x.chatId, chatName: x.chatName, tagName: x.tagName }, false);
   }
   _browserRestoring = false;
-  const act = browserTabs.find((t) => t.url === d.active) || browserTabs[0];
+  const act = browserTabs.find((t) => d.activeId && t.id === d.activeId)
+    || browserTabs.find((t) => (t.curUrl || t.url) === d.active) || browserTabs[0];
   if (act) browserActiveId = act.id;
   browserRenderTabs();
   browserRenderNav();
