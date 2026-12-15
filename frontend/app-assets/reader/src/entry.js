@@ -6,6 +6,8 @@ const VENDOR = "/app-assets/reader/vendor";
 pdfjsLib.GlobalWorkerOptions.workerSrc = `${VENDOR}/pdf.worker.min.mjs`;
 
 const ACCEPT_EXTS = new Set(["epub", "pdf", "mobi", "azw3", "kf8", "fb2", "cbz", "txt"]);
+// macOS WKWebView 拖入或选取目录型 .epub 包时会自动压缩为 .epub.zip / .zip，交由后端解包重封装。
+const UPLOAD_EXTS = new Set([...ACCEPT_EXTS, "zip"]);
 const PREF_KEY = "caroline_reader_prefs_v2";
 const API_BASE = "/workbench/reader/books";
 
@@ -121,8 +123,14 @@ function savePrefs(p) {
 function extOf(name) {
   const s = String(name || "").toLowerCase();
   if (s.endsWith(".fb2.zip")) return "fb2";
+  if (s.endsWith(".epub.zip")) return "epub";
   const i = s.lastIndexOf(".");
   return i >= 0 ? s.slice(i + 1) : "";
+}
+
+function isZipUpload(name) {
+  const s = String(name || "").toLowerCase();
+  return s.endsWith(".zip") && !s.endsWith(".fb2.zip");
 }
 
 function baseName(p) {
@@ -322,6 +330,7 @@ class CarolineReader {
   bindUI() {
     const fileInput = $("#file-input");
     $("#btn-open").addEventListener("click", () => fileInput.click());
+    $("#btn-shelf-open")?.addEventListener("click", () => fileInput.click());
     fileInput.addEventListener("change", () => {
       const f = fileInput.files?.[0];
       fileInput.value = "";
@@ -511,6 +520,8 @@ class CarolineReader {
   }
 
   renderShelf() {
+    const countEl = $("#shelf-count");
+    if (countEl) countEl.textContent = this.books.length ? `${this.books.length} 本` : "";
     const dirEl = $("#shelf-dir");
     dirEl.textContent = this.booksDir ? this.booksDir.replace(/^\/Users\/[^/]+/, "~") : "";
     dirEl.title = this.booksDir ? `本机书架目录：${this.booksDir}（可直接把电子书放进该目录）` : "";
@@ -596,6 +607,7 @@ class CarolineReader {
     this.current = null;
     this.setTocOpen(false);
     this.setTypoOpen(false);
+    document.body.classList.add("is-shelf");
     $("#shelf-view").hidden = false;
     $("#reader-view").hidden = true;
     $("#btn-shelf").hidden = true;
@@ -617,7 +629,7 @@ class CarolineReader {
   }
 
   async importDroppedFiles(files) {
-    const valid = files.filter((f) => ACCEPT_EXTS.has(extOf(f.name)));
+    const valid = files.filter((f) => UPLOAD_EXTS.has(extOf(f.name)));
     if (!valid.length) {
       const ext = extOf(files[0]?.name || "");
       this.toast(`暂不支持 .${ext || "未知"} 格式`);
@@ -631,26 +643,33 @@ class CarolineReader {
     let firstBook = null;
     let firstFile = null;
     let okCount = 0;
+    let lastErr = "";
     for (const f of valid) {
       try {
         const book = await apiImportBook(f);
         if (!firstBook) { firstBook = book; firstFile = f; }
         okCount++;
-      } catch {}
+      } catch (err) {
+        lastErr = err?.message || "导入失败";
+      }
     }
     await this.refreshShelf();
     if (okCount && firstBook) {
       this.toast(`已导入 ${okCount} 本书`);
-      await this.openBookWithFile(firstBook, firstFile);
+      if (firstFile && !isZipUpload(firstFile.name)) {
+        await this.openBookWithFile(firstBook, firstFile);
+      } else {
+        await this.openShelfBook(firstBook);
+      }
     } else {
-      this.toast("导入失败");
+      this.toast(lastErr || "导入失败");
     }
   }
 
   async importLocalPaths(paths) {
     const list = (paths || []).map((p) => String(p || "").trim()).filter(Boolean);
     if (!list.length) return;
-    const valid = list.filter((p) => ACCEPT_EXTS.has(extOf(p)));
+    const valid = list.filter((p) => UPLOAD_EXTS.has(extOf(p)));
     if (!valid.length) {
       const ext = extOf(list[0]);
       this.toast(`暂不支持 .${ext || "未知"} 格式`);
@@ -680,7 +699,7 @@ class CarolineReader {
 
   async importAndOpen(file) {
     const ext = extOf(file.name);
-    if (!ACCEPT_EXTS.has(ext)) {
+    if (!UPLOAD_EXTS.has(ext)) {
       this.toast(`暂不支持 .${ext || "未知"} 格式`);
       return;
     }
@@ -688,7 +707,11 @@ class CarolineReader {
     try {
       const book = await apiImportBook(file);
       await this.refreshShelf();
-      await this.openBookWithFile(book, file);
+      if (isZipUpload(file.name)) {
+        await this.openShelfBook(book);
+      } else {
+        await this.openBookWithFile(book, file);
+      }
     } catch (err) {
       this.toast(err?.message || "导入失败");
     }
@@ -741,6 +764,7 @@ class CarolineReader {
     this.destroyEngine();
     this.setTocOpen(false);
     this.setTypoOpen(false);
+    document.body.classList.remove("is-shelf");
     $("#shelf-view").hidden = true;
     $("#reader-view").hidden = false;
     $("#btn-shelf").hidden = false;

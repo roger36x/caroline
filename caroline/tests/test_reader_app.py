@@ -367,5 +367,96 @@ class ReaderApiDispatchTests(unittest.TestCase):
             self.assertEqual(h_list2.json_body["books"], [])
 
 
+class ReaderMacosEpubZipImport(unittest.TestCase):
+    def test_macos_webkit_zipped_epub_package_is_repacked_as_standard_epub(self):
+        import zipfile
+        import reader_store
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("__MACOSX/._三体.epub", b"junk")
+            zf.writestr("三体.epub/.DS_Store", b"junk")
+            zf.writestr("三体.epub/mimetype", b"application/epub+zip")
+            zf.writestr("三体.epub/META-INF/container.xml", b"<container/>")
+            zf.writestr("三体.epub/OEBPS/ch1.xhtml", b"<html><body>ch1</body></html>")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            book, err = reader_store.import_book(tmp, "三体.epub.zip", buf.getvalue())
+            self.assertEqual(err, "")
+            self.assertIsNotNone(book)
+            self.assertEqual(book["filename"], "三体.epub")
+            self.assertEqual(book["ext"], "epub")
+            self.assertEqual(book["title"], "三体")
+
+            saved = Path(reader_store.books_dir(tmp)) / "三体.epub"
+            with zipfile.ZipFile(saved, "r") as out:
+                names = out.namelist()
+                self.assertEqual(names[0], "mimetype")
+                self.assertEqual(out.getinfo("mimetype").compress_type, zipfile.ZIP_STORED)
+                self.assertIn("META-INF/container.xml", names)
+                self.assertIn("OEBPS/ch1.xhtml", names)
+                self.assertFalse(any("__MACOSX" in n or ".DS_Store" in n for n in names))
+
+    def test_zip_wrapping_single_epub_extracts_book(self):
+        import zipfile
+        import reader_store
+
+        inner = b"PK\x03\x04fake-epub-bytes"
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("__MACOSX/._book.epub", b"junk")
+            zf.writestr("folder/book.epub", inner)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            book, err = reader_store.import_book(tmp, "download.zip", buf.getvalue())
+            self.assertEqual(err, "")
+            self.assertEqual(book["filename"], "book.epub")
+            saved = Path(reader_store.books_dir(tmp)) / "book.epub"
+            self.assertEqual(saved.read_bytes(), inner)
+
+    def test_non_ebook_zip_is_rejected(self):
+        import zipfile
+        import reader_store
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("notes.md", b"# not a book")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            book, err = reader_store.import_book(tmp, "random.zip", buf.getvalue())
+            self.assertIsNone(book)
+            self.assertIn("电子书", err)
+
+    def test_import_local_path_packs_macos_epub_directory_bundle(self):
+        import zipfile
+        import reader_store
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / "样本.epub"
+            (bundle / "META-INF").mkdir(parents=True)
+            (bundle / "OEBPS").mkdir(parents=True)
+            (bundle / "mimetype").write_bytes(b"application/epub+zip")
+            (bundle / "META-INF" / "container.xml").write_bytes(b"<container/>")
+            (bundle / "OEBPS" / "content.opf").write_bytes(b"<package/>")
+            (bundle / ".DS_Store").write_bytes(b"junk")
+
+            data_home = Path(tmp) / "data"
+            book, err = reader_store.import_local_path(str(data_home), str(bundle))
+            self.assertEqual(err, "")
+            self.assertEqual(book["filename"], "样本.epub")
+            saved = Path(reader_store.books_dir(str(data_home))) / "样本.epub"
+            with zipfile.ZipFile(saved, "r") as out:
+                self.assertEqual(out.namelist()[0], "mimetype")
+                self.assertEqual(out.getinfo("mimetype").compress_type, zipfile.ZIP_STORED)
+                self.assertIn("META-INF/container.xml", out.namelist())
+                self.assertIn("OEBPS/content.opf", out.namelist())
+
+    def test_frontend_entry_accepts_zip_upload_and_reopens_from_shelf(self):
+        entry = read("frontend/app-assets/reader/src/entry.js")
+        self.assertIn('if (s.endsWith(".epub.zip")) return "epub";', entry)
+        self.assertIn('const UPLOAD_EXTS = new Set([...ACCEPT_EXTS, "zip"]);', entry)
+        self.assertIn("if (isZipUpload(file.name))", entry)
+
+
 if __name__ == "__main__":
     unittest.main()
