@@ -525,7 +525,7 @@
     },
     {
       "path": "frontend/app-chat-refs.js",
-      "sha256": "a0896ee966fd13a385475954f306ec8d51a148dd6a5067572c111bbe36e42c64",
+      "sha256": "e6d071abf8ca4620120ad82463964a462f67fb527254c01681d3285cba8ba0dd",
       "rules": [
         "personal-home-path"
       ],
@@ -533,21 +533,21 @@
     },
     {
       "path": "frontend/app-i18n-en.js",
-      "sha256": "b5b53ed44eb120422c7c7198200b35f028282071bbda84cfbab2eb962e230ad6",
+      "sha256": "eaf0dff3ce7aea11c1dd22af5a1773e80399d6ca5c5b7abcb780795c25ebf41d",
       "rules": [
         "personal-home-path",
         "private-host"
       ],
-      "reason": "Intranet-section localization keys are not DNS hostnames; the alice home path is an example in input help."
+      "reason": "Intranet-section localization keys are not DNS hostnames; the home path is a generic placeholder example in input help."
     },
     {
       "path": "frontend/app-i18n-zh.js",
-      "sha256": "437f0a57dd396895301f9884261ed308c98b3de71847ea164bd7e1dd88473fb4",
+      "sha256": "012452d2fa5df418477442408a2e6c9cf3b27634152119af273dbbbecb3bf8ab",
       "rules": [
         "personal-home-path",
         "private-host"
       ],
-      "reason": "Intranet-section localization keys are not DNS hostnames; the alice home path is an example in input help."
+      "reason": "Intranet-section localization keys are not DNS hostnames; the home path is a generic placeholder example in input help."
     },
     {
       "path": "frontend/app-settings-setup.js",
