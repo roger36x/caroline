@@ -513,6 +513,19 @@ class Execution(unittest.TestCase):
         self.assertEqual([row['role'] for row in rows], ['user', 'assistant'])
 
 
+def _wait_peer_index_idle(timeout=10):
+    """回合结算后 peer_context 在模块级后台线程里补建检索索引，适配器关停不等它。
+    临时目录要等它写完再删，否则并行负载下 rmtree 会撞上正在写入的 retrieval 目录。"""
+    import time
+    import peer_context
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with peer_context._INDEX_LOCK:
+            if not peer_context._INDEX_RUNNING:
+                return
+        time.sleep(.05)
+
+
 class Product(unittest.TestCase):
     """Production facade: runner selection, event boundary, approval bridge."""
 
@@ -534,6 +547,7 @@ class Product(unittest.TestCase):
         self.bus = Recorder()
         self.adapter = ShepherdAdapter(str(self.root / 'data'), str(work), self.bus)
         self.adapter._recovery.stop()
+        self.addCleanup(_wait_peer_index_idle)   # 清理按后进先出：在关停之后、删目录之前执行
         self.addCleanup(self.adapter.shutdown)
         self.sid = self.adapter.create_session(opts={'active_engine': 'antigravity'})['id']
         self.profile = self.root / 'data/adapter/antigravity/agy'
