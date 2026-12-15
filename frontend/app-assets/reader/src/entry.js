@@ -190,12 +190,13 @@ async function apiRegisterWorkspace(root, path, base = "", name = "") {
   return data.book;
 }
 
-async function apiUpdateBook(id, patch) {
+async function apiUpdateBook(id, patch, { keepalive = false } = {}) {
   try {
     await fetch(`${API_BASE}/${encodeURIComponent(id)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
+      keepalive,
     });
   } catch {}
 }
@@ -222,6 +223,31 @@ async function apiUploadCover(id, blob) {
   }
 }
 
+// 宿主在“最大化 / 收进侧栏”时用 appendChild 搬动 iframe，WebKit 会整页重载，
+// 内存里的“正在读哪本、读到哪”随之丢失，阅读器回到书架。被搬动的 iframe 仍是同一个
+// 元素，所以把当前书和最新位置记在宿主 iframe 元素上：按面板实例隔离，面板关掉即消失，
+// 不会让下次新开的阅读器打开旧书。
+function hostFrame() {
+  try { return window.frameElement || null; } catch { return null; }
+}
+function readFrameState() {
+  try {
+    const raw = hostFrame()?.dataset?.readerState;
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+function writeFrameState(state) {
+  const el = hostFrame();
+  if (!el) return;
+  try {
+    if (state) el.dataset.readerState = JSON.stringify(state);
+    else delete el.dataset.readerState;
+  } catch {}
+}
+
+// 左右翻页箭头占据距边 10px、宽 38px；正文至少要让出这么宽，窄窗口下才不会压字。
+const EDGE_NAV_CLEAR_PX = 58;
+
 class CarolineReader {
   constructor() {
     this.prefs = loadPrefs();
@@ -231,11 +257,13 @@ class CarolineReader {
     this.engine = null;
     this.loadSeq = 0;
     this.saveTimer = 0;
+    this.pendingSave = null;
     this.toastTimer = 0;
 
     this.applyTheme();
     this.bindUI();
     this.watchHost();
+    window.addEventListener("pagehide", () => this.flushProgressSave({ keepalive: true }));
     this.boot();
   }
 
@@ -516,11 +544,24 @@ class CarolineReader {
     const qPath = qs.get("path") || "";
     const qRoot = qs.get("root") || "";
     const qBase = qs.get("base") || "";
+    const saved = readFrameState();
     if (qPath) {
-      await this.openWorkspacePath(qRoot, qPath, qBase);
+      await this.openWorkspacePath(qRoot, qPath, qBase, "", saved);
       return;
     }
+    const book = saved?.id ? this.books.find((b) => b.id === saved.id) : null;
+    if (book) {
+      await this.openShelfBook(this.withSavedPosition(book, saved));
+      return;
+    }
+    writeFrameState(null);
     this.showShelf(false);
+  }
+
+  // iframe 重载时，最后一次位置可能还没写到后端（防抖 500ms），以元素上记下的为准。
+  withSavedPosition(book, saved) {
+    if (!saved || saved.id !== book.id || saved.location === undefined) return book;
+    return { ...book, location: saved.location, fraction: saved.fraction, chapter: saved.chapter };
   }
 
   async refreshShelf() {
@@ -620,6 +661,7 @@ class CarolineReader {
   async showShelf(reload = true) {
     this.destroyEngine();
     this.current = null;
+    writeFrameState(null);
     this.setTocOpen(false);
     this.setTypoOpen(false);
     document.body.classList.add("is-shelf");
@@ -635,8 +677,16 @@ class CarolineReader {
     if (reload) await this.refreshShelf();
   }
 
-  destroyEngine() {
+  // 切书、回书架或页面卸载时，把防抖中的进度立即写出，不丢最后一次翻页。
+  flushProgressSave({ keepalive = false } = {}) {
     clearTimeout(this.saveTimer);
+    const pending = this.pendingSave;
+    this.pendingSave = null;
+    if (pending) apiUpdateBook(pending.id, pending.patch, { keepalive });
+  }
+
+  destroyEngine() {
+    this.flushProgressSave();
     try { this.engine?.destroy?.(); } catch {}
     this.engine = null;
     $("#mount").innerHTML = "";
@@ -732,7 +782,7 @@ class CarolineReader {
     }
   }
 
-  async openWorkspacePath(root, path, base = "", name = "") {
+  async openWorkspacePath(root, path, base = "", name = "", saved = null) {
     const rawPath = String(path || "");
     const cleanPath = rawPath.startsWith("/") ? rawPath : rawPath.replace(/^\/+/, "");
     const displayName = name || baseName(cleanPath);
@@ -743,7 +793,7 @@ class CarolineReader {
         cleanPath.startsWith("/") ? "" : (base || ""),
         displayName,
       );
-      await this.openShelfBook(book);
+      await this.openShelfBook(this.withSavedPosition(book, saved));
     } catch (err) {
       this.toast(err?.message || "无法打开文件");
     }
@@ -799,6 +849,7 @@ class CarolineReader {
       this.setStatus(`正在载入 ${book.title || book.filename}…`);
     }
     this.current = { ...book };
+    writeFrameState({ id: book.id, location: book.location, fraction: book.fraction, chapter: book.chapter });
     const ext = (book.ext || extOf(file.name)).toLowerCase();
     try {
       let engine;
@@ -880,8 +931,10 @@ class CarolineReader {
       fraction: this.current.fraction,
       chapter: this.current.chapter,
     };
+    writeFrameState({ id: bid, ...patch });
     clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => apiUpdateBook(bid, patch), 500);
+    this.pendingSave = { id: bid, patch };
+    this.saveTimer = setTimeout(() => this.flushProgressSave(), 500);
   }
 
   // =========================================================
@@ -969,12 +1022,20 @@ class CarolineReader {
       st.textContent = cssText;
     };
 
+    // foliate 的 gap 只收百分比；按当前宽度把它抬到足以让开翻页箭头，宽窗口仍用默认值。
+    const edgeSafeGap = (basePct) => {
+      const w = $("#mount")?.clientWidth || 0;
+      if (!w) return `${basePct}%`;
+      const need = Math.ceil((EDGE_NAV_CLEAR_PX / w) * 1000) / 10;
+      return `${Math.min(30, Math.max(basePct, need))}%`;
+    };
+
     const applyStyle = (t, prefs) => {
       const isPag = prefs.flow === "paginated";
       const cssText = buildCss(t, prefs);
       view.renderer?.setAttribute("flow", isPag ? "paginated" : "scrolled");
       view.renderer?.setAttribute("max-inline-size", `${WIDTH_MAP[prefs.width] || 680}px`);
-      view.renderer?.setAttribute("gap", isPag ? "7%" : "5%");
+      view.renderer?.setAttribute("gap", edgeSafeGap(isPag ? 7 : 5));
       view.renderer?.setAttribute("margin", isPag ? "32px" : "24px");
       view.renderer?.setStyles?.(cssText);
       try {
@@ -1024,13 +1085,22 @@ class CarolineReader {
       return view.renderer?.nextSection?.();
     };
 
+    let lastGap = "";
+    const ro = new ResizeObserver(() => {
+      const next = edgeSafeGap(this.prefs.flow === "paginated" ? 7 : 5);
+      if (next === lastGap) return;
+      lastGap = next;
+      view.renderer?.setAttribute("gap", next);
+    });
+    ro.observe($("#mount"));
+
     return {
       kind: "foliate",
       applyStyle,
       prev: () => (this.prefs.flow === "paginated" ? view.goLeft() : goSection(-1)),
       next: () => (this.prefs.flow === "paginated" ? view.goRight() : goSection(1)),
       goToFraction: (f) => view.goToFraction(f),
-      destroy: () => { try { view.close?.(); } catch {} view.remove(); },
+      destroy: () => { ro.disconnect(); try { view.close?.(); } catch {} view.remove(); },
     };
   }
 
