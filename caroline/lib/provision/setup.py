@@ -13,7 +13,11 @@
 import json
 import os
 import subprocess
+import sys
 import threading
+
+# Google 官方脚本:校验 sha512 后装到 ~/.local/bin/agy;已装时只提示并退出,不做升级。
+AGY_INSTALL = "curl -fsSL https://antigravity.google/cli | bash"
 
 _MARK = "setup-seen"          # 首启标记:落在 DATA_HOME 同级,与 .update-rev 同处
 
@@ -78,12 +82,18 @@ def _engines():
     # (见 engines/<key>.py 的 credentials)。只认 logged_in 会把 claude 判成未登录——
     # 而人正是通过 claude 在用 Caroline,这种误报比不报更坏(2026-09-01 用户指出)。
     LOGIN_KEYS = ("logged_in", "subscription")
-    for key, label in (("claude", "Claude Code"), ("codex", "Codex"), ("pi", "Pi")):
+    rows = [("claude", "claude", "Claude Code"), ("codex", "codex", "Codex"), ("pi", "pi", "Pi")]
+    if sys.platform == "darwin":
+        # Antigravity 是预览引擎,只在界面给安装入口,不进 manifest:否则 caroline install
+        # 会给每个新用户默认装上它。官方只发了 macOS 脚本,其他平台不列。
+        rows.append(("antigravity", "agy", "Antigravity"))
+        installs.setdefault("antigravity", AGY_INSTALL)
+    for key, binary, label in rows:
         c = cred.get(key) if isinstance(cred.get(key), dict) else {}
         # api_key_set 也算配好:claude/codex 两条路都能用,只认 OAuth 会把用 key 的人判成未配。
         ok = any(c.get(k) for k in LOGIN_KEYS) or bool(c.get("api_key_set"))
         out.append({"key": key, "label": label,
-                    "installed": bool(shutil.which(key)),
+                    "installed": bool(shutil.which(binary)),
                     "logged_in": ok,
                     "install": installs.get(key, ""),
                     # 查不到 ≠ 没登录(超时那一档),照实传给前端,别写成"未登录"配一颗"去登录"的钮

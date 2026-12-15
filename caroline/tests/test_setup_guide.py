@@ -111,6 +111,31 @@ class 各家登录字段不同名(unittest.TestCase):
         got = self._engines_real({"claude": {"subscription": False, "api_key_set": True}})
         self.assertTrue(next(e["logged_in"] for e in got if e["key"] == "claude"))
 
+    def test_macOS_列出_Antigravity_且按_agy_判断安装(self):
+        seen = []
+        with mock.patch.object(setup.sys, "platform", "darwin"), \
+             mock.patch("shutil.which", lambda n: seen.append(n) or "/usr/bin/" + n), \
+             mock.patch.dict(sys.modules, {"settings": mock.Mock(
+                 _settings_get=lambda: {"antigravity": {"logged_in": True}})}):
+            got = {e["key"]: e for e in setup._engines()}
+        agy = got["antigravity"]
+        self.assertIn("agy", seen)
+        self.assertTrue(agy["installed"] and agy["logged_in"])
+        self.assertEqual(agy["install"], setup.AGY_INSTALL)
+
+    def test_非_macOS_不列_Antigravity(self):
+        with mock.patch.object(setup.sys, "platform", "win32"), \
+             mock.patch("shutil.which", lambda n: None), \
+             mock.patch.dict(sys.modules, {"settings": mock.Mock(_settings_get=lambda: {})}):
+            keys = [e["key"] for e in setup._engines()]
+        self.assertNotIn("antigravity", keys)
+
+    def test_Antigravity_登录走系统终端而非面板命令(self):
+        with open(os.path.join(ROOT, "frontend", "app-settings-setup.js"), encoding="utf-8") as f:
+            js = f.read()
+        self.assertIn('"antigravity-login"', js)
+        self.assertIn("openAntigravityLogin()", js)
+
 
 class 进度只算必要项(unittest.TestCase):
     def test_不用工作工具也算配完(self):
@@ -315,50 +340,46 @@ class 首启标记(unittest.TestCase):
         self.assertIn("function _setupTrustedAuthLink", setup)
         self.assertIn("onOutputLink", term)
 
-    def test_配置页使用全局中性色与克制紫色(self):
-        """大面积表面跟随全局中性色；紫色只留给选中态和主要动作。"""
+    def _setup_css(self):
         src = self._read("frontend/style.css")
         start = src.index("/* ── 首次设置浮层")
-        block = src[start:src.index("@media (max-width: 900px)", start)]
-        self.assertIn("background: var(--surface-card)", block)
-        self.assertIn("border-color: var(--border-base)", block)
-        self.assertIn("#402c66", block)
-        self.assertNotIn("#262525", block)
-        self.assertNotIn("153,164,244", block)
-        self.assertNotIn("125,173,139", block)
+        return src[start:src.index("@media (max-width: 900px)", start)]
 
-    def test_就绪状态标签清楚但保持克制(self):
-        src = self._read("frontend/style.css")
-        start = src.index("/* ── 首次设置浮层")
-        block = src[start:src.index("@media (max-width: 900px)", start)]
-        self.assertIn(".setup-node-state::before", block)
-        self.assertIn("border-radius: 999px", block)
-        self.assertIn("font-size: 10.5px", block)
-        self.assertIn("font-weight: 510", block)
-        self.assertIn(".setup-system-node.current:not(.selected) .setup-node-state", block)
-        self.assertIn('.setup-score.ready strong::before', block)
-        self.assertIn('.setup-action-prompt', block)
+    def test_配置页与设置页同一套中性色(self):
+        """大面积表面跟随全局中性色；不再用紫色选中态与主按钮，强调色只用 --accent。"""
+        block = self._setup_css()
+        self.assertIn("background: var(--background-base)", block)
+        self.assertIn("background: var(--accent)", block)
+        self.assertNotIn("#402c66", block)
+        self.assertNotIn("#4a386e", block)
         self.assertNotIn("animation:", block)
 
-    def test_就绪勾使用统一成功绿色(self):
-        src = self._read("frontend/style.css")
-        start = src.index("/* ── 首次设置浮层")
-        block = src[start:src.index("@media (max-width: 900px)", start)]
-        self.assertIn('.setup-score.ready strong::before', block)
-        self.assertIn('.setup-system-node.done .setup-node-state::before', block)
-        self.assertEqual(block.count("color: #56d364"), 2)
-        self.assertEqual(block.count("background: rgba(86,211,100,.12)"), 1)
-        self.assertIn('color: #15803d', block)
-        self.assertIn('background: rgba(21,128,61,.1)', block)
+    def test_状态色只留已就绪(self):
+        """未登录、版本过低不另上色，页面只留“已就绪”一种状态色。"""
+        block = self._setup_css()
+        self.assertIn(".setup-detail-status.ready { color: #56d364; }", block)
+        self.assertIn('html[data-theme="light"] .setup-detail-status.ready { color: #15803d; }', block)
+        self.assertNotIn(".setup-detail-status.attention", block)
+        self.assertNotIn("#d8b66c", block)
+        setup = self._read("frontend/app-settings-setup.js")
+        self.assertNotIn('"attention"', setup)
+
+    def test_安装登录按钮放在各自那一行(self):
+        setup = self._read("frontend/app-settings-setup.js")
+        row = setup[setup.index("function _setupDetailRow("):setup.index("function _setupRuntimePanel(")]
+        self.assertIn('class="setup-detail-action"', row)
+        self.assertNotIn("setup-focus-actions", setup)
 
     def test_下一步和就绪结论在手机端仍然可见(self):
         setup = self._read("frontend/app-settings-setup.js")
         style = self._read("frontend/style.css")
         self.assertIn('st.complete ? "已就绪" : `还需完成 ${remaining} 项`', setup)
-        self.assertIn('DeskI18n.tx("点击“{action}”继续", { action: primary.textContent.trim() })', setup)
-        self.assertIn('.setup-score { width: 100%; min-width: 0; }', style)
-        self.assertNotIn('.setup-score { display: none; }', style)
-
+        self.assertIn('data-setup-action="next"', setup)
+        narrow = style[style.index("@media (max-width: 640px) {\n  .setup-panel"):]
+        narrow = narrow[:narrow.index("\n}\n")]
+        self.assertIn(".setup-progress {", narrow)
+        self.assertNotIn(".setup-progress { display: none", narrow)
+        self.assertIn(".setup-steps { flex-direction: row;", narrow)
 
 if __name__ == "__main__":
     unittest.main(argv=["test_setup_guide"])   # sys.argv 已被 deskcfg 借道
