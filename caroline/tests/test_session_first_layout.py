@@ -256,6 +256,7 @@ class TaskBar(unittest.TestCase):
 
     def test_任务行显示名称和状态(self):
         row = re.search(r"function hsSituationTaskRow\(t, dom\)[\s\S]+?\n}\n", CHAT).group(0)
+        self.assertIn('class="hs-sit-task-dot"', row)
         self.assertIn('textContent = t.title', row)
         self.assertIn('"task.doing" : "task.todo"', row)
         self.assertNotIn("taskCbSvg(t.state)", row)

@@ -189,7 +189,7 @@ function hsSituationTaskRow(t, dom) {
   const row = document.createElement("button");
   row.type = "button";
   row.className = "hs-sit-task-row";
-  row.innerHTML = '<span class="hs-task-t"></span><span class="hs-sit-task-meta"></span>';
+  row.innerHTML = '<span class="hs-sit-task-dot" aria-hidden="true"></span><span class="hs-task-t"></span><span class="hs-sit-task-meta"></span>';
   const taskID = String(t.t || "").trim();
   row.querySelector(".hs-task-t").textContent = t.title;
   row.title = taskID ? `${taskID} ${t.title}` : t.title;

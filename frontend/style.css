@@ -6968,10 +6968,12 @@ html:not([data-theme="light"]) .hs-sit { background: #1c1c1e; }
 .hs-sit-tasks-head[aria-expanded="false"] .appr-chev { transform: rotate(-90deg); }
 .hs-sit-tasks-body { display: grid; gap: 9px; margin-top: 8px; }
 .hs-sit-task-list { min-width: 0; }
-.hs-sit-task-row { width: 100%; min-height: 30px; padding: 4px 3px; border: 0; border-radius: 5px;
-  display: flex; align-items: baseline; gap: 8px; background: transparent; color: var(--ink-89);
+.hs-sit-task-row { width: 100%; min-height: 30px; padding: 4px 5px; border: 0; border-radius: 5px;
+  display: flex; align-items: center; gap: 8px; background: transparent; color: var(--ink-89);
   font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .hs-sit-task-row:hover { background: var(--surface-hover); color: var(--ink-100); }
+.hs-sit-task-dot { flex: 0 0 auto; width: 5px; height: 5px; border-radius: 50%; background: var(--ink-35); }
+.hs-sit-task-row:hover .hs-sit-task-dot { background: var(--ink-66); }
 .hs-sit-task-row .hs-task-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hs-sit-task-meta { flex: 0 0 auto; color: var(--hs-sit-muted-text, var(--ink-48)); font-size: 10.5px; }
 .hs-sit-task-status { margin: 4px 0 0; font-size: 12px; }
@@ -6995,7 +6997,7 @@ html:not([data-theme="light"]) .hs-sit { background: #1c1c1e; }
 @media (max-width: 540px) and (pointer: coarse) {
   .hs-task-create .arr-field input { font-size: 16px; }
 }
-.hs-sit-project-list { margin-top: 7px; }
+.hs-sit-project-list { margin-top: 7px; padding-inline-start: 10px; }
 .hs-sit-project {
   display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; margin: 0; padding: 2px 0;
   color: var(--ink-66); background: transparent; border: 0; text-align: left;
@@ -7018,7 +7020,7 @@ html:not([data-theme="light"]) .hs-sit { background: #1c1c1e; }
 .hs-sit-project-extra { display: none; }
 .hs-sit-projects.open .hs-sit-project-extra { display: flex; }
 .hs-sit-project-more {
-  margin: 5px 0 0; padding: 2px 0; border: 0; background: transparent;
+  margin: 5px 0 0 10px; padding: 2px 0; border: 0; background: transparent;
   color: var(--ink-42); font: inherit; font-size: 11.5px; cursor: pointer;
 }
 .hs-sit-project-more:hover { color: var(--ink-71); }
@@ -7038,7 +7040,8 @@ html:not([data-theme="light"]) .hs-sit { background: #1c1c1e; }
 .hs-sit-memory-open:hover, .hs-sit-memory-retry:hover { color: var(--ink-89); }
 .hs-sit-memory-open[hidden] { display: none; }
 /* 记忆随信息栏整体滚动，不另设高度上限或嵌套纵向滚动区。 */
-.hs-sit-memory-body { margin-top: 10px;
+.hs-sit-memory-body { margin-top: 10px; padding-inline-start: 10px;
+  border-inline-start: 1px solid var(--border-weak-base);
   font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
 .hs-sit-memory-body h1, .hs-sit-memory-body h2, .hs-sit-memory-body h3,
 .hs-sit-memory-body h4 { margin: 16px 0 7px; font-size: 12.5px; line-height: 1.5; }
@@ -7099,7 +7102,7 @@ html:not([data-theme="light"]) .hs-sit { background: #1c1c1e; }
 }
 .hs-sit-recap-time { margin: 0 0 0 auto; }
 .hs-sit-recap-text {
-  display: -webkit-box; margin-top: 6px; overflow: hidden; -webkit-box-orient: vertical;
+  display: -webkit-box; margin-top: 6px; padding-inline-start: 10px; overflow: hidden; -webkit-box-orient: vertical;
   -webkit-line-clamp: 3; color: var(--ink-55); font-size: 12px; line-height: 1.45;
 }
 .hs-sit-tooltip {
