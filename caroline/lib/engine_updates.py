@@ -36,11 +36,46 @@ NPM = {
 
 TTL = 6 * 3600        # 结果保鲜期
 WAIT = 30             # 给每次 npm view 的上限(本机实测最慢 3.7 秒,留足余量)
-_cache = {}           # engine → {"have", "latest", "at"}
+_cache = {}           # engine → {"have", "latest", "at", "fp"}
 _lock = threading.Lock()
 _busy = set()
 _updating = set()
 _generation = {}  # 升级前启动的后台探测不能把旧版本写回缓存
+
+
+def _stat_key(path):
+    if not path:
+        return None
+    try:
+        st = os.stat(path)
+        return (st.st_mtime_ns, st.st_size, st.st_ino)
+    except OSError:
+        return None
+
+
+def _binary_fingerprint(engine):
+    """本机引擎可执行文件的轻量指纹（纯 stat，不启子进程）。
+
+    用于识别在终端手动升级（npm install -g、codex update、claude 替换版本等），
+    避免 6 小时内存缓存继续展示升级前的旧本机版本与过期更新提示。
+    """
+    found = shutil.which(engine) or ""
+    if not found:
+        return ("", "", None, None)
+    try:
+        real = os.path.realpath(found)
+    except OSError:
+        real = found
+    pkg_stat = None
+    pkg = NPM.get(engine, ("", ""))[0]
+    if pkg:
+        rel_pkg = os.path.join("node_modules", *pkg.split("/"))
+        marker = os.sep + rel_pkg + os.sep
+        idx = real.find(marker)
+        pkg_json = (os.path.join(real[:idx + len(marker)], "package.json") if idx >= 0
+                    else os.path.join(os.path.dirname(real), rel_pkg, "package.json"))
+        pkg_stat = _stat_key(pkg_json)
+    return (found, real, _stat_key(real), pkg_stat)
 
 
 def _ver(s):
@@ -73,38 +108,54 @@ def _latest(pkg, registry=""):
     return _ver((r.stdout or "").strip().splitlines()[-1] if (r.stdout or "").strip() else "")
 
 
-def _refresh(engine, generation):
-    have = latest = ""
+def _refresh(engine, generation, reuse_latest="", latest_at=0.0):
+    have = ""
+    latest = reuse_latest
+    fp = _binary_fingerprint(engine)
     try:
         import check_deps
         _, have = check_deps.probe(engine)
-        pkg, reg = NPM.get(engine, ("", ""))
-        if pkg:
-            latest = _latest(pkg, reg)
+        if not latest:
+            pkg, reg = NPM.get(engine, ("", ""))
+            if pkg:
+                latest = _latest(pkg, reg)
+                latest_at = time.time()
     except Exception:
         pass
+    at = latest_at if (reuse_latest and latest == reuse_latest and latest_at > 0) else time.time()
     with _lock:
         _busy.discard(engine)
-        if (have or latest) and generation == _generation.get(engine, 0):
-            _cache[engine] = {"have": have, "latest": latest, "at": time.time()}
+        if generation == _generation.get(engine, 0):
+            if have or latest:
+                _cache[engine] = {"have": have, "latest": latest, "at": at, "fp": fp}
+            else:
+                _cache.pop(engine, None)
 
 
 def status(engine, install_cmd=""):
-    """立刻可回的那一份;过期就顺手起一轮后台查,自己不等。
+    """立刻可回的那一份;过期或本机二进制变化就顺手起一轮后台查,自己不等。
 
-    没查出结果时回空字典而不是「已是最新」——那两件事不一样,界面不该替它下结论。
+    没查出结果或本机版本已变化待重测时回空字典而不是「已是最新」或旧版本——
+    那几件事不一样,界面不该替它下结论或继续展示过期提示。
     """
     engine = str(engine or "")
     if engine not in NPM:
         return {}
+    cur_fp = _binary_fingerprint(engine)
+    now = time.time()
     with _lock:
         row = _cache.get(engine)
-        stale = not row or time.time() - row["at"] > TTL
+        ttl_stale = not row or now - row["at"] > TTL
+        fp_changed = bool(row and row.get("fp") != cur_fp)
+        stale = ttl_stale or fp_changed
         if stale and engine not in _busy and engine not in _updating:
             _busy.add(engine)
-            threading.Thread(target=_refresh, args=(engine, _generation.get(engine, 0)), daemon=True,
-                             name="engine-update-" + engine).start()
-    if not row:
+            reuse_latest = row["latest"] if (fp_changed and not ttl_stale and row.get("latest")) else ""
+            latest_at = row["at"] if reuse_latest else 0.0
+            threading.Thread(target=_refresh,
+                             args=(engine, _generation.get(engine, 0), reuse_latest, latest_at),
+                             daemon=True, name="engine-update-" + engine).start()
+    if not row or fp_changed:
         return {}
     out = {"engine": engine, "have": row["have"], "latest": row["latest"],
            "hasUpdate": _newer(row["latest"], row["have"])}

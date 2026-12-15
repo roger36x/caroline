@@ -298,6 +298,97 @@ class Status(unittest.TestCase):
         for e in eu.NPM:
             self.assertTrue(eu.install_cmd(ROOT, e), e + " 在 manifest 里没有 install")
 
+    @unittest.skipIf(os.name == 'nt', 'POSIX symlink layout')
+    def test_终端手动升级后立即作废旧本机版本缓存且复用未过期远端版本(self):
+        """外部执行 npm i -g 或 codex update 时，不能继续用 6 小时缓存误报旧版本。"""
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            root = os.path.realpath(root)
+            prefix = os.path.join(root, 'nvm', 'v24')
+            pkg = os.path.join(prefix, 'lib', 'node_modules', '@earendil-works', 'pi-coding-agent')
+            os.makedirs(os.path.join(pkg, 'dist', 'bundle'))
+            os.makedirs(os.path.join(prefix, 'bin'))
+            entry = os.path.join(pkg, 'dist', 'bundle', 'cli.js')
+            pkg_json = os.path.join(pkg, 'package.json')
+            with open(entry, 'w', encoding='utf-8') as f:
+                f.write('// 1.9.1\n')
+            with open(pkg_json, 'w', encoding='utf-8') as f:
+                f.write('{"version":"1.9.1"}\n')
+            link = os.path.join(prefix, 'bin', 'pi')
+            os.symlink(entry, link)
+
+            ver = ['1.9.1']
+            with mock.patch.object(eu.shutil, 'which', return_value=link), \
+                    mock.patch.object(eu, '_latest', return_value='1.10.0') as latest, \
+                    mock.patch('check_deps.probe', side_effect=lambda n: (True, ver[0])):
+                eu.status('pi')
+                for _ in range(100):
+                    if eu._cache.get('pi') and 'pi' not in eu._busy:
+                        break
+                    time.sleep(0.02)
+                first_at = eu._cache['pi']['at']
+                got1 = eu.status('pi', 'pi update')
+                self.assertTrue(got1['hasUpdate'])
+                self.assertEqual(got1['have'], '1.9.1')
+
+                ver[0] = '1.10.0'
+                with open(pkg_json, 'w', encoding='utf-8') as f:
+                    f.write('{"version":"1.10.0","updated":true}\n')
+                with open(entry, 'w', encoding='utf-8') as f:
+                    f.write('// 1.10.0 updated\n')
+
+                mid = eu.status('pi', 'pi update')
+                self.assertEqual(mid, {})
+                for _ in range(100):
+                    if eu._cache.get('pi', {}).get('have') == '1.10.0' and 'pi' not in eu._busy:
+                        break
+                    time.sleep(0.02)
+                got2 = eu.status('pi', 'pi update')
+            self.assertFalse(got2['hasUpdate'])
+            self.assertEqual((got2['have'], got2['latest']), ('1.10.0', '1.10.0'))
+            self.assertNotIn('how', got2)
+            latest.assert_called_once_with('@earendil-works/pi-coding-agent', 'https://registry.npmjs.org/')
+            self.assertEqual(eu._cache['pi']['at'], first_at)
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX symlink layout')
+    def test_独立安装包切换符号链接目标后立即重测本机版本(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            root = os.path.realpath(root)
+            r1 = os.path.join(root, 'releases', '0.175.0', 'bin')
+            r2 = os.path.join(root, 'releases', '0.177.3', 'bin')
+            os.makedirs(r1); os.makedirs(r2)
+            b1 = os.path.join(r1, 'codex'); b2 = os.path.join(r2, 'codex')
+            open(b1, 'w').close(); open(b2, 'w').close()
+            link = os.path.join(root, 'bin', 'codex')
+            os.makedirs(os.path.dirname(link))
+            os.symlink(b1, link)
+
+            ver = ['0.175.0']
+            with mock.patch.object(eu.shutil, 'which', return_value=link), \
+                    mock.patch.object(eu, '_latest', return_value='0.177.3') as latest, \
+                    mock.patch('check_deps.probe', side_effect=lambda n: (True, ver[0])):
+                eu.status('codex')
+                for _ in range(100):
+                    if eu._cache.get('codex') and 'codex' not in eu._busy:
+                        break
+                    time.sleep(0.02)
+                self.assertTrue(eu.status('codex')['hasUpdate'])
+
+                os.unlink(link)
+                os.symlink(b2, link)
+                ver[0] = '0.177.3'
+
+                self.assertEqual(eu.status('codex'), {})
+                for _ in range(100):
+                    if eu._cache.get('codex', {}).get('have') == '0.177.3' and 'codex' not in eu._busy:
+                        break
+                    time.sleep(0.02)
+                got = eu.status('codex')
+            self.assertFalse(got['hasUpdate'])
+            self.assertEqual(got['have'], '0.177.3')
+            latest.assert_called_once_with('@openai/codex', '')
+
 
 class Notice(unittest.TestCase):
     def test_更新通知与环境提示各有入口(self):
