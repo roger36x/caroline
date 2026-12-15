@@ -325,6 +325,12 @@ def native_host_alive():
     return expected > 1 and os.getppid() == expected and oscompat.process_alive(expected)
 
 
+def frontend_ready():
+    check = subprocess.run([sys.executable, os.path.join(PROJECT_ROOT, 'scripts', 'check_frontend.py')],
+                           **oscompat.no_window_kwargs())
+    return check.returncode == 0
+
+
 def cmd_ui(args):
     phase("begin")
     host_token = os.environ.pop("CAROLINE_APP_CONTROL_HOST_TOKEN", "")
@@ -344,9 +350,7 @@ def cmd_ui(args):
     else:
         parts.insert(0, node_dir)
     os.environ["PATH"] = os.pathsep.join(parts)
-    check = subprocess.run([sys.executable, os.path.join(PROJECT_ROOT, "scripts", "check_frontend.py")],
-                           **oscompat.no_window_kwargs())
-    if check.returncode != 0:
+    if not frontend_ready():
         print("修复上述前端问题后再启动", flush=True)
         return 1
     if not native_host_alive():
@@ -493,18 +497,28 @@ def cmd_doctor(_args):
     return 0
 
 
+def prepare_dev_frontend():
+    """源码安装直接引用仓库，和同步一样必须先构建未入库的资源并通过启动检查。"""
+    prepare_runtime()
+    print("caroline: 构建内置 App 静态资源…")
+    builder = os.path.join(PROJECT_ROOT, "scripts", "dev", "build_builtin_apps.py")
+    if subprocess.run([sys.executable, builder]).returncode != 0:
+        return fail("内置 App 构建失败，已停止同步或安装。")
+    if not frontend_ready():
+        return fail("前端启动检查未通过，已停止同步或安装。")
+    return 0
+
+
 def cmd_sync_home(args):
     if args:
         return fail("sync-home 不接受参数 %s" % args[0], 2)
     if not os.path.isdir(os.path.join(PROJECT_ROOT, "scripts", "dev")):
         return fail("sync-home 是开发态命令；本机产品更新请重新运行安装包。", 2)
-    prepare_runtime()
+    status = prepare_dev_frontend()
+    if status:
+        return status
     sys.path.insert(0, os.path.join(PROJECT_ROOT, "scripts", "dev"))
     import payload
-    print("caroline: 构建内置 App 静态资源…")
-    if subprocess.run([sys.executable, os.path.join(PROJECT_ROOT, "scripts", "dev", "build_builtin_apps.py")]
-                      ).returncode != 0:
-        return fail("内置 App 构建失败；已安装 home 保持原样。")
     dest = os.path.join(SHARE, "home")
     payload.sync(PROJECT_ROOT, dest, delete=True)
     digest = payload.fingerprint(dest)
@@ -527,7 +541,7 @@ def cmd_app_install(args):
         return fail("需要 Rust 工具链(cargo)才能从源码构建原生壳：https://rustup.rs", 1)
     sys.path.insert(0, os.path.join(PROJECT_ROOT, "scripts", "dev"))
     import windows_host
-    return windows_host.build_and_install(PROJECT_ROOT, args)
+    return windows_host.build_and_install(PROJECT_ROOT, args, prepare_frontend=prepare_dev_frontend)
 
 
 def main(argv=None):

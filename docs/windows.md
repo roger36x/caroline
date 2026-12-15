@@ -110,7 +110,8 @@
 ## 5. 构建与安装
 
 - 原生壳：在 Windows 上 `cd desktop\windows && cargo build --release`。在其他系统上只能做类型检查：`cargo check --target x86_64-pc-windows-msvc`。
-- 开发安装：`caroline.cmd app-install` 构建并安装到 `%LOCALAPPDATA%\Programs\Caroline`，`caroline_home` 指向源码仓；目标运行中时拒绝覆盖。
+- 开发安装：在源码仓根目录运行 `caroline\bin\caroline.cmd app-install`，构建并安装到 `%LOCALAPPDATA%\Programs\Caroline`，`caroline_home` 指向源码仓。构建前及替换前均检查目标是否运行，运行中拒绝覆盖。
+- `app-install` 和 `sync-home` 都先准备 Node、构建画板、文件编辑器和阅读器，再执行与启动时相同的 `scripts/check_frontend.py`。检查失败时不替换原生壳、不复制到运行目录。开发安装直接读取源码仓，构建会更新仓内生成的静态资源。
 - 开发时可用 `CAROLINE_PYTHON` 指定解释器，但不能指向虚拟环境里的 `python.exe`：它会另起一个进程运行真正的解释器，宿主核对的后端 PID 因此对不上，启动会以身份不匹配失败。
 - 发行包：在干净工作树、原生目标架构 Windows 及托管 Python 下运行 `python scripts\dev\release_windows.py`。先审查公共树并执行离线交付门禁，再构建原生壳和资产、生成候选 ZIP、解包核对逐文件摘要与壳/payload revision，最后对解包后的 payload 做隔离验收。全部通过后才把同一个 ZIP 放入 `dist`，附带 `.sha256` 和 `.acceptance.json`。`--allow-dirty` 仅生成带 `-experimental` 后缀且 `release_eligible=false` 的试验包，不能正式交付。
 - 用户安装：解压后运行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`。安装器准备托管 Python 与依赖、同步 payload（失败回滚）、安装原生壳与开始菜单入口、把 `~\.local\bin` 写入用户 PATH、准备工作区，并执行隔离验收。

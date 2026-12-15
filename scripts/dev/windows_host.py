@@ -73,7 +73,7 @@ def write_resources(folder, rev, build, home=None):
             stream.write(home)
 
 
-def build_and_install(root, args):
+def build_and_install(root, args, *, prepare_frontend):
     if sys.platform != "win32":
         print("caroline: Windows 原生壳只能在 Windows 上安装；macOS 请使用 Swift 壳。", file=sys.stderr)
         return 2
@@ -85,7 +85,13 @@ def build_and_install(root, args):
     if running(app_dir):
         print("caroline: 目标原生壳正在运行，拒绝原地覆盖；请先在应用内退出 Caroline。", file=sys.stderr)
         return 2
+    status = prepare_frontend()
+    if status:
+        return status
     exe = build_exe(root)
+    if running(app_dir):
+        print("caroline: 构建期间目标原生壳已启动，拒绝覆盖。", file=sys.stderr)
+        return 2
     os.makedirs(app_dir, exist_ok=True)
     staged = os.path.join(app_dir, "Caroline.exe.new")
     shutil.copy2(exe, staged)

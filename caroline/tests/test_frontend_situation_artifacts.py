@@ -74,6 +74,7 @@ class 制品打开路径(unittest.TestCase):
 const fs = require('fs'), vm = require('vm');
 const args = JSON.parse(process.argv[1]);
 const ctx = {
+  document: {addEventListener() {}},
   calls: [],
   openFileBrowser: (...args) => ctx.calls.push({type: 'file', args}),
   openExternal: ref => ctx.calls.push({type: 'external', ref}),

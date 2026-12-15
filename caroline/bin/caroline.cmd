@@ -7,7 +7,7 @@ setlocal
 set "DESK_LAUNCHER=%~dp0..\lib\desk_launcher.py"
 if defined CAROLINE_PYTHON if exist "%CAROLINE_PYTHON%" (
   "%CAROLINE_PYTHON%" "%DESK_LAUNCHER%" %*
-  exit /b %ERRORLEVEL%
+  exit /b
 )
 set "DESK_PY="
 for /d %%D in ("%USERPROFILE%\.local\share\caroline\runtime\python-*-windows-*") do (
@@ -15,11 +15,11 @@ for /d %%D in ("%USERPROFILE%\.local\share\caroline\runtime\python-*-windows-*")
 )
 if defined DESK_PY (
   "%DESK_PY%" "%DESK_LAUNCHER%" %*
-  exit /b %ERRORLEVEL%
+  exit /b
 )
 where py >nul 2>nul && (
   py -3 "%DESK_LAUNCHER%" %*
-  exit /b %ERRORLEVEL%
+  exit /b
 )
 echo caroline: Caroline managed Python not found. Run install.ps1 from the release package, or set CAROLINE_PYTHON. 1>&2
 exit /b 1

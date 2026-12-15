@@ -135,6 +135,7 @@ function closePage(p) { if (!filesCanLeave()) return; pages = pages.filter((x) =
 function appPageVisible(p) { return !!p && ((overlayOpen && pActive === p) || isSide); }
 function appPageInSide() { return isSide; }
 const document = {
+  addEventListener() {},  // file browser menu dismissal; no DOM dispatch in this harness
   createElement: () => ({
     className: "", innerHTML: "", title: "", dataset: {}, _name: "",
     set onclick(_f) {}, appendChild() {}, addEventListener() {}, setAttribute() {},
@@ -209,12 +210,21 @@ platform.platform = "Linux x86_64";
 const linux = [fire("o", false), fire("k", false), fire("o", false), fire("o", false)];
 await Promise.resolve();
 out.push(["keys", {mac, linux, calls:requests-before}]);
-out.push(["checks", {alerts, confirms, checks}]);
+out.push(["checks", {alerts:[...alerts], confirms:[...confirms], checks:[...checks]}]);
 out.push(["native-paths", [String.raw`C:\Work\..\Demo Folder`, 'C:/', String.raw`\\server\share\docs`,
   '//server/share', String.raw`C:relative`, String.raw`\\?\C:\Work`].map(filesFolderPath)]);
 selected = String.raw`C:\Work\..\Demo Folder`;
 await filesChooseFolder();
 snap("windows-folder");
+platform.platform = "Win32";
+selected = "";  // dismiss the picker without changing roots
+out.push(["windows-shortcut", [fire("o", false), fire("k", false), fire("o", false)]]);
+await Promise.resolve();
+for (const row of [...filesRoots].slice(1)) filesCloseRoot(row.id);
+leaveState = {dirty:true}; allowDiscard = false;
+filesCloseRoot(filesCurrent.id); snap("last-declined");
+allowDiscard = true;
+filesCloseRoot(filesCurrent.id); snap("last-closed");
 console.log(JSON.stringify(out));
 }
 main().catch((e) => { console.error(e); process.exitCode=1; });
@@ -225,7 +235,8 @@ main().catch((e) => { console.error(e); process.exitCode=1; });
 class RootTabsRuntime(unittest.TestCase):
     def setUp(self):
         js = HARNESS.replace("SRC", FILES.replace("navigator.platform", "platform.platform"))
-        out = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding='utf-8', timeout=30)
+        # The full files app plus harness is close to the Windows command-line limit.
+        out = subprocess.run(["node", "-"], input=js, capture_output=True, text=True, encoding='utf-8', timeout=30)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.steps = dict(json.loads(out.stdout))
 
@@ -292,6 +303,13 @@ class RootTabsRuntime(unittest.TestCase):
             None, None,
         ])
         self.assertIn("domain=abs%3AC%3A%2FDemo%20Folder", self.steps["windows-folder"]["src"])
+        self.assertEqual(self.steps['windows-shortcut'], [False, True, True])
+
+    def test_last_root_close_respects_discard_and_clears_storage(self):
+        self.assertEqual(self.steps['last-declined']['pages'], 1)
+        self.assertEqual(len(self.steps['last-declined']['tabs']), 1)
+        self.assertEqual(self.steps['last-closed']['pages'], 0)
+        self.assertEqual(self.steps['last-closed']['saved'], '')
 
     def test_shortcut_matches_platform_and_requires_control_chord_on_linux(self):
         self.assertEqual(self.steps["keys"], {

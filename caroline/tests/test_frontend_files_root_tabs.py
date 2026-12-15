@@ -56,8 +56,9 @@ class RootTabs(unittest.TestCase):
 
     def test_关光了整页收掉(self):
         seg = fn("filesCloseRoot")
-        i = seg.index("if (!filesRoots.length)")
-        self.assertIn("closePage(p)", seg[i:i + 260])
+        # 关闭最后一项前交给整页的未保存检查，取消时不能先丢掉目录。
+        i = seg.index("if (filesRoots.length === 1)")
+        self.assertIn("closePage(p)", seg[i:seg.index("filesRoots.splice(")])
 
     def test_加号列的是还没开的目录(self):
         seg = fn("filesRootCandidates")

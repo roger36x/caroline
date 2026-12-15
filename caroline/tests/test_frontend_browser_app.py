@@ -328,7 +328,8 @@ class NativePanelLifecycle(unittest.TestCase):
     def test_approval_notice_only_insets_an_overlapping_native_page(self):
         rect = _fn(BROWSER, "browserRect")
         js = r'''
-let hidden = false;
+let hidden = false, full = false;
+const $ = selector => selector === '#main' ? {classList: {contains: name => name === 'app-side-full' && full}} : null;
 const document = {
   body: { classList: { contains: () => false } },
   getElementById: () => ({ hidden, getBoundingClientRect: () =>
@@ -342,13 +343,16 @@ SRC
 const shown = browserRect();
 hidden = true;
 const gone = browserRect();
-console.log(JSON.stringify({shown, gone}));
+full = true;
+console.log(JSON.stringify({shown, gone, expanded:browserRect()}));
 '''.replace("SRC", rect)
         out = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30, encoding='utf-8')
         self.assertEqual(out.returncode, 0, out.stderr)
         got = json.loads(out.stdout)
         self.assertEqual((got["shown"]["y"], got["shown"]["h"]), (308, 392))
         self.assertEqual((got["gone"]["y"], got["gone"]["h"]), (100, 600))
+        self.assertEqual(got['gone']['passThroughLeft'], 7)
+        self.assertEqual(got['expanded']['passThroughLeft'], 0)
 
     def test_show_overlay_does_not_blanket_hide_the_browser_app(self):
         body = re.search(r"function showOverlay\(p\).*?\n}\n", PAGES, re.S).group(0)
@@ -524,7 +528,8 @@ const u = {value:a.url,selectionStart:0,selectionEnd:a.url.length,
 let hasFocus = true;
 const document = {activeElement:u,hasFocus:()=>hasFocus};
 const buttons = {'.br-url':u,'.br-back':{},'.br-fwd':{},'.br-reload':{}};
-function browserPage(){return {el:{querySelector:s=>buttons[s]}};}
+const external = {hidden:true};
+function browserPage(){return {el:{querySelector:s=>buttons[s], closest:s=>s==='aside'?{querySelector:()=>external}:null}};}
 function browserActiveTab(){return browserTabs.find(t=>t.id===browserActiveId);}
 function browserRenderAgentControl(){} function browserRenderLoading(){}
 function browserRenderTabs(){} let stored;
@@ -533,6 +538,7 @@ const phases=[]; function browserSetLoading(t,phase){phases.push(phase);}
 SRC
 browserApplyEvent({id:'a',phase:'state',url:'https://example.test/route',title:'新页',canBack:true});
 assert.equal(u.value, a.curUrl); assert.equal(browserExternalUrl(), u.value);
+assert.equal(external.hidden, false);
 assert.equal(u.selectionEnd, u.value.length); // 全选复制拿到新地址
 assert.equal(stored[0], u.value); assert.equal(a.title, '新页');
 assert.equal(buttons['.br-back'].disabled, false);

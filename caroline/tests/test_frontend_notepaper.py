@@ -11,7 +11,8 @@ FRONT = ROOT / 'frontend'
 
 def test_official_catalog_renames_in_place_and_removes_timeline():
     apps = json.loads((FRONT / 'workbench.json').read_text(encoding='utf-8'))['desktopApps']
-    assert len(apps) == 7
+    assert len(apps) == 8
+    assert any(a.get('page') == 'reader' for a in apps)
     assert not any(a.get('page') == 'lark-events' or a.get('label') == 'Timeline' for a in apps)
     note = next(a for a in apps if a['id'] == 'taskpaper')
     assert note['label'] == 'TaskNote'
