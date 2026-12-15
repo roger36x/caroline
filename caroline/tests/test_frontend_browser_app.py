@@ -98,7 +98,7 @@ for (const extra of ["", "sm"]) {
         self.assertIn('browserTabs.filter((t) => !t.agent)', BROWSER)
         self.assertIn('act && !act.agent', BROWSER)
         self.assertIn('source !== "agent" && typeof _closedTabs', BROWSER)
-        self.assertIn('browserTabs.find((x) => !x.agent && x.url === url)', BROWSER)
+        self.assertIn('browserTabs.find((x) => !x.agent && (x.curUrl || x.url) === url)', BROWSER)
 
     def test_app_entry_opens_browser_app(self):
         # 与终端那条同理:它不是一张 HTML 页,没有 pages/browser.html 可加载
@@ -560,6 +560,58 @@ assert.equal(browserApplyEvent({id:'closed',phase:'state',url:'bad'}),false);
             'browserRenderNav', 'browserApplyEvent')) + '\n' +
             re.search(r'^function browserExternalUrl\(\).*$', BROWSER, re.M).group(0))
         out = subprocess.run(['node', '-e', js], capture_output=True, text=True, timeout=30, encoding='utf-8')
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+    def test_browser_open_tab_matches_current_url_and_persists_unique_ids(self):
+        src = "\n".join([
+            re.search(r'^const _browserRunTag\b.*$', BROWSER, re.M).group(0),
+            re.search(r'^function _browserNextId\(\).*$', BROWSER, re.M).group(0),
+            _fn(BROWSER, "_browserUsablePersistedId"),
+            _fn(BROWSER, "browserOpenTab"),
+            _fn(BROWSER, "persistBrowserTabsNow"),
+            _fn(BROWSER, "restoreBrowserTabs"),
+        ])
+        js = r'''
+const assert = require("node:assert/strict");
+let browserTabs = [], browserActiveId = "", _browserSeq = 0, _browserRestoring = false, _persistLast = "";
+const NATIVE_BROWSER = true;
+const store = new Map();
+const localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+function browserEnsurePage() { return {}; }
+function resolveNativeOpts() { return { nativeMode: "", chatId: "", chatName: "", tagName: "" }; }
+function browserActiveTab() { return browserTabs.find((t) => t.id === browserActiveId) || null; }
+function browserActivateTab(id) { browserActiveId = id; }
+function browserRenderTabs() {}
+function browserRenderNav() {}
+function persistBrowserTabs() { persistBrowserTabsNow(); }
+SRC
+// 1. 打开 A，页内导航到 B 后，再点 A 不得跳回停在 B 的旧标签；点 B 才复用该标签。
+const t1 = browserOpenTab("https://a.example/", "A", {}, true);
+assert.match(t1.id, /^browser:[a-z0-9]+-\d+$/);
+t1.curUrl = "https://b.example/";
+const t2 = browserOpenTab("https://a.example/", "A", {}, true);
+assert.notEqual(t2.id, t1.id);
+assert.equal(browserTabs.length, 2);
+const tB = browserOpenTab("https://b.example/", "B", {}, true);
+assert.equal(tB.id, t1.id);
+
+// 2. 持久化保留唯一 ID；重载恢复时复用该 ID 且丢弃旧序号 browser:1，避免与存活原生 WKWebView 撞车。
+persistBrowserTabsNow();
+const saved = JSON.parse(localStorage.getItem("cd_browser"));
+assert.equal(saved.activeId, t1.id);
+assert.deepEqual(saved.list.map((x) => x.id), [t1.id, t2.id]);
+saved.list.push({ id: "browser:1", url: "https://legacy.example/", title: "Legacy" });
+localStorage.setItem("cd_browser", JSON.stringify(saved));
+
+browserTabs = []; browserActiveId = ""; _browserSeq = 0; _persistLast = "";
+restoreBrowserTabs();
+assert.equal(browserTabs.length, 3);
+assert.equal(browserTabs[0].id, t1.id);
+assert.equal(browserTabs[1].id, t2.id);
+assert.notEqual(browserTabs[2].id, "browser:1");
+assert.equal(browserActiveId, t1.id);
+'''.replace("SRC", src)
+        out = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30, encoding="utf-8")
         self.assertEqual(out.returncode, 0, out.stderr)
 
 
