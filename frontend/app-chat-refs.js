@@ -441,7 +441,7 @@ function hsGenModelLabel(v, t) {
   const raw = String(t.model || "").trim();
   let model = "";
   if (raw && typeof hsRuntimeModelLabel === "function") {
-    const resolved = hsRuntimeModelLabel(v, raw);
+    const resolved = hsRuntimeModelLabel(v, raw, t.engine);
     if (resolved && resolved !== raw) model = resolved;
   }
   if (!model && raw && typeof hsPrettyModel === "function") model = hsPrettyModel(raw) || "";
