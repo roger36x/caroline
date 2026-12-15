@@ -75,7 +75,7 @@
     },
     {
       "path": "frontend/app-settings-core.js",
-      "sha256": "bb8efad52ae95e730e1a5b961b7c5b704fb70b6622213be2a3631a10aeed80c1",
+      "sha256": "365c33f5130fc9e2874ec66704b118e987884e44e12ae85177f998c72d9115b8",
       "rules": [
         "private-ip-review"
       ],
@@ -525,7 +525,7 @@
     },
     {
       "path": "frontend/app-chat-refs.js",
-      "sha256": "e6d071abf8ca4620120ad82463964a462f67fb527254c01681d3285cba8ba0dd",
+      "sha256": "8105e0fbed90c4e961ea0c226cd011d60fb7da1b98d1f1afbb2f3f6633e7ea17",
       "rules": [
         "personal-home-path"
       ],
@@ -533,7 +533,7 @@
     },
     {
       "path": "frontend/app-i18n-en.js",
-      "sha256": "eaf0dff3ce7aea11c1dd22af5a1773e80399d6ca5c5b7abcb780795c25ebf41d",
+      "sha256": "78b2a8c5936517c0f05a6f0dd68e8ea1907eb004eda9a9e017f61ffbd110c37b",
       "rules": [
         "personal-home-path",
         "private-host"
@@ -542,7 +542,7 @@
     },
     {
       "path": "frontend/app-i18n-zh.js",
-      "sha256": "012452d2fa5df418477442408a2e6c9cf3b27634152119af273dbbbecb3bf8ab",
+      "sha256": "4ab3eef11de54ea73fa01923f32d06ab907a8a47ff3271d62cff17a851d9b664",
       "rules": [
         "personal-home-path",
         "private-host"
@@ -551,7 +551,7 @@
     },
     {
       "path": "frontend/app-settings-setup.js",
-      "sha256": "8aceb4ed582fc2b1705b4f1924546aab059de5fc3b2123f1c7e3b8d22ce85888",
+      "sha256": "85be7406a06742f5cec4b67c5c496cef458ac681662f91c8f2771a73c3732497",
       "rules": [
         "private-host"
       ],
