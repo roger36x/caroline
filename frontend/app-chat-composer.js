@@ -432,6 +432,14 @@ function hsQPendingRetry(v) {
   }, 400);
 }
 
+// 没在回复、只是 ready 还没确认时入队：ready 帧可能丢在断线窗口里（iOS 切回前台
+// 常见），不问一次就要等十秒轮询。这里只问权威状态，出队仍走 hsTurnReady，不绕开栅栏。
+// 加载中不问：hsLoad 自己那一趟 /state 落地后会出队，且状态要等正文铺好才能应用。
+function hsQProbe(v) {
+  if (v.busy || v.turnReady || !v.historyReady || v.queueProbe) return;
+  v.queueProbe = hsStateSync(v).finally(() => { v.queueProbe = null; });
+}
+
 function hsQResume(v) {
   if (!v.queuePaused || v.interruptRequest || v.pendingSend) return;
   v.queueRetries = 0; v.queueRetryAt = 0;
@@ -706,6 +714,7 @@ async function hsSend(v) {
     hsQPaint(v);
     hsDraftSave(v, true);
     if (!v.busy && v.turnReady) await hsQFlush(v);
+    else hsQProbe(v);
     return;
   }
   if (v.queuePaused) { v.queueRetries = 0; v.queueRetryAt = 0; hsQIssue(v, null); }
