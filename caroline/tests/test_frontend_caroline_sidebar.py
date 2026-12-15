@@ -53,7 +53,8 @@ const folder = "/work/项目 1";
 let repos = [{ path: folder }];
 const sandbox = {
   domains: [a], hiddenDomains: [], DeskI18n: { t: key => key }, escapeHtml: String,
-  document: { getElementById: () => ({ querySelectorAll: () => [b] }) },
+  // 只有一个主助理条目；子助理与折叠按钮的选择器不能也返回它，否则点击处理会被覆盖。
+  document: { getElementById: () => ({ querySelectorAll: sel => sel.split(",").some(s => s.trim() === ".asst-item") ? [b] : [] }) },
   window: { confirm: () => approved }, ICONS: { clipboard: "clipboard" },
   WF_MENU_ICONS: { memory: "memory", rename: "rename", project: "project", remove: "remove",
     addProject: "plus", removeProject: "close" },
@@ -95,7 +96,7 @@ vm.runInContext(`openAssistantDialog = id => edit(id); openAssistantById = id =>
   assert.ok(prevented && stopped);
   assert.deepEqual(actions, [["chat", a.id]]); // Right click only reads the registry.
   assert.deepEqual(Array.from(menu, item => item.label || item.header),
-    ["assistant.edit", "assistant.folders", "项目 1", "assistant.addFolder", "wf.memory",
+    ["assistant.newChild", "assistant.edit", "assistant.folders", "项目 1", "assistant.addFolder", "wf.memory",
      "assistant.rename", "assistant.openFiles", "assistant.delete"]);
   assert.ok(item("wf.memory").sep && item("assistant.delete").sep && item("assistant.delete").danger);
   for (const label of ["assistant.edit", "wf.memory", "assistant.rename", "assistant.openFiles"]) await item(label).fn();

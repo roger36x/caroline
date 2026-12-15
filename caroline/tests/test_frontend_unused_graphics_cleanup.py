@@ -78,7 +78,8 @@ class Buttons(HTMLParser):
 def test_notepad_removes_only_noop_toolbar_controls():
     source = (FRONT / "pages/notepad.html").read_text(encoding="utf-8")
     parsed = Buttons()
-    parsed.feed(source.split("<script>")[0])
+    body = source[source.index("<body"):]
+    parsed.feed(body.split("<script>")[0])   # 页头另有一段平台检测脚本,只取正文里脚本之前的标记
     toolbar = [b for b in parsed.buttons if "tb-btn" in b.get("class", "") or "text-btn" in b.get("class", "")]
     formats = [b for b in toolbar if b.get("data-format")]
     assert len(formats) == 6
@@ -101,7 +102,8 @@ def test_current_memory_reader_is_retained_without_old_edit_artwork():
     assert "projectMemoryReaderHtml(p, item, txt)" in view
     assert "/workbench/memory/edit" not in view
     assert "_loadContainerMemory" not in view
-    assert "function _splitFm(t)" in source and "function _stripFm(t)" in source
+    # _splitFm 只服务已删除的记忆编辑卡片，2026-12-11 设置页清理时一并移除。
+    assert "function _stripFm(t)" in source and "_splitFm" not in source
 
 
 def test_original_artwork_sources_and_compatibility_terminal_are_preserved():

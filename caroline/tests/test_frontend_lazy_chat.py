@@ -27,8 +27,8 @@ class LazyChat(unittest.TestCase):
     def test_临时页不使用真实会话地址也不恢复草稿(self):
         self.assertIn('const HS_DRAFT_PAGE = "chat-draft";', CHAT)
         self.assertIn('el._hsBuildOpts = { ephemeral: true, domain: DESKTOP };', CHAT)
-        self.assertRegex(CHAT, r'if \(!v\.ephemeral\) \{\s+hsDraftLoad\(v\);')
-        self.assertIn('if (v.ephemeral) return;', CHAT)
+        self.assertRegex(CHAT, r'if \(!v\.ephemeral\) \{\s+if \(hsDraftLoad\(v\)')
+        self.assertIn('if (v.ephemeral || v.discardedTemporary) return;', CHAT)
         self.assertIn('if (v.ephemeral) continue;', CHAT)
 
     def test_首条发送先创建再投递(self):
@@ -94,7 +94,10 @@ async function create(mode,trial){
 
     def test_临时页关闭时清理视图监听(self):
         self.assertIn('if (typeof hsDiscardDraft === "function") hsDiscardDraft(p);', PAGES)
-        self.assertIn('_hsViews.delete(HS_DRAFT_SID);', CHAT)
+        # 临时页与已转正的临时会话共用同一段释放逻辑。
+        self.assertIn('hsReleaseDraftView(HS_DRAFT_SID, v);', CHAT)
+        release = CHAT[CHAT.index('function hsReleaseDraftView(sid, v) {'):]
+        self.assertIn('_hsViews.delete(sid);', release[:release.index('\n}')])
 
 
 if __name__ == "__main__":

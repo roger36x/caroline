@@ -29,7 +29,7 @@ def test_memory_sheet_does_not_reenable_native_scrollbar():
 def test_memory_sheet_uses_opaque_paper_without_changing_context_menu():
     body = _rule(".wf-sheet.wf-memory-sheet")
     assert "border: 0" in body and "border-radius: 0" in body
-    assert "background: var(--surface-base)" in body
+    assert "background: var(--surface-inset)" in body   # Carbon 改版(de5ad80)后纸面与页底同色
     shared = _rule(".frw-engine-menu, .rp-ctx, .resume-pop, #engine-menu")
     assert "background: rgba(var(--raise-rgb), .55)" in shared
     assert "-webkit-backdrop-filter: blur(26px) saturate(1.1)" in shared

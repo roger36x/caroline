@@ -17,4 +17,4 @@ def test_narrow_chat_releases_path_nowrap():
     assert m, "窄聊天栏需按容器宽度放开路径不断行"
     # 同特异度，靠先后顺序覆盖桌面的不断行规则。
     assert m.start() > CSS.index(NOWRAP)
-    assert m.start() > CSS.index(".hs-page .hs-file { color: var(--accent);")
+    assert m.start() > CSS.index(".hs-page .hs-file { text-decoration: none; white-space: nowrap; }")

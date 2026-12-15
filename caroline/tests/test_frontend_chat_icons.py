@@ -1,6 +1,7 @@
 """聊天输入区仅模式与权限使用指定图标，信息卡标题保持纯文字。"""
 from pathlib import Path
 import hashlib
+import re
 import struct
 import subprocess
 
@@ -122,8 +123,11 @@ def test_visible_arrows_use_original_asset_with_historical_attribution():
 
 def test_information_card_section_titles_are_text_only():
     assert "hs-sit-title-icon" not in SITUATION + CSS
-    for title in ("待审批", "项目", "制品", "回顾"):
+    for title in ("审批记录", "项目", "最近制品", "回顾"):
         assert f"<h2>{title}</h2>" in SITUATION
+    # 每个节标题里只有文字,不嵌图标或其他元素。
+    for inner in re.findall(r"<h2[^>]*>(.*?)</h2>", SITUATION):
+        assert "<" not in inner, inner
     assert '<span class="hs-sit-change-title">变更</span>' in SITUATION
 
 

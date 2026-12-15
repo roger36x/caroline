@@ -25,9 +25,16 @@ RUN = UPD[UPD.index("def run_update("):]   # 它是文件里最后一个函数
 
 
 def rule(sel):
-    m = re.search(re.escape(sel) + r"\s*\{([^}]*)\}", CSS)
-    assert m, "没有这条规则:" + sel
-    return m.group(1)
+    """取选择器列表里含 sel 的第一条规则(sel 可以与其他选择器共用一条规则)。"""
+    for m in re.finditer(r"([^{}]+)\{([^}]*)\}", re.sub(r"/\*[\s\S]*?\*/", "", CSS)):
+        if sel in (part.strip() for part in m.group(1).split(",")):
+            return m.group(2)
+    raise AssertionError("没有这条规则:" + sel)
+
+
+def inherits_line_height(body):
+    """`font: inherit` 连同行高一起继承,与单写 `line-height: inherit` 等效。"""
+    return "line-height: inherit" in body or "font: inherit" in body
 
 
 
@@ -61,7 +68,7 @@ class ChevronOnTheLine(unittest.TestCase):
 
     def test_行高要先继承(self):
         """钮自己的 line-height 是 normal,1lh 会按它算成 15px,而这一行是 21px。"""
-        self.assertIn("line-height: inherit", rule(".hs-page .hs-env-chev"))
+        self.assertTrue(inherits_line_height(rule(".hs-page .hs-env-chev")))
 
     def test_仍按首行摆(self):
         self.assertIn("align-self: flex-start", rule(".hs-page .hs-env-chev"))
@@ -80,7 +87,7 @@ class ActionButtonOnTheLine(unittest.TestCase):
 
     def test_行高继承那一行(self):
         """不继承的话钮的文字盒按自己那份算,高度对不上一行,中线也就对不齐。"""
-        self.assertIn("line-height: inherit", rule(".hs-page .hs-env-a"))
+        self.assertTrue(inherits_line_height(rule(".hs-page .hs-env-a")))
 
     def test_不再有纵向内边距(self):
         """高度要正好等于一行。留着纵向 padding 就会高出去,又得回头补位移。"""
@@ -97,7 +104,7 @@ class ActionButtonOnTheLine(unittest.TestCase):
     def test_三枚钮都处理过中线(self):
         """漏掉任何一枚,这一行看上去就是歪的。以后新增钮也补进这条。"""
         for sel in (".hs-page .hs-env-chev", ".hs-page .hs-env-a", ".hs-page .hs-env-x"):
-            self.assertIn("line-height: inherit", rule(sel), sel + " 没继承行高")
+            self.assertTrue(inherits_line_height(rule(sel)), sel + " 没继承行高")
 
     def test_不是靠窄屏单独修的(self):
         """这条与设备无关:同一份 CSS 在 PC 上偏一样多,不该只在手机的媒体查询里补一刀。"""
