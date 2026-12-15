@@ -177,10 +177,25 @@ class 发布清单(unittest.TestCase):
         按 uname -m 取会 404,而那个错误指不出真正的原因。"""
         # 2026-09-03 起是有条件的:先验 .app 真是 universal,不是就只发实际有的那个
         # (见「发布前的自检」那一组)。所以断言两条:双架构那一路存在,且清单按实际登记。
-        self.assertIn("for _a in arm64 x86_64", REL)
-        self.assertIn("_pub_archs", REL)
+        self.assertIn("_pub_archs='\"arm64\", \"x86_64\"'", REL)
         i = REL.index('cat > "$PUB/release.json"')
         self.assertIn("$_pub_archs", REL[i:i + 900], "清单没按实际发布的架构生成")
+
+    def test_通用包只上传一份(self):
+        """两架构字节相同，复制成两个文件会让上传量翻倍；2026-12-15 合计 50.0MiB 贴到常见静态托管的上传上限。"""
+        i = REL.index("lipo -archs")
+        seg = REL[i:REL.index('cat > "$PUB/release.json"')]
+        self.assertIn('_pub_file="caroline-latest-universal.tgz"', seg)
+        self.assertEqual(seg.count('cp "$OUT"'), 1)
+        manifest = REL[REL.index('cat > "$PUB/release.json"'):REL.index('render_bootstrap "$PUB/install"')]
+        self.assertIn('"$_pub_file"', manifest)
+        self.assertIn('_x86_file="$_pub_file"', manifest)
+
+    def test_体积闸量整个目录(self):
+        """托管上传上限按实际上传的 tarball 算，构建时就按同样参数量一次。"""
+        self.assertIn("tar --exclude=.DS_Store '--exclude=*/.DS_Store' -czf \"$_site_tgz\"", REL)
+        self.assertIn('wc -c < "$_site_tgz"', REL)
+        self.assertIn("50 * 1024 * 1024", REL)
 
 class 装机使用发布快照(unittest.TestCase):
     def test_不在用户机解析_json(self):
