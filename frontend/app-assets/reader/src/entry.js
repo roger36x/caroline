@@ -327,6 +327,53 @@ class CarolineReader {
     });
   }
 
+  // 拖入文件:遮罩显示后接收指针事件,松手落在本文档;正文 iframe(foliate 章节文档)也绑定,
+  // 直接拖到正文上时先显示遮罩。遮罩若放行指针事件,drop 会落进没人接收的正文文档,松手后无反应。
+  bindFileDrop(win) {
+    const dropMask = $("#drop-mask");
+    const hasFiles = (dt) => {
+      if (!dt) return false;
+      try {
+        if (Array.from(dt.types || []).includes("Files")) return true;
+        if (Array.from(dt.items || []).some((x) => x.kind === "file")) return true;
+      } catch {}
+      return false;
+    };
+    const isTop = win === window;
+    win.addEventListener("dragenter", (e) => {
+      if (!hasFiles(e.dataTransfer)) return;
+      e.preventDefault();
+      if (isTop) this.dragDepth = (this.dragDepth || 0) + 1;
+      dropMask.hidden = false;
+    }, true);
+    win.addEventListener("dragover", (e) => {
+      if (!hasFiles(e.dataTransfer)) return;
+      e.preventDefault();
+      try { e.dataTransfer.dropEffect = "copy"; } catch {}
+      dropMask.hidden = false;
+    }, true);
+    if (isTop) {
+      win.addEventListener("dragleave", () => {
+        this.dragDepth = Math.max(0, (this.dragDepth || 0) - 1);
+        if (!this.dragDepth) dropMask.hidden = true;
+      }, true);
+    }
+    win.addEventListener("drop", (e) => {
+      const dt = e.dataTransfer;
+      if (!hasFiles(dt)) return;
+      e.preventDefault();
+      this.dragDepth = 0;
+      dropMask.hidden = true;
+      const files = Array.from(dt?.files || []);
+      if (!files.length) {
+        console.warn("[reader] drop without files", Array.from(dt?.types || []));
+        this.toast("没有读到拖入的文件，请改用“打开”按钮导入");
+        return;
+      }
+      this.importDroppedFiles(files);
+    }, true);
+  }
+
   bindUI() {
     const fileInput = $("#file-input");
     $("#btn-open").addEventListener("click", () => fileInput.click());
@@ -337,39 +384,7 @@ class CarolineReader {
       if (f) this.importAndOpen(f);
     });
 
-    let dragDepth = 0;
-    const dropMask = $("#drop-mask");
-    const hasFiles = (dt) => {
-      if (!dt) return false;
-      try {
-        if (Array.from(dt.types || []).includes("Files")) return true;
-        if (Array.from(dt.items || []).some((x) => x.kind === "file")) return true;
-      } catch {}
-      return false;
-    };
-    window.addEventListener("dragenter", (e) => {
-      if (!hasFiles(e.dataTransfer)) return;
-      e.preventDefault();
-      dragDepth++;
-      dropMask.hidden = false;
-    }, true);
-    window.addEventListener("dragover", (e) => {
-      if (!hasFiles(e.dataTransfer)) return;
-      e.preventDefault();
-      try { e.dataTransfer.dropEffect = "copy"; } catch {}
-    }, true);
-    window.addEventListener("dragleave", () => {
-      dragDepth = Math.max(0, dragDepth - 1);
-      if (!dragDepth) dropMask.hidden = true;
-    }, true);
-    window.addEventListener("drop", (e) => {
-      const files = Array.from(e.dataTransfer?.files || []);
-      dragDepth = 0;
-      dropMask.hidden = true;
-      if (!files.length) return;
-      e.preventDefault();
-      this.importDroppedFiles(files);
-    }, true);
+    this.bindFileDrop(window);
 
     $("#btn-shelf").addEventListener("click", () => this.showShelf());
 
@@ -983,6 +998,8 @@ class CarolineReader {
 
     view.addEventListener("load", ({ detail }) => {
       detail?.doc?.addEventListener("keydown", (e) => this.handleKeydown(e));
+      const w = detail?.doc?.defaultView;
+      if (w) this.bindFileDrop(w);
       applyStyle(this.themeObj(), this.prefs);
     });
 
