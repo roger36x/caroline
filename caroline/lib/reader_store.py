@@ -8,6 +8,7 @@
 从工作区/关联目录直开的文件只记录路径，不重复拷贝原文件；移除书架条目时也绝不删外部文件。
 """
 import hashlib
+import io
 import json
 import os
 import re
@@ -15,6 +16,7 @@ import tempfile
 import threading
 import time
 import uuid
+import zipfile
 
 BOOK_MIME = {
     ".epub": "application/epub+zip",
@@ -77,14 +79,161 @@ def _ext_of(name):
     s = str(name or "").strip().lower()
     if s.endswith(".fb2.zip"):
         return ".fb2"
+    if s.endswith(".epub.zip"):
+        return ".epub"
     return os.path.splitext(s)[1]
 
 
 def _stem_of(name):
     base = os.path.basename(str(name or "").strip())
-    if base.lower().endswith(".fb2.zip"):
+    low = base.lower()
+    if low.endswith(".fb2.zip"):
         return base[:-8] or "未命名书籍"
+    if low.endswith(".epub.zip"):
+        return base[:-9] or "未命名书籍"
     return os.path.splitext(base)[0] or "未命名书籍"
+
+
+def _is_zip_candidate(name):
+    s = str(name or "").strip().lower()
+    return s.endswith(".zip") and not s.endswith(".fb2.zip")
+
+
+def _is_zip_junk(path):
+    parts = [p for p in str(path or "").replace("\\", "/").split("/") if p]
+    return not parts or any(p == "__MACOSX" or p == ".DS_Store" or p.startswith("._") for p in parts)
+
+
+def _safe_zip_relpath(path):
+    norm = str(path or "").replace("\\", "/")
+    if not norm or norm.startswith("/") or re.match(r"^[A-Za-z]:", norm):
+        return ""
+    parts = [p for p in norm.split("/") if p and p != "."]
+    if not parts or any(p == ".." for p in parts):
+        return ""
+    return "/".join(parts)
+
+
+def _repack_epub_from_zip(zf, entries, strip_prefix=""):
+    """将压缩包内的 EPUB 内容重打包为标准 .epub（mimetype 首项不压缩）。"""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as out:
+        out.writestr("mimetype", b"application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        total = 20
+        for info, rel in entries:
+            target = rel[len(strip_prefix):] if strip_prefix else rel
+            if not target or target.lower() == "mimetype":
+                continue
+            data = zf.read(info)
+            total += len(data)
+            if total > MAX_BOOK_BYTES * 2:
+                return None, "压缩包解压后体积过大"
+            out.writestr(target, data, compress_type=zipfile.ZIP_DEFLATED)
+    packed = buf.getvalue()
+    if len(packed) > MAX_BOOK_BYTES:
+        return None, "单本文件不能超过 80 MB"
+    return packed, ""
+
+
+def _normalize_zip_book(filename, raw_bytes):
+    """兼容 macOS WebKit 自动打包的 .epub.zip（目录型 EPUB）以及包裹单本电子书的 .zip。"""
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw_bytes))
+    except zipfile.BadZipFile:
+        return None, None, "压缩包已损坏，无法识别为电子书"
+    with zf:
+        infos = zf.infolist()
+        if len(infos) > 10000:
+            return None, None, "压缩包内文件过多"
+        entries = []
+        total_size = 0
+        for info in infos:
+            if info.is_dir():
+                continue
+            rel = _safe_zip_relpath(info.filename)
+            if not rel:
+                return None, None, "压缩包内含不安全路径"
+            if _is_zip_junk(rel):
+                continue
+            total_size += max(0, int(info.file_size or 0))
+            if total_size > MAX_BOOK_BYTES * 2:
+                return None, None, "压缩包解压后体积过大"
+            entries.append((info, rel))
+
+        if not entries:
+            return None, None, "压缩包内没有可用文件"
+
+        base = os.path.basename(str(filename or "").replace("\\", "/")).strip()
+        low_base = base.lower()
+
+        # 情况 1：根目录直接是 EPUB 结构（如被误命名为 .epub.zip 或 .zip）
+        if any(rel.lower() == "meta-inf/container.xml" for _, rel in entries):
+            packed, err = _repack_epub_from_zip(zf, entries)
+            if err:
+                return None, None, err
+            out_name = base[:-4] if low_base.endswith(".epub.zip") else (os.path.splitext(base)[0] + ".epub")
+            return out_name, packed, ""
+
+        # 情况 2：单一顶层目录包裹 EPUB 结构（macOS WKWebView 拖入 .epub 目录包的典型产物）
+        tops = {rel.split("/", 1)[0] for _, rel in entries if "/" in rel}
+        if len(tops) == 1 and all("/" in rel for _, rel in entries):
+            top = next(iter(tops))
+            prefix = top + "/"
+            if any(rel[len(prefix):].lower() == "meta-inf/container.xml" for _, rel in entries):
+                packed, err = _repack_epub_from_zip(zf, entries, strip_prefix=prefix)
+                if err:
+                    return None, None, err
+                if low_base.endswith(".epub.zip"):
+                    out_name = base[:-4]
+                elif top.lower().endswith(".epub"):
+                    out_name = top
+                else:
+                    out_name = os.path.splitext(base)[0] + ".epub"
+                return out_name, packed, ""
+
+        # 情况 3：压缩包内包裹了单本受支持的电子书文件（如 .epub / .pdf / .txt）
+        books = [(info, rel) for info, rel in entries if _ext_of(os.path.basename(rel)) in BOOK_MIME]
+        if len(books) == 1:
+            info, rel = books[0]
+            if info.file_size > MAX_BOOK_BYTES:
+                return None, None, "单本文件不能超过 80 MB"
+            return os.path.basename(rel), zf.read(info), ""
+
+        return None, None, "压缩包内未找到可识别的电子书（支持 EPUB/PDF/MOBI/TXT）"
+
+
+def _pack_epub_dir(dir_path):
+    """将 macOS 目录型 .epub 包打包为标准 .epub 字节流。"""
+    if not os.path.isfile(os.path.join(dir_path, "META-INF", "container.xml")):
+        return None, "目录不是有效的 EPUB 包（缺少 META-INF/container.xml）"
+    buf = io.BytesIO()
+    total = 20
+    with zipfile.ZipFile(buf, "w") as out:
+        out.writestr("mimetype", b"application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        for root, dirs, files in os.walk(dir_path, followlinks=False):
+            dirs[:] = sorted(d for d in dirs if d != "__MACOSX" and not d.startswith("."))
+            for fn in sorted(files):
+                if fn == ".DS_Store" or fn.startswith("._"):
+                    continue
+                fp = os.path.join(root, fn)
+                if os.path.islink(fp) or not os.path.isfile(fp):
+                    continue
+                rel = os.path.relpath(fp, dir_path).replace(os.sep, "/")
+                if rel.lower() == "mimetype":
+                    continue
+                try:
+                    with open(fp, "rb") as f:
+                        data = f.read(MAX_BOOK_BYTES + 1)
+                except OSError:
+                    return None, "无法读取 EPUB 包内文件"
+                total += len(data)
+                if total > MAX_BOOK_BYTES * 2:
+                    return None, "单本文件不能超过 80 MB"
+                out.writestr(rel, data, compress_type=zipfile.ZIP_DEFLATED)
+    packed = buf.getvalue()
+    if len(packed) > MAX_BOOK_BYTES:
+        return None, "单本文件不能超过 80 MB"
+    return packed, ""
 
 
 def _safe_filename(name):
@@ -236,13 +385,17 @@ def list_books(data_home):
 
 
 def import_book(data_home, filename, raw_bytes):
-    safe = _safe_filename(filename)
-    if not safe:
-        return None, "不支持的电子书格式"
     if not raw_bytes:
         return None, "文件内容为空"
     if len(raw_bytes) > MAX_BOOK_BYTES:
         return None, "单本文件不能超过 80 MB"
+    if _is_zip_candidate(filename):
+        filename, raw_bytes, err = _normalize_zip_book(filename, raw_bytes)
+        if err:
+            return None, err
+    safe = _safe_filename(filename)
+    if not safe:
+        return None, "不支持的电子书格式"
 
     with _LOCK:
         _ensure_dirs(data_home)
@@ -309,10 +462,17 @@ def import_local_path(data_home, file_path):
     if not raw_path or not os.path.isabs(raw_path):
         return None, "需要本机绝对路径"
     real = os.path.realpath(raw_path)
+    base = os.path.basename(real)
+    if os.path.isdir(real):
+        if not base.lower().endswith(".epub"):
+            return None, "文件不存在或不是普通文件"
+        packed, err = _pack_epub_dir(real)
+        if err:
+            return None, err
+        return import_book(data_home, base, packed)
     if not os.path.isfile(real):
         return None, "文件不存在或不是普通文件"
-    safe = _safe_filename(os.path.basename(real))
-    if not safe:
+    if not (_safe_filename(base) or _is_zip_candidate(base)):
         return None, "不支持的电子书格式"
     try:
         st = os.stat(real)
@@ -329,7 +489,7 @@ def import_local_path(data_home, file_path):
         return None, "无法读取文件内容"
     if len(raw_bytes) > MAX_BOOK_BYTES:
         return None, "单本文件不能超过 80 MB"
-    return import_book(data_home, os.path.basename(real), raw_bytes)
+    return import_book(data_home, base, raw_bytes)
 
 
 def register_workspace_book(data_home, root, path, base="", name="", size=0):
@@ -388,10 +548,17 @@ def import_local_path(data_home, file_path):
     if not raw_path or not os.path.isabs(raw_path):
         return None, "需要本机绝对路径"
     real = os.path.realpath(raw_path)
+    base = os.path.basename(real)
+    if os.path.isdir(real):
+        if not base.lower().endswith(".epub"):
+            return None, "文件不存在或不是普通文件"
+        packed, err = _pack_epub_dir(real)
+        if err:
+            return None, err
+        return import_book(data_home, base, packed)
     if not os.path.isfile(real):
         return None, "文件不存在或不是普通文件"
-    safe = _safe_filename(os.path.basename(real))
-    if not safe:
+    if not (_safe_filename(base) or _is_zip_candidate(base)):
         return None, "不支持的电子书格式"
     try:
         st = os.stat(real)
@@ -408,7 +575,7 @@ def import_local_path(data_home, file_path):
         return None, "无法读取文件内容"
     if len(raw_bytes) > MAX_BOOK_BYTES:
         return None, "单本文件不能超过 80 MB"
-    return import_book(data_home, os.path.basename(real), raw_bytes)
+    return import_book(data_home, base, raw_bytes)
 
 
 def update_book(data_home, bid, patch):

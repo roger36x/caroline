@@ -82,6 +82,7 @@ button { font: inherit; color: inherit; }
   background: var(--chrome); position: relative; z-index: 20;
   transition: background .2s ease;
 }
+body.is-shelf .top { display: none; }
 .top-l { display: flex; align-items: center; gap: 4px; transition: opacity .15s ease; }
 body.toc-open .top-l { opacity: 0; pointer-events: none; }
 .top-r { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
@@ -115,23 +116,41 @@ body.toc-open .top-l { opacity: 0; pointer-events: none; }
 
 /* ---- Bookshelf View ---- */
 #shelf-view {
-  flex: 1; overflow-y: auto; padding: 26px clamp(24px, 6vw, 72px) 64px;
+  flex: 1; overflow-y: auto; padding: 20px clamp(24px, 5vw, 56px) 52px;
 }
 #shelf-view[hidden] { display: none; }
 .shelf-inner { max-width: 920px; margin: 0 auto; }
 .shelf-header {
-  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px;
-  margin-bottom: 26px; padding-bottom: 14px; border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
+  margin-bottom: 20px; padding-bottom: 12px; border-bottom: 1px solid var(--line);
+}
+.shelf-title {
+  display: flex; align-items: baseline; gap: 10px; min-width: 0;
 }
 .shelf-header h1 {
   margin: 0; font-family: "Iowan Old Style", Georgia, "Songti SC", serif;
-  font-size: 24px; font-weight: 600; color: var(--strong); letter-spacing: -.01em;
+  font-size: 20px; font-weight: 600; color: var(--strong); letter-spacing: -.01em; line-height: 1.25;
+}
+.shelf-count {
+  font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums;
+}
+.shelf-actions {
+  display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%;
 }
 .shelf-dir {
   font-size: 11.5px; color: var(--faint);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 360px;
 }
+.shelf-import-btn {
+  flex: none; display: inline-flex; align-items: center; gap: 5px;
+  height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 7px;
+  background: transparent; color: var(--fg); cursor: pointer;
+  font-size: 12px; font-weight: 460;
+  transition: background .14s, border-color .14s, color .14s;
+}
+.shelf-import-btn:hover { background: var(--hover); border-color: var(--accent); color: var(--strong); }
+.shelf-import-btn svg { width: 13px; height: 13px; stroke: currentColor; stroke-width: 1.6; fill: none; stroke-linecap: round; }
 
 .shelf-grid {
   display: grid;
@@ -451,7 +470,7 @@ body.toc-open .top-l { opacity: 0; pointer-events: none; }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 </style>
 </head>
-<body>
+<body class="is-shelf">
   <input id="file-input" type="file" accept=".epub,.pdf,.mobi,.azw3,.kf8,.fb2,.cbz,.txt" hidden>
 
   <header class="top">
@@ -476,8 +495,17 @@ body.toc-open .top-l { opacity: 0; pointer-events: none; }
     <section id="shelf-view">
       <div class="shelf-inner">
         <div class="shelf-header">
-          <h1>书架</h1>
-          <span id="shelf-dir" class="shelf-dir"></span>
+          <div class="shelf-title">
+            <h1>书架</h1>
+            <span id="shelf-count" class="shelf-count"></span>
+          </div>
+          <div class="shelf-actions">
+            <span id="shelf-dir" class="shelf-dir"></span>
+            <button id="btn-shelf-open" class="shelf-import-btn" type="button" title="导入本地电子书">
+              <svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>
+              <span>导入</span>
+            </button>
+          </div>
         </div>
         <div id="shelf-grid" class="shelf-grid"></div>
       </div>
