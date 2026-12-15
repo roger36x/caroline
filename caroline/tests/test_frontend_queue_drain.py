@@ -92,3 +92,25 @@ class QueueAlwaysDrains(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QueueProbesStateOnEnqueue(unittest.TestCase):
+    """没在回复、只是 ready 未确认时入队，要立刻问一次 /state，不等十秒轮询。
+
+    2026-12-15 手机端经中继发送常要排队等一会儿：ready 帧丢在 iOS 切回前台的断线
+    窗口里时，入队后没有任何东西去确认，只能等 hsFollowTick 的十秒一拍。"""
+
+    def test_入队后未就绪就问一次(self):
+        seg = fn("hsSend")
+        self.assertIn("if (!v.busy && v.turnReady) await hsQFlush(v);\n    else hsQProbe(v);", seg)
+
+    def test_只问状态_出队仍走就绪栅栏(self):
+        seg = fn("hsQProbe")
+        self.assertIn("hsStateSync(v)", seg)
+        self.assertNotIn("hsQFlush", seg)
+        self.assertNotIn("hsDispatch", seg)
+
+    def test_回复中或加载中不问_同时只有一趟(self):
+        seg = fn("hsQProbe")
+        self.assertIn("v.busy || v.turnReady || !v.historyReady || v.queueProbe", seg)
+        self.assertIn("v.queueProbe = null", seg)
