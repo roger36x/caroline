@@ -247,6 +247,8 @@ function writeFrameState(state) {
 
 // 左右翻页箭头占据距边 10px、宽 38px；正文至少要让出这么宽，窄窗口下才不会压字。
 const EDGE_NAV_CLEAR_PX = 58;
+// 滚动模式下右箭头再往里移 10px 避开滚动条，正文也要多让出这段。
+const SCROLLBAR_CLEAR_PX = 10;
 
 class CarolineReader {
   constructor() {
@@ -1023,10 +1025,11 @@ class CarolineReader {
     };
 
     // foliate 的 gap 只收百分比；按当前宽度把它抬到足以让开翻页箭头，宽窗口仍用默认值。
-    const edgeSafeGap = (basePct) => {
+    const edgeSafeGap = (basePct, scrolled) => {
       const w = $("#mount")?.clientWidth || 0;
       if (!w) return `${basePct}%`;
-      const need = Math.ceil((EDGE_NAV_CLEAR_PX / w) * 1000) / 10;
+      const clear = EDGE_NAV_CLEAR_PX + (scrolled ? SCROLLBAR_CLEAR_PX : 0);
+      const need = Math.ceil((clear / w) * 1000) / 10;
       return `${Math.min(30, Math.max(basePct, need))}%`;
     };
 
@@ -1035,7 +1038,9 @@ class CarolineReader {
       const cssText = buildCss(t, prefs);
       view.renderer?.setAttribute("flow", isPag ? "paginated" : "scrolled");
       view.renderer?.setAttribute("max-inline-size", `${WIDTH_MAP[prefs.width] || 680}px`);
-      view.renderer?.setAttribute("gap", edgeSafeGap(isPag ? 7 : 5));
+      view.renderer?.setAttribute("gap", edgeSafeGap(isPag ? 7 : 5, !isPag));
+      const rv = $("#reader-view");
+      if (rv) rv.dataset.flow = isPag ? "paginated" : "scrolled";
       view.renderer?.setAttribute("margin", isPag ? "32px" : "24px");
       view.renderer?.setStyles?.(cssText);
       try {
@@ -1087,7 +1092,8 @@ class CarolineReader {
 
     let lastGap = "";
     const ro = new ResizeObserver(() => {
-      const next = edgeSafeGap(this.prefs.flow === "paginated" ? 7 : 5);
+      const isPag = this.prefs.flow === "paginated";
+      const next = edgeSafeGap(isPag ? 7 : 5, !isPag);
       if (next === lastGap) return;
       lastGap = next;
       view.renderer?.setAttribute("gap", next);
