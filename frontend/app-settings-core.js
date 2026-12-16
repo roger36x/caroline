@@ -228,6 +228,7 @@ async function prefetchSettings() {
   try {
     const s = await api("/workbench/settings", { timeout: 15000 });
     if (!_smCache) _smCache = { s };
+    if (typeof syncEngineReadiness === "function") syncEngineReadiness(s);
   } catch {}
 }
 async function renderSettings() {
@@ -242,6 +243,7 @@ async function renderSettings() {
     } catch (e) { body.innerHTML = `<div class="sm-loading">${DeskI18n.txh("读取失败：{error}", { error: e.message })}</div>`; return; }
     _smCache = { s };
   }
+  if (typeof syncEngineReadiness === "function") syncEngineReadiness(s);
   applyTheme(s.ui && s.ui.theme);
   _clearSettingsEngineDialogs();
   body.innerHTML = "";
