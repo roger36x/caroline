@@ -608,7 +608,8 @@ class FirstSyncOrder(unittest.TestCase):
         src = _srcmap.chat_src()
         build = re.search(r"\nfunction hsBuild\(.*?\n}", src, re.S).group(0)
         self.assertIn("const agentsAfterLoad = () => requestAnimationFrame", build)
-        self.assertIn("else hsLoad(v).then(agentsAfterLoad", build)
+        self.assertIn("const load = v.startAnchor ? hsLoadAnchor(v, v.startAnchor) : hsLoad(v);", build)
+        self.assertIn("load.then(agentsAfterLoad, () => {});", build)
 
 
 if __name__ == "__main__":
