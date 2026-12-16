@@ -508,23 +508,27 @@ class ClaudeConnector:
 
     @staticmethod
     def _refusal_fallback_entry(row):
-        """Reviewed shape of `system/model_refusal_fallback` (Claude Code 2.1.345).
+        """Reviewed shape of `system/model_refusal_fallback` (Claude Code 2.1.345+).
 
         The record is a UI notice plus routing facts: it adds nothing to the
-        public conversation. Its only context-relevant claim is the list of
-        retracted assistant uuids, which the caller checks against the source.
+        public conversation. When Claude Code refused before persisting a reply,
+        `retractedMessageUuids` is omitted; when present, the caller verifies
+        those withdrawn assistant uuids are absent from the source.
         """
         text = lambda value: isinstance(value, str) and 0 < len(value) <= 256
         optional = lambda value: value is None or (isinstance(value, str) and len(value) <= 4096)
+        has_retracted = 'retractedMessageUuids' in row
         retracted = row.get('retractedMessageUuids')
+        retracted_ok = (not has_retracted
+                        or (isinstance(retracted, list) and len(retracted) <= 128
+                            and all(text(item) for item in retracted)))
         return (isinstance(row.get('content'), str) and len(row['content']) <= 4096
                 and all(text(row.get(key)) for key in (
                     'level', 'trigger', 'direction', 'originalModel', 'fallbackModel'))
                 and all(optional(row.get(key)) for key in (
                     'scope', 'requestId', 'apiRefusalCategory', 'apiRefusalExplanation',
                     'refusedUserMessageUuid'))
-                and isinstance(retracted, list) and len(retracted) <= 128
-                and all(text(item) for item in retracted))
+                and retracted_ok)
 
     # Keys that carry conversation content or join the uuid parent chain. An
     # unregistered record holding any of them can change what the model saw,
@@ -665,9 +669,9 @@ class ClaudeConnector:
                 # with the real cause instead of archiving a withdrawn reply.
                 if not self._refusal_fallback_entry(row):
                     raise SourceShapeUnsupported('Claude Shepherd 拒答换模型记录形状不受支持')
-                retracted = set(row['retractedMessageUuids'])
-                if any(isinstance(other, dict) and other.get('uuid') in retracted
-                       for other in entries):
+                retracted = set(row.get('retractedMessageUuids') or ())
+                if retracted and any(isinstance(other, dict) and other.get('uuid') in retracted
+                                     for other in entries):
                     raise SourceShapeUnsupported('Claude Shepherd 来源仍含已撤回的回复')
             if (kind in ('custom-title','agent-name','cost-state','tools-used')
                     and not self._metadata_entry(row)):
