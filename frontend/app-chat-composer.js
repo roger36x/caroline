@@ -233,17 +233,37 @@ function hsDraftLoad(v) {
 }
 
 // 只用于撤回后端队列版本的单次交接；正常发送不进入此接口。
-async function hsRecoverServerQueue(v) {
+async function hsRecoverServerQueue(v, opts = {}) {
   if (v.queueRecovering) return false;
+  if (v.queueRecoveryTimer) { clearTimeout(v.queueRecoveryTimer); v.queueRecoveryTimer = 0; }
+  v.queueRecoveryRetryAt = 0;
+  v.needQueueRecovery = false;
   v.queueRecovering = true;
   v.queueRecoveryBlocked = true;
+  const background = !!(opts && opts.background);
+  const fail = (msg) => Object.assign(Error(msg), { recoveryLocal: true });
+  const clearNotice = () => {
+    if (!v.queueRecoveryNotice) return;
+    v.queueRecoveryNotice = false;
+    v.queueRecoveryNoticeReason = "";
+    const current = v.envCurrent;
+    if (current && (current.queueRecovery
+        || (current.stage === "delivery" && current.label === "旧待发消息恢复未完成" && !current.action))) {
+      v.envCurrent = null;
+      v.envSig = "";
+      if (typeof hsEnvironmentHide === "function") hsEnvironmentHide(v, true);
+    }
+  };
   try {
-    if (v.queueRecoveryStale) throw Error("草稿已在另一页面变更，请刷新后恢复");
+    if (v.queueRecoveryStale) throw fail("草稿已在另一页面变更，请刷新后恢复");
     const initialDraft = localStorage.getItem(HS_DRAFT_KEY(v.sid));
     const path = `/session/${encodeURIComponent(v.sid)}/queue-recovery`;
     const check = await api(path, {timeout:8000});
     if (!check.available && !v.queueRecovery && !v.backendDraft) {
-      v.queueRecoveryBlocked = false; return true;
+      v.queueRecoveryFailures = 0;
+      clearNotice();
+      v.queueRecoveryBlocked = false;
+      return true;
     }
     let owner = localStorage.getItem("desk.queue.recovery-owner");
     if (!owner) {
@@ -256,13 +276,13 @@ async function hsRecoverServerQueue(v) {
     const recover = async () => {
       if (localStorage.getItem(HS_DRAFT_KEY(v.sid)) !== initialDraft) {
         v.queueRecoveryStale = true;
-        throw Error("草稿已在另一页面变更，请刷新后恢复");
+        throw fail("草稿已在另一页面变更，请刷新后恢复");
       }
       // 回执丢失只补确认。只有完整写入浏览器的数据才有 recovery 标记。
       if (v.queueRecovery) await exchange(v.queueRecovery);
       else {
         const saved = JSON.parse(localStorage.getItem(HS_DRAFT_KEY(v.sid)) || "null");
-        if (saved?.recovery) throw Error("另一页面已接收旧队列，请在该页面完成恢复或刷新当前页面");
+        if (saved?.recovery) throw fail("另一页面已接收旧队列，请在该页面完成恢复或刷新当前页面");
         const result = await exchange();
         const draft = v.backendDraft || {};
         const sending = draft.sending;
@@ -272,7 +292,7 @@ async function hsRecoverServerQueue(v) {
         for (const q of draft.uploads || []) {
           if (ids.has(q.requestID)) continue;
           const sent = await hsSentOrNot({...v, pendingSend:q}, q.text, {});
-          if (sent === "unknown") throw Error("仍有旧上传需要核验，已保留原记录");
+          if (sent === "unknown") throw fail("仍有旧上传需要核验，已保留原记录");
           if (sent === "not-sent") uploads.push(q);
         }
         const before = {queue:v.queue, pendingSend:v.pendingSend, sending:v.sending,
@@ -300,11 +320,14 @@ async function hsRecoverServerQueue(v) {
         v.queueRecovery = result.token || null;
         if (!hsDraftWrite(v, true)) {
           Object.assign(v, before); v.inp.textContent = input;
-          throw Error("本地空间不足，旧待发消息仍保留在后端");
+          throw fail("本地空间不足，旧待发消息仍保留在后端");
         }
         if (v.queueRecovery) await exchange(v.queueRecovery);
+        clearNotice();
         if (result.blocked) hsErrorNotice(v, "有旧消息执行结果待核验，未重新入队", "delivery");
       }
+      v.queueRecoveryFailures = 0;
+      clearNotice();
       v.queueRecovery = null; v.queueRecoveryBlocked = false;
       hsDraftSave(v, true); hsQPaint(v); hsAttPaint(v);
     };
@@ -317,7 +340,35 @@ async function hsRecoverServerQueue(v) {
       ? "当前服务无法恢复旧待发消息（HTTP 404），请确认运行端版本后重试。"
       : status ? `${error.detail || "恢复请求失败"}（HTTP ${status}）`
         : String(error?.message || error);
-    hsErrorNotice(v, "旧待发消息恢复未完成", "delivery", [reason]);
+    const transient = !error?.recoveryLocal && (status === 0 || status === 502 || status === 503 || status === 504);
+    const failures = transient ? (v.queueRecoveryFailures || 0) + 1 : 0;
+    v.queueRecoveryFailures = failures;
+    // 后台探测遇到瞬时 503/断连先静默短重试两次，避免远程并发抢占连接槽位误弹持久报错条；
+    // 用户主动发送、确定性错误或连续重试仍失败时立即展示原因，且全程不放行未发队列。
+    if (background && transient && failures < 3) {
+      const delay = 1500 * failures;
+      v.queueRecoveryRetryAt = Date.now() + delay;
+      v.queueRecoveryTimer = setTimeout(() => {
+        v.queueRecoveryTimer = 0;
+        if ((v.el && !v.el.isConnected) || v.discardedTemporary || v.clearingTemporary) return;
+        if (typeof document !== "undefined" && document.hidden) return;
+        if (!v.queueRecoveryBlocked || v.queueRecovering) return;
+        v.queueRecoveryReady = hsRecoverServerQueue(v, { background: true });
+        v.queueRecoveryReady.then((ok) => {
+          if (ok && typeof hsQueuePump === "function"
+              && (v.pendingSend || ((v.queue || []).length && !v.queuePaused))) {
+            hsQueuePump();
+          }
+        }, () => {});
+      }, delay);
+      return false;
+    }
+    if (!background && v.envEl && v.envEl.hidden) v.envSig = "";
+    if (!background || !v.queueRecoveryNotice || v.queueRecoveryNoticeReason !== reason) {
+      v.queueRecoveryNotice = true;
+      v.queueRecoveryNoticeReason = reason;
+      hsErrorNotice(v, "旧待发消息恢复未完成", "delivery", [reason], { queueRecovery: true });
+    }
     return false;
   } finally { v.queueRecovering = false; }
 }
@@ -631,7 +682,10 @@ async function hsQFlush(v) {
 
 async function hsSend(v) {
   if (v.queueRecoveryReady) await v.queueRecoveryReady;
-  if (v.queueRecoveryBlocked && !(await hsRecoverServerQueue(v))) return;
+  if (v.queueRecoveryBlocked) {
+    v.queueRecoveryReady = hsRecoverServerQueue(v);
+    if (!(await v.queueRecoveryReady)) return;
+  }
   // 露面即可输入，但 Shepherd/普通会话的判定来自异步 /config。先等它，避免把本应带
   // engine 的消息按普通会话发出，也避免斜杠命令在错误分支执行。
   if (v.configReady) await v.configReady;

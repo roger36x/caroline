@@ -171,12 +171,16 @@ function hsWakeProbe() {
 async function hsQueuePump() {
   if (document.hidden) return;
   await Promise.allSettled([..._hsViews.values()].map(async (v) => {
+    const hasLocalQueue = !!(v.queueRecovery || v.backendDraft || v.pendingSend || (v.queue || []).length);
+    const needsRecovery = v.queueRecoveryBlocked && (!v.needQueueRecovery || hasLocalQueue);
     if (v.ephemeral || !v.el.isConnected || v.queuePolling || v.qSending ||
-        (!v.queueRecoveryBlocked && !v.pendingSend && (!(v.queue || []).length || v.queuePaused))) return;
+        (!needsRecovery && !v.pendingSend && (!(v.queue || []).length || v.queuePaused))) return;
+    if (needsRecovery && (v.queueRecoveryRetryAt || 0) > Date.now()) return;
     v.queuePolling = true;
     try {
-      if (v.queueRecoveryBlocked) {
-        v.queueRecoveryReady = hsRecoverServerQueue(v);
+      if (needsRecovery) {
+        v.needQueueRecovery = false;
+        v.queueRecoveryReady = hsRecoverServerQueue(v, { background: true });
         if (!(await v.queueRecoveryReady)) return;
       }
       await hsFollowTick(v, true);

@@ -194,7 +194,15 @@ function hsBuild(el, sid, title) {
     if (hsDraftLoad(v) && !v.pendingSend) {
       hsEnvironment(v, { state: "ready", stage: "draft", label: DeskI18n.t("notice.draftRestored") });
     }
-    v.queueRecoveryReady = hsRecoverServerQueue(v);
+    const hasLocalQueue = !!(v.queueRecovery || v.backendDraft || v.pendingSend || (v.queue || []).length);
+    if (!hasLocalQueue) {
+      // 隐藏冷页与刚打开的页面先让历史和配置走完，避免恢复多个标签时并发打满连接槽位。
+      // 用户主动发送或有本地队列时仍会在派发前强制完成核对。
+      v.needQueueRecovery = true;
+      v.queueRecoveryBlocked = true;
+    } else {
+      v.queueRecoveryReady = hsRecoverServerQueue(v, { background: true });
+    }
   }
   hsTocBind(v);   // 刻度的命中判定挂在整列上,刻度自身每次 hsIndex 都重建,挂不住
 
@@ -484,8 +492,16 @@ function hsBuild(el, sid, title) {
     v.needLoad = true;
     v.needMeta = true;
   } else {
-    if (v.startAnchor) hsLoadAnchor(v, v.startAnchor).then(agentsAfterLoad, () => {});
-    else hsLoad(v).then(agentsAfterLoad, () => {});
+    const load = v.startAnchor ? hsLoadAnchor(v, v.startAnchor) : hsLoad(v);
+    load.then(agentsAfterLoad, () => {});
+    if (v.needQueueRecovery) {
+      load.finally(() => {
+        if (v.el.isConnected && v.needQueueRecovery && !v.queueRecovering) {
+          v.needQueueRecovery = false;
+          v.queueRecoveryReady = hsRecoverServerQueue(v, { background: true });
+        }
+      });
+    }
     hsGoalSync(v);
     hsArrangementsSync(v);
   }
@@ -548,6 +564,21 @@ function hsShown(v) {
     v.needLoad = false;
     const load = v.startAnchor ? hsLoadAnchor(v, v.startAnchor) : hsLoad(v);
     load.then(v.agentsAfterLoad || (() => hsAgentsSync(v)), () => {});
+    if (v.needQueueRecovery || (v.queueRecoveryBlocked && !v.queueRecoveryStale)) {
+      load.finally(() => {
+        if (v.el.isConnected && !v.queueRecovering && !v.queueRecoveryStale
+            && (v.needQueueRecovery || (v.queueRecoveryBlocked && (v.queueRecoveryRetryAt || 0) <= Date.now()))) {
+          v.needQueueRecovery = false;
+          v.queueRecoveryReady = hsRecoverServerQueue(v, { background: true });
+        }
+      });
+    }
+  } else if (v.needQueueRecovery && !v.queueRecovering) {
+    v.needQueueRecovery = false;
+    v.queueRecoveryReady = hsRecoverServerQueue(v, { background: true });
+  } else if (v.queueRecoveryBlocked && !v.queueRecovering && !v.queueRecoveryStale
+             && (v.queueRecoveryRetryAt || 0) <= Date.now()) {
+    v.queueRecoveryReady = hsRecoverServerQueue(v, { background: true });
   }
   if (v.agentLogOwed && typeof hsAgentRefreshOpen === "function") hsAgentRefreshOpen(v);
   // 桌面裁剪只摘 DOM，回合对象仍在 v.turns 里；露面时可本地挂回，否则刻度会指向
@@ -1380,6 +1411,7 @@ function hsClearTemporaryView(sid) {
   if (v) {
     v.discardedTemporary = true;
     clearTimeout(v.draftTimer);
+    clearTimeout(v.queueRecoveryTimer);
     hsReleaseDraftView(sid, v);
   }
   try { localStorage.removeItem(HS_DRAFT_KEY(sid)); } catch {}

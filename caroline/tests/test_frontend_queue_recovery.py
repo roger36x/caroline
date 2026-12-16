@@ -26,6 +26,116 @@ function hsErrorNotice(v,label,stage,details){notice={label,stage,details}}
 })().catch(e=>{console.error(e);process.exitCode=1});
 ''')
 
+    def test_background_transient_503_retries_silently_and_clears_notice_on_recovery(self):
+        self.run_js([('app-chat-composer.js', 'hsRecoverServerQueue')], r'''
+const assert=require('node:assert/strict');
+const HS_DRAFT_KEY=s=>s;const localStorage={getItem:()=>null};
+const document={hidden:false};
+const scheduled=[];
+let nextTimer=1, failMode=true, noticeCount=0, hideCount=0, pumpCount=0;
+globalThis.setTimeout=(fn,ms)=>{const id=nextTimer++;scheduled.push({id,fn,ms,cleared:false});return id};
+globalThis.clearTimeout=id=>{const t=scheduled.find(x=>x.id===id);if(t)t.cleared=true};
+function hsQueuePump(){pumpCount++}
+function hsErrorNotice(v,label,stage,details,identity){
+ noticeCount++;
+ v.envCurrent={...identity,state:'error',stage,label,details};
+ v.envSig='sig:'+noticeCount;
+}
+function hsEnvironmentHide(v,immediate){hideCount++;assert.equal(immediate,true)}
+async function api(){
+ if(failMode) throw Object.assign(new Error('/session/s/queue-recovery → 503'),{status:503,detail:'device_offline'});
+ return {available:false};
+}
+(async()=>{
+ const v={sid:'s',el:{isConnected:true},queue:[{text:'keep'}]};
+ assert.equal(await hsRecoverServerQueue(v,{background:true}),false);
+ assert.equal(v.queueRecoveryBlocked,true);assert.equal(v.queue[0].text,'keep');
+ assert.equal(noticeCount,0);assert.equal(scheduled.length,1);assert.equal(scheduled[0].ms,1500);
+ assert(v.queueRecoveryRetryAt>Date.now()-50);
+
+ scheduled[0].fn();await v.queueRecoveryReady;
+ assert.equal(v.queueRecoveryBlocked,true);assert.equal(noticeCount,0);
+ assert.equal(scheduled.length,2);assert.equal(scheduled[1].ms,3000);
+
+ scheduled[1].fn();await v.queueRecoveryReady;
+ assert.equal(v.queueRecoveryBlocked,true);assert.equal(noticeCount,1);
+ assert.equal(scheduled.length,2);assert.equal(v.queueRecoveryRetryAt,0);
+ assert.equal(v.envCurrent.label,'旧待发消息恢复未完成');
+ assert(v.envCurrent.details[0].includes('device_offline'));
+
+ // Repeated identical background failures do not re-pop after user dismissal.
+ assert.equal(await hsRecoverServerQueue(v,{background:true}),false);
+ assert.equal(noticeCount,1);
+
+ // Once backend responds, blocked state and stale recovery banner clear automatically.
+ failMode=false;
+ assert.equal(await hsRecoverServerQueue(v,{background:true}),true);
+ assert.equal(v.queueRecoveryBlocked,false);assert.equal(v.queueRecoveryFailures,0);
+ assert.equal(hideCount,1);assert.equal(v.envCurrent,null);assert.equal(v.envSig,'');
+ assert.equal(pumpCount,0);
+})().catch(e=>{console.error(e);process.exitCode=1});
+''')
+
+    def test_recovery_success_does_not_hide_unrelated_notice(self):
+        self.run_js([('app-chat-composer.js', 'hsRecoverServerQueue')], r'''
+const assert=require('node:assert/strict');
+const HS_DRAFT_KEY=s=>s;const localStorage={getItem:()=>null};
+let failMode=true, hideCount=0;
+function hsErrorNotice(v,label,stage,details,identity){
+ v.envCurrent={...identity,state:'error',stage,label,details};
+}
+function hsEnvironmentHide(){hideCount++}
+async function api(){
+ if(failMode) throw Object.assign(new Error('/session/s/queue-recovery → 503'),{status:503,detail:'device_offline'});
+ return {available:false};
+}
+(async()=>{
+ const v={sid:'s',queue:[]};
+ assert.equal(await hsRecoverServerQueue(v),false);
+ assert.equal(v.envCurrent.queueRecovery,true);
+ const blocking={state:'error',stage:'delivery',label:'上一条消息送达状态未知',action:{kind:'delivery-accept-unknown',requestID:'r1'}};
+ v.envCurrent=blocking;
+ failMode=false;
+ assert.equal(await hsRecoverServerQueue(v,{background:true}),true);
+ assert.equal(v.queueRecoveryBlocked,false);
+ assert.equal(hideCount,0);assert.equal(v.envCurrent,blocking);
+})().catch(e=>{console.error(e);process.exitCode=1});
+''')
+
+    def test_background_non_transient_and_foreground_send_surface_immediately(self):
+        self.run_js([('app-chat-composer.js', 'hsRecoverServerQueue')], r'''
+const assert=require('node:assert/strict');
+const HS_DRAFT_KEY=s=>s;const localStorage={getItem:()=>null};
+const scheduled=[];let nextTimer=1, failure, notices=[];
+globalThis.setTimeout=(fn,ms)=>{const id=nextTimer++;scheduled.push({id,fn,ms,cleared:false});return id};
+globalThis.clearTimeout=id=>{const t=scheduled.find(x=>x.id===id);if(t)t.cleared=true};
+function hsErrorNotice(v,label,stage,details){notices.push({label,stage,details})}
+async function api(){throw failure}
+(async()=>{
+ // Deterministic 404/409 errors surface immediately even in background mode.
+ const v1={sid:'s1',queue:[]};
+ failure=Object.assign(new Error('/session/s1/queue-recovery → 404'),{status:404});
+ assert.equal(await hsRecoverServerQueue(v1,{background:true}),false);
+ assert.equal(notices.length,1);assert.equal(scheduled.length,0);
+ failure=Object.assign(new Error('/session/s1/queue-recovery → 409'),{status:409,detail:'另一页面正在恢复'});
+ assert.equal(await hsRecoverServerQueue(v1,{background:true}),false);
+ assert.equal(notices.length,2);assert.equal(scheduled.length,0);
+
+ // Local stale-draft error is never misclassified as transient network failure.
+ const v2={sid:'s2',queueRecoveryStale:true,queue:[]};
+ assert.equal(await hsRecoverServerQueue(v2,{background:true}),false);
+ assert.equal(notices.length,3);assert.equal(scheduled.length,0);
+
+ // Foreground retry after a silent background 503 cancels timer and shows notice right away.
+ const v3={sid:'s3',envEl:{hidden:true},envSig:'old',queue:[]};
+ failure=Object.assign(new Error('/session/s3/queue-recovery → 503'),{status:503,detail:'device_offline'});
+ assert.equal(await hsRecoverServerQueue(v3,{background:true}),false);
+ assert.equal(notices.length,3);assert.equal(scheduled.length,1);
+ assert.equal(await hsRecoverServerQueue(v3),false);
+ assert.equal(scheduled[0].cleared,true);assert.equal(v3.envSig,'');assert.equal(notices.length,4);
+})().catch(e=>{console.error(e);process.exitCode=1});
+''')
+
     def test_receipt_proof_and_user_cancellation_are_distinct(self):
         self.run_js([('app-chat-composer.js', 'hsSentOrNot')], r'''
 const assert=require('node:assert/strict');
