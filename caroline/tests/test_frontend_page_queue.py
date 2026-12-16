@@ -198,3 +198,57 @@ const v={el:{isConnected:true},queueRecoveryBlocked:true,queue:[]};const _hsView
 (async()=>{await hsQueuePump();assert.equal(recovery,1);assert.equal(ticks,1);await hsQueuePump();assert.equal(ticks,1)})()
 .catch(e=>{console.error(e);process.exitCode=1});
 ''')
+
+    def test_queue_pump_skips_deferred_cold_views_and_respects_retry_backoff(self):
+        self.run_js([('app-chat-core.js','hsQueuePump')], r'''
+const assert=require('node:assert/strict');const document={hidden:false};
+const recovered=[];let ticks=0;
+async function hsRecoverServerQueue(v,opts){
+ recovered.push({sid:v.sid,background:!!opts?.background});
+ v.queueRecoveryBlocked=false;return true;
+}
+async function hsFollowTick(){ticks++}
+const cold={sid:'cold',el:{isConnected:true},needQueueRecovery:true,queueRecoveryBlocked:true,queue:[]};
+const coldLocal={sid:'coldLocal',el:{isConnected:true},needQueueRecovery:true,queueRecoveryBlocked:true,queue:[{text:'queued'}]};
+const backoff={sid:'backoff',el:{isConnected:true},queueRecoveryBlocked:true,queueRecoveryRetryAt:Date.now()+60000,queue:[]};
+const _hsViews=new Map([['cold',cold],['coldLocal',coldLocal],['backoff',backoff]]);
+(async()=>{
+ await hsQueuePump();
+ assert.deepEqual(recovered,[{sid:'coldLocal',background:true}]);
+ assert.equal(cold.needQueueRecovery,true);assert.equal(cold.queueRecoveryBlocked,true);
+ assert.equal(coldLocal.needQueueRecovery,false);assert.equal(backoff.queueRecoveryBlocked,true);
+ assert.equal(ticks,1);
+ backoff.queueRecoveryRetryAt=0;
+ await hsQueuePump();
+ assert.deepEqual(recovered,[{sid:'coldLocal',background:true},{sid:'backoff',background:true}]);
+ assert.equal(cold.queueRecoveryBlocked,true);
+})().catch(e=>{console.error(e);process.exitCode=1});
+''')
+
+    def test_shown_defers_queue_recovery_until_history_load_finishes(self):
+        self.run_js([('app-chat-page.js','hsShown')], r'''
+const assert=require('node:assert/strict');
+let _hsWarmClock=0, resolveLoad, recovered=[];
+function hsSeen(){} function hsSituationSync(){} function hsViewportChange(){}
+function hsAgentsSync(){} function hsEvictColdSoon(){}
+function hsLoad(){return new Promise(r=>{resolveLoad=r})}
+async function hsRecoverServerQueue(v,opts){
+ recovered.push({sid:v.sid,background:!!opts?.background});
+ v.queueRecoveryBlocked=false;return true;
+}
+(async()=>{
+ const v={sid:'s1',el:{isConnected:true},needLoad:true,needQueueRecovery:true,queueRecoveryBlocked:true};
+ hsShown(v);
+ assert.equal(recovered.length,0);
+ resolveLoad();
+ await new Promise(r=>setImmediate(r));
+ await v.queueRecoveryReady;
+ assert.deepEqual(recovered,[{sid:'s1',background:true}]);
+ assert.equal(v.needQueueRecovery,false);assert.equal(v.queueRecoveryBlocked,false);
+
+ const v2={sid:'s2',el:{isConnected:true},needLoad:false,needQueueRecovery:true,queueRecoveryBlocked:true};
+ hsShown(v2);
+ await v2.queueRecoveryReady;
+ assert.deepEqual(recovered,[{sid:'s1',background:true},{sid:'s2',background:true}]);
+})().catch(e=>{console.error(e);process.exitCode=1});
+''')
