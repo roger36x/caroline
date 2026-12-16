@@ -167,3 +167,96 @@ def test_manifest_and_installer_share_managed_runtime_contract():
     assert 'desk_python_dependencies || return 1' in HELPER.read_text(encoding='utf-8')
     assert '(3,9)' not in installer
     assert 'python-*/bin' not in launcher
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX shell pip 代理与镜像契约')
+def test_pip_dependencies_preserve_user_config_and_retry_with_setup_proxy(tmp_path):
+    fake_home = tmp_path / 'runtime/python-3.12.14-darwin-arm64'
+    fake_bin = fake_home / 'bin'
+    fake_bin.mkdir(parents=True)
+    calls = tmp_path / 'pip-calls.log'
+    fake_py = fake_bin / 'python3'
+    fake_py.write_text(f'''#!/bin/sh
+if [ "$1" = "-c" ]; then
+  [ -f "{tmp_path}/installed" ] && exit 0 || exit 1
+fi
+printf 'args=%s|pip_cfg=%s|proxy=%s\\n' "$*" "${{PIP_CONFIG_FILE:-}}" "${{HTTPS_PROXY:-}}" >> "{calls}"
+if [ -n "${{HTTPS_PROXY:-}}" ]; then
+  touch "{tmp_path}/installed"
+  exit 0
+fi
+exit 1
+''', encoding='utf-8')
+    fake_py.chmod(0o755)
+    result = _shell(tmp_path, f'''
+DESK_PYTHON_HOME="{fake_home}"
+export PIP_CONFIG_FILE="/custom/pip.conf"
+export CAROLINE_SETUP_PROXY="http://proxy.example:8080"
+desk_python_dependencies
+''')
+    assert result.returncode == 0, result.stderr
+    log = calls.read_text(encoding='utf-8').splitlines()
+    assert len(log) == 2
+    assert '--isolated' not in log[0]
+    assert 'pip_cfg=/custom/pip.conf' in log[0]
+    assert 'proxy=http://proxy.example:8080' in log[1]
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX ~/.local/bin 保护契约')
+def test_prepare_preserves_foreign_local_bin_entries_and_nonblocking_pi_subagents(tmp_path):
+    home = tmp_path / 'home'
+    local_bin = home / '.local/bin'
+    local_bin.mkdir(parents=True)
+    # 1. User-owned regular file with colliding name
+    user_file = local_bin / 'shepherd'
+    user_file.write_text('#!/bin/sh\necho user-tool\n', encoding='utf-8')
+    user_file.chmod(0o755)
+    # 2. User-owned symlink pointing outside Caroline
+    foreign_target = tmp_path / 'other-bin'
+    foreign_target.write_text('#!/bin/sh\necho foreign\n', encoding='utf-8')
+    foreign_link = local_bin / 'caroline-task'
+    foreign_link.symlink_to(foreign_target)
+    # 3. Stale symlink from an older Caroline location should be updated
+    old_caroline = local_bin / 'caroline-msg'
+    old_caroline.symlink_to('/old/path/caroline/bin/caroline-msg')
+
+    launcher = (ROOT / 'caroline/bin/caroline').read_text(encoding='utf-8')
+    assert '保留 ~/.local/bin/${_tool}' in launcher
+    assert 'prepare_pi_subagents || echo' in launcher
+
+    # Run the exact symlink-install snippet from prepare in an isolated HOME.
+    start = launcher.index('for _tool in caroline ')
+    snippet = launcher[start:launcher.index('    prepare_runtime', start)]
+    assert snippet.strip()
+    env = dict(os.environ, HOME=str(home), PROJECT_ROOT=str(ROOT), PRODUCT_LINK_ROOT=str(ROOT))
+    proc = subprocess.run(['bash', '-c', 'set -euo pipefail\n' + snippet],
+                          env=env, capture_output=True, text=True, timeout=15, encoding='utf-8')
+    assert proc.returncode == 0, proc.stderr
+    assert user_file.read_text(encoding='utf-8') == '#!/bin/sh\necho user-tool\n'
+    assert not user_file.is_symlink()
+    assert os.readlink(foreign_link) == str(foreign_target)
+    assert os.readlink(old_caroline) == str(ROOT / 'caroline/bin/caroline-msg')
+    assert (local_bin / 'caroline').is_symlink()
+    assert 'shepherd' in proc.stderr and 'caroline-task' in proc.stderr
+
+
+def test_windows_shim_installer_preserves_foreign_files(tmp_path, monkeypatch):
+    import desk_launcher
+    local_bin = tmp_path / 'bin'
+    local_bin.mkdir()
+    user_file = local_bin / 'shepherd'
+    user_file.write_text('#!/bin/sh\necho custom\n', encoding='utf-8')
+    user_cmd = local_bin / 'shepherd.cmd'
+    user_cmd.write_text('@echo custom\r\n', encoding='utf-8')
+    old_shim = local_bin / 'caroline-task'
+    old_shim.write_text('#!/bin/sh\n# Caroline 生成的入口；old\n', encoding='utf-8')
+
+    monkeypatch.setattr(desk_launcher, 'LOCAL_BIN', str(local_bin))
+    monkeypatch.setattr(desk_launcher, 'PROJECT_ROOT', str(ROOT))
+    monkeypatch.setattr(desk_launcher, 'PRODUCT_LINK_ROOT', str(ROOT))
+    desk_launcher.install_tool_shims()
+
+    assert user_file.read_text(encoding='utf-8') == '#!/bin/sh\necho custom\n'
+    assert user_cmd.read_bytes() == b'@echo custom\r\n'
+    assert 'caroline-task' in old_shim.read_text(encoding='utf-8')
+    assert (local_bin / 'caroline').exists()

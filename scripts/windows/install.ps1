@@ -73,8 +73,8 @@ Step '准备 Caroline Python 运行依赖'
 $requirements = @((Join-Path $Here 'payload\caroline\lib\provision\python-requirements.txt'),
                   (Join-Path $Here 'payload\caroline\lib\provision\python-requirements-windows.txt'))
 foreach ($file in $requirements) {
-    & $Python -m pip --isolated --disable-pip-version-check install --no-input --requirement $file
-    if ($LASTEXITCODE -ne 0) { Fail 'Python 运行依赖准备失败，请检查网络后重试。' }
+    & $Python -m pip --disable-pip-version-check install --no-input --requirement $file
+    if ($LASTEXITCODE -ne 0) { Fail 'Python 运行依赖准备失败，请检查网络或 pip 镜像配置后重试。' }
 }
 
 # ---------------------------------------------------------------- 同步 payload(先备份，失败回滚)

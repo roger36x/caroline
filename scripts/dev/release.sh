@@ -475,20 +475,28 @@ JSON
   esac
   render_bootstrap "$PUB/install" "$RBASE" "$_rev" "site" "$_exp" \
     "$_arm_file" "$_sha" "$_x86_file" "$_x86_sha"
-  # 静态托管通常要求目录里有 index.html;顺带给访问者展示装机命令。
+  # 静态托管通常要求目录里有 index.html;顺带给访问者展示装机命令与前置说明。
   cat > "$PUB/index.html" <<HTML
 <!doctype html><meta charset="utf-8"><title>Caroline</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;
-max-width:680px;margin:12vh auto;padding:0 24px;color:#1a1a1a}
+max-width:680px;margin:10vh auto;padding:0 24px;color:#1a1a1a}
 code{background:#f4f4f5;padding:2px 6px;border-radius:4px;font-size:13.5px}
 pre{background:#f4f4f5;padding:14px 16px;border-radius:8px;overflow-x:auto}
+h2{font-size:16px;margin:24px 0 8px}
+ul{padding-left:20px;margin:6px 0}
+li{margin:4px 0}
 .m{color:#6b7280;font-size:13.5px}</style>
 <h1>Caroline</h1>
-<p>在终端里粘这一行:</p>
+<p>在终端里粘这一行（支持 macOS Apple Silicon / Intel）：</p>
 <pre><code>curl -fsSL $RBASE/install | bash</code></pre>
-<p class="m">装完双击 ~/Applications/Caroline.app 启动,首次打开会有一页设置向导,
-按顺序准备运行环境并登录引擎。</p>
+<p class="m">装完自动打开 <code>~/Applications/Caroline.app</code>，首次启动会进入设置向导。</p>
+<h2>安装前准备</h2>
+<ul>
+  <li><b>AI 引擎账号</b>：Caroline 不内置模型或账号。首次启动后，请在向导中至少安装并登录一家引擎（Claude Code、Codex、Pi 或 Antigravity）。</li>
+  <li><b>网络与代理</b>：安装器会自动下载托管 Python 与 Node。若网络受限，可先设置备用代理再安装：<code>CAROLINE_SETUP_PROXY=http://&lt;代理地址&gt;:&lt;端口&gt; curl -fsSL $RBASE/install | bash</code></li>
+  <li><b>失败处理</b>：安装结束前会做离线启动检查，失败会自动恢复原安装。若安装中止，请保留终端报错并联系发布者排查。</li>
+</ul>
 <p class="m">构建 $NAME · $(date '+%Y-%m-%d %H:%M')</p>
 HTML
   # 按常见静态托管上传时的 tar 参数量一次上传归档，超过 50MiB 时现在就失败。
