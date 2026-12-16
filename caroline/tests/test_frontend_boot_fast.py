@@ -289,3 +289,25 @@ class OpenSessionRoundtrips(unittest.TestCase):
         """
         self.assertIn("v.engineSnap = st ||", self._fn("hsEngineSync"))
         self.assertIn("(st || {}).opts", self._fn("hsOptsPaint"))
+
+
+class CoreScriptsCompleteness(unittest.TestCase):
+    """部分首屏脚本因网络或中继繁忙加载失败时，初始化应直接给出缺脚本提示而非裸 ReferenceError。"""
+
+    def test_缺失核心脚本时给出明确提示且不依赖美元符号(self):
+        self.assertIn("function _missingCoreScripts()", INIT)
+        self.assertIn('typeof HS_ICONS === "undefined"', INIT)
+        self.assertIn('document.querySelector("#panel-list")', INIT)
+        fn = re.search(r"function _missingCoreScripts\(\) \{[\s\S]+?\n\}", INIT).group(0)
+        js = fn + """
+const assert = require('node:assert/strict');
+assert.deepEqual(_missingCoreScripts(), ['/app-core.js', '/app-rail.js', '/app-assets.js', '/app-chat.js']);
+globalThis.DeskI18n = {}; globalThis.$ = () => {};
+globalThis.bind = () => {}; globalThis.restoreEngineView = () => {};
+globalThis.vibeWorkingHTML = () => '';
+assert.deepEqual(_missingCoreScripts(), ['/app-chat.js']);
+globalThis.HS_ICONS = {};
+assert.deepEqual(_missingCoreScripts(), []);
+"""
+        out = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=15, encoding="utf-8")
+        self.assertEqual(out.returncode, 0, out.stderr)

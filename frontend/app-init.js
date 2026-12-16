@@ -40,8 +40,23 @@ async function deskStartupWaitInteractive() {
   deskStartupMark("interactive", `history=${history} input=${inputReady ? "ready" : "missing"}`);
 }
 
+function _missingCoreScripts() {
+  const missing = [];
+  if (typeof DeskI18n === "undefined" || typeof $ !== "function") missing.push("/app-core.js");
+  if (typeof bind !== "function" || typeof restoreEngineView !== "function") missing.push("/app-rail.js");
+  if (typeof vibeWorkingHTML !== "function") missing.push("/app-assets.js");
+  if (typeof HS_ICONS === "undefined") missing.push("/app-chat.js");
+  return missing;
+}
+
 async function init() {
   deskStartupMark("init-start");
+  const missingScripts = _missingCoreScripts();
+  if (missingScripts.length) {
+    const err = new Error(`核心脚本未加载完成: ${missingScripts.join(", ")}`);
+    err.missingScripts = missingScripts;
+    throw err;
+  }
   DeskI18n.apply();
   for (const [id, key] of [['tn-side', 'nav.toggle'], ['tn-back', 'nav.back'], ['tn-fwd', 'nav.forward'],
     ['side-search-btn', 'nav.search'], ['proj-add', 'nav.newWorkflow'], ['proj-fold-all', 'nav.collapse'], ['settings-btn', 'nav.settings']]) {
@@ -278,12 +293,14 @@ async function init() {
 init().catch((error) => {
   console.error("Caroline 页面初始化失败", error);
   // 初始化失败不能只留空侧栏，让人误以为工作流和会话被删除。
-  const host = $("#panel-list");
+  const host = document.querySelector("#panel-list");
   if (!host) return;
   const notice = document.createElement("div");
   notice.setAttribute("role", "alert");
   notice.style.cssText = "padding:16px;line-height:1.6";
-  notice.textContent = "页面加载失败，暂时无法显示助理和会话。";
+  notice.textContent = Array.isArray(error?.missingScripts) && error.missingScripts.length
+    ? `部分页面脚本未能加载（${error.missingScripts.join("、")}），通常是网络或远程连接繁忙导致，请点击重新加载。`
+    : "页面加载失败，暂时无法显示助理和会话。";
   const retry = document.createElement("button");
   retry.type = "button";
   retry.textContent = "重新加载";
