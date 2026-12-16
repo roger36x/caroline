@@ -34,7 +34,7 @@ class WorkingContextTests(unittest.TestCase):
             self.assertNotIn('features.memories=false',app._appserver_argv(engine,{}))
             args=app._appserver_argv(engine,{'_working_context_export':True})
             self.assertIn('features.memories=false',args)
-            self.assertIn('features.memory_self_evolution=false',args)
+            self.assertNotIn('features.memory_self_evolution=false',args)
 
     def test_compaction_replaces_prefix_and_keeps_exact_native_tail(self):
         opaque = {'type': 'compaction', 'encrypted_content': 'native-only'}

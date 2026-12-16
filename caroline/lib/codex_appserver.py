@@ -307,10 +307,10 @@ def _appserver_argv(binary, opts=None):
                          "unified_exec_tty", "external_agent_memory_import"]
         for feature in disabled:
             out += ["--disable", feature]
-        # Codex 0.154 does not advertise this feature yet and rejects an
-        # unknown `--disable`, while its typed feature map accepts an explicit
-        # false entry. Future versions therefore inherit the same closed value.
-        out += ["-c", "features.memory_self_evolution=false"]
+        # Codex 0.178 strictly rejects unknown `-c features.*` keys (including
+        # removed/unrecognized `features.memory_self_evolution`). Only pass
+        # recognized overrides here; `config/read` below still fails closed if
+        # a binary ever reports `memory_self_evolution: true`.
         out += ["-c", 'web_search="disabled"',
                 "-c", "orchestrator.mcp.enabled=false"]
     limit = _compact_limit(opts, engine)
@@ -319,7 +319,7 @@ def _appserver_argv(binary, opts=None):
         # 因而能做到会话级窗口,不改用户的全局 CODEX_HOME/config.toml。
         out += ["-c", f"model_auto_compact_token_limit={limit}"]
     if (opts or {}).get('_working_context_export'):
-        out += ['-c','features.memories=false','-c','features.memory_self_evolution=false']
+        out += ['-c', 'features.memories=false']
     return out
 
 
@@ -1480,14 +1480,14 @@ def recap_fork(thread_id, prompt, cwd=None, env=None, binary="codex", timeout=12
                             "tool_suggest", "web_search_cached", "web_search_request",
                             "artifact", "code_mode", "code_mode_host", "enable_mcp_apps",
                             "js_repl", "multi_agent_v2", "request_permissions_tool",
-                            "search_tool", "tool_search", "unified_exec", "memories",
-                            "memory_self_evolution")
+                            "search_tool", "tool_search", "unified_exec", "memories")
             if os.path.basename(str(binary)) == "codex":
                 required_off += ("view_image", "skill_search", "sleep_tool",
                                  "current_time_reminder", "deferred_executor",
                                  "in_app_local_automation", "psp", "standalone_web_search",
                                  "unified_exec_tty", "external_agent_memory_import")
             if (config.get("web_search") != "disabled" or not mcp_safe
+                    or features.get("memory_self_evolution") is True
                     or any(features.get(name) is not False for name in required_off)):
                 raise AppServerError("peer 隔离支线无法关闭全部工具")
         params = {"threadId": thread_id, "ephemeral": True, "excludeTurns": True}
@@ -2144,7 +2144,7 @@ def _run_turn_once(cwd, env, thread_id, text, opts, system_text="", image_paths=
             # disposable rollout. Ordinary callers retain their existing mode.
             base.update(ephemeral=not bool(on_working_context), experimentalRawEvents=True)
             if on_working_context:
-                base['config'] = {'features.memories':False, 'features.memory_self_evolution':False}
+                base['config'] = {'features.memories': False}
             if created:
                 thread_id = ""
                 if model:

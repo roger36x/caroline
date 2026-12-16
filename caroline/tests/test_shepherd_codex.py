@@ -589,3 +589,25 @@ def test_codex_public_drops_reviewed_additional_tools_declaration():
 def test_codex_public_rejects_unreviewed_additional_tools_shape(variant):
     with pytest.raises(Exception, match='additional_tools shape invalid'):
         codex_public([variant], version=2)
+
+
+def test_codex_public_drops_reviewed_configuration_update():
+    items = [
+        {'type': 'configuration_update', 'reasoning': {'effort': 'high'}},
+        {'type': 'message', 'role': 'user', 'content': [{'type': 'input_text', 'text': 'hi'}]},
+    ]
+    projected = codex_public(items, version=2)
+    assert [item['type'] for item in projected] == ['message']
+    assert 'configuration_update' not in json.dumps(projected)
+
+
+@pytest.mark.parametrize('variant', [
+    {'type': 'configuration_update'},
+    {'type': 'configuration_update', 'reasoning': 'high'},
+    {'type': 'configuration_update', 'reasoning': {'effort': ''}},
+    {'type': 'configuration_update', 'reasoning': {'effort': 'high', 'extra': 1}},
+    {'type': 'configuration_update', 'reasoning': {'effort': 'high'}, 'content': 'hidden'},
+])
+def test_codex_public_rejects_unreviewed_configuration_update_shape(variant):
+    with pytest.raises(Exception, match='configuration_update shape invalid'):
+        codex_public([variant], version=2)
