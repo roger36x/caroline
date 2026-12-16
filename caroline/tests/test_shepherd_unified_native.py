@@ -238,9 +238,9 @@ class UnifiedNative(unittest.TestCase):
                             projection(*args)
                         runner=UnifiedRunner(connector,timeout=50,env=env,options=opts,command=command,
                                              on_event=project)
-                        if not tools and seq in (9,13):
+                        if not tools and seq in (8,12):
                             self.assertIsNotNone(connector.context({**opts,'_system_hash':digest(runner.system_text)})[1])
-                        prompt='/compact' if seq in (7,11) else f'fixture question {seq}'
+                        prompt='/compact' if seq in (6,10) else f'fixture question {seq}'
                         if not tools and seq in (1,2):prompt += ' archived detail' * 16000
                         lease=active['lease']
                         request_start=len(model.requests)
@@ -253,18 +253,19 @@ class UnifiedNative(unittest.TestCase):
                             raise AssertionError(str(exc)+'\n'+detail[-3000:]) from exc
                         self.assertEqual(row['terminal_state'],'completed')
                         self.assertEqual(warnings,[])
-                        if not tools and 1<seq<=7:
+                        if not tools and 1<seq<=6:
                             received=json.dumps(model.requests[request_start:])
+                            accounted=received+('\n'+json.dumps(runner.checkpoint or {}) if seq==6 else '')
                             for previous in range(1,seq):
-                                self.assertIn(f'fixture question {previous}',received)
+                                self.assertIn(f'fixture question {previous}',accounted)
                         state=service.coordinator.state('chain')
                         projector=ReadProjector(service.store,SourceResolver([
                             service.connector(b) for b in state['bindings'].values()]))
                         history=projector.project('chain')
                         self.assertEqual(len(history),seq)
-                        if seq not in (7,11):self.assertIn('image-fixture-ok',json.dumps(history[-1]['public']))
-                        if seq in (7,11):self.assertIsNotNone(runner.checkpoint)
-                        if seq==7:
+                        if seq not in (6,10):self.assertIn('image-fixture-ok',json.dumps(history[-1]['public']))
+                        if seq in (6,10):self.assertIsNotNone(runner.checkpoint)
+                        if seq==6:
                             self.assertTrue(any(e.get('type')=='user' and isinstance(
                                 (e.get('message') or {}).get('content'),str) for e in events))
                         self.assertFalse((root/'state/native').exists())

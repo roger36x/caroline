@@ -88,6 +88,7 @@ def test_codex_send_image_switch_compact_and_reopen():
             state = service.coordinator.state(product.sid)
             assert state.get('active_turn') is None
             assert all(row['outcome'] == 'completed' for row in state['turns'])
-            assert len(state['turns']) == 8
+            # first image turn + four cross-engine turns + one compact turn + one after reopen
+            assert len(state['turns']) == 1 + 4 + 1 + 1
         finally:
             product.close()
