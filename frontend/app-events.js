@@ -149,19 +149,6 @@ function bindLongPressMenu() {
 
 function bind() {
   bindLongPressMenu();
-  // 点空白处收起引擎菜单。pointerdown 一并监听:触屏上「点在别处」先到的是 pointer 事件,
-  // 只听 click 的话,手指抬起前菜单还挂着,而抽屉那侧的收起判定已经跑过一轮。
-  const shutEngineMenu = (e) => {
-    const m = $("#engine-menu");
-    if (!m || m.hidden) return;
-    if (e && e.target && e.target.closest && e.target.closest("#engine-menu, #engine-pick")) return;
-    m.hidden = true;
-  };
-  document.addEventListener("click", shutEngineMenu);
-  document.addEventListener("pointerdown", shutEngineMenu);
-  // 手机上引擎菜单会被挪到 body 下以越过抽屉遮罩。选项点击先触发抽屉收起，
-  // 菜单却不再是 #panel 的子节点，若不跟着关闭就会失去依托、悬在会话正文上。
-  window.addEventListener("cd-drawer-closed", shutEngineMenu);
   // overlay 已改为主区平级视图,不再需要"点外收起"
   // 资产视图里的链接全部拦截：外链开弹层，内链/相对路径阻止整窗跳走
   document.addEventListener("click", (e) => {
@@ -188,7 +175,7 @@ function bind() {
 
 let curEngine = "claude";   // 缺省引擎(见 deskcfg.ENGINES)
 let engineOpts = {};
-let shepherdMode = false;
+let shepherdMode = true;
 let shepherdTrial = false;
 // Shepherd 是独立的会话书桌。开启时只认 Shepherd Conversation；普通模式按
 // 当前原生引擎取会话，并显式排除 Shepherd，避免其 active engine 造成串台。
@@ -295,8 +282,9 @@ async function applyEnginePick(e) {
       if (m.icon) ENGINE_ICON[id] = m.icon;
     }
     curEngine = e.engine;
-    shepherdMode = !!e.shepherd_mode;
-    shepherdTrial = shepherdMode && !!e.shepherd_trial;
+    // 独立引擎书桌已退役：默认并始终运行在 Shepherd 联合模式，底层引擎在对话内切换。
+    shepherdMode = true;
+    shepherdTrial = false;
     engineInfo = e;
     // 欢迎页此刻若已渲染(占位引擎列表),用真实 label/可用态重绘
     if (typeof _termWatermark !== "undefined" && _termWatermark && _termWatermark.style.display !== "none") _showWatermark();
@@ -313,112 +301,6 @@ async function applyEnginePick(e) {
     }
     document.documentElement.style.setProperty("--engine-accent", ENGINE_ACCENT[curEngine] || ENGINE_ACCENT.claude);
     engineOpts = e.opts || {};
-    const btn = $("#engine-pick");
-    const curLabel = e.engines[curEngine]?.label || curEngine;
-    const ico = BRAND_ICONS[curEngine] || ICONS[ENGINE_ICON[curEngine]] || "";
-    const pickIcon = shepherdMode ? BRAND_ICONS.shepherd : ico;
-    const pickLabel = shepherdMode ? "Shepherd" : curLabel;
-    btn.innerHTML = `<span class="fx-ic">${pickIcon}</span><span>${escapeHtml(pickLabel)}</span>`;   // 模式开启后只显示 Shepherd，避免与当前执行引擎形成双选中
-    btn.onclick = (ev) => {
-      ev.stopPropagation();
-      const activeView = typeof hsSituationCurrentView === "function" ? hsSituationCurrentView() : null;
-      const conversationMode = !!(activeView && !activeView.ephemeral && activeView.shepherdMode);
-      const shepherdActive = conversationMode || shepherdMode;
-      const dock = document.getElementById("task-dock");   // 互斥:开引擎菜单时收起任务面板
-      if (dock) { dock.classList.remove("open"); document.getElementById("fx-tasks")?.classList.remove("active"); }
-      const menu = $("#engine-menu");
-      if (!menu.hidden) { menu.hidden = true; return; }
-      menu.innerHTML = '<div class="fm-head"></div>';
-      menu.firstChild.textContent = DeskI18n.t("engineMenu.standalone");
-      for (const [id, meta] of Object.entries(e.engines)) {
-        const ok = e.available[id];
-        const row = document.createElement("div");
-        const currentEngine = id === curEngine;
-        row.className = "fm-row" + (currentEngine && !shepherdActive ? " on" : "") + (ok ? "" : " disabled");
-        row.innerHTML = `<span class="fm-icon">${BRAND_ICONS[id] || ICONS[ENGINE_ICON[id]] || ""}</span>
-          <span class="fm-main"><span class="fm-title">${escapeHtml(meta.label)}</span>
-          <span class="fm-desc">${escapeHtml(ok ? (ENGINE_DESC[id] ? DeskI18n.t("engineMenu.desc." + id, {}, ENGINE_DESC[id]) : "")
-            : DeskI18n.t("engineMenu.notInstalled"))}</span></span>
-          <span class="fm-check" aria-hidden="true">${currentEngine && !shepherdActive ? RP_CHECK : ""}</span>`;
-        if (ok) {
-          row.onclick = async () => {
-            // 请求可能要等一会儿；先收菜单，避免桌面端也一直留着旧选中态。
-            // 点当前引擎没有切换动作，但同样应当收起菜单。
-            menu.hidden = true;
-            if (!shepherdActive && id === curEngine) return;
-            // 每个引擎是一张独立书桌：先记住旧引擎此刻停在会话、应用还是功能页，
-            // 再改后端偏好。放在 PUT 前面，失败时也只是多留一份可复用的本地快照。
-            if (typeof rememberEngineView === "function") rememberEngineView(curEngine);
-            await api("/workbench/engine", { method: "PUT", headers: { "content-type": "application/json" },
-              // 普通引擎与 Shepherd 是互斥书桌；内部执行引擎改在聊天框模型菜单切换。
-              body: JSON.stringify({ engine: id, shepherd_mode: false }) });
-            // 换引擎是换上下文,主区不该停在上一个引擎的那段会话上。
-            //
-            // 恢复那侧已经按引擎筛过一道,但它挡不住这一页:persistPages 只在视图已经解析出
-            // engine 时才写这个字段,而恢复出来没打开过的冷页一直没解析,于是记录里多数条目
-            // 根本没有 engine,筛选对它们一律放行(2026-08-25 用户实见:切引擎之后,上一个
-            // 引擎的最后一个会话还摆在主区)。
-            //
-            // 补上这一条的归属即可:此刻正看着它,它当然属于切换前的这个引擎。补完之后
-            // 恢复那侧自己就筛得掉,不必在这里把 active 抹掉——抹掉的话切回这个引擎时
-            // 也回不到它了,而那正是人想要的。
-            try {
-              const d = JSON.parse(localStorage.getItem("cd_pages") || "null");
-              const row = d && d.active && (d.list || []).find((x) => "chat:" + x.id === d.active);
-              if (row && !row.engine) {
-                row.engine = curEngine;
-                localStorage.setItem("cd_pages", JSON.stringify(d));
-              }
-            } catch {}
-            if (typeof deskStartupMark === "function") deskStartupMark("reload", "engine_switch");
-            location.reload();   // 会话存储与事件流随引擎切换，整页重载最干净
-          };
-        }
-        menu.appendChild(row);
-      }
-      const separator = document.createElement("div");
-      separator.className = "engine-menu-separator";
-      separator.setAttribute("role", "separator");
-      menu.appendChild(separator);
-      const jointHead = document.createElement("div");
-      jointHead.className = "fm-head";
-      jointHead.textContent = DeskI18n.t("engineMenu.joint");
-      menu.appendChild(jointHead);
-      const selected = shepherdActive;
-      const shepherd = document.createElement("div");
-      shepherd.className = "fm-row fm-shepherd" + (selected ? " on" : "");
-      shepherd.innerHTML = `<span class="fm-icon">${BRAND_ICONS.shepherd}</span>
-        <span class="fm-main"><span class="fm-title">Shepherd</span>
-        <span class="fm-desc">${escapeHtml(DeskI18n.t("engineMenu.shepherdDesc"))}</span></span>
-        <span class="fm-check" aria-hidden="true">${selected ? RP_CHECK : ""}</span>`;
-      shepherd.onclick = async () => {
-        menu.hidden = true;
-        try {
-          const result = await api("/workbench/engine", {method:"PUT",
-            headers:{"content-type":"application/json"},
-            body:JSON.stringify({shepherd_mode:!selected, shepherd_trial:false})});
-          if (typeof rememberEngineView === "function") rememberEngineView(curEngine);
-          shepherdTrial = false;
-          shepherdMode = !!result.shepherd_mode;
-          e.shepherd_mode = shepherdMode;
-          if (typeof deskStartupMark === "function") deskStartupMark("reload", "shepherd_mode_switch");
-          location.reload();
-        } catch (error) {
-          if (typeof setStatusMsg === "function") setStatusMsg("Shepherd 模式未能保存：" + (error?.message || "请稍后重试"));
-        }
-      };
-      menu.appendChild(shepherd);
-      menu.hidden = false;
-      // 挪到 body 再 fixed 定位锚在引擎行正上方:#panel 的 backdrop-filter 会把面板内的浮层裁在面板右缘
-      if (menu.parentElement !== document.body) document.body.appendChild(menu);
-      const br = btn.getBoundingClientRect();
-      menu.style.position = "fixed";
-      const mw = Math.min(menu.offsetWidth || 320, window.innerWidth - 16);
-      menu.style.left = Math.max(8, Math.min(br.left, window.innerWidth - mw - 8)) + "px";
-      menu.style.right = "auto";
-      menu.style.top = "auto";
-      menu.style.bottom = (window.innerHeight - br.top + 6) + "px";
-    };
     // 仅退役额外侧栏的布局偏好；不触碰会话、主侧栏或页面状态。
     try { localStorage.removeItem("cd_multi_sidebar_v1"); } catch {}
   } catch { setStatus(false); }   // 拉不到引擎配置 = 引擎层未连接

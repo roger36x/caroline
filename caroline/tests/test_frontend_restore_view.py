@@ -222,42 +222,10 @@ console.log(JSON.stringify([
 
 
 class EngineSwitchDropsLastPage(unittest.TestCase):
-    """切引擎之后,上一个引擎的最后一段会话不该还摆在主区(2026-08-25 用户实见)。
-
-    恢复那侧本来就按引擎筛过一道(f3596f7),但它挡不住这一页:persistPages 只在视图已经
-    解析出 engine 时才写这个字段,而恢复出来没打开过的冷页不跑 hsEngineSync、永远解析不出来
-    ——实见 63 条记录里 45 条没有 engine,筛选对它们一律放行。
-    """
-
-    EVENTS = EVENTS
-
-    def _switch(self):
-        at = self.EVENTS.index('body: JSON.stringify({ engine: id, shepherd_mode: false })')
-        return self.EVENTS[at:self.EVENTS.index("location.reload()", at) + 20]
-
-    def test_给那一页补上归属而不是抹掉(self):
-        """此刻正看着它,它当然属于切换前那个引擎。补完之后恢复那侧自己就筛得掉。"""
-        seg = self._switch()
-        self.assertIn("row.engine = curEngine", seg)
-
-    def test_不抹掉active(self):
-        """抹掉的话切回这个引擎时也回不到它了,而那正是人想要的
-        (2026-08-25 实测:补归属之后,切到 codex 主区落空态、切回 claude 又回到原会话)。"""
-        seg = self._switch()
-        self.assertNotIn("d.active = null", seg)
-        self.assertNotIn("removeItem", seg, "把整份记录删了")
-
-    def test_已经写过归属的不动(self):
-        """视图解析出来的那个才是准的,别拿当前偏好去覆盖。"""
-        self.assertIn("!row.engine", self._switch())
-
-    def test_补在重载之前(self):
-        seg = self._switch()
-        self.assertLess(seg.index("row.engine = curEngine"), seg.index("location.reload()"))
+    """已落盘页的 engine 字段仍需在恢复时回填到视图对象，保持底层数据口径一致。"""
 
     def test_记下过的引擎要接回视图(self):
-        """不接回的话,上一次记下的 engine 在下一次落盘时被丢掉,记录越用越空,
-        按引擎筛那道闸也就越来越形同虚设。"""
+        """不接回的话,上一次记下的 engine 在下一次落盘时被丢掉。"""
         seg = restore_src()   # 只看 restorePages 的函数体:别处也有同名的建页分支
         self.assertIn("if (v && d.engine && !v.engine) v.engine = d.engine;", seg)
         self.assertLess(seg.index("openHtmlSession(d.id, d.title, false)"),
@@ -265,16 +233,11 @@ class EngineSwitchDropsLastPage(unittest.TestCase):
 
 
 class EngineScopedLastView(unittest.TestCase):
-    """每个引擎各自记住切走前的主区位置，而不是争用一个 cd_pages.active。"""
+    """视图快照继续按模式键分别存储并恢复。"""
 
-    def _switch(self):
-        at = EVENTS.index('body: JSON.stringify({ engine: id, shepherd_mode: false })')
-        return EVENTS[EVENTS.rfind("row.onclick", 0, at):EVENTS.index("location.reload()", at) + 20]
-
-    def test_切换前先保存旧引擎当前位置(self):
-        seg = self._switch()
-        self.assertIn("rememberEngineView(curEngine)", seg)
-        self.assertLess(seg.index("rememberEngineView(curEngine)"), seg.index('api("/workbench/engine"'))
+    def test_侧栏已移除独立引擎切桌入口(self):
+        self.assertNotIn('body: JSON.stringify({ engine: id, shepherd_mode: false })', EVENTS)
+        self.assertNotIn('#engine-pick', EVENTS)
 
     def test_位置按引擎_id_分开存(self):
         self.assertIn('const _ENGINE_VIEWS_KEY = "cd_engine_views"', TOPNAV)

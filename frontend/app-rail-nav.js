@@ -259,7 +259,6 @@ function bindSidebarSectionToggle(head, toggle) {
   // 两者不聚合，避免“要做的事”与“何时自动执行”混成一张清单。
   $("#fx-tasks").onclick = (ev) => {
     ev.stopPropagation();
-    $("#engine-menu").hidden = true;
     if (_resourceIsOpen("arrangements")) { closeResourcePage(); return; }
     openArrangementsPage();
   };

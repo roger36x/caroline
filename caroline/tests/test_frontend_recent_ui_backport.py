@@ -79,7 +79,8 @@ def test_welcome_keeps_text_only_heading_and_safe_engine_selection():
     assert 'engineButton.disabled = state.busy' in wire
     assert 'if (state.busy) return;' in wire
     assert 'event.keyCode !== 229' in wire
-    assert 'if (state.shepherd) state.engine = _welcomeEngine(true)' in wire
+    assert 'shepherd: true' in wire
+    assert 'state.engine = row.dataset.engine || state.engine || _welcomeEngine(true)' in wire
     assert 'e.available[e.shepherd_engine]' in function('app-assets-apps.js', '_welcomeEngine')
 
 

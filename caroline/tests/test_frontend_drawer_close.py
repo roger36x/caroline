@@ -175,14 +175,10 @@ class WiredThatWay(unittest.TestCase):
         self.assertIn('sessionStorage.removeItem(drawerReloadKey)', RAIL)
         self.assertNotIn('localStorage.setItem(drawerReloadKey', RAIL)
 
-    def test_引擎菜单随抽屉收起且选择后立即关闭(self):
-        """菜单被挪到 body 后不再跟随 #panel；两条关闭路径都必须显式存在。"""
-        bind = EVENTS[EVENTS.index("function bind() {"):EVENTS.index("async function initEnginePick()")]
-        self.assertIn('window.addEventListener("cd-drawer-closed", shutEngineMenu);', bind)
-        pick = EVENTS[EVENTS.index("async function initEnginePick() {"):]
-        click = pick[pick.index('row.onclick = async () => {'):]
-        self.assertLess(click.index('menu.hidden = true;'), click.index('if (!shepherdActive && id === curEngine) return;'))
-        self.assertLess(click.index('menu.hidden = true;'), click.index('api("/workbench/engine"'))
+    def test_引擎菜单已随独立引擎模式一起移除(self):
+        """独立引擎切桌入口退役后，侧栏不再挂载悬浮引擎菜单。"""
+        self.assertNotIn('#engine-menu', EVENTS)
+        self.assertNotIn('id="engine-menu"', open(os.path.join(ROOT, "frontend", "index.html"), encoding="utf-8").read())
 
     def test_判据落在抽屉那个监听里(self):
         seg = RAIL[RAIL.index("// 抽屉收起的两条路"):]

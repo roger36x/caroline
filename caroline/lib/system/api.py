@@ -304,7 +304,8 @@ def handle(h, p, q, method):
             return h._send_json({"engine": _engine_pref(), "engines": ENGINES,
                                     "available": avail, "opts": st.get("engine_opts", {}),
                                     "shepherd_engine": st.get("shepherd_engine", ""),
-                                    "shepherd_mode": bool(st.get("shepherd_mode")),
+                                    # 独立引擎书桌已退役：默认并始终启用 Shepherd 联合模式。
+                                    "shepherd_mode": True,
                                     # Trial storage remains readable by its session IDs, but
                                     # new conversations always enter the formal unified desk.
                                     "shepherd_trial": False,
@@ -329,13 +330,12 @@ def handle(h, p, q, method):
         if "shepherd_mode" in body:
             if not isinstance(body.get("shepherd_mode"), bool):
                 return h._send_json({"error": "bad shepherd_mode"}, 400)
-            patch["shepherd_mode"] = body["shepherd_mode"]
-            if not body['shepherd_mode']: patch['shepherd_trial'] = False
+            # 独立引擎书桌已退役，模式始终保持 Shepherd 开启。
+            patch["shepherd_mode"] = True
+            patch["shepherd_trial"] = False
         if 'shepherd_trial' in body:
             if type(body['shepherd_trial']) is not bool:
                 return h._send_json({'error':'bad shepherd_trial'},400)
-            if body['shepherd_trial'] and not body.get('shepherd_mode',st.get('shepherd_mode')):
-                return h._send_json({'error':'trial requires shepherd_mode'},400)
             patch['shepherd_trial'] = body['shepherd_trial']
         if isinstance(body.get("opts"), dict):
             eo = st.setdefault("engine_opts", {})
@@ -350,8 +350,8 @@ def handle(h, p, q, method):
             _wb_state_patch(patch)
         current = _wb_state_read()
         return h._send_json({"ok": True, "engine": _engine_pref(),
-                             "shepherd_mode": bool(current.get("shepherd_mode")),
-                             "shepherd_trial": bool(current.get("shepherd_mode") and current.get("shepherd_trial"))})
+                             "shepherd_mode": True,
+                             "shepherd_trial": bool(current.get("shepherd_trial"))})
     if p == "/workbench/logs" and method == "GET":
         # 日志悬浮窗轮询:?since=<seq> 增量取本进程 stdout/stderr 捕获(见 logbuf.py)
         qp = urllib.parse.parse_qs(h.path.split("?", 1)[1] if "?" in h.path else "")
