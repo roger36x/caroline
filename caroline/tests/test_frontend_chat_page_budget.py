@@ -35,7 +35,9 @@ class ChatPageBudget(unittest.TestCase):
         hidden = re.search(r"else if \(hsHidden\(v\)\) \{[\s\S]+?\} else \{", seg).group(0)
         self.assertIn("v.needLoad = true", hidden)
         self.assertNotIn("hsLoad(v)", hidden)
-        self.assertIn("else hsLoad(v).then(", seg)
+        visible = seg[seg.index(hidden) + len(hidden):]
+        self.assertIn("hsLoad(v)", visible)
+        self.assertIn("load.then(agentsAfterLoad", visible)
 
     def test_盖住的会话页不取元数据(self):
         """目标、任务、环境三条与历史同一口径:建页时盖着就延后。2026-09-05 实测九页刷新
@@ -64,7 +66,8 @@ class ChatPageBudget(unittest.TestCase):
     def test_能力与历史并行(self):
         seg = fn(CHAT, "hsBuild")
         self.assertIn("hsEngineSync(v);", seg)
-        self.assertIn("else hsLoad(v).then(", seg)
+        self.assertIn("const load = v.startAnchor ? hsLoadAnchor(v, v.startAnchor) : hsLoad(v);", seg)
+        self.assertIn("load.then(agentsAfterLoad", seg)
         self.assertNotIn("capsReady.then(() => hsLoad(v)", seg)
 
     def test_showOverlay_对会话页调_hsShown(self):
