@@ -68,7 +68,8 @@ class MinimalWelcomeFlow(unittest.TestCase):
     def test_submit_uses_normal_html_session_prompt_path(self):
         wire = _fn("_wireWelcome")
         self.assertIn("state = { path:", wire)
-        self.assertIn("engine: _welcomeEngine()", wire)
+        self.assertIn("engine: _welcomeEngine(true)", wire)
+        self.assertIn("shepherd: true", wire)
         self.assertIn("newHtmlSessionWithPrompt({ domain, engine: state.engine, shepherd_mode: state.shepherd }, text)", wire)
         self.assertIn('event.key === "Enter" && !event.shiftKey && !event.isComposing', wire)
         self.assertIn("event.preventDefault(); submit();", wire)
@@ -79,17 +80,17 @@ class MinimalWelcomeFlow(unittest.TestCase):
         self.assertIn('aria-haspopup="listbox"', html)
         self.assertIn('data-engine=', html)
         self.assertIn('role="option"', html)
-        self.assertIn('state.engine = row.dataset.engine || state.engine || _welcomeEngine()', wire)
+        self.assertIn('state.engine = row.dataset.engine || state.engine || _welcomeEngine(true)', wire)
         self.assertNotIn('api("/workbench/engine"', wire)
         self.assertNotIn("location.reload", wire)
 
-    def test_shepherd_is_a_per_session_choice(self):
+    def test_welcome_always_starts_shepherd_with_selected_execution_engine(self):
         html = _fn("_welcomeHTML")
         wire = _fn("_wireWelcome")
-        self.assertIn('data-shepherd="1"', html)
-        self.assertIn("engineRows + shepherdRow", html)
-        self.assertIn('state.shepherd = row.dataset.shepherd === "1"', wire)
-        self.assertIn('row.dataset.engine || state.engine || _welcomeEngine()', wire)
+        self.assertNotIn('data-shepherd="1"', html)
+        self.assertNotIn("frw-engine-sep", html)
+        self.assertIn('state.shepherd = true;', wire)
+        self.assertIn('row.dataset.engine || state.engine || _welcomeEngine(true)', wire)
         self.assertIn('typeof opts.shepherd_mode === "boolean"', CHAT_PAGE)
 
     def test_unavailable_current_engine_falls_back_and_blocks_unready_send(self):
@@ -235,8 +236,8 @@ function openSettings(){}
             page.set_viewport_size({"width": 1280, "height": 800})
             self.assertEqual(page.locator(".frw-engine-label").inner_text(), "Claude Code")
             page.locator(".frw-engine").click()
-            self.assertEqual(page.locator(".frw-engine-item").count(), 3)
-            self.assertEqual(page.locator(".frw-engine-item > span:nth-child(2)").all_inner_texts(), ["Claude Code", "Codex", "Shepherd"])
+            self.assertEqual(page.locator(".frw-engine-item").count(), 2)
+            self.assertEqual(page.locator(".frw-engine-item > span:nth-child(2)").all_inner_texts(), ["Claude Code", "Codex"])
             self.assertEqual(page.locator('.frw-engine-item[data-engine="claude"]').get_attribute("aria-selected"), "true")
             self.assertEqual(page.locator('.frw-engine-item[data-engine="claude"] .frw-engine-check').inner_text(), "✓")
             # 用工作流右键菜单的真实类名作参照，验证公共样式实际生效而不只检查源码值。
@@ -291,17 +292,13 @@ function openSettings(){}
             self.assertTrue(page.locator(".frw-engine-menu").is_hidden())
             self.assertEqual(page.locator(".frw-engine").get_attribute("aria-expanded"), "false")
             page.locator(".frw-engine").click()
-            page.locator('.frw-engine-item[data-shepherd="1"]').click()
-            self.assertEqual(page.locator(".frw-engine-label").inner_text(), "Shepherd")
-            self.assertEqual(page.locator(".frw-engine .brand-shepherd").count(), 1)
-            page.locator(".frw-engine").click()
             page.locator('.frw-engine-item[data-engine="codex"]').click()
             self.assertEqual(page.locator(".frw-engine-label").inner_text(), "Codex")
             page.locator(".frw-input").fill("修复默认聊天页")
             page.locator(".frw-send").click()
             page.wait_for_function("window.created !== undefined")
             self.assertEqual(page.evaluate("window.created"), {
-                "opts": {"domain": "_desktop", "engine": "codex", "shepherd_mode": False},
+                "opts": {"domain": "_desktop", "engine": "codex", "shepherd_mode": True},
                 "prompt": "修复默认聊天页",
             })
             self.assertEqual(page.evaluate("window.apiCalls || 0"), 0)
@@ -450,9 +447,7 @@ class MinimalWelcomePresentation(unittest.TestCase):
             self.assertNotIn(override, menu)
 
     def test_shepherd_icon_has_a_complete_mask_outside_engine_menu(self):
-        html = _fn("_welcomeHTML")
         shepherd = re.search(r"\.brand-shepherd\.img-ic \{([^}]*)\}", CSS).group(1)
-        self.assertIn("BRAND_ICONS.shepherd", html)
         self.assertIn('-webkit-mask: url("/icons/shepherd.png") center / contain no-repeat', shepherd)
         self.assertIn('mask: url("/icons/shepherd.png") center / contain no-repeat', shepherd)
 

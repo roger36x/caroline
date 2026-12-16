@@ -3592,9 +3592,8 @@ body.app-side-open #overlay.hs-head #ov-close { display: none; }
 .foot-ic:hover { background: var(--surface-hover); color: var(--text-strong); }
 .foot-ic:disabled { color: var(--text-weaker); opacity: .45; cursor: default; background: none; }
 .foot-ic svg { width: 16px; height: 16px; }
-/* 齿轮轮廓对称；略微下移，使其与引擎图标和名称的可见中线对齐。 */
+.side-foot #settings-btn { flex: 1 1 auto; width: 100%; justify-content: flex-start; }
 #settings-btn .settings-icon { display: block; width: 17px; height: 17px; background: currentColor;
-  transform: translateY(2px);
   -webkit-mask: url("/icons/sidebar-settings.png") center / contain no-repeat;
   mask: url("/icons/sidebar-settings.png") center / contain no-repeat; }
 #ws-btn svg { width: 14.5px; height: 14.5px; }   /* 锤子墨迹对角贯穿视框,显大,收一档对齐齿轮 */
@@ -6488,7 +6487,7 @@ html.os-windows .brand { font-weight: 600; }
   html:not(.os-windows) #panel .side-foot #engine-pick .fx-ic .brand-shepherd {
     width: 20px; height: 20px;
   }
-  html:not(.os-windows) #panel #settings-btn { width: 36px; height: 36px; }
+  html:not(.os-windows) #panel #settings-btn .fx-ic { width: 22px; }
   html:not(.os-windows) #panel #settings-btn .settings-icon { width: 19px; height: 19px; }
   /* 菜单打开时移到 body，不能用 #panel 限定。条目字号跟底栏一致，品牌图标比菜单基线大 2px。 */
   html:not(.os-windows) #engine-menu .fm-title { font-size: 16px; }

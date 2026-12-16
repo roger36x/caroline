@@ -107,13 +107,12 @@ assert.deepEqual(looseSessions().map(x=>x.id),['sheep']);
             self.assertNotIn("统一存储试用", source)
             self.assertNotIn("shepherd-trial-badge", source)
 
-    def test_切换模式后重载独立书桌(self):
-        self.assertIn('deskStartupMark("reload", "shepherd_mode_switch")', EVENTS)
-        self.assertRegex(EVENTS, r"shepherdMode = !!result\.shepherd_mode;[\s\S]{0,180}location\.reload\(\)")
-
-    def test_左下普通引擎与Shepherd互斥(self):
-        self.assertIn('body: JSON.stringify({ engine: id, shepherd_mode: false })', EVENTS)
+    def test_默认始终运行在Shepherd书桌且无独立引擎切桌(self):
+        self.assertIn('let shepherdMode = true;', EVENTS)
+        self.assertIn('shepherdMode = true;', EVENTS)
+        self.assertNotIn('body: JSON.stringify({ engine: id, shepherd_mode: false })', EVENTS)
         self.assertNotIn('/session/${encodeURIComponent(activeView.sid)}/engine', EVENTS)
+        self.assertNotIn('#engine-pick', EVENTS)
         self.assertNotIn('fm-current', EVENTS)
 
     def test_Shepherd执行引擎在聊天框即时切换(self):

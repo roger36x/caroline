@@ -26,22 +26,16 @@ COMMANDS = open(os.path.join(os.path.dirname(__file__), "..", "lib", "engine_ada
 
 
 class EngineMenuUI(unittest.TestCase):
-    def test_独立与联合引擎分组都有标题(self):
-        self.assertIn('menu.firstChild.textContent = DeskI18n.t("engineMenu.standalone")', EVENTS)
-        self.assertIn('jointHead.textContent = DeskI18n.t("engineMenu.joint")', EVENTS)
-        self.assertLess(EVENTS.index('separator.setAttribute("role", "separator")'),
-                        EVENTS.index('jointHead.textContent = DeskI18n.t("engineMenu.joint")'))
-        self.assertLess(EVENTS.index('jointHead.textContent = DeskI18n.t("engineMenu.joint")'),
-                        EVENTS.index('shepherd.className = "fm-row fm-shepherd"'))
-
-    def test_普通引擎与Shepherd书桌互斥(self):
-        """左下只选择书桌；Shepherd 内部执行引擎不在这里显示或切换。"""
-        self.assertIn('${currentEngine && !shepherdActive ? RP_CHECK : ""}</span>', EVENTS)
-        self.assertIn('currentEngine && !shepherdActive ? " on" : ""', EVENTS)
-        self.assertIn('body: JSON.stringify({ engine: id, shepherd_mode: false })', EVENTS)
-        self.assertNotIn('fm-current', EVENTS)
-        self.assertNotIn("ICONS.check", EVENTS)
-        self.assertNotIn('<span class="fm-check">✓</span>', EVENTS)
+    def test_侧栏已移除独立引擎切换菜单并默认启用Shepherd(self):
+        index = open(os.path.join(FRONT, "index.html"), encoding="utf-8").read()
+        self.assertNotIn('id="engine-pick"', index)
+        self.assertNotIn('id="engine-menu"', index)
+        self.assertIn('id="settings-btn"', index)
+        self.assertIn('let shepherdMode = true;', EVENTS)
+        self.assertIn('shepherdMode = true;', EVENTS)
+        self.assertNotIn('engineMenu.standalone', EVENTS)
+        self.assertNotIn('shepherd_mode: false', EVENTS)
+        self.assertNotIn('shepherd_mode:!selected', EVENTS)
 
     def test_菜单固定宽度不按名字收缩(self):
         """移动端不能用 width:auto，否则脚本清掉 right 后会按名字收缩。"""

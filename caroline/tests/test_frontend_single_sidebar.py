@@ -144,15 +144,8 @@ localStorage.setItem('cd_loose_collapsed','0');
         self.assertNotIn(False, self.page.evaluate('statusCalls'))
         self.assertEqual(self.errors, [])
 
-    def test_menu_only_switches_engines_and_survives_blocked_storage(self):
+    def test_apply_engine_pick_survives_blocked_storage(self):
         self.install_engine_menu()
-        self.page.locator('#engine-pick').click()
-        self.assertEqual(self.page.locator('#engine-menu .fm-head').all_text_contents(),
-                         ['独立引擎', '联合引擎'])
-        self.assertEqual(self.page.locator('#engine-menu .fm-title').all_text_contents(), ['Claude Code','Codex','Pi Coding'])
-        self.assertEqual(self.page.locator('#engine-menu .fm-row.on').count(), 1)
-        self.page.locator('#engine-menu .fm-row.on').click()
-        self.assertTrue(self.page.locator('#engine-menu').is_hidden())
         self.page.evaluate("() => { Storage.prototype.removeItem=()=>{throw Error('storage denied')}; }")
         self.page.evaluate("applyEnginePick({...engineInfo,engine:'claude'})")
         self.assertNotIn(False, self.page.evaluate('statusCalls'))

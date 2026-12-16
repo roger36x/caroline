@@ -1,6 +1,6 @@
 // 由 app-assets.js 分拆(2026-08-27,纯搬移;specs/2026-08-27-repo-partition-2.md),第 5/6 片
 function curDomainId() { return nav.type === "domain" ? nav.id : DESKTOP; }   // 终端归属的工作区
-function _welcomeEngine(wantShepherd = typeof shepherdMode !== "undefined" && !!shepherdMode) {
+function _welcomeEngine(wantShepherd = true) {
   const e = typeof engineInfo !== "undefined" ? engineInfo : null;
   const auth = typeof engineAuth !== "undefined" ? engineAuth : null;
   const loggedIn = (id) => !!(auth && auth[id] === true);
@@ -22,24 +22,20 @@ function _welcomeEngine(wantShepherd = typeof shepherdMode !== "undefined" && !!
 }
 function _welcomeHTML() {
   const e = typeof engineInfo !== "undefined" ? engineInfo : null;
-  const baseEngine = _welcomeEngine();
+  const baseEngine = _welcomeEngine(true);
   const meta = e && e.engines && e.engines[baseEngine];
-  const shepherdOn = typeof shepherdMode !== "undefined" && !!shepherdMode;
-  const label = shepherdOn ? "Shepherd" : ((meta && meta.label) || baseEngine || DeskI18n.t("engines.fallback"));
-  const available = !e || !e.available || !!e.available[baseEngine];   // Shepherd 也经当前引擎执行
+  const label = (meta && meta.label) || baseEngine || DeskI18n.t("engines.fallback");
+  const available = !e || !e.available || !!e.available[baseEngine];
   const attachIcon = HS_ICONS.clip;   // 与会话输入区共用字形、16px 尺寸及描边。
   const sendIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6.5 10.5 12 5l5.5 5.5"/></svg>';
   const alertIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 3.8 19h16.4zM12 9v4M12 16h.01"/></svg>';
+  // 所有新会话均进入 Shepherd 联合模式，下拉框只选择起始底层引擎。
   const engineRows = e && e.engines ? Object.entries(e.engines)
-    .filter(([id]) => !e.available || !!e.available[id])
+    .filter(([id]) => (!e.available || !!e.available[id]) && e.manifest?.[id]?.shepherd !== false)
     .map(([id, item]) => {
-      const on = !shepherdOn && id === baseEngine;
+      const on = id === baseEngine;
       return `<button class="frw-engine-item${on ? " selected" : ""}" type="button" data-engine="${escapeHtml(id)}" role="option" aria-selected="${on ? "true" : "false"}"><span class="frw-engine-icon">${BRAND_ICONS[id] || ICONS[ENGINE_ICON[id]] || ""}</span><span>${escapeHtml(item.label || id)}</span><span class="frw-engine-check">${on ? RP_CHECK : ""}</span></button>`;
     }).join("") : "";
-  // Shepherd 是联合引擎，不在 engines 表里；与侧栏引擎菜单一样单列在分隔线之后。
-  const shepherdRow = engineRows
-    ? `<div class="frw-engine-sep" role="separator"></div><button class="frw-engine-item${shepherdOn ? " selected" : ""}" type="button" data-engine="" data-shepherd="1" role="option" aria-selected="${shepherdOn ? "true" : "false"}"><span class="frw-engine-icon">${BRAND_ICONS.shepherd}</span><span>Shepherd</span><span class="frw-engine-check">${shepherdOn ? RP_CHECK : ""}</span></button>`
-    : "";
   return `<div class="vibe-empty welcome-empty frw-welcome" data-engine-ready="${available ? "1" : "0"}">
     <div class="frw-frame">
       <h1 class="frw-title"><span>今天想让 Caroline 做什么？</span></h1>
@@ -48,10 +44,10 @@ function _welcomeHTML() {
         <textarea class="frw-input" rows="1" maxlength="20000" placeholder="写点什么..." aria-label="描述你想完成的事情"></textarea>
         <div class="frw-composer-row">
           <div class="frw-tools"><button class="frw-attach" type="button" aria-label="添加文件夹">${attachIcon}</button><label class="frw-destination"><select class="frw-domain" aria-label="选择聊天或助理"><option value="">聊天</option>${(domains || []).filter((d) => d && d.id && d.id !== DESKTOP && !d.kind).map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.name || d.id)}</option>`).join("")}</select></label><button class="frw-context" type="button" aria-label="移除文件夹" hidden></button></div>
-          <button class="frw-engine" type="button" aria-label="选择引擎，当前为 ${escapeHtml(label)}" aria-haspopup="listbox" aria-expanded="false"><span class="frw-engine-icon">${shepherdOn ? BRAND_ICONS.shepherd : (BRAND_ICONS[baseEngine] || ICONS[ENGINE_ICON[baseEngine]] || "")}</span><span class="frw-engine-label">${escapeHtml(label)}</span></button>
+          <button class="frw-engine" type="button" aria-label="选择引擎，当前为 ${escapeHtml(label)}" aria-haspopup="listbox" aria-expanded="false"><span class="frw-engine-icon">${BRAND_ICONS[baseEngine] || ICONS[ENGINE_ICON[baseEngine]] || ""}</span><span class="frw-engine-label">${escapeHtml(label)}</span></button>
           <button class="frw-send" type="button" aria-label="发送">${sendIcon}</button>
         </div>
-        <div class="frw-engine-menu" role="listbox" aria-label="选择引擎" hidden>${engineRows ? engineRows + shepherdRow : '<div class="frw-picker-empty">还没有可用引擎</div>'}</div>
+        <div class="frw-engine-menu" role="listbox" aria-label="选择引擎" hidden>${engineRows || '<div class="frw-picker-empty">还没有可用引擎</div>'}</div>
       </div>
       <div class="frw-error" role="alert" aria-live="polite"></div>
     </div>
@@ -95,8 +91,8 @@ function _wireWelcome(host) {
 
   const context = root.querySelector(".frw-context");
   _welcomeI18n(root);
-  const state = { path: "", domain: "", engine: _welcomeEngine(),
-                  shepherd: typeof shepherdMode !== "undefined" && !!shepherdMode, busy: false };
+  const state = { path: "", domain: "", engine: _welcomeEngine(true),
+                  shepherd: true, busy: false };
   root.dataset.engine = state.engine;
   const baseName = (path) => String(path || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || DeskI18n.t("welcome.myProject");
   const resize = () => {
@@ -179,15 +175,14 @@ function _wireWelcome(host) {
   engineMenu.querySelectorAll("[data-engine]").forEach((row) => {
     row.onclick = () => {
       if (state.busy) return;
-      state.shepherd = row.dataset.shepherd === "1";
-      state.engine = row.dataset.engine || state.engine || _welcomeEngine();
-      if (state.shepherd) state.engine = _welcomeEngine(true);
+      state.shepherd = true;
+      state.engine = row.dataset.engine || state.engine || _welcomeEngine(true);
       root.dataset.userPicked = "1";
       root.dataset.engine = state.engine;
       const meta = engineInfo && engineInfo.engines && engineInfo.engines[state.engine];
-      engineButton.querySelector(".frw-engine-icon").innerHTML = state.shepherd
-        ? BRAND_ICONS.shepherd : (BRAND_ICONS[state.engine] || ICONS[ENGINE_ICON[state.engine]] || "");
-      const selectedLabel = state.shepherd ? "Shepherd" : ((meta && meta.label) || state.engine);
+      engineButton.querySelector(".frw-engine-icon").innerHTML =
+        BRAND_ICONS[state.engine] || ICONS[ENGINE_ICON[state.engine]] || "";
+      const selectedLabel = (meta && meta.label) || state.engine;
       engineButton.querySelector(".frw-engine-label").textContent = selectedLabel;
       DeskI18n.bind(engineButton, "welcome.engineCurrent", { name: selectedLabel }, "aria-label");
       const notice0 = root.querySelector(".frw-notice > span");

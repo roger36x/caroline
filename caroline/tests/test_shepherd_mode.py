@@ -43,17 +43,21 @@ class BackendContract(unittest.TestCase):
         h._send_json = lambda obj, code=200: (obj, code)
         return h
 
-    def test_engine_endpoint_reads_and_updates_separate_boolean(self):
-        state = {'engine':'claude','shepherd_mode':False,'engine_opts':{}}
-        h = self.handler({'shepherd_mode':True})
-        with mock.patch.object(self.system_api, '_wb_state_read', side_effect=lambda: dict(state)), \
-             mock.patch.object(self.system_api, '_wb_state_patch', side_effect=lambda patch: state.update(patch)), \
-             mock.patch.object(self.system_api, '_engine_pref', return_value='claude'), \
-             mock.patch.object(self.system_api.engine_specs, 'ENGINES', {}), \
-             mock.patch.object(self.system_api.engine_specs, 'manifest', return_value={}):
-            got = self.system_api.handle(h, '/workbench/engine', '', 'PUT')
-        self.assertEqual(got, ({'ok':True,'engine':'claude','shepherd_mode':True,'shepherd_trial':False}, 200))
-        self.assertTrue(state['shepherd_mode'])
+    def test_engine_endpoint_defaults_and_keeps_shepherd_mode_enabled(self):
+        for initial in ({'engine': 'claude', 'engine_opts': {}},
+                        {'engine': 'claude', 'shepherd_mode': False, 'engine_opts': {}}):
+            state = dict(initial)
+            with mock.patch.object(self.system_api, '_wb_state_read', side_effect=lambda: dict(state)), \
+                 mock.patch.object(self.system_api, '_wb_state_patch', side_effect=lambda patch: state.update(patch)), \
+                 mock.patch.object(self.system_api, '_engine_pref', return_value='claude'), \
+                 mock.patch.object(self.system_api.engine_specs, 'ENGINES', {}), \
+                 mock.patch.object(self.system_api.engine_specs, 'manifest', return_value={}):
+                got_get = self.system_api.handle(self.handler(), '/workbench/engine', '', 'GET')
+                self.assertEqual(got_get[1], 200)
+                self.assertTrue(got_get[0]['shepherd_mode'])
+                got_put = self.system_api.handle(self.handler({'shepherd_mode': False}), '/workbench/engine', '', 'PUT')
+                self.assertEqual(got_put, ({'ok': True, 'engine': 'claude', 'shepherd_mode': True, 'shepherd_trial': False}, 200))
+                self.assertTrue(state['shepherd_mode'])
 
     def test_put_dispatches_session_contract_routes_through_lifecycle_gate(self):
         start = UI_SERVER.index('    def do_PUT(self):')
@@ -319,9 +323,15 @@ class BackendContract(unittest.TestCase):
         with mock.patch.object(self.system_api, '_wb_state_read', return_value={}):
             self.assertEqual(self.system_api.handle(h, '/workbench/engine', '', 'PUT')[1], 400)
 
-    def test_active_shepherd_conversation_can_exit_desk_mode(self):
+    def test_standalone_engine_switcher_is_removed_and_shepherd_is_default(self):
         source = (ROOT / 'frontend/app-events.js').read_text(encoding='utf-8')
-        self.assertIn('shepherd_mode:!selected', source)
+        index = (ROOT / 'frontend/index.html').read_text(encoding='utf-8')
+        self.assertIn('let shepherdMode = true;', source)
+        self.assertIn('shepherdMode = true;', source)
+        self.assertNotIn('#engine-pick', source)
+        self.assertNotIn('id="engine-pick"', index)
+        self.assertNotIn('id="engine-menu"', index)
+        self.assertNotIn('shepherd_mode:!selected', source)
         self.assertNotIn('Shepherd Conversation 已启用；模式不能在会话中途关闭', source)
 
     def test_session_creation_persists_mode_without_changing_engine(self):
@@ -341,14 +351,8 @@ class MenuWebKit(unittest.TestCase):
     def setUp(self):
         self.pw = sync_playwright().start(); self.browser = self.pw.webkit.launch()
         self.page = self.browser.new_page(viewport={'width': 390, 'height': 844})
-        self.calls = []
-        self.page.set_content('<style>#engine-pick{position:fixed;left:20px;bottom:20px}</style>'
-                              '<button id="engine-pick"></button><div id="engine-menu" hidden></div>')
-        self.page.add_style_tag(content=(ROOT / 'frontend/style.css').read_text(encoding='utf-8'))
+        self.page.set_content('<div id="engine-status"></div>')
         source = (ROOT / 'frontend/app-events.js').read_text(encoding='utf-8')
-        start = source.index('async function applyEnginePick')
-        end = source.index('\nasync function initEnginePick', start) if '\nasync function initEnginePick' in source[start+1:] else -1
-        # applyEnginePick is declared after initEnginePick; extract by brace counting.
         i = source.index('async function applyEnginePick')
         brace = source.index('{', i); depth = 0; finish = None
         for pos in range(brace, len(source)):
@@ -359,19 +363,15 @@ class MenuWebKit(unittest.TestCase):
         function = source[i:finish]
         function = function.replace('} catch { setStatus(false); }',
             '} catch (error) { window.__enginePickError = String(error && (error.stack || error)); setStatus(false); }')
-        function = function.replace('location.reload();',
-            'window.__reloaded = true; applyEnginePick({...e, shepherd_mode:shepherdMode, shepherd_trial:shepherdTrial});')
         self.page.add_script_tag(content='''
-const $=s=>document.querySelector(s); const ICONS={}; const RP_CHECK='●';
+const $=s=>document.querySelector(s); const ICONS={};
 const __store = new Map(); Object.defineProperty(window, 'localStorage', {value:{
   clear(){__store.clear()}, getItem(k){return __store.has(k)?__store.get(k):null},
   setItem(k,v){__store.set(k,String(v))}, removeItem(k){__store.delete(k)} }});
-const BRAND_ICONS={claude:'<svg></svg>',codex:'<svg></svg>',shepherd:'<span class="brand-shepherd img-ic" role="img" aria-label="Shepherd"></span>'};
 const ENGINE_DESC={claude:'Claude',codex:'Codex'},ENGINE_ICON={},ENGINE_ACCENT={claude:'gray'};
-let curEngine='claude',engineManifest={},engineInfo=null,engineOpts={},shepherdMode=false,shepherdTrial=false;
-let calls=[];function setStatus(){}function escapeHtml(s){return String(s)}
-function _showWatermark(){}function rememberEngineView(){}function deskStartupMark(){}
-let _termWatermark=null;async function api(path,opts){calls.push({path,body:JSON.parse(opts.body)});return {ok:true,engine:'claude',...JSON.parse(opts.body)}}
+let curEngine='claude',engineManifest={},engineInfo=null,engineOpts={},shepherdMode=true,shepherdTrial=false;
+function setStatus(){}function _showWatermark(){}
+let _termWatermark=null;
 localStorage.clear();
 ''' + function)
         self.page.evaluate('applyEnginePick({engine:"claude",engines:{claude:{label:"Claude Code"},codex:{label:"Codex"}},available:{claude:true,codex:true},manifest:{},opts:{},shepherd_mode:false})')
@@ -381,73 +381,12 @@ localStorage.clear();
     def tearDown(self):
         self.browser.close(); self.pw.stop()
 
-    def test_mode_is_below_separator_and_does_not_switch_engine(self):
-        self.page.locator('#engine-pick').click()
-        self.assertEqual(self.page.locator('#engine-menu .fm-head').all_text_contents(),
-                         ['独立引擎', '联合引擎'])
-        titles = self.page.locator('#engine-menu .fm-title').all_text_contents()
-        self.assertEqual(titles, ['Claude Code','Codex','Shepherd'])
-        self.assertEqual(self.page.locator('#engine-menu [role="separator"]').count(), 1)
-        self.assertEqual(self.page.locator('#engine-menu [role="separator"] + .fm-head + .fm-shepherd').count(), 1)
-        self.assertEqual(self.page.locator('#engine-menu .fm-shepherd .brand-shepherd.img-ic').count(), 1)
-        self.page.locator('#engine-menu .fm-shepherd').first.click()
-        self.assertEqual(self.page.evaluate('calls'), [{'path':'/workbench/engine','body':{
-            'shepherd_mode':True,'shepherd_trial':False}}])
+    def test_apply_engine_pick_keeps_shepherd_enabled_without_engine_menu(self):
         self.assertEqual(self.page.evaluate('curEngine'), 'claude')
         self.assertTrue(self.page.evaluate('shepherdMode'))
-        self.assertEqual(self.page.locator('#engine-pick .brand-shepherd.img-ic').count(), 1)
-        self.assertEqual(self.page.locator('#engine-pick').text_content().strip(), 'Shepherd')
-        self.page.locator('#engine-pick').click()
-        self.assertEqual(self.page.locator('#engine-menu .fm-row.on').count(), 1)
-        self.assertTrue(self.page.locator('#engine-menu .fm-shepherd').first.evaluate('(el) => el.classList.contains("on")'))
-        self.assertEqual(self.page.locator('#engine-menu .fm-current').count(), 0)
-        self.assertFalse(self.page.locator('#engine-menu .fm-row').filter(has_text='Claude Code').evaluate('(el) => el.classList.contains("on")'))
-
-    def test_shepherd普通引擎与模式互斥(self):
-        self.page.evaluate('''
-          shepherdMode = true;
-          hsSituationCurrentView = () => ({ephemeral:false, shepherdMode:true,
-            sid:'shepherd-session', engine:'codex'});
-        ''')
-        self.page.locator('#engine-pick').click()
-        self.page.locator('#engine-menu .fm-row').filter(has_text='Codex').click()
-        self.assertEqual(self.page.evaluate('calls'), [
-            {'path':'/workbench/engine','body':{'engine':'codex','shepherd_mode':False}}])
-
-    def test_shepherd_conversation_can_exit_to_ordinary_desk(self):
-        self.page.evaluate('''
-          shepherdMode = true;
-          hsSituationCurrentView = () => ({ephemeral:false, shepherdMode:true,
-            sid:'shepherd-session', engine:'codex'});
-        ''')
-        self.page.locator('#engine-pick').click()
-        self.page.locator('#engine-menu .fm-shepherd').first.click()
-        self.assertEqual(self.page.evaluate('calls'), [
-            {'path':'/workbench/engine','body':{'shepherd_mode':False,'shepherd_trial':False}}])
-        self.assertFalse(self.page.evaluate('shepherdMode'))
-
-    def test_engine_and_shepherd_icons_share_one_visual_grid(self):
-        self.page.locator('#engine-pick').click()
-        rows = self.page.locator('#engine-menu .fm-row')
-        for index in range(3):
-            icon = rows.nth(index).locator('.fm-icon').bounding_box()
-            title = rows.nth(index).locator('.fm-title').bounding_box()
-            self.assertAlmostEqual(icon['height'], 20, delta=.1)
-            self.assertAlmostEqual(icon['y'] + icon['height'] / 2,
-                                   title['y'] + title['height'] / 2, delta=.6)
-        sheep = rows.nth(2).locator('.brand-shepherd.img-ic').bounding_box()
-        self.assertLessEqual(sheep['width'], 16)
-        self.assertLessEqual(sheep['height'], 16)
-
-    def test_trial_label_and_separate_entry_are_removed(self):
-        self.page.locator('#engine-pick').click()
-        self.assertEqual(self.page.locator('#engine-menu .fm-shepherd').count(), 1)
-        self.assertNotIn('试用', self.page.locator('#engine-menu').text_content())
-
-    def test_narrow_menu_stays_inside_viewport(self):
-        self.page.locator('#engine-pick').click()
-        box = self.page.locator('#engine-menu').bounding_box()
-        self.assertLessEqual(box['x'] + box['width'], 390)
+        self.assertFalse(self.page.evaluate('shepherdTrial'))
+        self.assertEqual(self.page.locator('#engine-pick').count(), 0)
+        self.assertEqual(self.page.locator('#engine-menu').count(), 0)
 
 
 if __name__ == '__main__': unittest.main()
