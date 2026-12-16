@@ -555,6 +555,18 @@ def codex_public(items, *, version=1, codec=''):
             if item.get('role') != 'developer' or not isinstance(item.get('tools'), list):
                 raise InvalidState('Codex additional_tools shape invalid')
             continue
+        elif kind == 'configuration_update':
+            # Codex 0.178 records mid-history reasoning configuration updates as
+            # an input control item with no conversation content. Accept only the
+            # reviewed schema so any future content-bearing variant still fails.
+            reasoning = item.get('reasoning')
+            if (set(item) != {'type', 'reasoning'}
+                    or not isinstance(reasoning, dict)
+                    or set(reasoning) != {'effort'}
+                    or not isinstance(reasoning.get('effort'), str)
+                    or not reasoning['effort']):
+                raise InvalidState('Codex configuration_update shape invalid')
+            continue
         else:
             raise InvalidState('Codex-family source item 不可投影：' + str(kind))
     return out

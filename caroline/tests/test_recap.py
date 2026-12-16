@@ -656,7 +656,7 @@ class CodexFamilyFork(unittest.TestCase):
         self.assertIn("apps", argv)
         self.assertIn("memories", argv)
         self.assertIn("external_agent_memory_import", argv)
-        self.assertIn("features.memory_self_evolution=false", argv)
+        self.assertNotIn("features.memory_self_evolution=false", argv)
 
     def test_no_tools_配置闸未生效时在_fork_前失败(self):
         class LeakyConn(self.Conn):
