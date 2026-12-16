@@ -21,6 +21,12 @@ final class Fixture: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         window.contentView = view
         view.navigationDelegate = self
         window.title = "Caroline 终端外壳验收"
+        // 夹具窗口被其他窗口或全屏应用遮挡时，WebKit 会暂停渲染刷新，CSS 动画时间轴停在首帧；
+        // 动画类断言随桌面状态时过时不过。关闭遮挡检测，使结果与屏幕上有什么无关。
+        // KVC 会命中 _setWindowOcclusionDetectionEnabled:；先确认存在，避免旧版 WebKit 抛未知键异常。
+        if view.responds(to: NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")) {
+            view.setValue(false, forKey: "windowOcclusionDetectionEnabled")
+        }
         window.orderFrontRegardless()
     }
 
