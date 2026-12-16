@@ -179,6 +179,13 @@ class ClaudeVersionDrift(unittest.TestCase):
         self.assertEqual(connector.source_compatibility({'entries':[row]}), [
             {'engine':'claude','action':'ignored_internal_entry',
              'kind':'system/model_refusal_fallback','count':1}])
+        # Claude Code 2.1.345/2.1.348 omits retractedMessageUuids when no reply was persisted.
+        no_retracted=self.refusal_fallback_row(version='2.1.348')
+        no_retracted.pop('retractedMessageUuids')
+        connector._validate_source_entries([no_retracted],production=True)
+        self.assertEqual(connector.source_compatibility({'entries':[no_retracted]}), [
+            {'engine':'claude','action':'ignored_internal_entry',
+             'kind':'system/model_refusal_fallback','count':1}])
         for changes in ({'retractedMessageUuids':None}, {'fallbackModel':''},
                         {'content':{'text':'nested'}}, {'direction':7},
                         {'retractedMessageUuids':[{'uuid':'retracted-reply'}]}):
