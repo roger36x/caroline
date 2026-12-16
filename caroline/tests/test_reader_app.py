@@ -457,6 +457,75 @@ class ReaderMacosEpubZipImport(unittest.TestCase):
         self.assertIn('const UPLOAD_EXTS = new Set([...ACCEPT_EXTS, "zip"]);', entry)
         self.assertIn("if (isZipUpload(file.name))", entry)
 
+    def test_epub_light_callout_boxes_adapt_in_dark_and_sepia_and_reset_in_white(self):
+        import re
+        import subprocess
+
+        entry = read("frontend/app-assets/reader/src/entry.js")
+        self.assertIn('[data-cr-surface="card"]', entry)
+        self.assertIn("adaptDocumentSurfaces(item?.doc, t);", entry)
+        start = entry.index("function parseCssColor(")
+        end = entry.index("class CarolineReader {")
+        snippet = entry[start:end]
+
+        js = snippet + r"""
+const assert = require('node:assert/strict');
+function makeNode(tag, style, inSvg = false) {
+  const attrs = new Map();
+  return {
+    tagName: tag,
+    _style: style,
+    closest(sel) { return sel === 'svg' && inSvg ? {} : null; },
+    setAttribute(k, v) { attrs.set(k, String(v)); },
+    getAttribute(k) { return attrs.get(k) ?? null; },
+    removeAttribute(k) { attrs.delete(k); },
+    hasAnyCr() { return attrs.has('data-cr-surface') || attrs.has('data-cr-border') || attrs.has('data-cr-ink'); },
+  };
+}
+const sidebar = makeNode('DIV', {
+  backgroundColor: 'rgb(245, 245, 245)', color: 'rgb(51, 51, 51)',
+  borderTopWidth: '1px', borderTopColor: 'rgb(230, 230, 230)',
+});
+const mutedCard = makeNode('DIV', { backgroundColor: 'rgb(228, 224, 216)', color: 'rgb(51, 51, 51)' });
+const transparentWrap = makeNode('DIV', { backgroundColor: 'rgba(0, 0, 0, 0)', color: 'rgb(216, 214, 208)' });
+const highlight = makeNode('SPAN', { backgroundColor: 'rgb(255, 250, 205)', color: 'rgb(34, 34, 34)' });
+const svgRect = makeNode('RECT', { backgroundColor: 'rgb(255, 255, 255)', color: 'rgb(0, 0, 0)' }, true);
+const whiteBox = makeNode('ASIDE', { backgroundColor: 'rgb(255, 255, 255)', color: 'rgb(51, 51, 51)' });
+const nodes = [sidebar, mutedCard, transparentWrap, highlight, svgRect, whiteBox];
+const doc = {
+  defaultView: { getComputedStyle: (el) => el._style },
+  body: {
+    querySelectorAll(sel) {
+      if (sel === '*') return nodes;
+      return nodes.filter((n) => n.hasAnyCr());
+    },
+  },
+};
+
+// 深色主题：浅灰底块转深色卡片，浅黄高亮转内联强调，透明容器和 SVG 不动，暗色文字与亮边框适配。
+adaptDocumentSurfaces(doc, { scheme: 'dark', bg: '#151516' });
+assert.equal(sidebar.getAttribute('data-cr-surface'), 'card');
+assert.equal(mutedCard.getAttribute('data-cr-surface'), 'card');
+assert.equal(sidebar.getAttribute('data-cr-border'), '1');
+assert.equal(sidebar.getAttribute('data-cr-ink'), 'fg');
+assert.equal(transparentWrap.getAttribute('data-cr-surface'), null);
+assert.equal(highlight.getAttribute('data-cr-surface'), 'inline');
+assert.equal(svgRect.getAttribute('data-cr-surface'), null);
+
+// 暖纸主题：纯白/近白底块柔化为暖纸卡片，中等底色卡片保持原样。
+adaptDocumentSurfaces(doc, { scheme: 'light', bg: '#f4ede0' });
+assert.equal(whiteBox.getAttribute('data-cr-surface'), 'card');
+assert.equal(sidebar.getAttribute('data-cr-surface'), 'card');
+assert.equal(mutedCard.getAttribute('data-cr-surface'), null);
+assert.equal(sidebar.getAttribute('data-cr-ink'), null);
+
+// 素白主题：清空全部适配属性，完全还原原书样式。
+adaptDocumentSurfaces(doc, { scheme: 'light', bg: '#fbfbfb' });
+assert.equal(nodes.some((n) => n.hasAnyCr()), false);
+"""
+        out = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=15, encoding="utf-8")
+        self.assertEqual(out.returncode, 0, out.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

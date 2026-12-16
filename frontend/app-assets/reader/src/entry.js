@@ -250,6 +250,76 @@ const EDGE_NAV_CLEAR_PX = 58;
 // 滚动模式下右箭头再往里移 10px 避开滚动条，正文也要多让出这段。
 const SCROLLBAR_CLEAR_PX = 10;
 
+// 解析 getComputedStyle 返回的 rgb()/rgba() 颜色，计算感知亮度（0..1）用于深色/暖纸模式适配。
+function parseCssColor(raw) {
+  const m = String(raw || "").match(/rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+))?\s*\)/i);
+  if (!m) return null;
+  const r = Number(m[1]), g = Number(m[2]), b = Number(m[3]);
+  const a = m[4] === undefined ? 1 : Number(m[4]);
+  if (![r, g, b, a].every(Number.isFinite)) return null;
+  return { r, g, b, a, lum: (0.299 * r + 0.587 * g + 0.114 * b) / 255 };
+}
+
+const SURFACE_SKIP_TAGS = new Set([
+  "HTML", "BODY", "IMG", "SVG", "CANVAS", "VIDEO", "PICTURE", "AUDIO", "IFRAME", "HR", "BR",
+  "BLOCKQUOTE", "PRE", "CODE",
+]);
+const SURFACE_INLINE_TAGS = new Set([
+  "SPAN", "EM", "STRONG", "B", "I", "U", "MARK", "SMALL", "SUB", "SUP", "ABBR", "CITE", "Q", "S", "DEL", "INS", "A",
+]);
+
+// 适配 EPUB 自带的浅色底块/边框/暗色文字：通过可逆 data-cr-* 属性切换，不覆写作者内联样式，
+// 避免深色模式下出现“白底浅灰字”，同时保留提示框、边栏卡片等块级视觉层次。
+function adaptDocumentSurfaces(doc, t) {
+  const win = doc?.defaultView;
+  if (!win || !doc?.body) return;
+  for (const el of doc.body.querySelectorAll("[data-cr-surface],[data-cr-border],[data-cr-ink]")) {
+    el.removeAttribute("data-cr-surface");
+    el.removeAttribute("data-cr-border");
+    el.removeAttribute("data-cr-ink");
+  }
+  const isDark = t?.scheme === "dark";
+  const isSepia = t?.scheme === "light" && String(t?.bg || "").toLowerCase() !== "#fbfbfb";
+  if (!isDark && !isSepia) return;
+
+  for (const el of doc.body.querySelectorAll("*")) {
+    if (el.closest?.("svg")) continue;
+    const tag = String(el.tagName || "").toUpperCase();
+    const cs = win.getComputedStyle(el);
+    if (!cs) continue;
+
+    if (!SURFACE_SKIP_TAGS.has(tag)) {
+      const bg = parseCssColor(cs.backgroundColor);
+      if (bg && bg.a > 0.05) {
+        if ((isDark && bg.lum > 0.45) || (isSepia && bg.lum > 0.94)) {
+          el.setAttribute("data-cr-surface", SURFACE_INLINE_TAGS.has(tag) ? "inline" : "card");
+        }
+      }
+      if (isDark) {
+        const sides = [
+          [cs.borderTopWidth, cs.borderTopColor],
+          [cs.borderRightWidth, cs.borderRightColor],
+          [cs.borderBottomWidth, cs.borderBottomColor],
+          [cs.borderLeftWidth, cs.borderLeftColor],
+        ];
+        const needsBorderFix = sides.some(([w, col]) => {
+          if (!(parseFloat(w) > 0)) return false;
+          const bc = parseCssColor(col);
+          return Boolean(bc && bc.a > 0.05 && (bc.lum < 0.28 || bc.lum > 0.82));
+        });
+        if (needsBorderFix) el.setAttribute("data-cr-border", "1");
+      }
+    }
+
+    if (isDark && tag !== "A" && !SURFACE_SKIP_TAGS.has(tag)) {
+      const fg = parseCssColor(cs.color);
+      if (fg && fg.a > 0.05 && fg.lum < 0.45) {
+        el.setAttribute("data-cr-ink", "fg");
+      }
+    }
+  }
+}
+
 class CarolineReader {
   constructor() {
     this.prefs = loadPrefs();
@@ -998,18 +1068,37 @@ class CarolineReader {
           letter-spacing: 0.012em;
           -webkit-font-smoothing: antialiased;
         }
-        h1, h2, h3, h4 { color: ${t.strong} !important; line-height: 1.38 !important; }
-        p, li, dd { color: ${t.fg} !important; line-height: ${prefs.lineHeight} !important; text-align: justify; }
-        strong, b { color: ${t.strong} !important; }
+        h1, h2, h3, h4, h5, h6 { color: ${t.strong} !important; line-height: 1.38 !important; }
+        p, li, dd, dt, td, th, figcaption, caption { color: ${t.fg} !important; line-height: ${prefs.lineHeight} !important; }
+        p, li, dd { text-align: justify; }
+        th, dt, strong, b { color: ${t.strong} !important; }
         blockquote {
           margin: 18px 0 !important; padding: 12px 16px !important;
           border-left: 2px solid ${t.accent} !important;
           background: ${t.quoteBg} !important; border-radius: 0 8px 8px 0;
         }
+        table { border-color: ${t.lineStrong} !important; }
+        th, td { border-color: ${t.line} !important; }
+        hr { border-color: ${t.lineStrong} !important; }
         a, a:link, a:visited { color: ${t.accent} !important; }
         code, pre { background: ${t.quoteBg} !important; border-radius: 4px; }
         pre { white-space: pre-wrap !important; }
         img, svg { max-width: 100% !important; height: auto !important; }
+        [data-cr-surface="card"] {
+          background-color: ${t.panel} !important;
+          background-image: none !important;
+          border-color: ${t.lineStrong} !important;
+          box-shadow: none !important;
+        }
+        [data-cr-surface="inline"] {
+          background-color: ${t.active} !important;
+        }
+        [data-cr-border="1"] {
+          border-color: ${t.lineStrong} !important;
+        }
+        [data-cr-ink="fg"] {
+          color: ${t.fg} !important;
+        }
       `;
     };
 
@@ -1046,6 +1135,7 @@ class CarolineReader {
       try {
         for (const item of view.renderer?.getContents?.() || []) {
           injectFallbackCss(item?.doc, cssText);
+          adaptDocumentSurfaces(item?.doc, t);
         }
       } catch {}
       const prevLabel = isPag ? "上一页" : "上一章";
@@ -1062,7 +1152,9 @@ class CarolineReader {
       detail?.doc?.addEventListener("keydown", (e) => this.handleKeydown(e));
       const w = detail?.doc?.defaultView;
       if (w) this.bindFileDrop(w);
-      applyStyle(this.themeObj(), this.prefs);
+      const t = this.themeObj();
+      applyStyle(t, this.prefs);
+      if (detail?.doc) adaptDocumentSurfaces(detail.doc, t);
     });
 
     view.addEventListener("relocate", ({ detail }) => {
