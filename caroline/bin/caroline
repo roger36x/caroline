@@ -307,13 +307,25 @@ case "$cmd" in
       _source="$PROJECT_ROOT/caroline/bin/$_tool"
       _dst="$HOME/.local/bin/$_tool"
       [[ -x "$_source" ]] || continue
-      if [[ ! -L "$_dst" || "$(readlink "$_dst" 2>/dev/null || true)" != "$_src" ]]; then
-        rm -f "$_dst"
+      if [[ ! -e "$_dst" && ! -L "$_dst" ]]; then
         ln -s "$_src" "$_dst"
+      elif [[ -L "$_dst" ]]; then
+        _cur="$(readlink "$_dst" 2>/dev/null || true)"
+        if [[ "$_cur" == "$_src" ]]; then
+          continue
+        fi
+        if [[ "$_cur" == */caroline/bin/"$_tool" || "$_cur" == */desk/bin/"$_tool" ]]; then
+          rm -f "$_dst"
+          ln -s "$_src" "$_dst"
+        else
+          echo "caroline: 保留 ~/.local/bin/${_tool}（现有软链指向 ${_cur}，非 Caroline 入口），未覆盖。" >&2
+        fi
+      else
+        echo "caroline: 保留 ~/.local/bin/${_tool}（已存在非 Caroline 文件），未覆盖。" >&2
       fi
     done
     prepare_runtime
-    prepare_pi_subagents
+    prepare_pi_subagents || echo "caroline: Pi 子代理依赖暂未就绪，不影响 Caroline 安装与使用；稍后可运行 caroline pi-subagents-setup。" >&2
     prepare_shepherd_claude
     echo "caroline: Caroline 工作区、运行环境与可用 Provider 已准备好。"
     ;;
@@ -322,7 +334,7 @@ case "$cmd" in
     upgrade=false; [[ "${1:-}" == "--upgrade" ]] && upgrade=true
     prepare_runtime
     echo "== Pi Subagents 固定依赖(幂等)=="
-    prepare_pi_subagents
+    prepare_pi_subagents || echo "caroline: Pi 子代理依赖暂未就绪，不影响 Caroline 安装与使用；稍后可运行 caroline pi-subagents-setup。" >&2
     prepare_shepherd_claude
     echo
     echo "== 依赖体检 =="

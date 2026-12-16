@@ -28,7 +28,7 @@ sys.exit(0 if sys.version_info >= (3, 11) and arch == sys.argv[1] else 1)' "$DES
 
 desk_python_download() {
   if curl --retry 3 --retry-delay 2 -fsSL "$1" -o "$2"; then return 0; fi
-  echo "Caroline Python 下载失败；未完成运行时准备。" >&2
+  echo "Caroline Python 下载失败；未完成运行时准备。如网络受限，可设置 CAROLINE_SETUP_PROXY 后重试。" >&2
   [[ -n "${CAROLINE_SETUP_PROXY:-}" ]] || return 1
   echo "使用显式配置的备用代理重试。" >&2
   env http_proxy="$CAROLINE_SETUP_PROXY" https_proxy="$CAROLINE_SETUP_PROXY" \
@@ -93,10 +93,23 @@ desk_python_dependencies() {
     return 0
   fi
   echo "→ 准备 Caroline Python 运行依赖(PyYAML 6.0.3、Pillow 12.1.1)" >&2
-  if ! PIP_CONFIG_FILE=/dev/null "$DESK_PYTHON_HOME/bin/python3" -m pip --isolated \
-    --disable-pip-version-check install --no-input --requirement "$DESK_PYTHON_REQUIREMENTS"; then
-    echo "Caroline Python 运行依赖准备失败；安装未完成，请检查网络后重试。" >&2
-    return 1
+  # 依赖版本由 python-requirements.txt 精确锁定；保留用户已配置的 pip 镜像源，
+  # 避免 --isolated / PIP_CONFIG_FILE=/dev/null 在受限网络环境下屏蔽镜像导致安装失败。
+  if ! "$DESK_PYTHON_HOME/bin/python3" -m pip --disable-pip-version-check \
+      install --no-input --requirement "$DESK_PYTHON_REQUIREMENTS"; then
+    if [[ -n "${CAROLINE_SETUP_PROXY:-}" ]]; then
+      echo "使用显式配置的备用代理重试 Python 运行依赖安装。" >&2
+      if ! env http_proxy="$CAROLINE_SETUP_PROXY" https_proxy="$CAROLINE_SETUP_PROXY" \
+          HTTP_PROXY="$CAROLINE_SETUP_PROXY" HTTPS_PROXY="$CAROLINE_SETUP_PROXY" \
+          "$DESK_PYTHON_HOME/bin/python3" -m pip --disable-pip-version-check \
+          install --no-input --requirement "$DESK_PYTHON_REQUIREMENTS"; then
+        echo "Caroline Python 运行依赖准备失败；安装未完成，请检查网络或 CAROLINE_SETUP_PROXY 后重试。" >&2
+        return 1
+      fi
+    else
+      echo "Caroline Python 运行依赖准备失败；安装未完成，请检查网络或设置 CAROLINE_SETUP_PROXY 后重试。" >&2
+      return 1
+    fi
   fi
   "$DESK_PYTHON_HOME/bin/python3" -c 'import yaml, PIL; assert yaml.__version__ == "6.0.3" and PIL.__version__ == "12.1.1"'
 }
