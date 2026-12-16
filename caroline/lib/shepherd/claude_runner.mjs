@@ -270,8 +270,10 @@ try {
       if (message.subtype !== 'success') resultError = (message.errors || []).join('; ') || message.subtype;
       // A successful local-command dispatch is not successful compaction.
       // The pinned CLI reports cancelled summaries as compact_result=failed;
-      // preserve that fact rather than guessing cancellation from error text.
-      if (message.local_command === 'compact' && compactStatus?.compact_result === 'failed') {
+      // some versions omit local_command on the result frame, so also match
+      // explicit unified /compact turns when compact_result=failed was observed.
+      if ((message.local_command === 'compact' || (payload.unified && payload.prompt === '/compact'))
+          && compactStatus?.compact_result === 'failed') {
         terminal = 'failed_recoverable';
         failedCompactCommand = true;
         resultError = compactStatus.compact_error || 'Native compaction failed';

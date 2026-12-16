@@ -569,3 +569,23 @@ class CodexConnector(CodexConnectorCases,CodexFamilyFixture):
 
 
 if __name__=='__main__':unittest.main()
+
+
+def test_codex_public_drops_reviewed_additional_tools_declaration():
+    items = [
+        {'type': 'additional_tools', 'id': 'at_1', 'role': 'developer',
+         'tools': [{'type': 'namespace', 'name': 'caroline'}]},
+        {'type': 'message', 'role': 'user', 'content': [{'type': 'input_text', 'text': 'hi'}]},
+    ]
+    projected = codex_public(items, version=2)
+    assert [item['type'] for item in projected] == ['message']
+    assert 'additional_tools' not in json.dumps(projected)
+
+
+@pytest.mark.parametrize('variant', [
+    {'type': 'additional_tools', 'id': 'at_1', 'role': 'user', 'tools': []},
+    {'type': 'additional_tools', 'id': 'at_1', 'role': 'developer', 'tools': 'x'},
+])
+def test_codex_public_rejects_unreviewed_additional_tools_shape(variant):
+    with pytest.raises(Exception, match='additional_tools shape invalid'):
+        codex_public([variant], version=2)

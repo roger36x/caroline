@@ -28,7 +28,10 @@ class NativeWorkingContext(unittest.TestCase):
         self.check_engine('codex', inject_cache_failure=True)
 
     def test_snapshot_persistence_failures_close_writer_but_keep_rollout_and_blobs(self):
-        for stage in ('raw', 'expanded', 'journal'):
+        # Standard Codex rollouts do not expand private external rollout-blobs
+        # into a second expanded_raw evidence artifact; test the real persistence
+        # boundaries (raw context evidence and journal append).
+        for stage in ('raw', 'journal'):
             with self.subTest(stage=stage):
                 self.check_engine('codex', inject_cache_failure=True, evidence_failure=stage)
 

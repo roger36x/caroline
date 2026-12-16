@@ -548,6 +548,13 @@ def codex_public(items, *, version=1, codec=''):
                                 '\n' + '\n'.join(visible)))
         elif kind in ('ghost_snapshot',):
             continue
+        elif kind == 'additional_tools':
+            # Codex 0.177 records per-turn tool declarations as a developer-role
+            # item. Like developer messages it is provider context, not history;
+            # accept only the reviewed shape so a future variant still fails loudly.
+            if item.get('role') != 'developer' or not isinstance(item.get('tools'), list):
+                raise InvalidState('Codex additional_tools shape invalid')
+            continue
         else:
             raise InvalidState('Codex-family source item 不可投影：' + str(kind))
     return out
