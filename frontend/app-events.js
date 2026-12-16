@@ -199,6 +199,58 @@ function sessionVisibleInCurrentMode(row) {
 }
 let engineManifest = {};   // 后端 /workbench/engine 下发的 per-engine 元数据(desc/accent/icon/settingsShape 等)
 let engineInfo = null;     // /workbench/engine 全量应答(欢迎页渲染引擎卡片用)
+let engineAuth = null;     // 各引擎登录态缓存（来自 /workbench/setup 或 /workbench/settings，不阻塞开机）
+
+function syncEngineReadiness(source, opts = {}) {
+  if (!source || typeof source !== "object") return false;
+  const nextAuth = engineAuth ? { ...engineAuth } : {};
+  let changed = false;
+  const detail = source?.groups?.engines?.detail;
+  if (Array.isArray(detail)) {
+    for (const row of detail) {
+      if (!row || !row.key) continue;
+      if (engineInfo && engineInfo.available && typeof row.installed === "boolean") {
+        if (!!engineInfo.available[row.key] !== row.installed) {
+          engineInfo.available[row.key] = row.installed;
+          changed = true;
+        }
+      }
+      if (!row.unknown && typeof row.logged_in === "boolean") {
+        if (nextAuth[row.key] !== row.logged_in) {
+          nextAuth[row.key] = row.logged_in;
+          changed = true;
+        }
+      }
+    }
+  } else {
+    const keys = Object.keys((engineInfo && engineInfo.engines) || ENGINE_DESC);
+    for (const key of keys) {
+      const c = source[key];
+      if (!c || typeof c !== "object" || c.unknown) continue;
+      const ok = Boolean(c.logged_in || c.subscription || c.api_key_set);
+      if (nextAuth[key] !== ok) {
+        nextAuth[key] = ok;
+        changed = true;
+      }
+    }
+  }
+  if (Object.keys(nextAuth).length) engineAuth = nextAuth;
+  if ((changed || opts.force) && typeof _termWatermark !== "undefined"
+      && _termWatermark && _termWatermark.style.display !== "none"
+      && typeof _showWatermark === "function") {
+    const root = _termWatermark.querySelector?.(".frw-welcome");
+    const hasDraft = !!root?.querySelector?.(".frw-input")?.value?.trim();
+    const hasFolder = root?.querySelector?.(".frw-context")?.hidden === false;
+    const picked = root?.dataset?.userPicked === "1";
+    const wasUnready = root?.dataset?.engineReady === "0";
+    const desired = typeof _welcomeEngine === "function" ? _welcomeEngine() : "";
+    const engineChanged = !!(desired && root?.dataset?.engine && root.dataset.engine !== desired);
+    if (opts.force || wasUnready || (!hasDraft && !hasFolder && !picked && engineChanged)) {
+      _showWatermark();
+    }
+  }
+  return changed;
+}
 
 // 下列三张表是回退默认;initEnginePick 会用后端 manifest 覆盖同 key 项——
 // 加引擎时后端描述符带上 desc/accent/icon 即可,前端这里不必再改(BRAND_ICONS 的 SVG 仍需前端补)。

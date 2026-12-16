@@ -2,10 +2,21 @@
 function curDomainId() { return nav.type === "domain" ? nav.id : DESKTOP; }   // 终端归属的工作区
 function _welcomeEngine(wantShepherd = typeof shepherdMode !== "undefined" && !!shepherdMode) {
   const e = typeof engineInfo !== "undefined" ? engineInfo : null;
+  const auth = typeof engineAuth !== "undefined" ? engineAuth : null;
+  const loggedIn = (id) => !!(auth && auth[id] === true);
+  const availList = e && e.engines && e.available
+    ? Object.keys(e.engines).filter((id) => e.available[id] && (!wantShepherd || e.manifest?.[id]?.shepherd !== false))
+    : [];
+  const hasLoggedIn = availList.some(loggedIn);
   if (wantShepherd
       && e && ["claude", "codex", "pi", "antigravity"].includes(e.shepherd_engine)
-      && (!e.available || e.available[e.shepherd_engine])) return e.shepherd_engine;
-  if (!e || !e.available || e.available[curEngine]) return curEngine;
+      && (!e.available || e.available[e.shepherd_engine])
+      && (!hasLoggedIn || loggedIn(e.shepherd_engine))) return e.shepherd_engine;
+  if (!e || !e.available || (e.available[curEngine] && (!hasLoggedIn || loggedIn(curEngine)))) return curEngine;
+  if (hasLoggedIn) {
+    const authed = availList.find(loggedIn);
+    if (authed) return authed;
+  }
   return Object.keys(e.engines || {}).find((id) => e.available[id]
     && (!wantShepherd || e.manifest?.[id]?.shepherd !== false)) || curEngine;
 }
@@ -86,6 +97,7 @@ function _wireWelcome(host) {
   _welcomeI18n(root);
   const state = { path: "", domain: "", engine: _welcomeEngine(),
                   shepherd: typeof shepherdMode !== "undefined" && !!shepherdMode, busy: false };
+  root.dataset.engine = state.engine;
   const baseName = (path) => String(path || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || DeskI18n.t("welcome.myProject");
   const resize = () => {
     input.style.height = "auto";
@@ -170,6 +182,8 @@ function _wireWelcome(host) {
       state.shepherd = row.dataset.shepherd === "1";
       state.engine = row.dataset.engine || state.engine || _welcomeEngine();
       if (state.shepherd) state.engine = _welcomeEngine(true);
+      root.dataset.userPicked = "1";
+      root.dataset.engine = state.engine;
       const meta = engineInfo && engineInfo.engines && engineInfo.engines[state.engine];
       engineButton.querySelector(".frw-engine-icon").innerHTML = state.shepherd
         ? BRAND_ICONS.shepherd : (BRAND_ICONS[state.engine] || ICONS[ENGINE_ICON[state.engine]] || "");

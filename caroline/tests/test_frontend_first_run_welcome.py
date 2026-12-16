@@ -466,5 +466,100 @@ class MinimalWelcomePresentation(unittest.TestCase):
         self.assertIn(".frw-engine-menu { right: 12px;", mobile)
 
 
+class MinimalWelcomeEngineReadiness(unittest.TestCase):
+    def test_setup_close_refreshes_engine_pick_and_prefers_logged_in_engine(self):
+        import subprocess
+        script = r'''
+const fs = require('fs'), vm = require('vm'), assert = require('node:assert/strict');
+const eventsSrc = fs.readFileSync(process.argv[1], 'utf8');
+const appsSrc = fs.readFileSync(process.argv[2], 'utf8');
+const setupSrc = fs.readFileSync(process.argv[3], 'utf8');
+
+let watermarkRenders = 0;
+let currentWelcome = {
+  dataset: { engineReady: '0', engine: 'claude', userPicked: '' },
+  inputVal: '',
+  folderHidden: true,
+  querySelector(sel) {
+    if (sel === '.frw-input') return { value: this.inputVal };
+    if (sel === '.frw-context') return { hidden: this.folderHidden };
+    return null;
+  }
+};
+const ctx = vm.createContext({
+  console,
+  shepherdMode: false,
+  _termWatermark: { style: { display: 'block' }, querySelector: (s) => s === '.frw-welcome' ? currentWelcome : null },
+  _showWatermark() {
+    watermarkRenders += 1;
+    currentWelcome.dataset.engine = ctx._welcomeEngine();
+    currentWelcome.dataset.engineReady = ctx.engineInfo?.available?.[currentWelcome.dataset.engine] ? '1' : '0';
+  },
+  ENGINE_DESC: { claude: '', codex: '', pi: '' },
+});
+const pickFn = (src, name) => {
+  const m = src.match(new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n\\}\\n`));
+  assert.ok(m, 'missing ' + name);
+  return m[0];
+};
+vm.runInContext(
+  'var curEngine = "claude"; var engineInfo = null; var engineAuth = null;\n'
+  + pickFn(eventsSrc, 'syncEngineReadiness')
+  + pickFn(appsSrc, '_welcomeEngine'),
+  ctx
+);
+
+// 1. Fresh boot: no engine installed, then setup finishes with codex installed & logged in.
+ctx.engineInfo = {
+  engine: 'claude',
+  engines: { claude: { label: 'Claude Code' }, codex: { label: 'Codex' }, pi: { label: 'Pi' } },
+  available: { claude: false, codex: false, pi: false },
+};
+assert.equal(ctx._welcomeEngine(), 'claude');
+ctx.syncEngineReadiness({
+  groups: { engines: { detail: [
+    { key: 'claude', installed: false, logged_in: false, unknown: false },
+    { key: 'codex', installed: true, logged_in: true, unknown: false },
+  ] } }
+}, { force: true });
+assert.equal(ctx.engineInfo.available.codex, true);
+assert.equal(ctx._welcomeEngine(), 'codex');
+assert.equal(currentWelcome.dataset.engineReady, '1');
+assert.equal(watermarkRenders, 1);
+
+// 2. Both claude (logged out) and codex (logged in) are installed: default picks logged-in codex.
+ctx.engineInfo.available = { claude: true, codex: true, pi: false };
+currentWelcome.dataset = { engineReady: '1', engine: 'claude', userPicked: '' };
+ctx.engineAuth = null;
+ctx.syncEngineReadiness({
+  claude: { subscription: false, api_key_set: false },
+  codex: { logged_in: true },
+});
+assert.equal(ctx._welcomeEngine(), 'codex');
+assert.equal(watermarkRenders, 2);
+
+// 3. If user already typed a draft or picked an engine manually, background auth sync must not wipe it.
+currentWelcome.dataset = { engineReady: '1', engine: 'claude', userPicked: '1' };
+ctx.syncEngineReadiness({ claude: { subscription: false }, codex: { logged_in: true } });
+assert.equal(watermarkRenders, 2);
+
+// 4. If claude is also logged in, curEngine ('claude') stays preferred.
+ctx.syncEngineReadiness({ claude: { subscription: true }, codex: { logged_in: true } });
+assert.equal(ctx._welcomeEngine(), 'claude');
+
+// 5. Setup guide close & refresh must trigger initEnginePick and syncEngineReadiness.
+assert.ok(setupSrc.includes('syncEngineReadiness(lastState, { force: true })'));
+assert.ok(setupSrc.includes('initEnginePick().catch'));
+'''
+        result = subprocess.run(
+            ["node", "-e", script,
+             os.path.join(ROOT, "frontend", "app-events.js"),
+             os.path.join(ROOT, "frontend", "app-assets-apps.js"),
+             os.path.join(ROOT, "frontend", "app-settings-setup.js")],
+            capture_output=True, text=True, encoding="utf-8", timeout=20,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

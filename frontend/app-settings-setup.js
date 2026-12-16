@@ -237,7 +237,10 @@ async function openSetupGuide(opts) {
     if (back._setupPoll) clearTimeout(back._setupPoll);
     if (back._setupTaskPoll) clearTimeout(back._setupTaskPoll);
     if (back._setupTerm) { try { back._setupTerm.dispose(); } catch {} }
+    const lastState = back._setupState;
     _setupBack = null; back.remove(); _smCache = null;
+    if (typeof syncEngineReadiness === "function" && lastState) syncEngineReadiness(lastState, { force: true });
+    if (typeof initEnginePick === "function") initEnginePick().catch(() => {});
     if (typeof renderSettings === "function" && document.getElementById("sm-host")) renderSettings();
   };
   back._setupClose = close;
@@ -305,6 +308,7 @@ async function setupResumeEntry(state) {
   if (!st) {
     try { st = await api("/workbench/setup", { timeout: 20000 }); } catch { return; }
   }
+  if (typeof syncEngineReadiness === "function") syncEngineReadiness(st);
   if (st.complete && !st.operation_pending) {
     _setupResumeButton?.remove();
     _setupResumeButton = null;
@@ -435,6 +439,7 @@ async function _setupRefresh(back, force, button) {
       body: JSON.stringify({ refresh: true }), timeout: 25000 } : { timeout: 20000 };
     const st = await api("/workbench/setup", options);
     _setupPaint(back, st);
+    if (typeof initEnginePick === "function") initEnginePick().catch(() => {});
     if (force) back._setupPollCount = 0;
     _setupPollPending(back);
     return st;
