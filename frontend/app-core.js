@@ -2,6 +2,32 @@
 // 结构（ui-design §11）：工作区轨（rail）→ 上下文面板（panel）→ 主区（聊天/资产查看）。
 // 流式渲染：message.part.delta 字符级增量直接追加到对应 part 的 DOM，完成后 markdown 升级。
 const $ = (s) => document.querySelector(s);
+// 触屏点按的兼容鼠标事件闸门。iOS Safari 点一下会先补发 mouseover/mouseenter/mousemove，
+// 期间只要有内容从隐藏变为可见（JS 挂 .hov 显出行内按钮、:hover 显出操作行），就把这次点按
+// 当作「悬停」吞掉 click，表现为很多地方要点两次。这里在最外层捕获阶段拦下触摸后 1 秒内的
+// 悬停类鼠标事件，各处 mouseover/mouseenter 处理器在触屏上就不会被触发；mousedown/up/click
+// 不拦。CSS :hover 由引擎维护、拦不到，悬停显现的规则放进 (hover: hover) 媒体查询，
+// 触屏改由下面的 .tap-hov（click 之后才挂，不会吞掉点击）显现。
+const deskTouchRecent = (() => {
+  let at = 0;
+  const mark = () => { at = Date.now(); };
+  const recent = () => Date.now() - at < 1000;
+  for (const t of ["touchstart", "touchend"]) window.addEventListener(t, mark, { capture: true, passive: true });
+  for (const t of ["pointerdown", "pointerup"])
+    window.addEventListener(t, (e) => { if (e.pointerType && e.pointerType !== "mouse") mark(); }, true);
+  const gate = (e) => { if (recent()) e.stopImmediatePropagation(); };
+  for (const t of ["mouseover", "mouseout", "mouseenter", "mouseleave", "mousemove"]) window.addEventListener(t, gate, true);
+  // 触屏点按后给命中的行挂 .tap-hov，代替 :hover 显出它的操作按钮；同时只保留一行。
+  const TAP_HOV_SEL = ".hs-turn, .hs-step-h, .hs-qp-r, .kb-row, details.tree-node > summary, .asset-item.ws-row, .ws-glyph, .ps-item, #terminal";
+  document.addEventListener("click", (e) => {
+    if (!recent()) return;
+    const hit = new Set();
+    for (let el = e.target?.closest?.(TAP_HOV_SEL); el; el = el.parentElement?.closest(TAP_HOV_SEL)) hit.add(el);
+    document.querySelectorAll(".tap-hov").forEach((x) => { if (!hit.has(x)) x.classList.remove("tap-hov"); });
+    hit.forEach((x) => x.classList.add("tap-hov"));
+  }, true);
+  return recent;
+})();
 // 界面语言见 app-i18n.js 与 app-i18n-<语言>.js；服务端把它们合进同一个 /app-core.js 请求，排在本文件之前。
 // 围栏代码块的外壳:顶上一条页眉标着语种,右侧一枚复制钮,正文在下。
 // 原来只有一个光秃秃的 pre——语种不写出来,读的人得自己从内容认;要取走内容只能手动划选。

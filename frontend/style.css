@@ -967,7 +967,8 @@ details.pfold[open] > summary .pf-count { display: none; }
   display: flex; align-items: center; justify-content: center; color: var(--text-base);
 }
 .ws-glyph svg { width: 16px; height: 16px; }
-.ws-glyph:hover > svg { opacity: 0; }   /* 悬停即隐藏工作区图标(瞬时,不加 transition,否则与淡入的眼睛短暂重叠) */
+@media (hover: hover) and (pointer: fine) { .ws-glyph:hover > svg { opacity: 0; } }
+.ws-glyph.tap-hov > svg { opacity: 0; }   /* 悬停即隐藏工作区图标(瞬时,不加 transition,否则与淡入的眼睛短暂重叠) */
 .asset-item.ws-row:hover .ws-glyph { border-color: var(--border-base); color: var(--text-strong); }
 .ws-text { min-width: 0; flex: 1; }
 .ws-enter {
@@ -976,7 +977,8 @@ details.pfold[open] > summary .pf-count { display: none; }
   opacity: 0;
 }
 .ws-enter svg { width: 16px; height: 16px; }
-.asset-item.ws-row:hover .ws-enter { opacity: 1; }
+@media (hover: hover) and (pointer: fine) { .asset-item.ws-row:hover .ws-enter { opacity: 1; } }
+.asset-item.ws-row.tap-hov .ws-enter { opacity: 1; }
 .ws-enter:hover { background: var(--surface-active); color: var(--text-strong); }   /* hover 方框 + 箭头高亮 */
 /* 隐藏按钮:覆盖在工作区图标上,平时不显示,鼠标移到图标上才浮现(避免误触原标题旁的眼睛) */
 .ws-hide {
@@ -986,7 +988,8 @@ details.pfold[open] > summary .pf-count { display: none; }
   opacity: 0; transition: opacity .12s;
 }
 .ws-hide svg { width: 14px; height: 14px; }
-.ws-glyph:hover .ws-hide { opacity: 1; }
+@media (hover: hover) and (pointer: fine) { .ws-glyph:hover .ws-hide { opacity: 1; } }
+.ws-glyph.tap-hov .ws-hide { opacity: 1; }
 .hidden-ws { margin-top: 6px; }
 .hidden-ws .ws-enter { width: 20px; height: 20px; }
 .hidden-ws .ws-enter svg { width: 13px; height: 13px; }
@@ -1057,7 +1060,8 @@ details.tree-node details.tree-node details.tree-node > summary { color: var(--t
 .tree-node .asset-item.active .ai-title { color: var(--text-base); }
 .kr-del { flex: 0 0 auto; background: none; border: none; cursor: pointer;
   color: var(--text-weaker); font-size: 14px; line-height: 1; padding: 0 2px; opacity: 0; transition: opacity .12s; }
-details.tree-node > summary:hover .kr-del { opacity: 1; }
+@media (hover: hover) and (pointer: fine) { details.tree-node > summary:hover .kr-del { opacity: 1; } }
+details.tree-node > summary.tap-hov .kr-del { opacity: 1; }
 .kr-del:hover { color: #d66; }
 
 /* ---- 面板分段细线 + 组标题行内加号 ---- */
@@ -1585,7 +1589,8 @@ body.fb-resizing { cursor: col-resize; user-select: none; }
   display: none; align-items: center; justify-content: center;
 }
 .ps-x svg { width: 10px; height: 10px; display: block; }
-.ps-item:hover .ps-x, .ps-item.active .ps-x { display: flex; }
+.ps-item.tap-hov .ps-x, .ps-item.active .ps-x { display: flex; }
+@media (hover: hover) and (pointer: fine) { .ps-item:hover .ps-x { display: flex; } }
 .ps-x:hover { color: #d66; background: var(--lift-10); }
 /* 压到很窄时把文字与关闭钮收掉,只留图标——浏览器在标签很多时就是这样 */
 .ps-item.tiny { padding: 0 8px; justify-content: center; }
@@ -1954,7 +1959,8 @@ html[data-theme="light"] .brand-antigravity { color: #466bad; }
   display: flex; align-items: center; justify-content: center; padding: 0;
   transition: background .12s ease, color .12s ease;
 }
-#terminal:hover #term-fullscreen { opacity: 1; }
+@media (hover: hover) and (pointer: fine) { #terminal:hover #term-fullscreen { opacity: 1; } }
+#terminal.tap-hov #term-fullscreen { opacity: 1; }
 #term-fullscreen:hover { background: var(--lift-16); color: var(--text-base); }
 #term-min:hover { background: var(--lift-08); color: var(--text-strong); }   /* 同 .head-actions button:hover */
 #term-fullscreen .fs-shrink { display: none; }
@@ -4380,7 +4386,8 @@ body:has(#asset-body.wf-page) #conv-head { display: none; }   /* 工作流页头
 .kb-r-tag { flex: 0 0 auto; font-size: 10.5px; color: var(--ink-56);
   border: 1px solid var(--lift-12); border-radius: 4px; padding: 1px 6px; }
 .kb-r-acts { flex: 0 0 auto; display: flex; gap: 6px; opacity: 0; }
-.kb-row:hover .kb-r-acts { opacity: 1; }
+@media (hover: hover) and (pointer: fine) { .kb-row:hover .kb-r-acts { opacity: 1; } }
+.kb-row.tap-hov .kb-r-acts { opacity: 1; }
 .kb-act { font-size: 11.5px; color: var(--ink-85); background: none; border: 1px solid var(--lift-14);
   border-radius: 999px; padding: 2px 10px; font-family: inherit; cursor: pointer; }
 .kb-act:hover { background: var(--lift-08); color: var(--ink-100); }
@@ -5293,7 +5300,8 @@ html[data-theme="light"] .hs-page .hs-context-status-popover { background: #fff;
 .hs-page .hs-qp-t i { display: block; font-style: normal; font-size: 12.5px; color: var(--ink-55);
   line-height: 1.6; margin-top: 1px; }
 .hs-page .hs-qp-go { flex: 0 0 auto; color: var(--ink-55); display: inline-flex; opacity: 0; }
-.hs-page .hs-qp-r:hover .hs-qp-go { opacity: 1; }
+@media (hover: hover) and (pointer: fine) { .hs-page .hs-qp-r:hover .hs-qp-go { opacity: 1; } }
+.hs-page .hs-qp-r.tap-hov .hs-qp-go { opacity: 1; }
 /* 「讨论一下」压暗一档:它不是一个答案,是把这一问先放下 */
 .hs-page .hs-qp-chat .hs-qp-t b { color: var(--ink-60); }
 .hs-page .hs-qp-chat:hover .hs-qp-t b { color: var(--ink-93); }
@@ -6063,7 +6071,10 @@ html:not([data-theme="light"]) .hs-page .hs-text.md code:not(pre code, .hs-path)
    指针离开窗口时引擎会清掉,不经过 JS 事件这条路。
    能这么写的前提是上面那条 pointer-events:回合本身不接收指针,:hover 只由内容子元素传上来,
    所以判定范围仍然是正文与气泡,不会退回「整行都算」。 */
-.hs-page .hs-turn:hover .hs-foot { opacity: 1; visibility: visible; transition: opacity .16s ease, visibility 0s; }
+/* 触屏不用 :hover:iOS 会把悬停引起的显现当作这次点按的结果,吞掉正文里链接、按钮的第一次点击。
+   触屏改由 app-core.js 在 click 之后挂的 .tap-hov 显现。 */
+@media (hover: hover) and (pointer: fine) { .hs-page .hs-turn:hover .hs-foot { opacity: 1; visibility: visible; transition: opacity .16s ease, visibility 0s; } }
+.hs-page .hs-turn.tap-hov .hs-foot { opacity: 1; visibility: visible; transition: opacity .16s ease, visibility 0s; }
 /* 图标左缘对齐正文:按钮自带 2px 内距,负 margin 退回去,墨迹与上方文字同一条左缘 */
 .hs-page .hs-a .hs-foot { margin-left: -2px; }
 /* 用户那条挂在气泡下面,跟着气泡靠右;顺序是时间、复制、编辑,间距与助手那条同一套 */
@@ -6770,7 +6781,8 @@ html.os-windows .brand { font-weight: 600; }
   border-radius: 999px; cursor: pointer; font-family: inherit; font-size: 11.5px;
   background: var(--surface-base); color: var(--ink-44);
   opacity: 0; transition: opacity .12s ease, background .12s ease; }
-.hs-page .hs-step-h:hover .hs-step-r, .hs-page .hs-step-r.on { opacity: 1; }
+.hs-page .hs-step-h.tap-hov .hs-step-r, .hs-page .hs-step-r.on { opacity: 1; }
+@media (hover: hover) and (pointer: fine) { .hs-page .hs-step-h:hover .hs-step-r { opacity: 1; } }
 .hs-page .hs-step-r:hover { color: var(--ink-88); background: var(--surface-hover); }
 .hs-page .hs-step-r.on { color: var(--ink-77); background: var(--surface-active); }
 
