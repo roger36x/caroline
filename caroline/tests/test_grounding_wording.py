@@ -30,8 +30,22 @@ class 上下文命名(unittest.TestCase):
         with open(os.path.join(ROOT, "prompts", "style.md"), encoding="utf-8") as f:
             style = f.read()
         self.assertIn("不先复述任务、声明计划", style)
-        self.assertIn("工具调用前只写充分的动作目的", style)
+        self.assertIn("写清执行目的", style)
         self.assertIn("不解释自己", style)
+
+    def test_GPT_过程说明按信息增量触发(self):
+        for name, trigger, fallback, retired in (
+            ("style.md", "每当有新的发现、判断、取舍或待验证的问题",
+             "仅有标题、没有摘要或无法确认时，照常补充 `commentary`", "每次继续调用工具前"),
+            ("style.en.md", "Whenever you make a new finding",
+             "provide `commentary` as usual", "Before each further tool call"),
+        ):
+            with self.subTest(name=name):
+                with open(os.path.join(ROOT, "prompts", name), encoding="utf-8") as f:
+                    style = f.read()
+                self.assertNotIn(retired, style)
+                for text in ("`commentary`", trigger, "`reasoning.summary`", fallback):
+                    self.assertIn(text, style)
 
     def test_系统约定说明工作环境(self):
         with open(os.path.join(ROOT, "common", "orientation.md"), encoding="utf-8") as f:
