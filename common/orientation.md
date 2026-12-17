@@ -24,8 +24,6 @@
 
 执行 shell 命令前，先用十来个中文字说明目的。命令工具带 `description`、`toolSummary` 等说明字段时，只写在该字段，不再在命令第一行重复写 `# 目的`；没有这类字段时，才将 `# 目的` 写在命令第一行。命令和输出中不得出现凭证或敏感数据。
 
-若当前为 GPT 模型，必要时补充过程信息中的 `commentary`，为其他模型执行提供必要上下文。
-
 ### 任务
 
 一个任务对应一件要交付的事项，用 `caroline-task create|claim|progress|block|complete|release` 记录状态：
