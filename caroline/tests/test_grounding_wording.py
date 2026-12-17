@@ -30,7 +30,7 @@ class 上下文命名(unittest.TestCase):
         with open(os.path.join(ROOT, "prompts", "style.md"), encoding="utf-8") as f:
             style = f.read()
         self.assertIn("不先复述任务、声明计划", style)
-        self.assertIn("工具调用前只写必要的动作目的", style)
+        self.assertIn("工具调用前只写充分的动作目的", style)
         self.assertIn("不解释自己", style)
 
     def test_系统约定说明工作环境(self):
