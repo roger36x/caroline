@@ -16,7 +16,11 @@ import pytest
 
 _DATA = os.path.join(tempfile.mkdtemp(prefix="desk-tests-"), "data")
 os.makedirs(_DATA, exist_ok=True)
-os.environ.setdefault("CAROLINE_DATA_HOME", _DATA)
+_REAL = os.path.realpath(os.path.expanduser("~/.local/share/caroline/data"))
+# 在 Caroline 会话里跑测试时,环境变量可能继承的就是本机真实目录,不能沿用。
+if (not os.environ.get("CAROLINE_DATA_HOME")
+        or os.path.realpath(os.environ["CAROLINE_DATA_HOME"]) == _REAL):
+    os.environ["CAROLINE_DATA_HOME"] = _DATA
 
 
 def pytest_configure(config):

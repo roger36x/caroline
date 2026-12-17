@@ -21,8 +21,39 @@ FRONTEND, UI_PORT = sys.argv[1], int(sys.argv[2])
 REPO_ROOT = sys.argv[4] if len(sys.argv) > 4 else os.getcwd()
 # 开发态:仓库带 .git(发行 payload 排除 .git)。开发态下前端可自动重载,免重启打断 agent。
 _DEV = os.path.isdir(os.path.join(REPO_ROOT, ".git"))
-DATA_HOME = os.environ.get("CAROLINE_DATA_HOME",
-                           os.path.expanduser("~/.local/share/caroline/data"))
+_REAL_DATA_HOME = os.path.expanduser("~/.local/share/caroline/data")
+_TESTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests")
+
+
+def _test_entry():
+    """进程入口是不是测试运行器。只看 __main__:测试会伪造 sys.argv,argv 不可信。
+
+    pytest 由 conftest 隔离,但 `python3 -m unittest` 和直接运行测试文件不加载 conftest,
+    曾把 e1/eng-1/esid-1/pi-session 等夹具会话写进本机 term-meta.json(2026-12-15 17:13)。
+    """
+    main = sys.modules.get("__main__")
+    spec = getattr(main, "__spec__", None)
+    if (getattr(spec, "name", "") or "").split(".")[0] in ("unittest", "pytest", "_pytest"):
+        return True
+    path = os.path.abspath(getattr(main, "__file__", "") or "")
+    return (os.path.basename(path) in ("pytest", "py.test")
+            or (bool(path) and os.path.dirname(path) == _TESTS_DIR))
+
+
+def _isolated_test_data_home():
+    """测试进程没有显式指向别处时,改用临时数据目录,并写回环境变量给后续 import 与子进程。"""
+    current = os.environ.get("CAROLINE_DATA_HOME")
+    if current and os.path.realpath(current) != os.path.realpath(_REAL_DATA_HOME):
+        return current
+    import tempfile
+    data = os.path.join(tempfile.mkdtemp(prefix="caroline-tests-"), "data")
+    os.makedirs(data, exist_ok=True)
+    os.environ["CAROLINE_DATA_HOME"] = data
+    return data
+
+
+DATA_HOME = (_isolated_test_data_home() if _test_entry()
+             else os.environ.get("CAROLINE_DATA_HOME", _REAL_DATA_HOME))
 # 引擎注册表(静态元数据)。放基座层:engine 与 workbench 都要读它,放任一方都会成环。
 ENGINES = {
     "claude": {"label": "Claude Code"},
