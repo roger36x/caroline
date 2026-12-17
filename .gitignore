@@ -16,6 +16,7 @@
 !.claude/skills/make-app/
 !.claude/skills/make-arrangement/
 !.claude/skills/make-workspace/
+!.claude/skills/management-writing/
 !.claude/skills/memory/
 !.claude/skills/pi-agent-setup/
 # 已退役引擎的本机依赖与缓存可能仍在旧工作树中,不重新纳入版本控制。
