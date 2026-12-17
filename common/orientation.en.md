@@ -24,6 +24,8 @@ When you need the steps for a specific task, check `.claude/skills/*/SKILL.md` f
 
 Before running a shell command, state its purpose in about five to eight words. When the command tool provides a `description`, `toolSummary`, or similar summary field, put it only there and do not repeat `# purpose` on the first line of the command; otherwise write `# purpose` on the first line of the command. Do not include credentials or sensitive data in commands or output.
 
+If you are a GPT model, add brief `commentary` notes during execution when needed so other models have the context required to continue.
+
 ### Tasks
 
 A task represents one deliverable, tracked with `caroline-task create|claim|progress|block|complete|release`:
