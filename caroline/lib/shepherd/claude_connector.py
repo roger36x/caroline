@@ -45,6 +45,10 @@ class ClaudeConnector:
         # Claude Code 2.1.311+ records the session's tool names once; it carries
         # no conversation content and is shape-gated in _metadata_entry.
         'tools-used',
+        # Claude Code 2.1.351+ marks a tool call as started. It repeats a
+        # tool_use block already in the source; _call_started_entry requires
+        # the exact match so it cannot carry content of its own.
+        'call-started',
     })
     # Cross-engine SessionStore import can append an informational record when
     # the synthetic `shepherd-import` model is not recognized. This reviewed
@@ -506,6 +510,37 @@ class ClaudeConnector:
                     and set(row) <= {'type', 'tools', 'sessionId'})
         return True
 
+    _CALL_STARTED_KEYS = frozenset({
+        'type', 'sessionId', 'timestamp', 'toolUseId', 'name', 'input',
+        'promptUuid', 'lastRowUuid'})
+
+    @classmethod
+    def _call_started_entry(cls, row, entries):
+        """Reviewed shape of `call-started` (Claude Code 2.1.351+).
+
+        Only bookkeeping keys are allowed, and `name`/`input` must equal a
+        tool_use block with the same id in an assistant row of this source.
+        """
+        text = lambda value: isinstance(value, str) and 0 < len(value) <= 256
+        optional = lambda value: value is None or text(value)
+        if (not set(row) <= cls._CALL_STARTED_KEYS
+                or not text(row.get('toolUseId')) or not text(row.get('name'))
+                or not isinstance(row.get('input'), dict)
+                or not all(optional(row.get(key)) for key in (
+                    'timestamp', 'promptUuid', 'lastRowUuid'))):
+            return False
+        for other in entries:
+            message = other.get('message') if isinstance(other, dict) else None
+            if other.get('type') != 'assistant' or not isinstance(message, dict):
+                continue
+            content = message.get('content')
+            for block in content if isinstance(content, list) else ():
+                if (isinstance(block, dict) and block.get('type') == 'tool_use'
+                        and block.get('id') == row['toolUseId']):
+                    return (block.get('name') == row['name']
+                            and block.get('input') == row['input'])
+        return False
+
     @staticmethod
     def _refusal_fallback_entry(row):
         """Reviewed shape of `system/model_refusal_fallback` (Claude Code 2.1.345+).
@@ -622,7 +657,7 @@ class ClaudeConnector:
             elif index in compact['attachments']:
                 kinds.append('attachment/' + str((row.get('attachment') or {}).get('type') or 'unknown'))
             elif isinstance(row, dict) and row.get('type') in ('custom-title','agent-name','cost-state',
-                                                              'tools-used'):
+                                                              'tools-used', 'call-started'):
                 kinds.append(row['type'])
             elif isinstance(row, dict) and (row.get('type'), row.get('subtype')) == ('system','informational'):
                 kinds.append('system/informational')
@@ -676,6 +711,10 @@ class ClaudeConnector:
             if (kind in ('custom-title','agent-name','cost-state','tools-used')
                     and not self._metadata_entry(row)):
                 raise SourceVerificationError('Claude Shepherd 会话元数据形状无效')
+            if kind == 'call-started' and not self._call_started_entry(row, entries):
+                # Drift, not tampering: an unmatched variant isolates the turn
+                # with the real cause.
+                raise SourceShapeUnsupported('Claude Shepherd 工具调用开始记录形状不受支持')
             if (kind not in ('user', 'assistant')
                     and kind not in self._INTERNAL_SOURCE_TYPES
                     and internal_shape not in self._INTERNAL_SOURCE_SHAPES

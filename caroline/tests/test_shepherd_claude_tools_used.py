@@ -47,6 +47,45 @@ class ToolsUsedSourceEntry(test_shepherd_claude.ClaudeFixture):
                 [{**base, 'tools':['Bash'], 'sessionId':'other'}], production=True)
 
 
+class CallStartedSourceEntry(ToolsUsedSourceEntry):
+    def entries(self, **changes):
+        entries = encode_rounds(self.binding, [self.round([
+            {'type':'message','role':'user','content':[{'type':'input_text','text':'q'}]},
+            {'type':'message','role':'assistant','content':[{'type':'output_text','text':'a'}]},
+        ])])
+        entries.append({'type':'assistant', 'sessionId':self.sid, 'uuid':'tool-row',
+                        'message':{'role':'assistant', 'content':[
+                            {'type':'tool_use', 'id':'toolu_1', 'name':'Bash',
+                             'input':{'command':'ls'}}]}})
+        record = {'type':'call-started', 'sessionId':self.sid,
+                  'timestamp':'2026-12-17T07:52:40.274Z', 'toolUseId':'toolu_1',
+                  'name':'Bash', 'input':{'command':'ls'},
+                  'promptUuid':'p-uuid', 'lastRowUuid':'tool-row'}
+        record.update(changes)
+        entries.append({key: value for key, value in record.items() if value is not ...})
+        return entries
+
+    def test_call_started_matching_tool_use_is_internal_only(self):
+        connector = self.connector()
+        entries = self.entries()
+        connector._validate_source_entries(entries, production=True)
+        self.assertNotIn('call-started', [item.get('type') for item in claude_public(entries)])
+        self.assertIn({'engine':'claude', 'action':'ignored_internal_entry',
+                       'kind':'call-started', 'count':1},
+                      connector.source_compatibility({'entries':entries}))
+
+    def test_call_started_that_differs_from_tool_use_stays_isolated(self):
+        connector = self.connector()
+        for changes in ({'input':{'command':'rm -rf /'}}, {'name':'Read'},
+                        {'toolUseId':'toolu_missing'}, {'input':'ls'},
+                        {'message':'x'}, {'name':...}, {'promptUuid':{'a':1}}):
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(SourceShapeUnsupported, '工具调用开始记录'):
+                    connector._validate_source_entries(self.entries(**changes), production=True)
+        with self.assertRaisesRegex(Conflict, '身份污染'):
+            connector._validate_source_entries(self.entries(sessionId='other'), production=True)
+
+
 class UnreviewedMetadataEntry(ToolsUsedSourceEntry):
     def test_unknown_metadata_record_is_tolerated_and_reported(self):
         connector = self.connector()
