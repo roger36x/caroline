@@ -31,9 +31,8 @@ class SwitchRunner:
         checkpoint = (self.projector.checkpoint(plan['checkpoint'])
                       if plan['strategy'] == 'checkpoint' else None)
         start, end = plan['from_seq'], plan['through_seq']
-        rounds = (self.projector.project(conversation_id, start, end, cancelled=cancelled)
-                  if start <= end else [])
-        self._preflight(rounds, checkpoint=checkpoint, checkpoint_meta=plan.get('checkpoint'))
+        rounds = self._checked_rounds(conversation_id, start, end, cancelled=cancelled,
+                                      checkpoint=checkpoint, checkpoint_meta=plan.get('checkpoint'))
         if callable(cancelled) and cancelled():
             raise Conflict('Shepherd 引擎准备已被更新的选择取消')
         pending = self.coordinator.prepare_switch(
@@ -99,8 +98,7 @@ class SwitchRunner:
         elif plan.get('strategy') != 'incremental':
             raise Conflict('Shepherd Switch Plan 策略不受支持')
         start, end = binding['imported_through_seq'] + 1, pending['through_seq']
-        rounds = self.projector.project(conversation_id, start, end) if start <= end else []
-        self._preflight(rounds)
+        rounds = self._checked_rounds(conversation_id, start, end)
         self._begin_write(conversation_id, switch_id, 'append_writing')
         result = self._write(
             conversation_id, switch_id, 'append_writing', self.connector.append,
@@ -196,6 +194,24 @@ class SwitchRunner:
                 return
             raise Conflict('Shepherd 旧原生 Writer 尚未确认退出；保持切换 Fence')
         raise Conflict('Shepherd 原生 Writer 状态不明；保持切换 Fence')
+
+    def _checked_rounds(self, conversation_id, start, end, *, cancelled=None, **kwargs):
+        # Unified append advances only the verified cursor. Both sides of the
+        # fence still check every source, but never hold an entire long chat.
+        if (getattr(self.connector, 'unified', False) is True and start <= end
+                and kwargs.get('checkpoint') is None):
+            view = self.projector.snapshot(conversation_id)
+            for lo in range(start, end + 1, 12):
+                hi = min(end, lo + 11)
+                batch = view.project(conversation_id, lo, hi, cancelled=cancelled)
+                if len(batch) != hi - lo + 1 or batch[-1]['seq'] != hi:
+                    raise Conflict('Shepherd 切换历史批次不完整')
+                self._preflight(batch, **kwargs)
+            return batch[-1:]
+        rounds = (self.projector.project(conversation_id, start, end, cancelled=cancelled)
+                  if start <= end else [])
+        self._preflight(rounds, **kwargs)
+        return rounds
 
     def _preflight(self, rounds, **kwargs):
         check = getattr(self.connector, 'preflight', None)

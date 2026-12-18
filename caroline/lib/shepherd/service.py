@@ -24,7 +24,8 @@ from .recovery import BOOT_ID, process_identity, process_state
 class Service:
     """Create and recover only Shepherd-owned native bindings."""
 
-    def __init__(self, root, *, binary_lookup=None, claude_system_lookup=None, storage="native"):
+    def __init__(self, root, *, binary_lookup=None, claude_system_lookup=None, storage="native",
+                 context_preflight=None):
         if storage not in ("native","unified"): raise InvalidState("Unknown storage mode")
         self.storage = storage
         self.root = os.path.abspath(os.fspath(root))
@@ -32,6 +33,7 @@ class Service:
         self.coordinator = Coordinator(self.store)
         self.binary_lookup = binary_lookup or shutil.which
         self.claude_system_lookup = claude_system_lookup
+        self.context_preflight = context_preflight
 
     def _claude_prompt(self, conversation_id, explicit=''):
         text = str(explicit or '')
@@ -504,6 +506,12 @@ class Service:
             target_id = self.ensure_binding(conversation_id, engine, native_cwd,
                                             claude_system_text=claude_system_text)
         try:
+            # Only a new switch may be refused here. Never strand an already
+            # fenced writer by adding a new prerequisite to crash recovery.
+            if not pending and self.context_preflight and self.storage == 'unified':
+                target = self.coordinator.state(conversation_id)['bindings'][target_id]
+                if target['connector_version'].startswith('unified-v1:'):
+                    self.context_preflight(conversation_id, self.connector(target), cancelled)
             return self._switch_binding(conversation_id, target_id, current, pending,
                                         cancelled=cancelled)
         except Exception:

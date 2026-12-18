@@ -113,16 +113,17 @@ class ProductFixture:
                 'parts':{},'order':[],'last_tool':None,'t0':int(time.time()*1000),
                 'text':prompt,'_user_text':prompt,'opts':opts,'saved':[]}
 
-    def dispatch(self, engine, ctx):
+    def dispatch(self, engine, ctx, *, use_real_catalog=False):
         worker = self.adapter._worker(engine)
         # Replace model routing/settings only; keep production runner selection,
         # event boundary, translators, permissions, archive and terminal handling.
         with ExitStack() as patch:
             patch.enter_context(mock.patch.object(worker,'spawn_env',return_value=self.env))
             patch.enter_context(mock.patch.object(worker,'system_body',return_value='Synthetic integration fixture'))
-            patch.enter_context(mock.patch.object(worker,'options_catalog',return_value={
-                'models':[{'id':('fixture/fixture' if engine == 'pi' else ctx['opts']['model']),
-                           'contextWindow':1000000}]}))
+            if not use_real_catalog:
+                patch.enter_context(mock.patch.object(worker,'options_catalog',return_value={
+                    'models':[{'id':('fixture/fixture' if engine == 'pi' else ctx['opts']['model']),
+                               'contextWindow':1000000}]}))
             if engine=='pi':
                 command=[shutil.which('pi'),'--mode','rpc','--offline','--no-extensions',
                          '--extension',str(ROOT/'caroline/lib/engine_adapters/pi_gate.ts'),

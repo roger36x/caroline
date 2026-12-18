@@ -34,7 +34,13 @@ def pi_compaction_frame(options):
     saved tier therefore stays inert when the selected route is too small and
     becomes active again after switching back to a compatible route.
     """
-    return {"type": "desk_compaction", "threshold": pi_compaction_threshold(options),
+    threshold = pi_compaction_threshold(options)
+    if not threshold and (options or {}).get('_auto_compact_target'):
+        from .context_admission import native_compaction_target
+        expected = native_compaction_target('pi', options.get('_context_window') or 0, options.get('autocompact'))
+        if expected == options['_auto_compact_target']:
+            threshold = expected
+    return {"type": "desk_compaction", "threshold": threshold,
             "minHeadroom": PI_COMPACTION_MIN_HEADROOM}
 
 

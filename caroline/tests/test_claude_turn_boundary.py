@@ -126,6 +126,19 @@ class TurnBoundary(unittest.TestCase):
     def _texts(self, ctx):
         return "".join(p.get("text", "") for p in ctx["parts"].values() if p["type"] == "text")
 
+    def test_history_reduction_is_metadata_on_both_idle_and_replay(self):
+        ctx = self._ctx()
+        record = {'reason':'context_window_unknown', 'omittedRounds':3}
+        ctx['_history_reduction'] = record
+        self._feed(ctx, [_init(), _text(0, 'answer'), _result(500)])
+        self.ad._finish_turn(self.sid, ctx, None)
+        stored = self.ad.messages(self.sid)[-1]
+        self.assertEqual(stored['info']['historyReduction'], record)
+        self.assertEqual([part['text'] for part in stored['parts']], ['answer'])
+        idle = next(ev['properties'] for ev in self.bus.events if ev['type']=='session.idle')
+        self.assertEqual(idle['historyReduction'], record)
+        self.assertNotIn('session.compact', self.bus.types())
+
     def test_带工具的原生消息把说明迁入过程区(self):
         ctx = self._ctx()
         self._feed(ctx, [
