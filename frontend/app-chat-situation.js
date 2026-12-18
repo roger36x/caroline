@@ -30,6 +30,11 @@ function hsSituationMarkup() {
         + '<h2>最近制品</h2><span class="hs-sit-artifact-count" hidden></span>'
         + '<svg class="appr-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>'
       + '</button>'
+      + '<div class="hs-sit-artifact-search" hidden>'
+        + '<svg class="hs-sit-artifact-search-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>'
+        + '<input type="search" class="hs-sit-artifact-filter" placeholder="搜索制品…" aria-label="搜索制品…" autocomplete="off" spellcheck="false">'
+        + '<button type="button" class="hs-sit-artifact-clear" aria-label="清空" hidden>×</button>'
+      + '</div>'
       + '<div class="hs-sit-artifact-list"><div class="hs-sit-muted">加载中…</div></div>'
       + '<button type="button" class="hs-sit-artifact-more" hidden></button>'
     + '</section>'
@@ -126,6 +131,9 @@ function hsSituationI18n(el) {
   bind('.hs-sit-task-add', 'sit.newTask', 'aria-label');
   bind('.hs-sit-projects .hs-sit-head h2', 'sit.projects');
   bind('.hs-sit-artifact-head h2', 'sit.artifacts');
+  bind('.hs-sit-artifact-filter', 'sit.filterArtifacts', 'placeholder');
+  bind('.hs-sit-artifact-filter', 'sit.filterArtifacts', 'aria-label');
+  bind('.hs-sit-artifact-clear', 'sit.clear', 'aria-label');
   bind('.hs-sit-recap .hs-sit-head h2', 'sit.recap');
   bind('.hs-sit-change-title', 'sit.changes');
   bind('.hs-sit-memory h2', 'sit.memory');
@@ -418,31 +426,214 @@ function hsSituationOpenArtifact(v, item) {
   }
 }
 
+function hsSituationArtifactCleanTitle(item) {
+  const raw = String((item && (item.title || item.ref)) || '');
+  if (!item || item.external) return raw;
+  const cleaned = raw.replace(/[-_·\s]+(?:20\d{6}|20\d{2}[-_.]\d{2}[-_.]\d{2})$/, '');
+  return cleaned || raw;
+}
+
+function hsSituationArtifactClusters(items) {
+  const list = Array.isArray(items) ? items : [];
+  const titles = list.map((item) => hsSituationArtifactCleanTitle(item));
+  const stemOf = (title) => {
+    const ver = title.match(/^(.+?)[-_·\s]+[vV]\d+(?:\.\d+)?$/);
+    if (ver && ver[1].length >= 3) return ver[1];
+    const delim = title.match(/^([^\s\-_·:：]{2,24})(?:[\-_·]+|\s+·\s*)(.+)$/);
+    if (delim) {
+      let tok = delim[1];
+      if (/^caroline$/i.test(tok)) {
+        const sub = delim[2].match(/^([^\s\-_·:：]{2,12})/);
+        if (sub) {
+          const subHead = sub[1].replace(/(?:页.*|标签.*)$/, '');
+          if (subHead.length >= 2) tok = tok + '-' + subHead;
+        }
+      }
+      const hasCjk = /[\u4e00-\u9fff]/.test(tok);
+      if ((hasCjk && tok.length >= 2) || (!hasCjk && tok.length >= 3)) return tok;
+    }
+    return '';
+  };
+  const keys = titles.map(stemOf);
+  const cjkCount = (s) => (String(s).match(/[\u4e00-\u9fff]/g) || []).length;
+  const unkeyed = [];
+  for (let i = 0; i < keys.length; i++) if (!keys[i]) unkeyed.push(i);
+  for (const i of unkeyed) {
+    let best = '';
+    for (const j of unkeyed) {
+      if (i === j) continue;
+      const lim = Math.min(titles[i].length, titles[j].length);
+      let k = 0;
+      while (k < lim && titles[i][k] === titles[j][k]) k++;
+      const p = titles[i].slice(0, k).replace(/[-_·\s0-9]+$/, '').replace(/[A-Za-z]+$/, (m, off, str) => (off > 0 && /[\u4e00-\u9fff]/.test(str[off - 1]) ? '' : m));
+      if (p.length >= 3 && cjkCount(p) >= 3) {
+        if (!best || p.length < best.length) best = p;
+      }
+    }
+    if (best) keys[i] = best.slice(0, 6);
+  }
+  const counts = new Map();
+  for (const key of keys) if (key) counts.set(key, (counts.get(key) || 0) + 1);
+  // 吸收同前缀变体：如 "2026年Q4核心进展-汇报稿" 归入已成组的 "2026年Q4"。
+  const activeStems = [...counts.entries()].filter(([k, n]) => n >= 2 && k.length >= 4)
+    .map(([k]) => k).sort((a, b) => b.length - a.length);
+  if (activeStems.length) {
+    for (let i = 0; i < keys.length; i++) {
+      if (keys[i] && (counts.get(keys[i]) || 0) >= 2) continue;
+      const match = activeStems.find((stem) => titles[i].startsWith(stem) && titles[i].length > stem.length);
+      if (match) {
+        keys[i] = match;
+        counts.set(match, (counts.get(match) || 0) + 1);
+      }
+    }
+  }
+  const entries = [];
+  const groups = new Map();
+  list.forEach((item, index) => {
+    const key = keys[index];
+    const title = titles[index];
+    const member = { item, index, title };
+    if (key && (counts.get(key) || 0) >= 2) {
+      let group = groups.get(key);
+      if (!group) {
+        group = { type: 'series', key, at: Number(item && item.at) || 0, members: [] };
+        groups.set(key, group);
+        entries.push(group);
+      }
+      group.members.push(member);
+    } else {
+      entries.push({ type: 'single', at: Number(item && item.at) || 0, member });
+    }
+  });
+  return entries;
+}
+
 function hsSituationPaintArtifacts(v) {
+  const sec = v.el.querySelector('.hs-sit-artifacts');
   const list = v.el.querySelector('.hs-sit-artifact-list');
   const more = v.el.querySelector('.hs-sit-artifact-more');
   const count = v.el.querySelector('.hs-sit-artifact-count');
-  if (!list) return;
+  const searchWrap = v.el.querySelector('.hs-sit-artifact-search');
+  if (!list || !sec) return;
+  const domain = String(((v.situation || {}).domain) || '');
+  if (v.artifactDomain !== undefined && v.artifactDomain !== domain) {
+    v.artifactQuery = '';
+    v.artifactOpenSeries = new Set();
+    const filterInput = v.el.querySelector('.hs-sit-artifact-filter');
+    if (filterInput) filterInput.value = '';
+    const clearBtn = v.el.querySelector('.hs-sit-artifact-clear');
+    if (clearBtn) clearBtn.hidden = true;
+    sec.classList.remove('open', 'filtering', 'series-open');
+  }
+  v.artifactDomain = domain;
   const items = Array.isArray(v.artifacts) ? v.artifacts : [];
   // 数出来才显示。加载中与取不到时藏起来——空胶囊是一枚没有内容的灰块,比不显示更费解。
   count.textContent = String(items.length);
   count.hidden = false;
-  list.innerHTML = items.length ? items.map((item, i) =>
-    '<button type="button" class="hs-sit-artifact' + (i >= HS_SIT_ARTIFACT_LIMIT ? ' hs-sit-artifact-extra' : '')
-      + '" data-artifact-index="' + i + '">'
-      + '<span class="hs-sit-icon" aria-hidden="true">' + hsSituationArtifactIcon(item) + '</span>'
-      + '<span class="hs-sit-artifact-name">' + hsEsc(item.title || item.ref) + '</span>'
-    + '</button>').join('')
-    : '<div class="hs-sit-muted">还没有制品。写进助理的 artifacts/ 目录即可出现在这里。</div>';
-  if (!items.length) DeskI18n.bind(list.firstChild, 'sit.noArtifacts');
+  if (searchWrap) searchWrap.hidden = items.length <= HS_SIT_ARTIFACT_LIMIT;
+  if (!items.length) {
+    sec.classList.remove('open', 'filtering', 'series-open');
+    list.innerHTML = '<div class="hs-sit-muted">还没有制品。写进助理的 artifacts/ 目录即可出现在这里。</div>';
+    DeskI18n.bind(list.firstChild, 'sit.noArtifacts');
+    more.hidden = true;
+    return;
+  }
+  const query = String(v.artifactQuery || '').trim().toLowerCase();
+  const openSeries = v.artifactOpenSeries instanceof Set ? v.artifactOpenSeries : (v.artifactOpenSeries = new Set());
+  sec.classList.toggle('filtering', Boolean(query));
+  const rowHtml = (member, extraClass, seriesKey) => {
+    let label = hsEsc(member.title);
+    if (seriesKey && member.title.startsWith(seriesKey) && member.title.length > seriesKey.length) {
+      const rest = member.title.slice(seriesKey.length).replace(/^[-_·\s]+/, '');
+      if (rest) label = '<span class="hs-sit-artifact-prefix">' + hsEsc(seriesKey) + ' · </span>' + hsEsc(rest);
+    }
+    return '<button type="button" class="hs-sit-artifact' + (extraClass ? ' ' + extraClass : '')
+      + '" data-artifact-index="' + member.index + '">'
+      + '<span class="hs-sit-icon" aria-hidden="true">' + hsSituationArtifactIcon(member.item) + '</span>'
+      + '<span class="hs-sit-artifact-name">' + label + '</span>'
+      + '</button>';
+  };
+  if (query) {
+    const matched = [];
+    items.forEach((item, index) => {
+      const title = hsSituationArtifactCleanTitle(item);
+      const hay = (title + '\n' + (item.title || '') + '\n' + (item.ref || '') + '\n' + (item.note || '')).toLowerCase();
+      if (hay.includes(query)) matched.push({ item, index, title });
+    });
+    if (!matched.length) {
+      list.innerHTML = '<div class="hs-sit-muted">无匹配制品</div>';
+      DeskI18n.bind(list.firstChild, 'sit.noArtifactMatch');
+    } else {
+      list.innerHTML = matched.map((m) => rowHtml(m, '', '')).join('');
+    }
+    more.hidden = true;
+  } else {
+    const entries = hsSituationArtifactClusters(items);
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const yesterdayStart = todayStart - 86400000;
+    const bucketOf = (at) => {
+      const ts = Number(at) || 0;
+      if (ts <= 0) return '';
+      if (ts >= todayStart) return 'sit.time.today';
+      if (ts >= yesterdayStart) return 'sit.time.yesterday';
+      return 'sit.time.earlier';
+    };
+    let lastBucket = '';
+    const html = [];
+    entries.forEach((entry, entryIndex) => {
+      const extra = entryIndex >= HS_SIT_ARTIFACT_LIMIT ? 'hs-sit-artifact-extra' : '';
+      const bucket = bucketOf(entry.at);
+      if (bucket && bucket !== lastBucket) {
+        lastBucket = bucket;
+        html.push('<div class="hs-sit-artifact-time" data-time-key="' + bucket + '">' + hsEsc(DeskI18n.t(bucket)) + '</div>');
+      }
+      if (entry.type === 'single') {
+        html.push(rowHtml(entry.member, extra, ''));
+      } else {
+        const isOpen = openSeries.has(entry.key);
+        html.push('<div class="hs-sit-artifact-series' + (isOpen ? ' open' : '') + (extra ? ' ' + extra : '') + '">'
+          + '<button type="button" class="hs-sit-artifact-group" data-series-key="' + hsEsc(entry.key)
+            + '" aria-expanded="' + (isOpen ? 'true' : 'false') + '">'
+            + '<span class="hs-sit-icon" aria-hidden="true">' + HS_SIT_FOLDER_ICON + '</span>'
+            + '<span class="hs-sit-artifact-group-name">' + hsEsc(entry.key) + '</span>'
+            + '<span class="hs-sit-artifact-group-pill">' + entry.members.length
+              + ' <span aria-hidden="true">' + (isOpen ? '▾' : '▸') + '</span></span>'
+          + '</button>'
+          + '<div class="hs-sit-artifact-children">'
+            + entry.members.map((m) => rowHtml(m, '', entry.key)).join('')
+          + '</div>'
+          + '</div>');
+      }
+    });
+    list.innerHTML = html.join('');
+    list.querySelectorAll('.hs-sit-artifact-time').forEach((node) => {
+      if (node.dataset.timeKey) DeskI18n.bind(node, node.dataset.timeKey);
+    });
+    sec.classList.toggle('series-open', Boolean(list.querySelector('.hs-sit-artifact-series.open')));
+    more.hidden = entries.length <= HS_SIT_ARTIFACT_LIMIT;
+    DeskI18n.bind(more, sec.classList.contains('open') ? 'common.less' : 'sit.moreArtifacts', { count: items.length });
+  }
   list.querySelectorAll('.hs-sit-artifact').forEach((row) => {
     const item = items[Number(row.dataset.artifactIndex)];
     row.onclick = () => hsSituationOpenArtifact(v, item);
     hsSituationTipBind(row, item && item.note ? item.note : (item ? item.ref : ''));
   });
-  more.hidden = items.length <= HS_SIT_ARTIFACT_LIMIT;
-  DeskI18n.bind(more, 'sit.moreArtifacts', { count: items.length });
-  v.el.querySelector('.hs-sit-artifacts').classList.remove('open');
+  list.querySelectorAll('.hs-sit-artifact-group').forEach((btn) => {
+    btn.onclick = () => {
+      const key = btn.dataset.seriesKey || '';
+      const wrap = btn.closest('.hs-sit-artifact-series');
+      if (!key || !wrap) return;
+      const nextOpen = !wrap.classList.contains('open');
+      wrap.classList.toggle('open', nextOpen);
+      btn.setAttribute('aria-expanded', String(nextOpen));
+      const arrow = btn.querySelector('.hs-sit-artifact-group-pill span');
+      if (arrow) arrow.textContent = nextOpen ? '▾' : '▸';
+      if (nextOpen) openSeries.add(key);
+      else openSeries.delete(key);
+      sec.classList.toggle('series-open', Boolean(list.querySelector('.hs-sit-artifact-series.open')));
+    };
+  });
 }
 
 async function hsSituationSyncArtifacts(v) {
@@ -609,6 +800,35 @@ function hsSituationWire(v) {
   el.querySelector('.hs-sit-artifact-head').onclick = () => {
     hsSituationFoldArtifacts(v, !artifacts.classList.contains('collapsed'));
   };
+  const artifactFilter = el.querySelector('.hs-sit-artifact-filter');
+  const artifactClear = el.querySelector('.hs-sit-artifact-clear');
+  if (artifactFilter) {
+    artifactFilter.oninput = () => {
+      v.artifactQuery = artifactFilter.value;
+      if (artifactClear) artifactClear.hidden = !artifactFilter.value;
+      hsSituationPaintArtifacts(v);
+    };
+    artifactFilter.onkeydown = (ev) => {
+      if (ev.key === 'Escape' && artifactFilter.value) {
+        ev.stopPropagation();
+        artifactFilter.value = '';
+        v.artifactQuery = '';
+        if (artifactClear) artifactClear.hidden = true;
+        hsSituationPaintArtifacts(v);
+      }
+    };
+  }
+  if (artifactClear) {
+    artifactClear.onclick = () => {
+      if (artifactFilter) {
+        artifactFilter.value = '';
+        artifactFilter.focus();
+      }
+      v.artifactQuery = '';
+      artifactClear.hidden = true;
+      hsSituationPaintArtifacts(v);
+    };
+  }
   el.querySelector('.hs-sit-artifact-more').onclick = () => {
     const open = artifacts.classList.toggle('open');
     DeskI18n.bind(el.querySelector('.hs-sit-artifact-more'), open ? 'common.less' : 'sit.moreArtifacts',

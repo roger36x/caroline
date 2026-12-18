@@ -7064,16 +7064,76 @@ html:not([data-theme="light"]) .hs-sit { background: #1c1c1e; }
 .hs-sit-artifacts.collapsed .hs-sit-artifact-head .appr-chev { transform: rotate(-90deg); }
 .hs-sit-artifacts.collapsed .hs-sit-artifact-list,
 .hs-sit-artifacts.collapsed .hs-sit-artifact-more { display: none; }
+.hs-sit-artifacts.collapsed .hs-sit-artifact-search { display: none; }
+.hs-sit-artifact-search {
+  display: flex; align-items: center; gap: 6px; height: 27px; margin-top: 8px; padding: 0 7px;
+  border-radius: 6px; background: var(--surface-inset);
+  border: var(--hs-sit-line, 1px) solid var(--border-weak-base);
+}
+.hs-sit-artifact-search[hidden] { display: none; }
+.hs-sit-artifact-search:focus-within { border-color: var(--border-base); }
+.hs-sit-artifact-search-icon {
+  flex: 0 0 12px; width: 12px; height: 12px; fill: none; stroke: currentColor;
+  stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; color: var(--ink-35);
+}
+.hs-sit-artifact-filter {
+  -webkit-appearance: none; appearance: none;
+  flex: 1 1 auto; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; outline: none;
+  background: transparent; color: var(--ink-89); font: inherit; font-size: 12px;
+}
+.hs-sit-artifact-filter::placeholder { color: var(--ink-35); }
+.hs-sit-artifact-filter::-webkit-search-decoration,
+.hs-sit-artifact-filter::-webkit-search-cancel-button { display: none; }
+.hs-sit-artifact-clear {
+  flex: 0 0 auto; width: 16px; height: 16px; margin: 0; padding: 0; border: 0; border-radius: 4px;
+  display: inline-grid; place-items: center; background: transparent; color: var(--ink-42);
+  font: inherit; font-size: 13px; line-height: 1; cursor: pointer;
+}
+.hs-sit-artifact-clear[hidden] { display: none; }
+.hs-sit-artifact-clear:hover { color: var(--ink-89); background: var(--surface-hover); }
 .hs-sit-artifact-list { margin-top: 7px; }
-.hs-sit-artifact {
-  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 28px; margin: 0; padding: 4px 3px;
+.hs-sit-artifact, .hs-sit-artifact-group {
+  display: flex; align-items: flex-start; gap: 8px; width: 100%; min-width: 0; min-height: 28px; margin: 0; padding: 4px 3px;
   color: var(--ink-89); background: transparent; border: 0; border-radius: 5px; text-align: left;
   font: inherit; font-size: 13px; line-height: 1.4; cursor: pointer;
 }
-.hs-sit-artifact:hover { color: var(--ink-100); background: var(--surface-hover); }
+:is(.hs-sit-artifact, .hs-sit-artifact-group):hover { color: var(--ink-100); background: var(--surface-hover); }
+:is(.hs-sit-artifact, .hs-sit-artifact-group) > .hs-sit-icon { margin-top: 2px; }
 .hs-sit-artifact-name {
-  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; text-overflow: ellipsis; white-space: normal; overflow-wrap: anywhere;
 }
+.hs-sit-artifact-group-name {
+  flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; text-overflow: ellipsis; white-space: normal; overflow-wrap: anywhere;
+}
+.hs-sit-artifact-series { display: flex; flex-direction: column; }
+.hs-sit-artifact-group-pill {
+  flex: 0 0 auto; margin-top: 1px; padding: 1px 6px; border-radius: 999px;
+  color: var(--ink-55); background: var(--surface-base);
+  border: var(--hs-sit-line, 1px) solid var(--border-weak-base);
+  font-size: 10.5px; line-height: 1.45; font-variant-numeric: tabular-nums;
+}
+.hs-sit-artifact-series.open .hs-sit-artifact-group-pill,
+.hs-sit-artifact-group:hover .hs-sit-artifact-group-pill {
+  color: var(--ink-89); background: var(--surface-active);
+}
+.hs-sit-artifact-children {
+  display: none; flex-direction: column; gap: 1px;
+  margin: 1px 0 5px 10px; padding-inline-start: 10px;
+  border-inline-start: var(--hs-sit-line, 1px) solid var(--border-weak-base);
+}
+.hs-sit-artifact-series.open .hs-sit-artifact-children { display: flex; }
+.hs-sit-artifact-children .hs-sit-artifact {
+  min-height: 25px; padding: 3px 4px; color: var(--ink-71); font-size: 12.25px;
+}
+.hs-sit-artifact-children .hs-sit-artifact:hover { color: var(--ink-100); }
+.hs-sit-artifact-prefix { color: var(--ink-42); }
+.hs-sit-artifact-time {
+  display: none; margin: 8px 0 2px; padding: 0 3px; color: var(--ink-35); font-size: 10.5px; line-height: 1.35;
+}
+.hs-sit-artifact-time:first-child { margin-top: 2px; }
+.hs-sit-artifacts.open:not(.filtering) .hs-sit-artifact-time { display: block; }
 .hs-sit-artifact-extra { display: none; }
 .hs-sit-artifacts.open .hs-sit-artifact-extra { display: flex; }
 /* 展开之后不再无限长。21 件时这一栏把「回顾」「变更」顶出卡片,整张卡只剩制品
@@ -7081,6 +7141,10 @@ html:not([data-theme="light"]) .hs-sit { background: #1c1c1e; }
    原生条关掉(它要占宽,卡片右缘会比标题行的箭头短一截),滑块由 app-init.js 的
    autoScrollbars 自绘在那条道里,与侧栏、终端、审批列表同一种行为。 */
 .hs-sit-artifacts.open .hs-sit-artifact-list {
+  max-height: min(240px, 32vh); width: calc(100% + 18px); margin-right: -18px;
+  padding-right: 18px; box-sizing: border-box; overflow-y: auto;
+  scrollbar-width: none; overscroll-behavior: contain; }
+.hs-sit-artifacts:is(.filtering, .series-open) .hs-sit-artifact-list {
   max-height: min(240px, 32vh); width: calc(100% + 18px); margin-right: -18px;
   padding-right: 18px; box-sizing: border-box; overflow-y: auto;
   scrollbar-width: none; overscroll-behavior: contain; }
@@ -8478,9 +8542,10 @@ html[data-theme="light"] .asst-modal::backdrop { background: rgba(22, 22, 20, .1
   /* 右侧信息栏：制品、任务、项目、变更、记忆、回顾、待审批与历史。 */
   html:not(.os-windows) .hs-sit h2 { font-size: var(--phone-control); }
   html:not(.os-windows) .hs-sit-records :is(.hs-sit-head h2, .hs-sit-change-title) { font-size: var(--phone-list); }
-  html:not(.os-windows) .hs-sit :is(.hs-sit-artifact, .hs-sit-project, .hs-sit-task-row) {
+  html:not(.os-windows) .hs-sit :is(.hs-sit-artifact, .hs-sit-artifact-group, .hs-sit-project, .hs-sit-task-row) {
     font-size: var(--phone-list); line-height: 1.4; min-height: 34px;
   }
+  html:not(.os-windows) .hs-sit .hs-sit-artifact-filter { font-size: var(--phone-control); }
   html:not(.os-windows) .hs-sit :is(.hs-sit-artifact-head, .hs-sit-tasks-head, .hs-sit-memory-head, .hs-sit-approval-head) {
     min-height: 30px;
   }

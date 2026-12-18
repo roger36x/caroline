@@ -24,7 +24,8 @@ def test_sidebar_icons_keep_names_and_metadata_readable(webkit, theme, width):
     folder = re.search(r'^const HS_SIT_FOLDER_ICON = .*;$', source, re.M).group(0)
     production = '\n'.join(function('app-chat-situation.js', name) for name in (
         'hsSituationMarkup', 'hsSituationPaint',
-        'hsSituationArtifactIcon', 'hsSituationPaintArtifacts'))
+        'hsSituationArtifactIcon', 'hsSituationArtifactCleanTitle',
+        'hsSituationArtifactClusters', 'hsSituationPaintArtifacts'))
     approval = '\n'.join(function('app-approval.js', name) for name in ('_apprSectionState', '_apprPlaceSection'))
     script = ('const ICONS=' + json.dumps(icons) + ';\n' + folder + '\n' + production + '\n' + approval + r'''
 const HS_SIT_PROJECT_LIMIT=3,HS_SIT_ARTIFACT_LIMIT=4;
@@ -102,7 +103,7 @@ async function run(){
   assert(Math.abs((artwork.left+artwork.right)-(ir.left+ir.right))<1,'artwork centered horizontally');
   assert(Math.abs((artwork.top+artwork.bottom)-(ir.top+ir.bottom))<1,'artwork centered vertically');
   assert(nr.left>=ir.right+6&&nr.width>50,'name has readable width after icon');
-  assert(getComputedStyle(name).textOverflow==='ellipsis'&&name.scrollWidth>name.clientWidth,'long name truncates');
+  assert(getComputedStyle(name).textOverflow==='ellipsis'&&(name.scrollWidth>name.clientWidth||name.scrollHeight>name.clientHeight),'long name truncates');
   assert(row.scrollWidth<=row.clientWidth+1,'metadata does not overflow row');
   const meta=row.querySelector('.hs-sit-branch');
   if(meta)assert(meta.getBoundingClientRect().left>=nr.right-1&&meta.getBoundingClientRect().right<=r.right+1,'metadata remains separate');
@@ -113,3 +114,60 @@ async function run(){
 ''')
     webkit('<main class="hs-page overlay-content hs-sit-open" style="width:100%;height:844px"></main>',
            script, width, 844, theme)
+
+
+@pytest.mark.parametrize('theme', ['dark', 'light'])
+def test_artifact_series_groups_and_filter_in_webkit(webkit, theme):
+    source = (ROOT / 'frontend/app-chat-situation.js').read_text()
+    core = (ROOT / 'frontend/app-core.js').read_text()
+    keys = ('folder', 'note', 'image', 'code', 'browser', 'braces', 'link', 'file')
+    icons = {key: json.loads(re.search(r'^  ' + key + r': (".*"),$', core, re.M).group(1)) for key in keys}
+    folder = re.search(r'^const HS_SIT_FOLDER_ICON = .*;$', source, re.M).group(0)
+    production = '\n'.join(function('app-chat-situation.js', name) for name in (
+        'hsSituationMarkup', 'hsSituationArtifactIcon',
+        'hsSituationArtifactCleanTitle', 'hsSituationArtifactClusters',
+        'hsSituationPaintArtifacts'))
+    script = ('const ICONS=' + json.dumps(icons) + ';\n' + folder + '\n' + production + r'''
+const HS_SIT_ARTIFACT_LIMIT=4;
+function hsSituationArtifactsFolded(){return false;}
+function hsSituationMemoryFolded(){return true;}
+function hsEsc(s){const el=document.createElement('span');el.textContent=String(s);return el.innerHTML;}
+function hsSituationTipBind(){}
+let opened=null;
+function hsSituationOpenArtifact(_v,item){opened=item;}
+const assert=(ok,label)=>{if(!ok)throw Error(label);};
+async function run(){
+ const page=document.querySelector('.hs-page');page.innerHTML=hsSituationMarkup();
+ const now=Date.now();
+ const items=[
+  {ref:'跨机房流量切换方案与投入评估-20261217.md',title:'跨机房流量切换方案与投入评估-20261217',kind:'doc',at:now},
+  {ref:'2026年Q4-目标总结与里程碑详情-20261217.md',title:'2026年Q4-目标总结与里程碑详情-20261217',kind:'doc',at:now-1000},
+  {ref:'2026年Q4-目标预评分-20261217.md',title:'2026年Q4-目标预评分-20261217',kind:'doc',at:now-2000},
+  {ref:'2026年Q4核心进展-汇报稿-20261217.md',title:'2026年Q4核心进展-汇报稿-20261217',kind:'doc',at:now-3000},
+  {ref:'网关告警运营日报-20261216.html',title:'网关告警运营日报-20261216',kind:'page',at:now-90000000},
+  {ref:'网关告警规则清单-20261216.json',title:'网关告警规则清单-20261216',kind:'data',at:now-91000000},
+ ];
+ const v={el:page,situation:{domain:'wf'},artifacts:items};
+ hsSituationPaintArtifacts(v);
+ const search=page.querySelector('.hs-sit-artifact-search');
+ assert(!search.hidden&&search.getBoundingClientRect().height>=26,'search visible when >4 items');
+ const groups=[...page.querySelectorAll('.hs-sit-artifact-group')];
+ assert(groups.length===2,'two B2 series folder headers created');
+ assert(groups[0].querySelector('.hs-sit-artifact-group-name').textContent==='2026年Q4','series header clean title');
+ assert(groups[0].querySelector('.hs-sit-artifact-group-pill').textContent.includes('3'),'series count pill');
+ const childrenBox=groups[0].parentElement.querySelector('.hs-sit-artifact-children');
+ assert(getComputedStyle(childrenBox).display==='none','series children collapsed initially');
+ groups[0].click();
+ assert(getComputedStyle(childrenBox).display==='flex'&&groups[0].getAttribute('aria-expanded')==='true','clicking group expands children');
+ const childRows=[...childrenBox.querySelectorAll('.hs-sit-artifact')];
+ assert(childRows.length===3&&childRows[0].getBoundingClientRect().width>150,'expanded child rows readable');
+ childRows[1].click();
+ assert(opened===items[2],'clicking child opens exact artifact');
+ v.artifactQuery='规则清单';
+ hsSituationPaintArtifacts(v);
+ const filtered=[...page.querySelectorAll('.hs-sit-artifact')];
+ assert(filtered.length===1&&filtered[0].textContent.includes('网关告警规则清单'),'query flattens and matches target');
+}
+''')
+    webkit('<main class="hs-page overlay-content hs-sit-open" style="width:100%;height:844px"></main>',
+           script, 1200, 844, theme)

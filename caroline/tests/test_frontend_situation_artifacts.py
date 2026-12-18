@@ -228,5 +228,64 @@ class 展开后限高滚动(unittest.TestCase):
         self.assertIn('".hs-sit-artifact-list",', INIT)
 
 
+@unittest.skipUnless(shutil.which("node"), "需要 Node 验证制品归组与检索")
+class 系列归组与检索(unittest.TestCase):
+    def test_同系列折叠为单行组头且剥离末尾日期并支持即时检索(self):
+        script = r'''
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const src = fs.readFileSync(process.argv[1], 'utf8');
+const ctx = {
+  document: {addEventListener() {}},
+  ICONS: {note:'<svg></svg>',image:'<svg></svg>',code:'<svg></svg>',browser:'<svg></svg>',braces:'<svg></svg>',link:'<svg></svg>',file:'<svg></svg>'},
+  DeskI18n: {t: (k) => ({'sit.time.today':'今天','sit.time.yesterday':'昨天','sit.time.earlier':'更早'}[k] || k), bind() {}},
+  hsEsc: (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
+};
+vm.createContext(ctx);
+vm.runInContext(src, ctx);
+
+// 1. 剥离末尾日期后缀，保留外链与纯数字名原样
+assert.equal(ctx.hsSituationArtifactCleanTitle({title: '2026年Q4-目标总结与里程碑详情-20261217'}), '2026年Q4-目标总结与里程碑详情');
+assert.equal(ctx.hsSituationArtifactCleanTitle({title: '网关告警运营日报_2026-12-16'}), '网关告警运营日报');
+assert.equal(ctx.hsSituationArtifactCleanTitle({title: 'https://example.test/r-20261217', external: true}), 'https://example.test/r-20261217');
+
+// 2. 自动按前缀、版本号及共享中文词根归组（无多余说明行）
+const items = [
+  {ref: '跨机房流量切换方案与投入评估-20261217.md', title: '跨机房流量切换方案与投入评估-20261217', kind: 'doc'},
+  {ref: '2026年Q4-目标总结与里程碑详情-20261217.md', title: '2026年Q4-目标总结与里程碑详情-20261217', kind: 'doc'},
+  {ref: '2026年Q4-目标预评分-20261217.md', title: '2026年Q4-目标预评分-20261217', kind: 'doc'},
+  {ref: '2026年Q4核心进展-汇报稿-20261217.md', title: '2026年Q4核心进展-汇报稿-20261217', kind: 'doc'},
+  {ref: '网关告警运营日报-20261216.html', title: '网关告警运营日报-20261216', kind: 'page'},
+  {ref: '网关告警规则清单-20261216.json', title: '网关告警规则清单-20261216', kind: 'data'},
+  {ref: '事中判别架构设计-v3', title: '事中判别架构设计-v3', kind: 'dir'},
+  {ref: '事中判别架构设计-v2', title: '事中判别架构设计-v2', kind: 'dir'},
+];
+const clusters = JSON.parse(JSON.stringify(ctx.hsSituationArtifactClusters(items)));
+assert.equal(clusters.length, 4);
+assert.equal(clusters[0].type, 'single');
+assert.equal(clusters[0].member.title, '跨机房流量切换方案与投入评估');
+assert.deepEqual(
+  clusters.slice(1).map((c) => [c.type, c.key, c.members.length]),
+  [
+    ['series', '2026年Q4', 3],
+    ['series', '网关告警', 2],
+    ['series', '事中判别架构设计', 2],
+  ]
+);
+'''
+        subprocess.run([shutil.which("node"), "-e", script,
+                        os.path.join(ROOT, "frontend", "app-chat-situation.js")],
+                       capture_output=True, text=True, check=True, timeout=10, encoding="utf-8")
+
+    def test_双行标题与搜索折叠样式齐备且无多余副标题行(self):
+        self.assertIn("-webkit-line-clamp: 2", CSS)
+        self.assertIn(".hs-sit-artifact-group", CSS)
+        self.assertIn(".hs-sit-artifact-children", CSS)
+        self.assertIn(".hs-sit-artifacts.collapsed .hs-sit-artifact-search { display: none; }", CSS)
+        self.assertNotIn("hs-sit-artifact-sub", CHAT)
+        self.assertNotIn("hs-sit-artifact-sub", CSS)
+
+
 if __name__ == "__main__":
     unittest.main()
