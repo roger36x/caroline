@@ -33,18 +33,26 @@ class 上下文命名(unittest.TestCase):
         self.assertIn("写清执行目的", style)
         self.assertIn("不解释自己", style)
 
-    def test_GPT_过程说明按信息增量触发(self):
-        for name, trigger, fallback, retired in (
-            ("style.md", "每当有新的发现、判断、取舍或待验证的问题",
-             "仅有标题、没有摘要或无法确认时，照常补充 `commentary`", "每次继续调用工具前"),
-            ("style.en.md", "Whenever you make a new finding",
-             "provide `commentary` as usual", "Before each further tool call"),
+    def test_GPT_多步骤任务主动汇报阶段性进展(self):
+        for name, retired, required in (
+            ("style.md", "每次继续调用工具前", (
+                "执行多步骤任务时，主动、频繁", "阶段性结果", "排除某种可能",
+                "调整方向", "转入下一阶段", "需要进一步验证的问题",
+                "明确其不确定性", "一两句话", "纯机械操作、重复信息和简单问答",
+            )),
+            ("style.en.md", "Before each further tool call", (
+                "During multi-step tasks, proactively give frequent updates", "interim results",
+                "rule out a possibility", "change direction", "Finish one stage",
+                "needs further verification", "make clear what remains uncertain",
+                "one or two sentences", "purely mechanical operations, repeated information, and simple questions",
+            )),
         ):
             with self.subTest(name=name):
                 with open(os.path.join(ROOT, "prompts", name), encoding="utf-8") as f:
                     style = f.read()
                 self.assertNotIn(retired, style)
-                for text in ("`commentary`", trigger, "`reasoning.summary`", fallback):
+                self.assertNotIn("reasoning.summary", style)
+                for text in ("`commentary`", *required):
                     self.assertIn(text, style)
 
     def test_系统约定说明工作环境(self):
