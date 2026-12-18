@@ -480,6 +480,7 @@
           },
           {
             "name": "select",
+            "observe_after": "filter_summary_v1",
             "effect": "reversible_write",
             "approval": "risk_based",
             "timeout_ms": 5000,

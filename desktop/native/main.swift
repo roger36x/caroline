@@ -211,6 +211,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
     /// 取活返回里带 lease_id,执行时顺手记下即可。
     var appControlAgentLeases: [String: String] = [:]
     var appControlEpochs: [String: Int] = [:]
+    // Keep the current main-frame navigation so late cancellation of a previous load
+    // cannot mark the replacement document as failed.
+    private var browserNavigations: [String: WKNavigation] = [:]
+    private var browserNavigationErrors: [String: String] = [:]
     var appControlPaused = Set<String>()          // browser tab id:人正在操作,已让开
     var appControlLastTouch: [String: Date] = [:] // 最后一次真实输入时刻;静默够久就自动恢复
     var appControlPauseReason: [String: String] = [:]  // 让开的缘由:决定能不能自动接回
@@ -219,6 +223,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
     var appControlTimerInterval: TimeInterval = 0     // 当前取活节奏,变了才重建计时器
     var appControlTimer: Timer?
     var appControlPolling = false
+    // Experimental until the native isolation and idle-resource gates pass.
+    private var appControlWake = false
+    private let filterSummaryEnabled = ProcessInfo.processInfo.environment["CAROLINE_FILTER_SUMMARY"] == "1"
     var appControlPollIndex = 0
     var appControlActiveUntil: TimeInterval = 0
     var appControlDownloads: [ObjectIdentifier: String] = [:]
@@ -445,6 +452,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
             self.startupLog("backend ready")
             // 新后端已撤销旧目标；本机状态同步作废，不向新后端重放读取。
             self.nativeControl.resetForBackendRestart()
+            self.startAppControlWakeIfRequested()
             self.reportDesktopCapability(force: true)
             self.web.load(URLRequest(url: URL(string: URLSTR)!))
         }
@@ -1037,6 +1045,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         browserTabIds.remove(id)
         browserLastUsed.removeValue(forKey: id)
         appControlEpochs.removeValue(forKey: id)
+        appControlNativeInputUntil.removeValue(forKey: id)
+        browserNavigations.removeValue(forKey: id)
+        browserNavigationErrors.removeValue(forKey: id)
         appControlAgentLeases.removeValue(forKey: id)
         appControlIsolated.remove(id)
         appControlAllowedMainFrameHosts.removeValue(forKey: id)
@@ -1093,6 +1104,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         }
         var request = URLRequest(url: url)
         request.httpMethod = method
+        if path.hasPrefix("/workbench/app-control/host/wake?") || path.contains("scheduler=wake_v1") {
+            request.timeoutInterval = 4
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+        }
         request.setValue(appControlToken, forHTTPHeaderField: "X-Desk-App-Control-Host")
         if let body = body {
             guard JSONSerialization.isValidJSONObject(body),
@@ -1286,6 +1301,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
     /// 而不是对着一张永远不会好的标签重试。
     func revokeAgentLease(_ id: String, reason: String) {
         guard let lease = appControlAgentLeases.removeValue(forKey: id) else { return }
+        if appControlLeases[id] == nil {
+            appControlPaused.remove(id)
+            appControlPauseReason.removeValue(forKey: id)
+            appControlLastTouch.removeValue(forKey: id)
+        }
         browserViewLog(id, "agent_lease_revoked", "reason=\(reason) lease=\(lease)")
         appControlRequest("/workbench/app-control/host/takeover", method: "POST", body: [
             "lease_id": lease, "reason": reason
@@ -1303,9 +1323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
             "lease_id": lease, "reason": reason
         ]) { _, _ in }
         if appControlLeases.isEmpty {
-            appControlPaused.removeAll()
-            appControlPauseReason.removeAll()
-            appControlLastTouch.removeAll()
+            // Other, agent-created tabs may still be paused. Never clear their stop state.
             ensureAppControlTimer()   // 不停表,只降速:自开页那条路随时可能来活
         }
     }
@@ -1328,6 +1346,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
 
     private static let APP_CONTROL_RESUME_QUIET: TimeInterval = 4
 
+    private func startAppControlWakeIfRequested() {
+        guard ProcessInfo.processInfo.environment["CAROLINE_APP_CONTROL_WAKE"] == "1" else { return }
+        appControlWake = true
+        pollAppControl()
+    }
+
     private func pollAppControl() {
         ensureAppControlTimer()   // An expired burst returns to idle without a separate timer.
         resumeIdleAppControl()   // 静默够久就把控制权还回去
@@ -1341,27 +1365,66 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         // 永远没人取,停在 queued——2026-09-02 实测就是这个结果。Runtime 的 host/next
         // 本来就支持不带 resource_id 返回该应用最早的一条,用它即可。
         //
-        // 暂停中的标签由 Runtime 侧保证不派活(next_operation 只认 active 租约),
-        // 不需要在这里再滤一遍。
+        // Runtime 只给 active 租约派活；响应到达时仍须核对这段时间内的人工接管。
         // 待审批动作只在发起它的会话过程区显示。原生壳若也轮询并弹 NSAlert，
         // 同一动作会出现两个入口，而且手机端审批与桌面弹窗会互相竞速。
         // Runtime 的 next_operation 只返回 queued，审批通过前自然取不到。
+        claimAppControlWork()
+    }
+
+    private func stopAppControlWake(_ reason: String) {
+        NSLog("App Control wake_v1 paused: %@; timer polling remains available", reason)
+        appControlWake = false
+        appControlPolling = false
+    }
+
+    // One outstanding wait OR claim. The housekeeping timer stays active, but
+    // cannot dispatch concurrently. A hint never contains an operation or lease.
+    private func waitForAppControlWork() {
+        let first = appControlPollIndex == 0 ? "browser" : "desk"
+        appControlRequest("/workbench/app-control/host/wake?first=\(first)") { [weak self] result, error in
+            guard let self = self else { return }
+            guard error == nil, let ready = result?["ready_app"] as? String,
+                  ["", "browser", "desk"].contains(ready) else {
+                self.stopAppControlWake("wait_failed"); return
+            }
+            // With no live leases or work, the wait alone maintains both heartbeats.
+            // A new enqueue between waits is observed by the next level check.
+            if ready.isEmpty && result?["idle"] as? Bool == true {
+                self.waitForAppControlWork()
+            } else {
+                self.claimAppControlWork(ready)
+            }
+        }
+    }
+
+    private func claimAppControlWork(_ ready: String = "") {
         let apps = ["browser", "desk"]
-        let appId = apps[appControlPollIndex % apps.count]
-        appControlPollIndex = (appControlPollIndex + 1) % apps.count
-        appControlRequest("/workbench/app-control/host/next?app_id=\(appId)") {
+        let appId = ready.isEmpty ? apps[appControlPollIndex % apps.count] : ready
+        appControlPollIndex = appId == "browser" ? 1 : 0
+        let touchesAtClaim = appControlLastTouch
+        var scheduler = appControlWake ? "&scheduler=wake_v1" : ""
+        if appId == "browser" && filterSummaryEnabled { scheduler += "&observe_after=filter_summary_v1" }
+        appControlRequest("/workbench/app-control/host/next?app_id=\(appId)\(scheduler)") {
             [weak self] next, nextError in
             guard let self = self else { return }
-            self.appControlPolling = false
+            if self.appControlWake {
+                let host = next?["host"] as? [String: Any]
+                if nextError != nil || host?["scheduler"] as? String != "wake_v1" {
+                    self.stopAppControlWake(nextError == nil ? "unsupported" : "claim_failed")
+                }
+            }
             if nextError == nil, let operation = next?["operation"] as? [String: Any] {
                 self.appControlActiveUntil = ProcessInfo.processInfo.systemUptime + 5
                 self.ensureAppControlTimer()
                 if appId == "desk" {
                     self.executeDeskAppControl(operation)
                 } else {
-                    self.executeAppControl(operation)
+                    self.executeAppControl(operation, touchesAtClaim: touchesAtClaim)
                 }
             }
+            if self.appControlWake { self.waitForAppControlWork() }
+            else { self.appControlPolling = false }
         }
     }
 
@@ -1501,23 +1564,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         }
     }
 
-    private func executeAppControl(_ operation: [String: Any]) {
+    private func executeAppControl(_ operation: [String: Any], touchesAtClaim: [String: Date]) {
         guard let operationId = operation["id"] as? String,
               let resourceId = operation["resource_id"] as? String else { return }
         // 等待探测的执行句柄带本轮票据；闭包保留旧票据，迟到结果不能完成下一轮。
         let ticket = operation["dispatch_id"] as? String ?? ""
         let opId = ticket.isEmpty ? operationId : operationId + "." + ticket
-        if appControlLeases[resourceId] == nil, let lease = operation["lease_id"] as? String, !lease.isEmpty {
-            appControlAgentLeases[resourceId] = lease
+        guard let lease = operation["lease_id"] as? String, !lease.isEmpty,
+              !appControlPaused.contains(resourceId), appControlLastTouch[resourceId] == touchesAtClaim[resourceId] else {
+            finishAppControl(opId, ok: false, output: ["action_executed": false],
+                             error: "human_intervention_reinspect_required"); return
         }
-        // open 要在视图存在之前就放行——它就是去建那个视图的。其余动作仍要求视图已在。
+        // Only open may introduce an agent lease. A delayed response must not rebind a revoked tab.
         if (operation["kind"] as? String) == "act" && (operation["name"] as? String) == "open" {
+            guard appControlLeases[resourceId] == nil, appControlAgentLeases[resourceId] == nil,
+                  browsers[resourceId] == nil else {
+                finishAppControl(opId, ok: false, error: "browser_tab_already_bound"); return
+            }
+            appControlAgentLeases[resourceId] = lease
             openAgentTab(opId, resourceId, operation["input"] as? [String: Any] ?? [:]); return
         }
         guard let view = browsers[resourceId] else {
             browserViewLog(resourceId, "miss", "op=\(operation["name"] as? String ?? "")")
             finishAppControl(opId, ok: false, error: "browser_tab_unavailable")
             return
+        }
+        guard appControlLease(resourceId) == lease else {
+            finishAppControl(opId, ok: false, output: ["action_executed": false],
+                             error: "human_intervention_reinspect_required"); return
         }
         browserLastUsed[resourceId] = Date()
         let kind = operation["kind"] as? String ?? ""
@@ -1556,9 +1630,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         if kind == "act" && name == "close" {
             // 先形成最终回执，再销毁标签。反过来 close 会先撤租约并把仍在 running 的
             // 自己取消，调用方拿到的是 cancelled，无法区分关闭失败还是成功。
-            finishAppControl(opId, ok: true, output: ["tab": resourceId, "action": name])
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-                self?.runBrowserAgentCommand(name, resourceId: resourceId) { _ in }
+            let lease = appControlLease(resourceId)
+            finishAppControl(opId, ok: true, output: ["tab": resourceId, "action": name,
+                                                    "outcome": "delivery_only", "effect_verified": false]) {
+                [weak self, weak view] stored in
+                guard stored, let self = self, let view = view, self.browsers[resourceId] === view,
+                      let lease = lease, self.appControlLease(resourceId) == lease,
+                      !self.appControlPaused.contains(resourceId) else {
+                    NSLog("App Control close not confirmed or target changed; verify tab, do not replay")
+                    return
+                }
+                self.runBrowserAgentCommand(name, resourceId: resourceId) { closed in
+                    if !closed { NSLog("App Control close not accepted by tab model; verify tab") }
+                }
             }
             return
         }
@@ -1607,30 +1691,78 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
            let keys = nativeKeyEvents(name: name, input: input) {
             runNativeInput(opId, resourceId, view, input: input, keys: keys); return
         }
-        let epoch = appControlEpochs[resourceId] ?? 0
-        let command: [String: Any] = ["kind": kind, "name": name, "input": input]
+        let summary = operation["observe_after"] as? [String: Any]
+        if summary != nil && (!filterSummaryEnabled || appControlPaused.contains(resourceId)
+            || appControlLease(resourceId) != operation["lease_id"] as? String || view.isLoading
+            || browserNavigationErrors[resourceId] != nil) {
+            finishAppControl(opId, ok: false, error: "filter_context_unavailable"); return
+        }
+        runBrowserAdapter(opId, resourceId, view, kind: kind, name: name, input: input, summary: summary)
+    }
+
+    private func runBrowserAdapter(_ opId: String, _ resourceId: String, _ view: WKWebView,
+                                   kind: String, name: String, input: [String: Any], summary: [String: Any]?) {
+        let lease = appControlLease(resourceId)
+        let document = kind == "inspect" && name == "document"
+        let started = ProcessInfo.processInfo.systemUptime
         if #available(macOS 11.0, *) {
-            let runAdapter: (Bool?) -> Void = { [weak self] settled in
+            let runAdapter: (String?) -> Void = { [weak self] sample in
                 guard let self = self else { return }
+                let reading = ProcessInfo.processInfo.systemUptime
+                let epoch = self.appControlEpochs[resourceId] ?? 0
+                func timing() -> [String: Int] {
+                    ["settle_ms": Int((reading - started) * 1000),
+                     "adapter_ms": Int((ProcessInfo.processInfo.systemUptime - reading) * 1000),
+                     "sent_at_ms": Int(Date().timeIntervalSince1970 * 1000)]
+                }
+                func rejectNavigation() -> Bool {
+                    guard document else { return false }
+                    let error: String
+                    if self.browsers[resourceId] !== view { error = "browser_tab_unavailable" }
+                    else if let reason = self.browserNavigationErrors[resourceId] { error = reason }
+                    else if (self.appControlEpochs[resourceId] ?? 0) != epoch { error = "navigation_pending" }
+                    else { return false }
+                    self.finishAppControl(opId, ok: false, output: ["read_timing": timing()], error: error)
+                    return true
+                }
+                if rejectNavigation() { return }
+                var command: [String: Any] = ["kind": kind, "name": name, "input": input]
+                if let summary = summary { command["observe_after"] = summary }
+                if let sample = sample, !sample.isEmpty { command["settle_sample"] = sample }
                 view.callAsyncJavaScript(self.appControlDOMScript(),
                                          arguments: ["command": command, "epoch": epoch],
                                          in: nil, in: self.appControlWorld) { [weak self] result in
                     DispatchQueue.main.async {
                         guard let self = self else { return }
+                        if rejectNavigation() { return }
                         switch result {
                         case .success(let value):
                             guard let row = value as? [String: Any] else {
                                 self.finishAppControl(opId, ok: false, error: "invalid_adapter_result"); return
                             }
                             var out = row["output"]
-                            if kind == "inspect", name == "document", var d = out as? [String: Any] {
+                            if summary != nil, name == "wait", var d = out as? [String: Any],
+                               var preview = d["_filter_summary"] as? [String: Any] {
+                                if self.browsers[resourceId] !== view || self.appControlLease(resourceId) != lease
+                                    || self.appControlPaused.contains(resourceId) || view.isLoading
+                                    || self.browserNavigationErrors[resourceId] != nil
+                                    || (self.appControlEpochs[resourceId] ?? 0) != epoch {
+                                    preview = ["error": "context_changed"]
+                                }
+                                preview["resource_id"] = resourceId
+                                d["_filter_summary"] = preview
+                                out = d
+                            }
+                            if document {
+                                var d = out as? [String: Any] ?? [:]
+                                d["read_timing"] = timing()
                                 d["resource_id"] = resourceId
                                 d["view_hidden"] = view.isHidden
                                 d["presentation"] = view.isHidden ? "background" : "visible"
                                 out = d
                             }
-                            if let settled = settled, var d = out as? [String: Any] {
-                                d["settled"] = settled   // 读早了要看得见,不能变成一次安静的误判
+                            if let sample = sample, var d = out as? [String: Any] {
+                                d["settled"] = !sample.isEmpty && row["ok"] as? Bool == true && d["settled"] as? Bool != false
                                 out = d
                             }
                             self.finishAppControl(opId, ok: (row["ok"] as? Bool) == true,
@@ -1647,7 +1779,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
             // 只有 inspect 等页面安定:act 指名道姓要一个元素,找不到本来就该如实报错。
             let budget = min(max((input["settle_ms"] as? Double ?? 3000) / 1000, 0), 10)
             if kind == "inspect" && budget > 0 {
-                waitForPageSettled(view, budget: budget) { runAdapter($0) }
+                waitForPageSettled(view, resourceId: resourceId, budget: budget, done: runAdapter)
             } else {
                 runAdapter(nil)
             }
@@ -1656,25 +1788,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         }
     }
 
-    /// 重前端应用在 load 之后还会接着挂节点,inspect 直接读会拿到一份半成品——2026-09-03
-    /// 另一会话在一个云控制台只读到三个节点,而它下一步要照这份结果填表并提交。
-    ///
-    /// 这里等到文档 complete 且节点数连着两次相同再读。等不到就照读,但把 settled=false
-    /// 一并交给调用方:宁可它知道自己读早了,也不要一份看着正常的残缺快照。settle_ms 可关。
+    /// nil = immediate read, empty sample = budget exhausted. Only a matching pair
+    /// of complete samples from the same committed document can be settled.
     @available(macOS 11.0, *)
-    private func waitForPageSettled(_ view: WKWebView, budget: TimeInterval,
-                                    done: @escaping (Bool) -> Void) {
-        let deadline = Date().addingTimeInterval(budget)
-        var last = -1
+    private func waitForPageSettled(_ view: WKWebView, resourceId: String, budget: TimeInterval,
+                                    done: @escaping (String?) -> Void) {
+        let deadline = ProcessInfo.processInfo.systemUptime + budget
+        var last: String?
+        var lastEpoch: Int?
+        let js = #"""
+        (() => {
+          if (!location.href || /^about:blank(?:[?#]|$)/i.test(location.href) || document.readyState !== 'complete') return null;
+          return JSON.stringify([location.href, globalThis.performance?.timeOrigin, document.getElementsByTagName('*').length]);
+        })()
+        """#
         func step() {
-            if Date() >= deadline { done(false); return }
-            let js = "document.readyState==='complete'?document.getElementsByTagName('*').length:-1"
+            if ProcessInfo.processInfo.systemUptime >= deadline || self.browsers[resourceId] !== view ||
+                self.browserNavigationErrors[resourceId] == "navigation_failed" { done(""); return }
+            let epoch = self.appControlEpochs[resourceId] ?? 0
             view.evaluateJavaScript(js, in: nil, in: appControlWorld) { result in
-                var n = -1
-                if case .success(let value) = result { n = (value as? Int) ?? -1 }
-                if n >= 0 && n == last { done(true); return }
-                last = n
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { step() }
+                let remaining = deadline - ProcessInfo.processInfo.systemUptime
+                if remaining <= 0 { done(""); return }
+                var sample: String?
+                if self.browserNavigationErrors[resourceId] == nil,
+                   (self.appControlEpochs[resourceId] ?? 0) == epoch,
+                   case .success(let value) = result { sample = value as? String }
+                if let sample = sample, sample == last, epoch == lastEpoch { done(sample); return }
+                last = sample
+                lastEpoch = epoch
+                DispatchQueue.main.asyncAfter(deadline: .now() + min(0.2, remaining)) { step() }
             }
         }
         step()
@@ -1719,7 +1861,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
                     self.finishAppControl(operationId, ok: false, error: "browser_view_not_created")
                     return
                 }
-                self.appControlEpochs[resourceId] = 1
+                if self.appControlEpochs[resourceId] == nil { self.appControlEpochs[resourceId] = 1 }
                 self.finishAppControl(operationId, ok: true,
                                       output: ["url": url, "isolated": isolated,
                                                "presentation": "background", "user_tab_unchanged": true],
@@ -1744,7 +1886,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
     private func runNativeInput(_ opId: String, _ resourceId: String, _ view: WKWebView,
                                 input: [String: Any], keys: [(NSEvent, NSEvent)]) {
         let epoch = appControlEpochs[resourceId] ?? 0
-        let touchAtStart = appControlLastTouch[resourceId]
+        let touchAtStart = appControlLastTouch[resourceId], leaseAtStart = appControlLease(resourceId)
         let focus: [String: Any] = ["kind": "act", "name": "focus", "input": input]
         view.callAsyncJavaScript(appControlDOMScript(), arguments: ["command": focus, "epoch": epoch],
                                  in: nil, in: appControlWorld) { [weak self] result in
@@ -1758,8 +1900,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
                                           observationVersion: row["observation_version"] as? String ?? "")
                     return
                 }
-                guard !self.appControlPaused.contains(resourceId), self.appControlLease(resourceId) != nil,
-                      self.appControlLastTouch[resourceId] == touchAtStart else {
+                guard self.inputStillAllowed(resourceId, view, epoch, leaseAtStart, touchAtStart) else {
                     self.finishAppControl(opId, ok: false, output: ["action_executed": false],
                                           error: "human_intervention_reinspect_required"); return
                 }
@@ -1784,13 +1925,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         }
     }
 
+    private func inputStillAllowed(_ id: String, _ view: WKWebView, _ epoch: Int,
+                                   _ lease: String?, _ touch: Date?) -> Bool {
+        lease != nil && appControlLease(id) == lease && !appControlPaused.contains(id)
+            && appControlLastTouch[id] == touch && browsers[id] === view && !view.isLoading
+            && (appControlEpochs[id] ?? 0) == epoch && browserNavigationErrors[id] == nil
+    }
+
     /// 页面适配器先按 locator/node/selector 等待唯一且可操作的目标，再由 WKWebView 的
     /// responder 链发送鼠标事件。这样 React/Vue 原生事件、链接默认导航和 CSS hover 都能命中。
     @available(macOS 11.0, *)
     private func runNativePointer(_ opId: String, _ resourceId: String, _ view: WKWebView,
                                   name: String, input: [String: Any]) {
         let epoch = appControlEpochs[resourceId] ?? 0
-        let touchAtStart = appControlLastTouch[resourceId]
+        let touchAtStart = appControlLastTouch[resourceId], leaseAtStart = appControlLease(resourceId)
         var pointerInput = input
         pointerInput["pointer_action"] = name
         let prepare: [String: Any] = ["kind": "act", "name": "prepare_pointer", "input": pointerInput]
@@ -1818,8 +1966,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
                                           observationVersion: row["observation_version"] as? String ?? "")
                     return
                 }
-                guard !self.appControlPaused.contains(resourceId), self.appControlLease(resourceId) != nil,
-                      self.appControlLastTouch[resourceId] == touchAtStart else {
+                guard self.inputStillAllowed(resourceId, view, epoch, leaseAtStart, touchAtStart) else {
                     self.finishAppControl(opId, ok: false, output: ["action_executed": false],
                                           error: "human_intervention_reinspect_required"); return
                 }
@@ -1889,7 +2036,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
     private func runNativeDrag(_ opId: String, _ resourceId: String, _ view: WKWebView,
                                input: [String: Any]) {
         let epoch = appControlEpochs[resourceId] ?? 0
-        let touchAtStart = appControlLastTouch[resourceId]
+        let touchAtStart = appControlLastTouch[resourceId], leaseAtStart = appControlLease(resourceId)
         let prepare: [String: Any] = ["kind": "act", "name": "prepare_drag", "input": input]
         view.callAsyncJavaScript(appControlDOMScript(), arguments: ["command": prepare, "epoch": epoch],
                                  in: nil, in: appControlWorld) { [weak self] result in
@@ -1908,8 +2055,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
                                           observationVersion: row["observation_version"] as? String ?? "")
                     return
                 }
-                guard !self.appControlPaused.contains(resourceId), self.appControlLease(resourceId) != nil,
-                      self.appControlLastTouch[resourceId] == touchAtStart else {
+                guard self.inputStillAllowed(resourceId, view, epoch, leaseAtStart, touchAtStart) else {
                     self.finishAppControl(opId, ok: false, output: ["action_executed": false],
                                           error: "human_intervention_reinspect_required"); return
                 }
@@ -2044,8 +2190,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
                                    "error": error, "observation_version": observationVersion]
         if handle.count == 2 { body["dispatch_id"] = handle[1] }
         if let output = output { body["output"] = output }
-        appControlRequest("/workbench/app-control/host/result", method: "POST", body: body) { _, error in
-            completion?(error == nil)
+        appControlRequest("/workbench/app-control/host/result", method: "POST", body: body) { result, error in
+            if error != nil {
+                // The backend may have committed before the disconnect. Never repeat the input.
+                NSLog("App Control result acknowledgement lost; verify receipt, do not replay")
+            }
+            // A late receipt may receive HTTP 200 with an already cancelled or expired operation.
+            completion?(error == nil && result?["id"] as? String == handle[0]
+                        && result?["status"] as? String == "succeeded")
         }
     }
 
@@ -2139,6 +2291,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
           const state = {seq: 0, rev: 1, nodes: new Map(), ids: new WeakMap(), observed: new WeakSet()};
           return state;
         })());
+        // Re-rendered lists otherwise retain disconnected subtrees for the lifetime of the tab.
+        for (const [id, el] of state.nodes) if (!el.isConnected) state.nodes.delete(id);
+        if (!command.observe_after && command.kind === 'inspect' && command.name === 'document') state.filterSelection = null;
         const norm = (value, max = 500) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
         // 两条脱敏正则是唯一的密钥剔除口径，单行与保留换行两条清洗路径共用同一份。
         const scrub = (value) => String(value)
@@ -2212,7 +2367,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         };
         const nodeId = (el) => {
           let id = state.ids.get(el);
-          if (!id) { id = 'n' + (++state.seq); state.ids.set(el, id); state.nodes.set(id, el); }
+          if (!id) { id = 'n' + (++state.seq); state.ids.set(el, id); }
+          state.nodes.set(id, el);
           return id;
         };
         const version = () => String(epoch) + ':' + String(state.rev);
@@ -2673,8 +2829,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
               cross_origin_frames: 'opaque', request_headers: 'unavailable', response_bodies: 'unavailable'}};
         };
         if (command.kind === 'inspect' && command.name === 'document') {
+          // Also guard immediate reads and the interval between the last probe and snapshot.
+          if (!location.href || /^about:blank(?:[?#]|$)/i.test(location.href))
+            return {ok: false, error: 'navigation_pending'};
+          const sample = command.settle_sample && JSON.parse(command.settle_sample);
+          if (sample && (sample[0] !== location.href || sample[1] !== (globalThis.performance?.timeOrigin ?? null)))
+            return {ok: false, error: 'navigation_pending'};
+          // A late render is not a navigation: keep the actual snapshot but downgrade stability.
+          const changed = sample && (document.readyState !== 'complete' || sample[2] !== document.getElementsByTagName('*').length);
           const output = snapshot(command.input || {});
           if (output.error) return {ok: false, error: output.error, observation_version: version()};
+          if (changed) output.settled = false;
           rememberApproval(output);
           return {ok: true, output, observation_version: output.observation_version};
         }
@@ -2682,6 +2847,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
           return {ok: true, output: networkSnapshot(command.input || {}), observation_version: version()};
         }
         const input = command.input || {};
+        const filter = command.observe_after;
+        const exposed = el => {
+          if (!rendered(el) || el.closest('[inert],[aria-hidden=true],[data-app-control-protected]')) return false;
+          for (let p = el; p; p = p.parentElement) if (Number(getComputedStyle(p).opacity) === 0) return false;
+          const r = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return hit === el || el.contains(hit);
+        };
+        const filterSummary = (root) => {
+          const prior = state.filterSelection;
+          state.filterSelection = null;
+          if (!prior || prior.operation !== filter.operation || prior.url !== location.href
+              || prior.node !== resolve(filter.node_id) || prior.node?.value !== prior.value
+              || !exposed(prior.node) || sensitive(prior.node) || !enabled(prior.node)
+              || prior.node.multiple || prior.node.selectedOptions[0] !== prior.option || prior.option.matches(':disabled')
+              || !root || (prior.root && prior.root !== root) || root.ownerDocument !== document || !rendered(root)
+              || document.querySelectorAll(filter.scope).length !== 1 || document.querySelector(filter.scope) !== root
+              || document.readyState !== 'complete') return {error: 'scope_changed'};
+          const unsafe = 'input,textarea,select,iframe,form,[contenteditable],[data-app-control-protected]';
+          if (root.closest(unsafe) || root.querySelector(unsafe) || root.shadowRoot
+              || root.querySelectorAll('*').length > 400 || root.getRootNode() !== document
+              || Array.from(root.querySelectorAll('*')).some(n => n.shadowRoot || sensitive(n))
+              || sensitive(root) || root.closest('[aria-hidden=true],[inert]')
+              || Array.from(document.querySelectorAll('dialog,[role=dialog],[role=alertdialog]')).some(rendered))
+            return {error: 'scope_unsafe'};
+          const buttons = [];
+          for (const el of root.querySelectorAll('button')) {
+            if (!rendered(el) || el.closest('[aria-hidden=true],[inert]')) continue;
+            if (buttons.length >= (filter.max_nodes || 24)) return {error: 'scope_truncated'};
+            if (!exposed(el) || el.hasAttribute('aria-labelledby') || el.hasAttribute('aria-describedby') || el.children.length)
+              return {error: 'scope_unsafe'};
+            const name = redact(el.getAttribute('aria-label') || el.innerText, 121);
+            if (!name || name.length > 120 || name.includes('[redacted]')) return {error: 'scope_unsafe'};
+            buttons.push({name, disabled: !enabled(el)});
+          }
+          if (!buttons.length) return {error: 'scope_empty'};
+          return {scope: filter.scope, observation_version: version(), buttons, truncated: false};
+        };
         if (command.name === 'wait') {
           const delay = Math.max(0, Math.min(Number(input.milliseconds ?? 0), 10000));
           const wanted = norm(input.text || '', 1000);
@@ -2755,6 +2958,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
                 ...(Array.isArray(values) ? {selected_values: values} : {}),
                 network_pending: network.pending, network_tracked_frames: network.tracked_frames,
                 network_opaque_frames: network.opaque_frames,
+                ...(filter ? {_filter_summary: filterSummary(target)} : {}),
                 network_idle_basis: input.network_idle ? 'fetch_xhr_idle_and_dom_quiet_500ms' : ''},
                 observation_version: version()};
             }
@@ -3003,15 +3207,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
               observation_version: version()};
             picked.push(option);
           }
+          if (filter) {
+            const previous = document.querySelectorAll(filter.scope);
+            if (version() !== filter.expected_version || el !== resolve(filter.node_id)
+                || el.ownerDocument !== document || el.multiple || sensitive(el) || el.value === input.value
+                || previous.length > 1 || rendered(previous[0]) || picked[0].value !== input.value
+                || !exposed(el) || !enabled(el) || picked[0].matches(':disabled') || document.readyState !== 'complete')
+              return {ok: false, error: 'filter_precondition_failed', observation_version: version()};
+            state.filterSelection = {operation: filter.operation, node: el, option: picked[0], root: previous[0],
+              value: input.value, url: location.href};
+          }
           const chosen = new Set(picked);
           for (const option of options) option.selected = chosen.has(option);
           selectedCount = options.filter(option => option.selected).length;
           fire(el, 'input'); fire(el, 'change');
           selectedResult = selectedValues(el);
           if (!Array.isArray(selectedResult) || selectedResult.length !== desired.length
-              || picked.some(option => !option.selected)) {
+              || picked.some(option => !option.selected || (filter && el.selectedOptions[0] !== option))) {
             return {ok: false, error: 'select_state_not_reached',
-              output: {selected_values: selectedResult || [], requested_values: desired},
+              output: {action_executed: true, selected_values: selectedResult || [], requested_values: desired},
               observation_version: version()};
           }
         } else if (command.name === 'click' || command.name === 'coordinate_click') {
@@ -3065,10 +3279,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         state.rev += 1;
         return {ok: true, output: {url: afterUrl, changes, requires_reinspect: changes.length > 0,
           modal_count: modal.length, action_executed: true,
-          effect_verified: selectedCount === undefined ? false : true,
-          outcome: selectedCount === undefined ? 'delivery_only' : 'effect_verified',
+          effect_verified: selectedCount !== undefined && !filter,
+          outcome: selectedCount === undefined || filter ? 'delivery_only' : 'effect_verified',
           ...(selectedCount === undefined ? {} : {selected_count: selectedCount,
-            selected_values: selectedResult, condition_met: true})},
+            selected_values: selectedResult, ...(!filter ? {condition_met: true} : {})})},
           observation_version: version()};
         """#
     }
@@ -3941,11 +4155,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
             resumeAppControl(id: id)
         }
     }
+    private func updateBrowserNavigation(_ wv: WKWebView, _ nav: WKNavigation?, _ phase: String) {
+        guard let id = browsers.first(where: { $0.value === wv })?.key else { return }
+        if phase == "start" {
+            browserNavigations[id] = nav
+            browserNavigationErrors[id] = "navigation_pending"
+        } else if browserNavigations[id] === nav {
+            browserNavigationErrors[id] = phase == "fail" ? "navigation_failed" : nil
+            if phase != "commit" { browserNavigations.removeValue(forKey: id) }
+        }
+    }
+
     func webView(_ wv: WKWebView, didStartProvisionalNavigation nav: WKNavigation!) {
+        updateBrowserNavigation(wv, nav, "start")
         reportBrowser(wv, phase: "start")
     }
     func webView(_ wv: WKWebView, didFinish nav: WKNavigation!) {
         if wv === web, wv.url?.host == "127.0.0.1" { startupLog("main navigation finished") }
+        updateBrowserNavigation(wv, nav, "finish")
         reportBrowser(wv, phase: "finish")
     }
     func webView(_ wv: WKWebView, didCommit nav: WKNavigation!) {
@@ -3956,12 +4183,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         if let id = browsers.first(where: { $0.value === wv })?.key {
             appControlEpochs[id] = (appControlEpochs[id] ?? 0) + 1
         }
+        updateBrowserNavigation(wv, nav, "commit")
         reportBrowser(wv, phase: "commit")
     }
     func webView(_ wv: WKWebView, didFail nav: WKNavigation!, withError error: Error) {
+        updateBrowserNavigation(wv, nav, "fail")
         reportBrowser(wv, phase: "fail")
     }
     func webView(_ wv: WKWebView, didFailProvisionalNavigation nav: WKNavigation!, withError error: Error) {
+        updateBrowserNavigation(wv, nav, "fail")
         reportBrowser(wv, phase: "fail")
     }
     // target=_blank / window.open:在内置浏览器里就地打开,不弹新窗(仅对内置浏览器面板生效,不影响主 UI)

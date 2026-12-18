@@ -4,7 +4,7 @@
 //! - 点击、悬停、拖拽与按键经 DevTools 协议送达，页面收到 isTrusted=true 的事件；
 //! - 回执先落库，再执行可能撤销租约的动作(close / handoff)。
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
 use wry::WebViewExtWindows;
@@ -19,7 +19,14 @@ const RESUME_QUIET: Duration = Duration::from_secs(4);
 const MAIN: &str = "__main__";
 
 type Done = Box<dyn FnOnce(&mut App, Result<Value, String>)>;
-type SettledDone = Box<dyn FnOnce(&mut App, Option<bool>)>;
+// None: immediate; empty: exhausted; otherwise the matched document fingerprint.
+type SettledDone = Box<dyn FnOnce(&mut App, Option<String>)>;
+
+fn read_timing(start: Instant, reading: Instant) -> Value {
+    json!({"settle_ms": reading.duration_since(start).as_millis() as u64,
+        "adapter_ms": reading.elapsed().as_millis() as u64,
+        "sent_at_ms": SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64})
+}
 type ViewDone = Box<dyn FnOnce(&mut App, bool)>;
 
 fn get_str<'a>(value: &'a Value, key: &str) -> &'a str {
@@ -662,33 +669,60 @@ impl App {
             }
             _ => {}
         }
-        let epoch = self.epochs.get(&resource).copied().unwrap_or(0);
-        let command = json!({"kind": kind, "name": name, "input": input});
+        let start = Instant::now();
+        let mut command = json!({"kind": kind, "name": name, "input": input});
         let settle_ms = input.get("settle_ms").and_then(Value::as_f64).unwrap_or(3000.0);
         let budget = (settle_ms / 1000.0).clamp(0.0, 10.0);
-        let run = move |app: &mut App, settled: Option<bool>| {
+        let run = move |app: &mut App, sample: Option<String>| {
             let id = resource.clone();
-            let kind2 = kind.clone();
+            let document = kind == "inspect" && name == "document";
             let name2 = name.clone();
+            let reading = Instant::now();
+            let epoch = app.epochs.get(&resource).copied().unwrap_or(0);
+            if document {
+                let error = app.navigation_error(&resource);
+                if !error.is_empty() {
+                    let out = json!({"read_timing": read_timing(start, reading)});
+                    return app.finish_app_control(&op, false, Some(out), error, "");
+                }
+            }
+            let settled = sample.as_ref().map(|s| !s.is_empty());
+            if settled == Some(true) {
+                command["settle_sample"] = json!(sample);
+            }
             app.run_dom_script(
                 &resource,
                 command,
                 epoch,
                 Box::new(move |app, result| match result {
                     Ok(row) if row.is_object() => {
+                        let ok = row.get("ok").and_then(Value::as_bool) == Some(true);
                         let mut out = row.get("output").cloned();
-                        if kind2 == "inspect" && name2 == "document" {
-                            if let Some(Value::Object(d)) = out.as_mut() {
-                                let hidden = app.browsers.get(&id).map(|v| v.hidden).unwrap_or(true);
-                                d.insert("resource_id".into(), json!(id));
-                                d.insert("view_hidden".into(), json!(hidden));
-                                d.insert("presentation".into(), json!(if hidden { "background" } else { "visible" }));
+                        if document {
+                            let mut error = app.navigation_error(&id);
+                            if error.is_empty() && app.epochs.get(&id).copied().unwrap_or(0) != epoch {
+                                error = "navigation_pending";
                             }
+                            let timing = read_timing(start, reading);
+                            if !error.is_empty() {
+                                let detail = json!({"read_timing": timing});
+                                return app.finish_app_control(&op, false, Some(detail), error, "");
+                            }
+                            let mut d = match out.take() {
+                                Some(Value::Object(d)) => d,
+                                _ => Map::new(),
+                            };
+                            let hidden = app.browsers.get(&id).map(|v| v.hidden).unwrap_or(true);
+                            d.insert("read_timing".into(), timing);
+                            d.insert("resource_id".into(), json!(id));
+                            d.insert("view_hidden".into(), json!(hidden));
+                            d.insert("presentation".into(), json!(if hidden { "background" } else { "visible" }));
+                            out = Some(Value::Object(d));
                         }
                         if let (Some(settled), Some(Value::Object(d))) = (settled, out.as_mut()) {
-                            d.insert("settled".into(), json!(settled));
+                            let stable = settled && ok && d.get("settled").and_then(Value::as_bool) != Some(false);
+                            d.insert("settled".into(), json!(stable));
                         }
-                        let ok = row.get("ok").and_then(Value::as_bool) == Some(true);
                         app.finish_app_control(
                             &op,
                             ok,
@@ -719,21 +753,42 @@ impl App {
         *entry
     }
 
-    /// 排除初始空白页，等到 complete 且地址/节点数连续两次相同；超时照读并标记 settled=false。
-    fn wait_for_page_settled(&mut self, target: String, deadline: Instant, last: Option<String>, done: SettledDone) {
-        if Instant::now() >= deadline {
-            return done(self, Some(false));
+    fn navigation_error(&self, target: &str) -> &'static str {
+        self.browsers.get(target).map(|v| v.policy.borrow().navigation_error).unwrap_or("browser_tab_unavailable")
+    }
+
+    /// Do not combine samples across commits, even when reloading the same URL.
+    fn wait_for_page_settled(
+        &mut self,
+        target: String,
+        deadline: Instant,
+        last: Option<(i64, String)>,
+        done: SettledDone,
+    ) {
+        if Instant::now() >= deadline
+            || matches!(self.navigation_error(&target), "navigation_failed" | "browser_tab_unavailable")
+        {
+            return done(self, Some(String::new()));
         }
+        let epoch = self.epochs.get(&target).copied().unwrap_or(0);
         let expression = PAGE_SETTLED.to_string();
         self.eval_isolated(
             &target.clone(),
             expression,
             Box::new(move |app, result| {
-                let n = result.ok().and_then(|v| v.as_str().map(str::to_string));
-                if n.is_some() && n == last {
-                    return done(app, Some(true));
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return done(app, Some(String::new()));
                 }
-                app.after(Duration::from_millis(200), move |app| app.wait_for_page_settled(target, deadline, n, done));
+                let n = result.ok().and_then(|v| v.as_str().map(|s| (epoch, s.to_string()))).filter(|_| {
+                    app.navigation_error(&target).is_empty() && app.epochs.get(&target).copied().unwrap_or(0) == epoch
+                });
+                if n.is_some() && n == last {
+                    return done(app, n.map(|(_, sample)| sample));
+                }
+                app.after(remaining.min(Duration::from_millis(200)), move |app| {
+                    app.wait_for_page_settled(target, deadline, n, done)
+                });
             }),
         );
     }
@@ -758,7 +813,7 @@ impl App {
                     if !ok {
                         return app.finish_app_control(&op, false, None, "browser_view_not_created", "");
                     }
-                    app.epochs.insert(resource.clone(), 1);
+                    app.epochs.entry(resource.clone()).or_insert(1);
                     app.finish_app_control(
                         &op,
                         true,

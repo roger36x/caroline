@@ -147,7 +147,7 @@ if #available(macOS 11.0, *) {
       <div aria-current="step">Step 2</div><input id="draft" value="before">
       <script>document.querySelector('#mixed').indeterminate = true;document.querySelector('#draft').value='after'</script>
     </body></html>
-    """, baseURL: nil)
+    """, baseURL: URL(string: "https://controls.test/"))
     DispatchQueue.main.asyncAfter(deadline: .now() + 30) { fixture.fail("fixture timeout") }
     app.run()
 }

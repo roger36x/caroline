@@ -384,6 +384,7 @@ function browserCloseTab(id, source = "user") {
   if (_browserShownNative === t.id) _browserShownNative = "";
   if (t.el) t.el.remove();
   browserTabs.splice(i, 1);
+  browserControlState.delete(id);
   if (!browserTabs.length) {   // 最后一张关掉=这个应用没有页面了,按应用语义整个关掉(程序坞运行点熄灭)
     browserActiveId = "";
     persistBrowserTabs();
@@ -665,7 +666,8 @@ window.__browserAgentCommand = (req) => {
   } catch { return false; }
 };
 window.__browserControlEvent = (event) => {
-  if (!event || !event.id) return;
+  // Native callbacks may arrive after close. Only a live tab can gain control state.
+  if (!event || !event.id || !browserTabs.some(t => t.id === event.id)) return;
   if (event.type === "delegated") {
     browserControlState.set(event.id, { status: "delegated", lease_id: event.lease_id || "" });
   } else if (event.type === "paused") {

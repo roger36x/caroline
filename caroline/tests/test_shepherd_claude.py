@@ -338,6 +338,57 @@ export function query({prompt,options}) {
                    'protectedPaths':[str(self.root/'protected')]}
         return payload, consumed
 
+    def test_compact_interrupt_needs_real_archive_ack_before_terminal(self):
+        payload, _ = self.bridge_fixture()
+        payload.update(bridgeProtocolVersion=3, prompt='/compact')
+        path = self.root / 'compact.json'
+        path.write_text(json.dumps(payload), encoding='utf-8')
+        bridge = ROOT / 'caroline/lib/shepherd/claude_runner.mjs'
+        for ack in (True, False):
+            with self.subTest(ack=ack):
+                Path(payload['sdkRoot'], 'sdk.mjs').write_text('''
+export function query({prompt,options}) {
+  let interrupt;
+  const stopped=new Promise(resolve=>{interrupt=resolve;});
+  return {initializationResult:async()=>({}),
+    request:async()=>({subtype:'success',response:{version:'2.1.283'}}),
+    interrupt:async()=>interrupt(),
+    async *[Symbol.asyncIterator]() {
+      for await (const frame of prompt) {
+        const sessionId=frame.session_id;
+        const write=options.sessionStore.append({sessionId},[{type:'system',subtype:'local_command',
+          sessionId,version:'2.1.283',content:'fixture'}]);
+        await stopped;
+        if (%s) await write; // Otherwise simulate a premature SDK result.
+        yield {type:'system',subtype:'status',session_id:sessionId,compact_result:'failed'};
+        yield {type:'result',subtype:'success',session_id:sessionId};
+      }
+    }};
+}
+''' % json.dumps(ack), encoding='utf-8')
+                with subprocess.Popen(['node',str(bridge),str(path)],stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding='utf-8') as proc:
+                    try:
+                        self.assertEqual(json.loads(proc.stdout.readline())['type'],'prepared')
+                        proc.stdin.write('{"type":"start"}\n'); proc.stdin.flush()
+                        batch=json.loads(proc.stdout.readline())
+                        self.assertEqual(batch['type'],'archive')
+                        proc.stdin.write('{"type":"interrupt_compact"}\n')
+                        proc.stdin.write(json.dumps({'type':'archive_ack','id':batch['id'] if ack else 'wrong'})+'\n')
+                        proc.stdin.flush(); proc.wait(timeout=5)
+                        receipts=[json.loads(line) for line in proc.stdout]
+                        terminals=[r['terminalState'] for r in receipts if r['type']=='result']
+                        self.assertFalse(any(r['type']=='checkpoint' for r in receipts))
+                        if ack:
+                            self.assertEqual(proc.returncode,0,proc.stderr.read())
+                            self.assertEqual(terminals,['failed_recoverable'])
+                        else:
+                            self.assertNotEqual(proc.returncode,0)
+                            self.assertIn('unacknowledged writes',proc.stderr.read())
+                            self.assertEqual(terminals,[])
+                    finally:
+                        if proc.poll() is None: proc.kill()
+
     def test_resident_rejects_start_before_prepared(self):
         payload, consumed = self.bridge_fixture()
         payload['bridgeProtocolVersion'] = 4

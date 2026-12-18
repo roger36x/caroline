@@ -98,53 +98,76 @@ class 手机远程访问页(unittest.TestCase):
                     or os.environ.get("DESK_WEBKIT_TESTS") != "1", reason="需启用 WebKit 验收")
 @pytest.mark.desktop
 def test_390px原生webkit远程页保持紧凑(tmp_path):
+    render = CORE[CORE.index('function _phoneResumeRender('):CORE.index('function _paintSystemArrangementsSettings(')]
     rows = ''.join(
         '<div class="sm-prov-head it-login-row">'
         '<span class="it-name-cell"><span class="pv-name">%s</span></span>'
         '<span class="pv-state off">%s</span>%s</div>' % (name, state, button)
         for name, state, button in (
-            ('Remote Control', '已连接', '<button class="sm-link-btn">重新部署</button>'),
-            ('SSH 备用连接', '已关闭', '<button class="sm-link-btn">启动备用连接</button>'),
-            ('飞书通知', '待发送', ''),
+            ('设置向导', '已就绪', '<button class="sm-link-btn">打开</button>'),
+            ('示例工具', '钥匙串受阻', '<button class="sm-link-btn">修复登录状态</button>'),
+            ('示例工具', '查询中…', ''),
         )
     )
     nav_rows = ''.join('<button class="sm-nav-row"><span class="ai-title">%s</span></button>' % title
-                       for title in ('外观与行为', 'AI 引擎', '浏览器操控', '内网工具', '远程访问', '首次设置'))
+                       for title in ('外观与行为', 'AI 引擎', '浏览器操控', '网络工具', '手机连接', '首次设置'))
     script = '''
+      const DeskI18n = {tx: s => s, txh: s => s};
+      // A remote browser can read LAN status, but must not see pairing controls.
+      window.fetch = async path => ({ok: path === '/desk-lan-access/status',
+        json: async () => ({local: false, enabled: true})});
+    ''' + render + '''
       const rect = el => el.getBoundingClientRect();
-      window.collectSettingsLayout = () => {
+      const collectLayout = async () => {
         const results = [];
+        const phone = document.querySelector('.sm-phone-section');
+        const login = document.querySelector('.login-fixture');
+        await renderPhoneConnectionSettings(phone);
         for (const theme of ['dark', 'light']) {
           document.documentElement.dataset.theme = theme;
           const nav = document.querySelector('.sm-inner-nav');
           const list = [...document.querySelectorAll('.it-login-row')];
-          const diag = document.querySelector('.sm-remote-diagnostics');
+          login.hidden = true; phone.hidden = false;
+          const card = phone.querySelector('.sm-phone-cards > .sm-card');
+          const status = card?.querySelector('[role=status]');
+          const readOnly = status?.textContent.includes('已通过局域网连接')
+            && !phone.querySelector('button, input, .sm-phone-qr, .sm-phone-address');
+          const statusInside = !!status && rect(status).height > 0 && rect(status).top >= rect(card).top
+            && rect(status).bottom <= rect(card).bottom;
+          const cardInside = !!card && rect(card).width > 0 && rect(card).left >= 0 && rect(card).right <= 390
+            && card.scrollWidth <= card.clientWidth;
+          const titleHidden = getComputedStyle(phone.querySelector('.sm-title')).display === 'none';
+          const phoneWidth = document.documentElement.scrollWidth;
+          phone.hidden = true; login.hidden = false;
           results.push({
             theme,
-            pageWidth: document.documentElement.scrollWidth,
+            pageWidth: Math.max(phoneWidth, document.documentElement.scrollWidth),
             navWidth: nav.scrollWidth,
             navClient: nav.clientWidth,
             visibleTabs: [...document.querySelectorAll('.sm-nav-row')].every(el => getComputedStyle(el).display !== 'none'),
             navScrollable: nav.scrollWidth > nav.clientWidth,
             overflowX: getComputedStyle(nav).overflowX,
-            titleHidden: getComputedStyle(document.querySelector('.sm-remote-section > .sm-title')).display === 'none',
+            titleHidden, readOnly, statusInside, cardInside,
             rowHeights: list.map(el => rect(el).height),
             rowsInside: list.every(el => rect(el).left >= 0 && rect(el).right <= 390),
-            diagBelow: rect(diag).top >= rect(list[list.length - 1]).bottom,
           });
         }
         window.webkit.messageHandlers.result.postMessage({results});
       };
+      window.collectSettingsLayout = () => collectLayout().catch(error => {
+        window.webkit.messageHandlers.result.postMessage({error: String(error)});
+      });
     '''
     html = '''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>%s</style>
       <div id="settings-modal"><div class="sm-panel"><div class="settings-center-live"><div class="sm-page">
         <nav id="sm-nav" class="sm-inner-nav"><button id="sm-back"><span>返回</span></button>
           %s<div class="sm-nav-update"><button id="smp-update"><span class="sm-update-icon"></span><small id="smp-update-status">开发版</small></button></div>
         </nav><section class="sm-settings-content"><div id="sm-settings-scroll"><div id="sm-host">
-          <header class="sm-view-head"><div><h1>远程访问</h1><p></p></div></header>
-          <div class="sm-section sm-remote-section" data-settings-view="remote"><div class="sm-title">Remote Control</div>
-            <div class="sm-card"><button class="sm-link-btn sm-remote-diagnostics">导出部署诊断</button>%s</div>
-          </div></div></div></section>
+          <header class="sm-view-head"><div><h1>手机连接</h1><p></p></div></header>
+          <div class="sm-section sm-phone-section" data-settings-view="phone"><div class="sm-title">手机连接</div>
+            <div class="sm-phone-cards"></div></div>
+          <div class="sm-section login-fixture" hidden><div class="sm-card">%s</div></div>
+        </div></div></section>
       </div></div></div></div><script>%s</script>''' % (CSS, nav_rows, rows, script)
     page = tmp_path / "settings-mobile.html"
     page.write_text(html, encoding="utf-8")
@@ -161,8 +184,8 @@ def test_390px原生webkit远程页保持紧凑(tmp_path):
         assert layout["navScrollable"] and layout["overflowX"] == "auto", layout
         assert layout["visibleTabs"], layout
         assert layout["titleHidden"] and layout["rowsInside"], layout
-        assert all(height <= 60 for height in layout["rowHeights"]), layout
-        assert layout["diagBelow"], layout
+        assert len(layout["rowHeights"]) == 3 and all(0 < height <= 60 for height in layout["rowHeights"]), layout
+        assert layout["readOnly"] and layout["statusInside"] and layout["cardInside"], layout
 
 
 if __name__ == "__main__":

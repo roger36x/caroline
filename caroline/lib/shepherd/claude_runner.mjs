@@ -77,6 +77,10 @@ function armRetryBudget() {
     void activeQuery?.interrupt().catch(() => {});
   }, remaining);
 }
+function isInterrupt(message) {
+  return message.type === 'cancel' || (message.type === 'interrupt_compact'
+    && payload.unified && payload.prompt === '/compact');
+}
 function denyPending() {
   for (const resolve of pending.values()) resolve({behavior:'deny', message:'控制通道已关闭'});
   pending.clear();
@@ -94,7 +98,7 @@ input.on('line', line => {
       cancelled = true;
       void activeQuery?.interrupt().catch(() => {});
     }
-    if (message.type === 'cancel') {
+    if (isInterrupt(message)) {
       cancelled = true;
       for (const resolve of pending.values()) resolve({behavior:'deny', message:'用户已中断'});
       pending.clear();
@@ -219,7 +223,7 @@ try {
       try {
         const message=JSON.parse(line);
         if(message.type==='start')finish(resolve);
-        else if(message.type==='cancel')
+        else if(isInterrupt(message))
           finish(reject,new Error('Claude Shepherd cancelled before dispatch'));
       } catch {}
     };
@@ -297,6 +301,9 @@ if (retryBudgetExpired) {
   resultError = `Claude retry budget exhausted after ${Math.round(retryBudgetMs / 60000)} minutes`;
 }
 if (mirrorError) throw new Error('Claude SessionStore mirror failed');
+// Even a failed /compact must not publish a terminal or checkpoint until
+// every eager write has its own durable host acknowledgement.
+if (payload.unified && payload.prompt === '/compact') store.seal();
 const after = await store.load(key);
 if (after.length <= before.length) throw new Error('Claude turn produced no durable SessionStore entries');
 const suffix = after.slice(before.length);

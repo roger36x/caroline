@@ -22,6 +22,7 @@ import uuid
 from deskcfg import DATA_HOME, FRONTEND
 from workbench import _wb_apps_read
 
+from . import observe_after as filter_summary
 from .manifest import action_spec, validate_agent_control, validate_value
 from .native_l1 import NATIVE_OBSERVATION_TIMEOUT_MS, NativeL1Mixin
 
@@ -39,6 +40,8 @@ DESKTOP_PROTOCOL = "desk.desktop-control/v1alpha1"
 DESKTOP_HOST_BUNDLE_ID = "io.github.caroline"
 
 TERMINAL = {"succeeded", "failed", "rejected", "cancelled"}
+# Tab lifecycle and explicit navigation don't use nodes from the previous document.
+BROWSER_TAB_ACTIONS = ('open', 'close', 'handoff', 'activate', 'navigate', 'back', 'forward', 'reload')
 WRITE_EFFECTS = {"external_write", "destructive"}
 
 
@@ -93,6 +96,13 @@ class AppControlRuntime(NativeL1Mixin):
         self.clock = clock or time.time
         self.evidence_dir = evidence_dir or os.path.join(DATA_HOME, "app-control", "evidence")
         self._lock = threading.RLock()
+        self._dispatch_changed = threading.Condition(self._lock)
+        self._dispatch_seq = 0
+        self._dispatch_waiting = False
+        self._dispatch_closed = False
+        self._last_dispatched_session = {}
+        self._filter_host = False
+        self._filter_cache = {}
         self._host_seen = {}
         if self.db_path != ":memory:":
             os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
@@ -103,8 +113,15 @@ class AppControlRuntime(NativeL1Mixin):
         self._recover()
 
     def close(self):
-        with self._lock:
+        with self._dispatch_changed:
+            self._dispatch_closed = True
+            self._notify_dispatch()
             self.db.close()
+
+    def _notify_dispatch(self):
+        with self._dispatch_changed:
+            self._dispatch_seq += 1
+            self._dispatch_changed.notify_all()
 
     def _schema(self):
         with self.db:
@@ -179,6 +196,7 @@ class AppControlRuntime(NativeL1Mixin):
                   app_id TEXT NOT NULL,
                   resource_id TEXT NOT NULL,
                   version TEXT NOT NULL,
+                  lease_id TEXT NOT NULL DEFAULT '',
                   value_json TEXT NOT NULL,
                   updated_at REAL NOT NULL,
                   PRIMARY KEY(app_id, resource_id)
@@ -256,6 +274,9 @@ class AppControlRuntime(NativeL1Mixin):
                 self.db.execute("ALTER TABLE leases ADD COLUMN kind TEXT NOT NULL DEFAULT 'delegated'")
             if "needs_inspect" not in have:
                 self.db.execute("ALTER TABLE leases ADD COLUMN needs_inspect INTEGER NOT NULL DEFAULT 0")
+            # Never infer ownership of pre-upgrade snapshots from the current tab holder.
+            if 'lease_id' not in {r['name'] for r in self.db.execute('PRAGMA table_info(observations)')}:
+                self.db.execute("ALTER TABLE observations ADD COLUMN lease_id TEXT NOT NULL DEFAULT ''")
             cols = {r["name"] for r in self.db.execute("PRAGMA table_info(operations)")}
             if "notified_at" not in cols:
                 self.db.execute("ALTER TABLE operations ADD COLUMN notified_at REAL")
@@ -279,16 +300,29 @@ class AppControlRuntime(NativeL1Mixin):
                               ("poll_after", "REAL NOT NULL DEFAULT 0"),
                               ("approval_guard_json", "TEXT NOT NULL DEFAULT ''"),
                               ("dispatch_id", "TEXT NOT NULL DEFAULT ''"),
+                              ("observe_after_json", "TEXT NOT NULL DEFAULT ''"),
                               ("intent", "TEXT NOT NULL DEFAULT ''"),
                               ("native_epoch", "INTEGER NOT NULL DEFAULT -1")):
                 if name not in op_have:
                     self.db.execute("ALTER TABLE operations ADD COLUMN %s %s" % (name, ddl))
+            # Dispatch spans all tabs. Avoid scanning terminal receipts on every hint.
+            self.db.execute('CREATE INDEX IF NOT EXISTS operations_dispatch ON operations(status,app_id,poll_after)')
 
     def _recover(self):
         """只恢复只读条件探测；执行中的写动作与宿主能力绝不跨重启沿用。"""
         now = self.clock()
         with self.db:
             self.db.execute("DELETE FROM desktop_host_capabilities")
+            # Old databases had one snapshot per tab without a lease binding. Retire
+            # unissued inputs before a fresh read can make an old approval look current.
+            # A postcondition is already read-only; preserve its original receipt.
+            self.db.execute(
+                "UPDATE operations SET status='cancelled',error='navigation_reinspect_required',"
+                "approval_state=CASE WHEN approval_state='pending' THEN 'cancelled' ELSE approval_state END,"
+                "updated_at=?,finished_at=? WHERE app_id='browser' AND kind='act' AND name<>'open' "
+                "AND wait_json='' AND status IN ('queued','waiting_user') AND EXISTS "
+                "(SELECT 1 FROM observations o WHERE o.app_id='browser' "
+                "AND o.resource_id=operations.resource_id AND o.lease_id='')", (now, now))
             native = self.db.execute(
                 "SELECT lease_id,app_id FROM desktop_targets WHERE status='active'").fetchall()
             for target in native:
@@ -310,7 +344,7 @@ class AppControlRuntime(NativeL1Mixin):
                 "UPDATE operations SET status='queued',started_at=NULL,dispatch_id='',poll_after=? "
                 "WHERE status='running' AND wait_json<>''", (now,))
             rows = self.db.execute(
-                "SELECT id,app_id,resource_id,lease_id FROM operations WHERE status='running'"
+                "SELECT id,app_id,resource_id,lease_id,kind,effect FROM operations WHERE status='running'"
             ).fetchall()
             self.db.execute(
                 "UPDATE operations SET status='failed', error=?, updated_at=?, finished_at=? "
@@ -318,6 +352,7 @@ class AppControlRuntime(NativeL1Mixin):
                 ("runtime_restarted_during_execution", now, now),
             )
             for row in rows:
+                self._fence_unconfirmed_write(row, now)
                 self._event("failed", row["app_id"], row["resource_id"],
                             row["lease_id"], row["id"], {"reason": "runtime_restarted"})
 
@@ -385,19 +420,30 @@ class AppControlRuntime(NativeL1Mixin):
             seen.add(app_id)
         return out
 
-    def host_seen(self, app_id):
+    def host_seen(self, app_id, *, filter_summary_v1=False):
         """登记现有 adapter 的一次取活；原生应用尚无 operation 取活路径。"""
-        self._control_for_existing_adapter(app_id)
+        control = self._control_for_existing_adapter(app_id)
         with self._lock:
             self._host_seen[app_id] = self.clock()
+            if app_id == 'browser':
+                self._filter_host = filter_summary_v1 and self._filter_declared(control)
         return self.host_status(app_id)
+
+    @staticmethod
+    def _filter_declared(control):
+        return ((action_spec(control, 'select') or {}).get('observe_after') == 'filter_summary_v1'
+                and any(obs.get('name') == 'document' and not obs.get('sensitive')
+                        and obs.get('schema') == 'desk.browser.document/v1'
+                        for obs in control.get('observations', ())))
 
     def host_status(self, app_id):
         with self._lock:
             seen_at = self._host_seen.get(app_id)
         online = seen_at is not None and self.clock() - seen_at <= HOST_ONLINE_TTL_S
-        return {"status": "online" if online else "unavailable",
-                "last_seen_at": seen_at}
+        result = {"status": "online" if online else "unavailable", "last_seen_at": seen_at}
+        if online and app_id == 'browser' and self._filter_host:
+            result['observe_after'] = 'filter_summary_v1'
+        return result
 
     def report_desktop_capability(self, host_instance_id, host_bundle_id, host_pid,
                                   status, checked_at=None, monitoring_status="unavailable"):
@@ -738,9 +784,29 @@ class AppControlRuntime(NativeL1Mixin):
             "VALUES(?,?,?,?,?,?,?)",
             (typ, app_id, resource_id, lease_id, operation_id, _json(payload or {}), self.clock()),
         )
+        if app_id in ('browser', 'desk'):
+            if typ in ('lease_revoked', 'waiting_user') or (typ == 'changed' and operation_id):
+                self._filter_cache.pop(lease_id, None)
+            self._notify_dispatch()
+
+    def _fence_unconfirmed_write(self, row, now):
+        # Called inside the same transaction as loss of a running dispatch, never
+        # for a postcondition (the input already has a receipt in that case).
+        if row['app_id'] != 'browser' or row['kind'] != 'act' or row['effect'] == 'read_only':
+            return
+        output = {'outcome': 'unknown', 'execution_uncertain': True, 'requires_reinspect': True,
+                  'next_step': 'verify_outcome_do_not_replay'}
+        self.db.execute('UPDATE operations SET output_json=? WHERE id=?', (_json(output), row['id']))
+        self.db.execute('UPDATE leases SET needs_inspect=1,updated_at=? WHERE id=?', (now, row['lease_id']))
+        self._invalidate_browser_document(row, now, uncertain=True)
 
     def _expire(self):
         now = self.clock()
+        if self._filter_cache:
+            cutoff = time.monotonic()
+            for key, (_, until, _) in list(self._filter_cache.items()):
+                if until <= cutoff:
+                    self._filter_cache.pop(key, None)
         # 探测丢回执只重试读取。总期限独立于每轮宿主超时，重启也不会重置。
         self.db.execute(
             "UPDATE operations SET status='queued',started_at=NULL,dispatch_id='',poll_after=? "
@@ -758,7 +824,7 @@ class AppControlRuntime(NativeL1Mixin):
             self._event('failed', row['app_id'], row['resource_id'], row['lease_id'], row['id'],
                         {'reason': reason})
         timed_out = self.db.execute(
-            "SELECT id,app_id,resource_id,lease_id FROM operations WHERE status='running' "
+            "SELECT id,app_id,resource_id,lease_id,kind,effect FROM operations WHERE status='running' "
             "AND wait_json='' AND started_at IS NOT NULL AND started_at + (timeout_ms / 1000.0) <= ?", (now,)
         ).fetchall()
         for row in timed_out:
@@ -766,6 +832,7 @@ class AppControlRuntime(NativeL1Mixin):
                 "UPDATE operations SET status='failed',error='operation_timeout',updated_at=?,finished_at=? "
                 "WHERE id=? AND status='running'", (now, now, row["id"]),
             )
+            self._fence_unconfirmed_write(row, now)
             self._event("failed", row["app_id"], row["resource_id"], row["lease_id"], row["id"],
                         {"reason": "timeout"})
 
@@ -823,6 +890,7 @@ class AppControlRuntime(NativeL1Mixin):
         out["output"] = _loads(out.pop("output_json", ""), None)
         out.pop('wait_json', None)  # 内部探测参数可能含正文，不作为诊断旁路暴露。
         out.pop('approval_guard_json', None)
+        out.pop('observe_after_json', None)
         out.pop('approval_ticket_hash', None)
         out.pop('approval_ticket_expires_at', None)
         out.pop('approval_ticket_used_at', None)
@@ -831,6 +899,9 @@ class AppControlRuntime(NativeL1Mixin):
                             'stop' if status in ('rejected', 'cancelled') else
                             'inspect_or_verify_postcondition' if status == 'succeeded' else
                             'inspect_before_new_request')
+        if (status in ('failed', 'cancelled') and isinstance(out['output'], dict)
+                and out['output'].get('execution_uncertain') is True and out['output'].get('outcome') == 'unknown'):
+            out['next_step'] = 'verify_outcome_do_not_replay'
         return out
 
     def offer(self, app_id, resource_id, window_id, ttl_seconds=300, session_id=""):
@@ -1027,12 +1098,14 @@ class AppControlRuntime(NativeL1Mixin):
                             (now, now + max(30, min(int(ttl_seconds), 3600)), row["id"]))
         return self.get_lease(lease_id)
 
-    def _active_lease(self, lease_id, session_id=""):
+    def _active_lease(self, lease_id, session_id):
+        if not session_id:
+            raise AppControlError('session_id 必填', 400)
         self._expire()
         row = self.db.execute("SELECT * FROM leases WHERE id=?", (lease_id,)).fetchone()
         if not row:
             raise AppControlError("租约不存在", 404)
-        if session_id and row["session_id"] != session_id:
+        if row["session_id"] != session_id:
             raise AppControlError("租约不属于当前 Agent 会话", 403)
         if row["status"] == "paused":
             reason = row["revoked_reason"] or "user_interaction"
@@ -1048,8 +1121,6 @@ class AppControlRuntime(NativeL1Mixin):
                 hint = "。标签视图已不存在(多半是 Caroline 重启或标签被关),请重新 open,或请用户重新委托"
             raise AppControlError("租约不可用:%s%s%s" % (
                 row["status"], "(%s)" % reason if reason else "", hint), 409)
-        if session_id and row["session_id"] != session_id:
-            raise AppControlError("租约不属于当前 Agent 会话", 403)
         return row
 
     def _revoke_locked(self, lease_id, reason):
@@ -1057,6 +1128,12 @@ class AppControlRuntime(NativeL1Mixin):
         row = self.db.execute("SELECT * FROM leases WHERE id=?", (lease_id,)).fetchone()
         if not row or row["status"] in ("revoked", "expired"):
             return self._lease_dict(row)
+        # Revocation stops the queue, not an event already delivered to WebKit.
+        # Keep cancellation as the lifecycle status, but never imply non-delivery.
+        sent = self.db.execute(
+            "SELECT id,app_id,resource_id,lease_id,kind,effect FROM operations "
+            "WHERE lease_id=? AND app_id='browser' AND status='running' AND kind='act' "
+            "AND effect<>'read_only' AND wait_json=''", (lease_id,)).fetchall()
         self.db.execute(
             "UPDATE leases SET status='revoked',updated_at=?,revoked_reason=? WHERE id=?",
             (now, reason, lease_id),
@@ -1068,6 +1145,8 @@ class AppControlRuntime(NativeL1Mixin):
             "WHERE lease_id=? AND status IN ('queued','waiting_user','running')",
             ("lease_revoked:" + reason, now, now, lease_id),
         )
+        for operation in sent:
+            self._fence_unconfirmed_write(operation, now)
         self._invalidate_target_locked(lease_id, reason)
         self._event("lease_revoked", row["app_id"], row["resource_id"], lease_id,
                     payload={"reason": reason})
@@ -1153,12 +1232,21 @@ class AppControlRuntime(NativeL1Mixin):
                 raise AppControlError("租约不可归还:%s" % row['status'], 409)
             return self._revoke_locked(lease_id, "agent_yield")
 
-    def _observation_version(self, app_id, resource_id):
+    def _observation_version(self, app_id, resource_id, lease_id):
         row = self.db.execute(
-            "SELECT version FROM observations WHERE app_id=? AND resource_id=?",
+            "SELECT version,lease_id FROM observations WHERE app_id=? AND resource_id=?",
             (app_id, resource_id),
         ).fetchone()
-        return row["version"] if row else ""
+        if not row:
+            return ''
+        if row['lease_id'] == lease_id:
+            return row['version']
+        # Do not transfer node versions or operation IDs. A lost write must still
+        # fence navigation/close after the user delegates the same tab again.
+        if app_id != 'browser':
+            return ''
+        return ('invalid:unconfirmed:handover' if row['version'].startswith('invalid:unconfirmed:')
+                else 'invalid:handover')
 
     def inspect(self, lease_id, session_id, observation="document", expected_version="",
                 idempotency_key="", anchor=None, settle_ms=None, params=None, intent=""):
@@ -1242,13 +1330,19 @@ class AppControlRuntime(NativeL1Mixin):
     _APPROVAL_EXEMPT_SCOPES = frozenset({"agent-owned-isolated-tab"})
 
     def act(self, lease_id, session_id, name, value, expected_version="", idempotency_key="",
-            anchor=None, intent=""):
+            anchor=None, intent="", *, observe_after=None):
         with self._lock, self.db:
             lease = self._active_lease(lease_id, session_id)
+            if observe_after is not None:
+                if (lease['app_id'] != 'browser' or name != 'select' or not isinstance(value, dict)
+                        or not filter_summary.valid_request(observe_after, value, expected_version, idempotency_key)):
+                    raise AppControlError('invalid_observe_after', 422)
             control = self._control_for_existing_adapter(lease["app_id"])
             spec = action_spec(control, name)
             if not spec:
                 raise AppControlError("动作未声明:%s" % name, 404)
+            if observe_after is not None and not self._filter_declared(control):
+                raise AppControlError('observe_after_unsupported', 409)
             errors = validate_value(spec.get("input_schema") or {}, value, "input")
             if errors:
                 raise AppControlError("; ".join(errors), 422)
@@ -1302,7 +1396,7 @@ class AppControlRuntime(NativeL1Mixin):
         return self._enqueue(
             lease_id, session_id, "act", name, value, spec["effect"], spec["timeout_ms"],
             spec["idempotency"], expected_version, idempotency_key,
-            approval=spec.get("approval", "risk_based"), anchor=anchor, intent=intent,
+            approval=spec.get("approval", "risk_based"), anchor=anchor, intent=intent, observe_after=observe_after,
         )
 
     def _begin_wait(self, row, condition, action_output=None):
@@ -1332,7 +1426,7 @@ class AppControlRuntime(NativeL1Mixin):
         with self._lock, self.db:
             self._expire()
             query = ("SELECT l.*,o.version,o.value_json FROM leases l LEFT JOIN observations o "
-                     "ON o.app_id=l.app_id AND o.resource_id=l.resource_id "
+                     "ON o.app_id=l.app_id AND o.resource_id=l.resource_id AND o.lease_id=l.id "
                      "WHERE l.session_id=? AND l.status IN ('active','paused')")
             args = [session_id]
             if app_id:
@@ -1399,8 +1493,8 @@ class AppControlRuntime(NativeL1Mixin):
                 "SELECT seq,type,payload_json,created_at FROM events WHERE operation_id=? "
                 "ORDER BY seq", (operation_id,)).fetchall()
             obs = self.db.execute(
-                "SELECT version,value_json,updated_at FROM observations WHERE app_id=? AND resource_id=?",
-                (row["app_id"], row["resource_id"])).fetchone()
+                "SELECT version,value_json,updated_at FROM observations WHERE app_id=? AND resource_id=? AND lease_id=?",
+                (row["app_id"], row["resource_id"], row['lease_id'])).fetchone()
         op = self._operation_dict(row)
         output = op.pop("output", None)
         op["input"] = _redact_input(op.get("input") or {})
@@ -1409,7 +1503,8 @@ class AppControlRuntime(NativeL1Mixin):
             for key in ("diagnostic", "changes", "requires_reinspect", "modal_count", "input_path",
                         "action", "checked", "desired_checked", "url", "needs_user", "side", "matches",
                         "action_executed", "condition_met", "phase", "deadline",
-                        "approval_revalidated", "next_step", "delivery", "effect_verified", "outcome"):
+                        "approval_revalidated", "next_step", "delivery", "effect_verified", "outcome",
+                        "execution_uncertain"):
                 if key in output:
                     safe_output[key] = output[key]
         page = _loads(obs["value_json"], {}) if obs else {}
@@ -1417,6 +1512,11 @@ class AppControlRuntime(NativeL1Mixin):
         timeline = [{"seq": e["seq"], "type": e["type"],
                      "payload": _loads(e["payload_json"], {}) or {}, "at": e["created_at"]}
                     for e in events]
+        read_timing = {}
+        if (op['app_id'] == 'browser' and op['kind'] == 'inspect' and op['name'] == 'document'
+                and isinstance(output, dict) and isinstance(output.get('read_timing'), dict)):
+            read_timing = {k: v for k, v in output['read_timing'].items()
+                           if k in ('settle_ms', 'adapter_ms', 'return_ms') and type(v) is int and v >= 0}
         return {"operation": op, "output": safe_output,
                 "page": {"title": str(page.get("title") or ""), "url": str(page.get("url") or ""),
                          "observation_version": obs["version"] if obs else "",
@@ -1424,25 +1524,26 @@ class AppControlRuntime(NativeL1Mixin):
                 "timing": {"queued_ms": round(max(0, ((row["started_at"] or row["updated_at"])
                                                          - row["created_at"]) * 1000)),
                            "run_ms": round(max(0, ((row["finished_at"] or row["updated_at"])
-                                                    - (row["started_at"] or row["updated_at"])) * 1000))},
+                                                    - (row["started_at"] or row["updated_at"])) * 1000)),
+                           **read_timing},
                 "timeline": timeline}
 
     def _enqueue(self, lease_id, session_id, kind, name, value, effect, timeout_ms,
                  idempotency, expected_version, idempotency_key, approval="risk_based", anchor=None,
-                 intent=""):
+                 intent="", observe_after=None):
         import lifecycle
         if not lifecycle.begin(critical="app_control_enqueue"):
             raise AppControlError("Caroline 正在重启，操作未提交", 409)
         try:
             return self._enqueue_admitted(lease_id, session_id, kind, name, value, effect,
                 timeout_ms, idempotency, expected_version, idempotency_key,
-                approval=approval, anchor=anchor, intent=intent)
+                approval=approval, anchor=anchor, intent=intent, observe_after=observe_after)
         finally:
             lifecycle.finish(critical="app_control_enqueue")
 
     def _enqueue_admitted(self, lease_id, session_id, kind, name, value, effect, timeout_ms,
                  idempotency, expected_version, idempotency_key, approval="risk_based", anchor=None,
-                 intent=""):
+                 intent="", observe_after=None):
         now = self.clock()
         anchor = anchor if isinstance(anchor, dict) else {}
         intent = _clean_intent(intent)
@@ -1461,15 +1562,29 @@ class AppControlRuntime(NativeL1Mixin):
                 if kind != "inspect" or effect != "read_only":
                     raise AppControlError("原生 L1 只允许只读观察", 409)
                 self._active_native_target(lease["id"], lease["app_id"])
+            current = self._observation_version(lease['app_id'], lease['resource_id'], lease['id'])
+            if observe_after is not None:
+                if not self._filter_host or self.host_status('browser')['status'] != 'online':
+                    raise AppControlError('observe_after_unsupported', 409)
+                if current != expected_version:
+                    raise AppControlError('observe_after_fresh_document_required', 409)
+            if (lease['app_id'] == 'browser' and kind == 'act' and name not in BROWSER_TAB_ACTIONS
+                    and current.startswith('invalid:filter:')):
+                raise AppControlError('filter_reinspect_required: 摘要不能代替完整页面观察', 409)
+            if (lease['app_id'] == 'browser' and kind == 'act' and name != 'wait'
+                    and current.startswith('invalid:unconfirmed:')):
+                raise AppControlError('unconfirmed_write_reinspect_required: 核实原操作结果，不得重放', 409)
             if lease['needs_inspect'] and effect != 'read_only':
                 raise AppControlError("human_intervention_reinspect_required: 请先重新 inspect document", 409)
             # 有动作就续期。长任务原来会在跑到一半时因为 TTL 到点而丢租约,而 CLI 没有
             # 心跳命令;把「还在干活」本身当心跳,比另开一条心跳路径少一处要维护的东西。
             self.db.execute("UPDATE leases SET updated_at=?,expires_at=? WHERE id=?",
                             (now, max(lease['expires_at'], now + 900), lease["id"]))
-            current = self._observation_version(lease["app_id"], lease["resource_id"])
             if expected_version and current and expected_version != current:
                 raise AppControlError("观察版本已过期，请重新 inspect", 409)
+            if (lease['app_id'] == 'browser' and kind == 'act' and name not in BROWSER_TAB_ACTIONS
+                    and current.startswith('invalid:')):
+                raise AppControlError('navigation_reinspect_required: 请先重新 inspect document', 409)
             operation_id = "op_" + uuid.uuid4().hex
             # 关闭 Agent 自己创建的无身份隔离标签只回收本次会话资源，不触及用户数据。
             # 普通用户标签和带身份标签仍按 destructive 动作要求确认。
@@ -1490,13 +1605,16 @@ class AppControlRuntime(NativeL1Mixin):
                  kind, name, effect, intent, _json(value), expected_version or "", idempotency_key or "",
                  int(timeout_ms), status, approval_state, current, now, now),
             )
+            if observe_after is not None:
+                self.db.execute('UPDATE operations SET observe_after_json=? WHERE id=?',
+                                (_json(observe_after), operation_id))
             # 只有宿主 document 快照可提供续办凭据，Agent 入参不能声明“仍是原目标”。
             # 首版仅覆盖 click；坐标、拖拽、键盘、截断快照仍严格要求重观察/重批。
             if (needs_approval and lease['app_id'] == 'browser' and kind == 'act'
                     and name == 'click' and expected_version):
                 observed = self.db.execute(
-                    'SELECT value_json FROM observations WHERE app_id=? AND resource_id=?',
-                    (lease['app_id'], lease['resource_id'])).fetchone()
+                    'SELECT value_json FROM observations WHERE app_id=? AND resource_id=? AND lease_id=?',
+                    (lease['app_id'], lease['resource_id'], lease['id'])).fetchone()
                 snapshot = _loads(observed['value_json'], {}) if observed else {}
                 guard = snapshot.get('approval_guard') if isinstance(snapshot, dict) else None
                 if (isinstance(guard, dict) and guard.get('token')
@@ -1710,34 +1828,103 @@ class AppControlRuntime(NativeL1Mixin):
                         {"status": "queued" if approved else "rejected"})
             return self.get_operation(operation_id)
 
-    def next_operation(self, app_id, resource_id=""):
+    def next_operation(self, app_id, resource_id="", *, wake=False, filter_summary_v1=False):
         self._control_for_existing_adapter(app_id)
+        if wake and (resource_id or app_id not in ('browser', 'desk')):
+            raise AppControlError('invalid_wake_scope', 422)
         import lifecycle
         if not lifecycle.begin(critical="app_control_dispatch"):
             return None
         try:
-            return self._next_operation_admitted(app_id, resource_id)
+            return self._next_operation_admitted(app_id, resource_id, wake=wake, filter_summary_v1=filter_summary_v1)
         finally:
             lifecycle.finish(critical="app_control_dispatch")
 
-    def _next_operation_admitted(self, app_id, resource_id=""):
+    # The hint and the atomic claim must agree on eligibility. In particular a
+    # postcondition keeps its write barrier even between two read-only probes.
+    _QUEUED = """ FROM operations o JOIN leases l ON l.id=o.lease_id
+        WHERE o.status='queued' AND l.status='active' AND o.app_id=?
+        AND NOT EXISTS (SELECT 1 FROM operations busy WHERE busy.app_id=o.app_id
+          AND busy.resource_id=o.resource_id AND busy.id<>o.id AND
+          (busy.status='running' OR (o.effect<>'read_only' AND busy.wait_json<>'' AND busy.status='queued')))"""
+    # At most two independent reads per app. A real input runs alone even
+    # across tabs. Drain overlapping reads when an input queues, or a continuous
+    # stream of reads could starve it. Read-only postcondition probes may overlap.
+    _CAPACITY = """ AND (SELECT COUNT(*) FROM operations r
+          WHERE r.app_id=o.app_id AND r.status='running') < 2
+        AND NOT EXISTS (SELECT 1 FROM operations r WHERE r.app_id=o.app_id AND r.status='running'
+          AND ((r.kind='act' AND r.wait_json='') OR EXISTS (
+            SELECT 1 FROM operations w JOIN leases wl ON wl.id=w.lease_id
+            WHERE w.app_id=o.app_id AND w.status='queued' AND wl.status='active'
+              AND w.kind='act' AND w.wait_json='')))"""
+
+    def dispatch_idle(self):
+        # Expiry runs on the claim path. Only skip an empty claim if there is
+        # neither a live lease nor in-flight work (including a revoked writer).
+        with self._lock:
+            return not self._dispatch_closed and not self.db.execute(
+                "SELECT 1 FROM leases WHERE status IN ('offered','active','paused') "
+                "UNION ALL SELECT 1 FROM operations WHERE status IN ('queued','waiting_user','running') LIMIT 1"
+            ).fetchone()
+
+    def wait_for_dispatch(self, first, timeout=2.8):
+        """A hint only. No dispatch, transaction, lifecycle write gate or payload while waiting."""
+        if first not in ('browser', 'desk'):
+            raise AppControlError('invalid_wake_scope', 422)
+        apps = (first, 'desk' if first == 'browser' else 'browser')
+        deadline = time.monotonic() + min(2.8, max(0, timeout))
+        with self._dispatch_changed:
+            if self._dispatch_waiting:
+                raise AppControlError('wake_already_waiting', 409)
+            self._dispatch_waiting = True
+            try:
+                # A host waiting on both queues is online for both, even during
+                # sustained traffic confined to just one app.
+                for app in apps:
+                    self._host_seen[app] = self.clock()
+                while not self._dispatch_closed:
+                    seq = self._dispatch_seq
+                    now = self.clock()
+                    remaining = deadline - time.monotonic()
+                    for app in apps:
+                        due = self.db.execute('SELECT MIN(o.poll_after)' + self._QUEUED + self._CAPACITY,
+                                              (app,)).fetchone()[0]
+                        if due is not None:
+                            if due <= now:
+                                return app
+                            remaining = min(remaining, due - now)
+                    if remaining <= 0:
+                        return ''
+                    self._dispatch_changed.wait_for(lambda: self._dispatch_seq != seq, timeout=remaining)
+                return ''  # shutdown drains an outstanding read-only wait
+            finally:
+                self._dispatch_waiting = False
+
+    def _next_operation_admitted(self, app_id, resource_id="", *, wake=False, filter_summary_v1=False):
         now = self.clock()
         with self._lock, self.db:
             self._expire()
-            query = ("SELECT o.* FROM operations o JOIN leases l ON l.id=o.lease_id "
-                     "WHERE o.status='queued' AND l.status='active' AND o.app_id=? AND o.poll_after<=? "
-                     "AND NOT EXISTS (SELECT 1 FROM operations busy WHERE busy.app_id=o.app_id "
-                     "AND busy.resource_id=o.resource_id AND busy.id<>o.id AND "
-                     "(busy.status='running' OR (o.effect<>'read_only' AND busy.wait_json<>'' "
-                     "AND busy.status='queued')))")
+            query = 'SELECT o.*' + self._QUEUED + ' AND o.poll_after<=?'
             args = [app_id, now]
             if resource_id:
                 query += " AND o.resource_id=?"; args.append(resource_id)
-            query += " ORDER BY o.created_at LIMIT 1"
+            if wake:
+                query += self._CAPACITY + ' ORDER BY (o.session_id<=?),o.session_id,o.created_at,o.rowid LIMIT 1'
+                args.append(self._last_dispatched_session.get(app_id, ''))
+            else:
+                query += ' ORDER BY o.created_at LIMIT 1'
             row = self.db.execute(query, args).fetchone()
             if not row:
                 return None
-            current = self._observation_version(row['app_id'], row['resource_id'])
+            current = self._observation_version(row['app_id'], row['resource_id'], row['lease_id'])
+            if (current in ('invalid:handover', 'invalid:unconfirmed:handover') and row['kind'] == 'act'
+                    and not row['wait_json'] and (row['name'] not in BROWSER_TAB_ACTIONS
+                                                  or current.startswith('invalid:unconfirmed:'))):
+                self.db.execute("UPDATE operations SET status='failed',error='navigation_reinspect_required',"
+                                "updated_at=?,finished_at=? WHERE id=?", (now, now, row['id']))
+                self._event('failed', row['app_id'], row['resource_id'], row['lease_id'], row['id'],
+                            {'reason': 'navigation_reinspect_required'})
+                return None
             guarded = bool(row['approval_guard_json'] and row['approval_state'].startswith('approved:'))
             if not guarded and not row['wait_json'] and row['expected_version'] and current and row['expected_version'] != current:
                 self.db.execute("UPDATE operations SET status='failed',error='stale_observation_version',"
@@ -1745,11 +1932,20 @@ class AppControlRuntime(NativeL1Mixin):
                 self._event('failed', row['app_id'], row['resource_id'], row['lease_id'], row['id'],
                             {'reason': 'stale_observation_version'})
                 return None
-            ticket = uuid.uuid4().hex if row['wait_json'] else ''
+            summary = _loads(row['observe_after_json'], {})
+            if summary and not (filter_summary_v1 and self._filter_declared(self._control_for_existing_adapter(app_id))):
+                self.db.execute("UPDATE operations SET status='failed',error='observe_after_unsupported',"
+                                "updated_at=?,finished_at=? WHERE id=?", (now, now, row['id']))
+                self._event('failed', row['app_id'], row['resource_id'], row['lease_id'], row['id'],
+                            {'reason': 'observe_after_unsupported'})
+                return None
+            ticket = uuid.uuid4().hex if row['wait_json'] or summary else ''
             self.db.execute(
                 "UPDATE operations SET status='running',started_at=?,updated_at=?,dispatch_id=? WHERE id=? AND status='queued'",
                 (now, now, ticket, row["id"]),
             )
+            if wake:
+                self._last_dispatched_session[app_id] = row['session_id']
             out = self.get_operation(row["id"])
             if guarded and not row['wait_json']:
                 out['input'] = {**out['input'], '_approval_guard': _loads(row['approval_guard_json'], {})}
@@ -1759,6 +1955,9 @@ class AppControlRuntime(NativeL1Mixin):
                 condition['timeout_ms'] = min(1000, max(100, int((row['wait_deadline']-now)*1000)))
                 condition['milliseconds'] = min(1000, max(0, int((not_before-now)*1000)))
                 out.update(kind='act', name='wait', effect='read_only', input=condition)
+            if summary and filter_summary_v1:
+                out['observe_after'] = {**summary, 'expected_version': row['expected_version'],
+                                        'node_id': _loads(row['input_json'], {})['node_id'], 'operation': row['id']}
             return out
 
     def pending_approval(self, app_id, resource_id=""):
@@ -1799,10 +1998,10 @@ class AppControlRuntime(NativeL1Mixin):
         没有这两项,人看到的是「点击页面元素」却不知道点的是哪个站。"""
         cache = {}
         for op in ops:
-            key = (op.get("app_id"), op.get("resource_id"))
+            key = (op.get("app_id"), op.get("resource_id"), op.get('lease_id'))
             if key not in cache:
                 row = self.db.execute(
-                    "SELECT value_json FROM observations WHERE app_id=? AND resource_id=?", key
+                    "SELECT value_json FROM observations WHERE app_id=? AND resource_id=? AND lease_id=?", key
                 ).fetchone()
                 value = _loads(row["value_json"], {}) if row else {}
                 value = value if isinstance(value, dict) else {}
@@ -1845,6 +2044,42 @@ class AppControlRuntime(NativeL1Mixin):
             cur = self.db.execute(sql, tuple(args))
             return {"cleared": int(cur.rowcount or 0)}
 
+    def _invalidate_browser_document(self, row, now, *, uncertain=False, preview=False):
+        # A guarded approval may otherwise survive version drift. Retire only inputs
+        # not yet sent; a queued postcondition already has a write receipt to preserve.
+        version = self._observation_version('browser', row['resource_id'], row['lease_id'])
+        if uncertain:
+            version = 'invalid:unconfirmed:' + row['id']
+        elif not version.startswith('invalid:unconfirmed:'):
+            version = ('invalid:filter:' if preview else 'invalid:') + row['id']
+        self.db.execute(
+            "INSERT INTO observations(app_id,resource_id,version,value_json,updated_at,lease_id) VALUES('browser',?,?,'{}',?,?) "
+            "ON CONFLICT(app_id,resource_id) DO UPDATE SET version=excluded.version,value_json='{}',"
+            "updated_at=excluded.updated_at,lease_id=excluded.lease_id",
+            (row['resource_id'], version, now, row['lease_id']))
+        placeholders = ','.join('?' for _ in BROWSER_TAB_ACTIONS)
+        # After losing a write receipt even a queued reload or close could destroy
+        # the evidence. Discard those too, without affecting read-only probes.
+        reason = ('prior_write_unconfirmed' if uncertain else
+                  'filter_reinspect_required' if preview else 'navigation_reinspect_required')
+        self.db.execute(
+            "UPDATE operations SET status='cancelled',error=?,"
+            "approval_state=CASE WHEN approval_state='pending' THEN 'cancelled' ELSE approval_state END,"
+            "updated_at=?,finished_at=? WHERE lease_id=? AND kind='act' AND wait_json='' "
+            f"AND status IN ('queued','waiting_user') AND (? OR name NOT IN ({placeholders}))",
+            (reason, now, now, row['lease_id'], uncertain, *BROWSER_TAB_ACTIONS))
+
+    @staticmethod
+    def _read_timing(raw, row, now):
+        if not isinstance(raw, dict):
+            return {}
+        timing = {k: v for k, v in raw.items() if k in ('settle_ms', 'adapter_ms')
+                  and type(v) is int and 0 <= v <= row['timeout_ms']}
+        sent = raw.get('sent_at_ms')
+        if type(sent) is int and int(row['started_at'] * 1000) <= sent <= int(now * 1000):
+            timing['return_ms'] = int(now * 1000) - sent
+        return timing
+
     def complete(self, operation_id, ok, output=None, error="", observation_version="", dispatch_id=""):
         now = self.clock()
         with self._lock, self.db:
@@ -1866,7 +2101,7 @@ class AppControlRuntime(NativeL1Mixin):
                 raise AppControlError("原生应用动作只能经原生回执路径完成", 409)
             if row["status"] in TERMINAL:
                 return self._operation_dict(row)
-            if row['wait_json'] and (not dispatch_id or dispatch_id != row['dispatch_id']):
+            if (row['wait_json'] or row['observe_after_json']) and (not dispatch_id or dispatch_id != row['dispatch_id']):
                 return self._operation_dict(row)  # 旧探测/旧宿主回执不能结束新一轮等待。
             if row["status"] != "running":
                 raise AppControlError("动作尚未进入执行态", 409)
@@ -1881,6 +2116,21 @@ class AppControlRuntime(NativeL1Mixin):
                 output = {**(output if isinstance(output, dict) else {}),
                           'execution_uncertain': True, 'requires_reinspect': True,
                           'next_step': 'inspect_before_new_request'}
+            summary_spec = _loads(row['observe_after_json'], {})
+            summary_raw = None
+            if summary_spec and not row['wait_json']:
+                # Only the delivery evidence belongs in the durable receipt, not form values.
+                delivered = bool(ok or (isinstance(output, dict) and output.get('action_executed') is True))
+                output = {'action_executed': delivered, 'effect_verified': False, 'requires_reinspect': True}
+                if delivered:
+                    output['outcome'] = 'delivery_only'
+                if ok and not filter_summary.version_matches(observation_version, row['expected_version']):
+                    ok, error, observation_version = False, 'filter_context_changed', ''
+                if not ok and delivered:
+                    self._invalidate_browser_document(row, now, preview=True)
+            if isinstance(output, dict) and '_filter_summary' in output:
+                output = dict(output)
+                summary_raw = output.pop('_filter_summary')
             if row['wait_json']:
                 prior = _loads(row['output_json'], {})
                 condition = _loads(row['wait_json'], {})
@@ -1889,11 +2139,35 @@ class AppControlRuntime(NativeL1Mixin):
                     self.db.execute(
                         "UPDATE operations SET status='queued',started_at=NULL,dispatch_id='',poll_after=?,updated_at=? WHERE id=?",
                         (now + 1, now, operation_id))
+                    self._notify_dispatch()
                     return self.get_operation(operation_id)
                 if now >= row['wait_deadline']:
                     ok, error = False, 'postcondition_timeout' if row['name'] != 'wait' else 'wait_timeout'
                 output = {**prior, 'phase': 'completed' if ok else 'failed', 'condition_output': output,
                           'condition_met': bool(ok), 'requires_reinspect': True}
+                if summary_spec:
+                    output['effect_verified'] = False
+                    # The enclosing action and the condition carry the evidence. Never
+                    # persist extra form values or a whole wait-target payload here.
+                    output.pop('condition_output', None)
+                if summary_spec and ok:
+                    preview, reason = filter_summary.project(summary_raw, summary_spec, row, observation_version)
+                    if (not lease or lease['status'] != 'active' or lease['needs_inspect']
+                            or self._observation_version('browser', row['resource_id'], row['lease_id']) != 'invalid:filter:' + operation_id):
+                        preview, reason = None, 'context_changed'
+                    if preview:
+                        # Read-only previews are not approval guards. Persist only their status.
+                        self._filter_cache[row['lease_id']] = (operation_id, time.monotonic() + 30, preview)
+                        if len(self._filter_cache) > 32:
+                            self._filter_cache.pop(next(iter(self._filter_cache)))
+                        output['observation_status'] = 'preview'
+                    else:
+                        output['observation_error'] = reason
+                        if reason in ('scope_changed', 'context_changed', 'observation_mismatch', 'observation_missing'):
+                            ok, error, observation_version = False, 'filter_context_changed', ''
+                            output.update(phase='failed', condition_met=False)
+                            if self._observation_version('browser', row['resource_id'], row['lease_id']) == 'invalid:filter:' + operation_id:
+                                self._invalidate_browser_document(row, now, preview=True)
             elif ok and row['kind'] == 'act' and row['app_id'] == 'browser':
                 condition = _loads(row['input_json'], {}).get('wait_for')
                 if condition:
@@ -1905,11 +2179,12 @@ class AppControlRuntime(NativeL1Mixin):
                         self._begin_wait(row, condition, action_output=output or {})
                         self.db.execute('UPDATE operations SET after_version=? WHERE id=?',
                                         (str(observation_version or ''), operation_id))
-                        if observation_version:
-                            self.db.execute(
-                                "INSERT INTO observations(app_id,resource_id,version,value_json,updated_at) VALUES(?,?,?,?,?) "
-                                "ON CONFLICT(app_id,resource_id) DO UPDATE SET version=excluded.version,updated_at=excluded.updated_at",
-                                (row['app_id'], row['resource_id'], str(observation_version), '{}', now))
+                        if summary_spec:
+                            # A preview is never a document snapshot. Fence queued inputs
+                            # before even the first condition probe can be dispatched.
+                            self._invalidate_browser_document(row, now, preview=True)
+                        elif observation_version:
+                            self._record_action_version(row, str(observation_version), now)
                         return self.get_operation(operation_id)
             if ok and row["kind"] == "inspect" and row["name"] == "screenshot":
                 try:
@@ -1923,6 +2198,21 @@ class AppControlRuntime(NativeL1Mixin):
                     (row["app_id"] == "desk" and row["name"] == "surface")
                 )
             )
+            if structured_observation and row['app_id'] == 'browser':
+                # Old hosts may still report a complete initial blank. Never acknowledge it
+                # as a fresh observation, including during a handover or an immediate read.
+                doc = dict(output) if isinstance(output, dict) else {}
+                if ok and re.match(r'^about:blank(?:[?#]|$)', str(doc.get('url', '')).strip(), re.I):
+                    ok, error = False, 'navigation_pending'
+                timing = self._read_timing(doc.pop('read_timing', None), row, now)
+                if not ok and error in ('navigation_pending', 'navigation_failed'):
+                    after = ''
+                    doc = {'settled': False, 'requires_reinspect': True}
+                    self._invalidate_browser_document(row, now)
+                if timing:
+                    doc['read_timing'] = timing
+                if isinstance(output, dict) or doc:
+                    output = doc
             if ok and structured_observation:
                 # 暂停前已经在途的快照不能解除交接校验。
                 self.db.execute(
@@ -1931,20 +2221,15 @@ class AppControlRuntime(NativeL1Mixin):
                 if not after:
                     after = "%d" % int(now * 1000)
                 self.db.execute(
-                    "INSERT INTO observations(app_id,resource_id,version,value_json,updated_at) VALUES(?,?,?,?,?) "
-                    "ON CONFLICT(app_id,resource_id) DO UPDATE SET version=excluded.version," 
+                    "INSERT INTO observations(app_id,resource_id,version,value_json,updated_at,lease_id) VALUES(?,?,?,?,?,?) "
+                    "ON CONFLICT(app_id,resource_id) DO UPDATE SET version=excluded.version,lease_id=excluded.lease_id,"
                     "value_json=excluded.value_json,updated_at=excluded.updated_at",
-                    (row["app_id"], row["resource_id"], after, _json(output), now),
+                    (row["app_id"], row["resource_id"], after, _json(output), now, row['lease_id']),
                 )
             elif ok and after and row["kind"] == "act":
-                # 动作改变页面后立即推进版本；value_json 仍是上次快照，仅用于诊断，
-                # Agent 必须重新 inspect 才能取得与新版本匹配的节点集合。
-                self.db.execute(
-                    "INSERT INTO observations(app_id,resource_id,version,value_json,updated_at) VALUES(?,?,?,?,?) "
-                    "ON CONFLICT(app_id,resource_id) DO UPDATE SET version=excluded.version," 
-                    "updated_at=excluded.updated_at",
-                    (row["app_id"], row["resource_id"], after, "{}", now),
-                )
+                # A tab action or late wait receipt cannot lift a navigation barrier.
+                # Only a fresh document snapshot may replace an invalid version.
+                self._record_action_version(row, after, now)
             status = "succeeded" if ok else "failed"
             self.db.execute(
                 "UPDATE operations SET status=?,output_json=?,error=?,after_version=?,updated_at=?," 
@@ -1952,6 +2237,8 @@ class AppControlRuntime(NativeL1Mixin):
                 (status, _json(output) if output is not None else "", str(error or ""), after,
                  now, now, operation_id),
             )
+            if not ok and error == 'approval_revalidation_unconfirmed' and not row['wait_json']:
+                self._fence_unconfirmed_write(row, now)
             self._event("action_completed" if ok else "failed", row["app_id"], row["resource_id"],
                         row["lease_id"], operation_id, {"status": status, "error": error or ""})
             # 宿主说这张标签的视图不在了(Caroline 重启、标签被关):租约已经没有东西可控,
@@ -1960,6 +2247,14 @@ class AppControlRuntime(NativeL1Mixin):
             if not ok and str(error or "") == "browser_tab_unavailable":
                 self._revoke_locked(row["lease_id"], "browser_tab_unavailable")
             return self.get_operation(operation_id)
+
+    def _record_action_version(self, row, version, now):
+        # Only a full observation may replace another holder's snapshot.
+        self.db.execute(
+            "INSERT INTO observations(app_id,resource_id,version,value_json,updated_at,lease_id) VALUES(?,?,?,'{}',?,?) "
+            "ON CONFLICT(app_id,resource_id) DO UPDATE SET version=excluded.version,updated_at=excluded.updated_at "
+            "WHERE observations.lease_id=excluded.lease_id AND observations.version NOT LIKE 'invalid:%'",
+            (row['app_id'], row['resource_id'], version, now, row['lease_id']))
 
     def _store_screenshot(self, operation_id, output):
         if not isinstance(output, dict) or output.get("mime_type") != "image/png":
@@ -1994,7 +2289,19 @@ class AppControlRuntime(NativeL1Mixin):
             row = self.db.execute(query, tuple(args)).fetchone()
             if not row:
                 raise AppControlError("动作不存在", 404)
-            return self._operation_dict(row)
+            op = self._operation_dict(row)
+            if (session_id and row['observe_after_json'] and row['status'] == 'succeeded'
+                    and (op['output'] or {}).get('observation_status') == 'preview'):
+                cached = self._filter_cache.get(row['lease_id'])
+                lease = self.db.execute('SELECT status,needs_inspect FROM leases WHERE id=?',
+                                        (row['lease_id'],)).fetchone()
+                if (cached and cached[0] == operation_id and cached[1] > time.monotonic()
+                        and lease and lease['status'] == 'active' and not lease['needs_inspect']
+                        and self._observation_version('browser', row['resource_id'], row['lease_id']) == 'invalid:filter:' + operation_id):
+                    op['output']['observation'] = json.loads(_json(cached[2]))
+                else:
+                    op['output']['observation_error'] = 'preview_expired'
+            return op
 
     def wait_operation(self, operation_id, timeout_seconds=30, session_id=""):
         deadline = time.monotonic() + max(0, min(float(timeout_seconds), 60.0))
@@ -2019,7 +2326,7 @@ class AppControlRuntime(NativeL1Mixin):
                  "WHERE e.seq>? AND l.session_id=?")
         args = [int(seq or 0), session_id]
         if app_id:
-            query += " AND app_id=?"; args.append(app_id)
+            query += " AND e.app_id=?"; args.append(app_id)
         query += " ORDER BY seq LIMIT ?"; args.append(max(1, min(int(limit or 100), 500)))
         with self._lock:
             rows = self.db.execute(query, args).fetchall()

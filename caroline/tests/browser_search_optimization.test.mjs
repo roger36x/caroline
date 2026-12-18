@@ -42,6 +42,27 @@ test('initial blank page re-observes the same isolated tab and returns committed
   assert.equal(result.diagnostics.inspections, 2);
 });
 
+test('pending navigation uses the same bounded, read-only startup budget; failures stop', async () => {
+  for (const [reason, count, expected] of [
+    ['navigation_pending', 2, 'ok'], ['navigation_pending', 5, 'provider_navigation_mismatch'],
+    ['navigation_failed', 1, 'browser_operation_failed'],
+  ]) {
+    const calls = [];
+    const mock = client([], calls);
+    let reads = 0;
+    mock.inspect = async lease => {
+      assert.equal(lease, 'lease');
+      if (++reads <= count) return { status: 'failed', error: reason, output: { settled: false } };
+      return ok(page());
+    };
+    const task = createAppControlBrowserSearch({ client: mock }).search('one', 1);
+    if (expected === 'ok') assert.equal((await task).results.length, 1);
+    else await assert.rejects(task, e => e.code === expected);
+    assert.equal(reads, count + Number(expected === 'ok'));
+    assert.deepEqual(calls, [['open'], ['close']]);
+  }
+});
+
 test('slow navigation recovers after repeated blanks and an unpopulated committed page', async () => {
   const calls = [];
   const blank = { url: 'about:blank', text: '', nodes: [] };

@@ -3,6 +3,6 @@
 // Include the URL in the sample so equally sized documents cannot look stable
 // across a navigation. This is only a read-only observation, not a retry.
 (() => {
-  if (location.href === 'about:blank' || document.readyState !== 'complete') return null;
-  return JSON.stringify([location.href, document.getElementsByTagName('*').length]);
+  if (!location.href || /^about:blank(?:[?#]|$)/i.test(location.href) || document.readyState !== 'complete') return null;
+  return JSON.stringify([location.href, globalThis.performance?.timeOrigin, document.getElementsByTagName('*').length]);
 })()

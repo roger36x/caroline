@@ -95,6 +95,101 @@ class ReleaseWait(Base):
         self.assertIsNone(self.rt.next_operation('browser'))
         self.assertEqual(self.rt.get_operation(op['id'])['error'], 'runtime_restarted_during_execution')
 
+    def lost_write(self, restart):
+        self.observe()
+        def click(key):
+            return self.rt.act(self.lease, 's1', 'click', {'selector': '#publish'}, idempotency_key=key)
+        original = click('once')
+        self.rt.approve(original['id'], True)
+        self.assertEqual(self.rt.next_operation('browser', wake=True)['id'], original['id'])
+        queued = click('queued')
+        self.rt.approve(queued['id'], True)
+        pending = click('pending')
+        reload_op = self.rt.act(self.lease, 's1', 'reload', {})
+        self.now[0] += 11
+        if restart:
+            self.restart()
+        self.assertIsNone(self.rt.next_operation('browser', wake=not restart), 'another input was dispatched')
+        saved = self.rt.receipt(original['id'], 's1')
+        self.assertEqual(saved['status'], 'failed')  # dispatch failed to confirm, not evidence of no effect
+        self.assertEqual(saved['output']['outcome'], 'unknown')
+        self.assertTrue(saved['output']['execution_uncertain'])
+        self.assertTrue(saved['output']['requires_reinspect'])
+        self.assertEqual(saved['next_step'], 'verify_outcome_do_not_replay')
+        self.assertTrue(self.rt.trace(original['id'], 's1')['output']['execution_uncertain'])
+        for op in (queued, pending, reload_op):
+            self.assertEqual(self.rt.get_operation(op['id'])['status'], 'cancelled')
+        blank = self.rt.inspect(self.lease, 's1')
+        self.assertEqual(self.rt.next_operation('browser')['id'], blank['id'])
+        self.rt.complete(blank['id'], True, {'url': 'about:blank'})
+        with self.assertRaisesRegex(AppControlError, 'unconfirmed_write_reinspect_required'):
+            self.rt.act(self.lease, 's1', 'reload', {})
+        self.assertEqual(self.rt.complete(original['id'], True, {'clicked': True}), saved)
+        self.assertEqual(click('once'), saved)
+        with self.assertRaisesRegex(AppControlError, 'reinspect_required'):
+            click('new')
+        self.observe()
+        self.assertIsNone(self.rt.next_operation('browser', wake=True))
+        self.assertEqual(click('once'), saved)
+        self.assertEqual(click('new')['status'], 'waiting_user')
+
+    def test_lost_write_does_not_cancel_other_tabs_or_mark_lost_reads_uncertain(self):
+        self.rt.offer('browser', 'other', 'w', session_id='s2')
+        other = self.rt.claim('s2', 'browser', 'other')['id']
+        write = self.rt.act(self.lease, 's1', 'click', {'selector': '#x'}, idempotency_key='once')
+        self.rt.approve(write['id'], True)
+        self.assertEqual(self.rt.next_operation('browser')['id'], write['id'])
+        read = self.rt.inspect(other, 's2')
+        self.now[0] += 11
+        self.assertEqual(self.rt.next_operation('browser', wake=True)['id'], read['id'])
+        self.now[0] += 16
+        self.assertIsNone(self.rt.receipt(read['id'], 's2')['output'])
+        self.assertFalse(self.rt.get_lease(other)['needs_inspect'])
+        self.assertTrue(self.rt.get_lease(self.lease)['needs_inspect'])
+
+    def test_redelegation_during_inflight_write_preserves_uncertainty(self):
+        op = self.rt.act(self.lease, 's1', 'click', {'selector': '#publish'}, idempotency_key='once')
+        self.rt.approve(op['id'], True)
+        self.assertEqual(self.rt.next_operation('browser')['id'], op['id'])
+        self.rt.offer('browser', 'tab-1', 'w1', session_id='s2')
+        other = self.rt.claim('s2', 'browser', 'tab-1')['id']
+        saved = self.rt.receipt(op['id'], 's1')
+        self.assertEqual(saved['next_step'], 'verify_outcome_do_not_replay')
+        self.assertEqual(self.rt.complete(op['id'], True, {'clicked': True}), saved)
+        self.assertNotIn(op['id'], str(self.rt.resources('s2')))
+        for action in ('reload', 'close'):
+            with self.assertRaisesRegex(AppControlError, 'unconfirmed_write_reinspect_required'):
+                self.rt.act(other, 's2', action, {}, idempotency_key='other')
+        doc = self.run_op(self.rt.inspect(other, 's2'), output={'url': 'https://new.test/'}, version='1:7')
+        self.assertNotIn(op['id'], str(doc))
+        self.assertIsNone(self.rt.next_operation('browser'))
+
+    def test_legacy_unowned_snapshot_does_not_supply_approval_after_new_read(self):
+        old = self.observe()
+        pending = self.rt.act(self.lease, 's1', 'click', {'selector': '#publish'}, '1:7', 'pending')
+        queued = self.rt.act(self.lease, 's1', 'fill', {'selector': '#field', 'value': 'x'})
+        # Simulate a pre-ownership database, including a pending and a queued input.
+        with self.rt.db:
+            self.rt.db.execute('ALTER TABLE observations DROP COLUMN lease_id')
+        self.restart()
+        self.assertEqual(self.rt.resources('s1')[0]['title'], '')
+        self.assertEqual(self.rt.trace(old['id'], 's1')['page']['title'], '')
+        self.assertEqual(self.rt.receipt(old['id'], 's1')['output']['title'], '发布管理')
+        for op in (pending, queued):
+            self.assertEqual(self.rt.get_operation(op['id'])['status'], 'cancelled')
+        self.observe(title='new')
+        with self.assertRaises(AppControlError):
+            self.rt.approve(pending['id'], True)
+        self.restart()
+        self.assertEqual(self.rt.resources('s1')[0]['title'], 'new')
+        self.assertIsNone(self.rt.next_operation('browser'))
+
+    def test_lost_write_timeout_blocks_following_inputs(self):
+        self.lost_write(False)
+
+    def test_lost_write_restart_blocks_following_inputs(self):
+        self.lost_write(True)
+
     def test_human_intervention_cancels_old_work_and_requires_fresh_inspect(self):
         self.observe()
         op = self.rt.act(self.lease, 's1', 'click', {'selector': '#publish'}, idempotency_key='old')

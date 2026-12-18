@@ -66,6 +66,23 @@ class ApiBoundary(unittest.TestCase):
         self.rt.close()
         self.tmp.cleanup()
 
+    def test_wake_is_host_only_and_never_consumes_or_discloses_the_operation(self):
+        path = api.PREFIX + '/host/wake?first=browser'
+        self.assertEqual(self.call(path + '&session_id=s1')[0], 403)
+        auth = os.environ['CAROLINE_APP_CONTROL_HOST_TOKEN']
+        self.assertEqual(self.call(api.PREFIX + '/host/wake?first=unknown', token=auth)[0], 422)
+        self.rt.offer('browser', 'tab', 'win', session_id='s1')
+        lease = self.rt.claim('s1', 'browser', 'tab')['id']
+        op = self.rt.inspect(lease, 's1')
+        self.assertEqual(self.call(path, token=auth), (200, {'ready_app': 'browser'}))
+        self.assertEqual(self.rt.get_operation(op['id'])['status'], 'queued')
+        claim = api.PREFIX + '/host/next?app_id=browser'
+        code, result = self.call(claim + '&scheduler=wake_v1', token=auth)
+        self.assertEqual(code, 200)
+        self.assertEqual(result['host']['scheduler'], 'wake_v1')
+        self.assertEqual(result['operation']['id'], op['id'])
+        self.assertNotIn('scheduler', self.call(claim, token=auth)[1]['host'])
+
     def test_session_capability_is_stable_scoped_and_revocable(self):
         self.addCleanup(revoke_session_capability, "session-cap-a")
         first = issue_session_capability("session-cap-a")
@@ -150,6 +167,28 @@ class ApiBoundary(unittest.TestCase):
         clean, _, query = path.partition("?")
         api.handle(h, clean, query, method)
         return h.code, h.result
+
+    def test_filter_negotiation_and_route_fail_closed(self):
+        from test_app_control_browser_ac import APPS as browser_apps
+        self.rt.apps_provider = lambda: browser_apps
+        sid = 's1'
+        self.rt.offer('browser', 'tab', 'win', session_id=sid)
+        lease = self.rt.claim(sid, 'browser', 'tab')['id']
+        host = api.PREFIX + '/host/next?app_id=browser&observe_after=filter_summary_v1'
+        route = api.PREFIX + '/act-observe'
+        data = {'session_id': sid, 'lease_id': lease, 'action': 'select', 'expected_version': '1:7',
+                'input': {'node_id': '1:n3', 'value': 'month', 'wait_for': {'selector': '#r', 'state': 'visible'}},
+                'idempotency_key': 'filter', 'observe_after': {'scope': '#r'}}
+        self.assertEqual(self.call(host)[0], 403)
+        self.assertEqual(self.call(route, 'POST', data, session_capability='')[0], 403)
+        self.assertEqual(self.call(route, 'POST', data)[1]['error'], 'observe_after_unsupported')
+        self.assertEqual(self.call(api.PREFIX + '/act', 'POST', data)[0], 422)
+        auth = os.environ['CAROLINE_APP_CONTROL_HOST_TOKEN']
+        inspect = self.rt.inspect(lease, sid)
+        self.assertEqual(self.call(host, token=auth)[1]['operation']['id'], inspect['id'])
+        self.rt.complete(inspect['id'], True, {}, observation_version='1:7')
+        self.assertEqual(self.call(route, 'POST', data)[0], 202)
+        self.assertEqual(self.call(host, token=auth)[1]['operation']['observe_after']['scope'], '#r')
 
     def test_agent_can_discover_but_cannot_create_delegation(self):
         code, result = self.call(api.PREFIX)

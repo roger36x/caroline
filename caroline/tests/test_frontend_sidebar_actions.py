@@ -3,6 +3,7 @@ from pathlib import Path
 import re
 
 import pytest
+from frontend_i18n_js import BROWSER_SCRIPT
 
 pytestmark = pytest.mark.desktop
 
@@ -19,7 +20,7 @@ def fn(file, name):
 
 
 @pytest.fixture
-def page():
+def sidebar_page():
     pw = pytest.importorskip('playwright.sync_api')
     with pw.sync_playwright() as p:
         browser = p.webkit.launch()
@@ -28,6 +29,7 @@ def page():
             content_type='text/html; charset=utf-8', body='''
             <meta charset="utf-8">
             <button id="fx-new"></button><button id="fx-apps"></button><button id="fx-tasks"></button>
+            <button id="fx-assistant">助理</button><div id="asst-list"></div>
             <div id="engine-menu" hidden></div><button id="side-search-btn"></button>
             <div id="side-search" hidden><input id="side-search-inp"></div>
             <div class="side-sec hov" id="proj-head"><span>工作流</span>
@@ -35,6 +37,7 @@ def page():
             <main id="panel-list"></main>'''))
         page.goto('https://desk.test/')
         page.add_style_tag(content=CSS)
+        page.add_script_tag(content=BROWSER_SCRIPT)
         page.add_script_tag(content='''
 const $=s=>document.querySelector(s), DESKTOP='_desktop'; let curEngine='pi', shepherdMode=false;
 let _termsList=[], _sessionBucketsCache=null;
@@ -89,6 +92,46 @@ function escapeHtml(s){const el=document.createElement('span');el.textContent=St
         page.add_script_tag(content=nav_source[start:end])
         yield page
         browser.close()
+
+
+@pytest.mark.parametrize('theme', ['cyan', 'light'])
+@pytest.mark.parametrize('width', [320, 1280])
+def test_assistant_sidebar_replaces_legacy_controls_and_keeps_fold_state(sidebar_page, theme, width):
+    page = sidebar_page
+    page.set_viewport_size({'width':width,'height':700})
+    page.add_script_tag(path=str(FRONT / 'app-assistants.js'))
+    page.evaluate('''theme => {
+        document.documentElement.dataset.theme=theme;
+        domains.push({id:'a',kind:'assistant',name:'示例助理',session:'parent'});
+        _termsList=[{id:'child',assistant_parent:'a',assistant_child_name:'子助理'}];
+        window.openAssistantDialog=()=>selected.push('create');
+        window.openAssistantById=id=>selected.push(id);
+        window.termById=id=>_termsList.find(t=>t.id===id);
+        window.openAssistantChild=row=>selected.push(row.id);
+        renderAssistants();
+    }''', theme)
+    for selector in ('#proj-head','#panel-list','#fx-new','#fx-tasks'):
+        assert page.locator(selector).count() == 1 and page.locator(selector).is_hidden()
+    page.locator('#fx-assistant').click()
+    page.locator('.asst-item').click()
+    fold = page.locator('.asst-child-fold')
+    fold.click()
+    page.evaluate('renderAssistants()')
+    assert fold.get_attribute('aria-expanded') == 'false'
+    assert page.locator('.asst-child-item').is_hidden()
+    fold.press('Enter')
+    assert fold.get_attribute('aria-expanded') == 'true'
+    page.locator('.asst-child-item').click()
+    assert page.evaluate('selected') == ['create','a','child']
+    assert page.evaluate('calls') == []
+
+
+@pytest.fixture
+def page(sidebar_page):
+    # Retain the isolated legacy handlers' tests. Their containers are deliberately
+    # hidden in the shipping shell, verified above with unmodified production CSS.
+    sidebar_page.add_style_tag(content='#proj-head {display:flex!important} #panel-list {display:block!important}')
+    return sidebar_page
 
 
 @pytest.mark.parametrize('theme',['cyan','light'])
@@ -163,7 +206,7 @@ def test_chat_menu_only_creates_unassigned_session_using_current_engine(page,ent
     page.evaluate('(t)=>document.documentElement.dataset.theme=t',theme)
     page.evaluate('renderSessionPanel()')
     header = page.locator('.loose-head')
-    assert header.locator('.sec-more').get_attribute('title') == '聊天操作'
+    assert header.locator('.sec-more').get_attribute('aria-label') == '聊天操作'
     if entry == 'button':
         header.evaluate('(el)=>el.classList.add("hov")')
         header.locator('.sec-more').click()
@@ -382,7 +425,10 @@ def test_collapsed_counts_are_gray_capsules_next_to_titles_not_row_end(page, the
         badge_box = capsule.bounding_box()
         assert 0 <= badge_box['x'] - title_box['x'] - title_box['width'] <= 7
         style = capsule.evaluate('(e)=>{let s=getComputedStyle(e);return [s.height,s.borderRadius,s.fontWeight,s.backgroundColor,s.color]}')
-        assert style[:3] == ['14px', '999px', '400']
+        assert style[:3] == ['14px', '999px', '350']
+        page.evaluate('document.documentElement.classList.add("os-windows")')
+        assert capsule.evaluate('(e)=>getComputedStyle(e).fontWeight') == '400'
+        page.evaluate('document.documentElement.classList.remove("os-windows")')
         assert_compact_optical_alignment(head, label)
         assert style[3:] == (['rgb(232, 232, 235)', 'rgb(104, 104, 111)'] if theme == 'light' else ['rgba(255, 255, 255, 0.11)', 'rgb(213, 213, 216)'])
     badge.click()

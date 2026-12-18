@@ -145,11 +145,12 @@ def test_directory_demo_keeps_html_entry(browser_page, isolated_backend):
     assert page.frame_locator("iframe.web").locator("h1").inner_text() == "目录 Demo 回归"
 
 
-def test_directory_without_entry_keeps_tree_mode(browser_page, isolated_backend):
+def test_directory_without_entry_preserves_path_in_readonly_viewer(browser_page, isolated_backend):
     page = browser_page
     _, path = open_artifact(page, isolated_backend, "wf-local", "证据包")
-    page.get_by_text("已定位到左侧目录。选择其中的文件即可预览。", exact=True).wait_for()
+    page.get_by_text("当前为目录，请打开具体文件进行查看", exact=True).wait_for()
     assert path == "domains/wf-local/artifacts/证据包"
-    row = page.locator('.tree-row.dir[data-path="domains/wf-local/artifacts/证据包"]')
-    row.wait_for()
-    assert row.count() == 1
+    assert page.evaluate("new URL(location.href).searchParams.get('dir')") == '1'
+    assert page.locator('#crumb').get_attribute('aria-label').endswith(' / '.join(path.split('/')))
+    assert page.locator('#open-with').is_hidden()
+    assert page.locator('.tree-row, iframe.web, article.doc').count() == 0

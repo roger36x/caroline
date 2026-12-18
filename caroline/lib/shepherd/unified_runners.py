@@ -827,8 +827,11 @@ class UnifiedRunner(ReceiptRunner):
             'autocompact':self.options.get('autocompact',''),'env':clean_claude_parent_env(self.env)}
         native_env=clean_claude_parent_env(os.environ)
         native_env['TMPDIR']=str(self.directory)
+        # Interrupt the one-shot summary, not its journal. NativeProcess still
+        # kills a stuck bridge after three seconds; no receipt means no commit.
+        cancel_frame={'type':'interrupt_compact' if prompt=='/compact' else 'cancel'}
         process=self._native_process([shutil.which('node'),bridge_path('claude_runner.mjs'),
-                                     self._payload(payload)],{'type':'cancel'},native_env)
+                                     self._payload(payload)],cancel_frame,native_env)
         process.begin_claude_startup()
         if self.cancelled.is_set():
             process.cancel();raise Conflict('Unified turn cancelled before dispatch')

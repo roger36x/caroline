@@ -72,6 +72,98 @@ class Base(unittest.TestCase):
                                            "submission_status": "unknown", "ticket_id": ""}}, version="1:7")
 
 
+class SessionIsolation(Base):
+    def reassign(self):
+        self.rt.offer('browser', 'tab-1', 'w1', session_id='s2')
+        return self.rt.claim('s2', 'browser', 'tab-1')['id']
+
+    def test_reassignment_does_not_inherit_page_or_input_version(self):
+        self.observe()
+        lease = self.reassign()
+        resource, = self.rt.resources('s2', 'browser')
+        self.assertEqual((resource['title'], resource['url'], resource['observation_version']), ('', '', ''))
+        self.assertFalse(resource['handoff']['unsaved'])
+        with self.assertRaises(AppControlError):
+            self.rt.act(lease, 's2', 'fill', {'selector': '#field', 'value': 'x'}, '1:7')
+        self.run_op(self.rt.inspect(lease, 's2'), output={'title': 'new'}, version='1:7')
+        self.assertEqual(self.rt.act(lease, 's2', 'fill', {'selector': '#field', 'value': 'x'}, '1:7')['status'], 'queued')
+
+    def test_old_trace_and_approval_do_not_follow_next_holder(self):
+        old = self.observe()
+        click = self.rt.act(self.lease, 's1', 'click', {'selector': '#go'}, '1:7', 'first')
+        lease = self.reassign()
+        self.run_op(self.rt.inspect(lease, 's2'), output={'title': 'second', 'url': 'https://second.test/'}, version='1:7')
+        self.assertEqual(self.rt.trace(old['id'], 's1')['page']['title'], '')
+        self.assertEqual(self.rt.receipt(old['id'], 's1')['output']['title'], '发布管理')
+        approval = next(a for a in self.rt.approval_history() if a['id'] == click['id'])
+        self.assertEqual((approval['page_title'], approval['page_url']), ('', ''))
+        self.assertEqual(self.rt.resources('s2')[0]['title'], 'second')
+
+    def test_missing_session_never_authorizes_lease_operations(self):
+        # Both the transport and the Runtime must enforce the caller binding.
+        for missing in ('', None):
+            for fn, args in ((self.rt.heartbeat, ()), (self.rt.inspect, ('document',)),
+                             (self.rt.act, ('fill', {'selector': '#entry', 'value': 'x'}))):
+                with self.subTest(method=fn.__name__, missing=missing), self.assertRaises(AppControlError):
+                    fn(self.lease, missing, *args)
+        self.assertIsNone(self.rt.next_operation('browser'))
+
+    def test_app_filtered_events_are_lease_scoped(self):
+        self.observe()
+        lease = self.reassign()
+        self.run_op(self.rt.inspect(lease, 's2'), output={'title': 'second'}, version='1:7')
+        for sid, expected in [('s1', self.lease), ('s2', lease)]:
+            events = self.rt.events_after(sid, app_id='browser')
+            self.assertEqual({e['lease_id'] for e in events}, {expected})
+            self.assertFalse(self.rt.events_after(sid, app_id='desk'))
+
+
+class DocumentReadiness(Base):
+    def test_blank_from_old_host_is_not_a_handover_review_or_an_observation(self):
+        self.observe()
+        self.rt.pause(self.lease, 'user_interaction')
+        self.rt.resume(self.lease)
+        for url in ('about:blank', 'about:blank#loading', 'about:blank?a'):
+            op = self.rt.inspect(self.lease, 's1', settle_ms=0)
+            got = self.run_op(op, version='9:1', output={
+                'url': url, 'settled': True, 'nodes': [{'name': 'stale'}], 'approval_guard': {'version': '9:1'}})
+            self.assertEqual((got['status'], got['error'], got['after_version']), ('failed', 'navigation_pending', ''))
+            self.assertEqual(got['output'], {'settled': False, 'requires_reinspect': True})
+            self.assertEqual(self.rt.trace(op['id'], 's1')['page']['url'], '')
+            with self.assertRaisesRegex(AppControlError, 'human_intervention_reinspect_required'):
+                self.rt.act(self.lease, 's1', 'fill', {'selector': '#field', 'value': 'x'})
+        # A real, empty result is not a pending navigation.
+        ready = self.observe(title='No results', url='https://example.test/empty')
+        self.assertEqual(ready['status'], 'succeeded')
+        self.assertEqual(ready['output']['nodes'], [])
+        self.assertEqual(self.rt.act(self.lease, 's1', 'fill', {'selector': '#field', 'value': 'x'})['status'], 'queued')
+
+    def test_failed_navigation_retires_old_observation_and_discards_content(self):
+        self.observe()
+        for error in ('navigation_pending', 'navigation_failed'):
+            got = self.run_op(self.rt.inspect(self.lease, 's1'), ok=False, error=error,
+                              output={'url': 'https://stale.test/', 'nodes': [{}]}, version='2:1')
+            self.assertEqual(got['error'], error)
+            self.assertEqual(got['output'], {'settled': False, 'requires_reinspect': True})
+            self.assertEqual(got['after_version'], '')
+            with self.assertRaisesRegex(AppControlError, '观察版本已过期'):
+                self.rt.act(self.lease, 's1', 'fill', {'selector': '#field', 'value': 'x'}, expected_version='1:7')
+
+    def test_trace_splits_host_read_and_return_without_persisting_raw_timestamps(self):
+        op = self.rt.inspect(self.lease, 's1')
+        self.now[0] += .5
+        self.rt.next_operation('browser')
+        self.now[0] += .25
+        raw = {'settle_ms': 200, 'adapter_ms': 25, 'sent_at_ms': 1000730, 'extra': 'unrelated'}
+        got = self.rt.complete(op['id'], True, {'url': 'https://example.test/', 'read_timing': raw})
+        self.assertEqual(got['output']['read_timing'], {'settle_ms': 200, 'adapter_ms': 25, 'return_ms': 20})
+        self.assertEqual(self.rt.trace(op['id'], 's1')['timing'], {
+            'queued_ms': 500, 'run_ms': 250, 'settle_ms': 200, 'adapter_ms': 25, 'return_ms': 20})
+        invalid = {'settle_ms': True, 'adapter_ms': -5, 'sent_at_ms': 1000999, 'return_ms': 78}
+        got = self.run_op(self.rt.inspect(self.lease, 's1'), output={'read_timing': invalid})
+        self.assertNotIn('read_timing', got['output'])
+
+
 class 租约与标签(Base):
     def test_标签视图不在就当场撤租约并说明原因(self):
         """历史上 38/385 次失败都是 browser_tab_unavailable,而且同一租约会反复拿到它。"""
@@ -477,6 +569,10 @@ class 原生桥(unittest.TestCase):
         # 关闭要先形成回执再销毁,否则自己会被撤租约取消
         close = seg[seg.index('name == "close"'):seg.index('name == "activate"')]
         self.assertLess(close.index("finishAppControl(opId, ok: true"), close.index("runBrowserAgentCommand"))
+        self.assertNotIn('asyncAfter', close)
+        for check in ('guard stored', 'self.browsers[resourceId] === view',
+                      'self.appControlLease(resourceId) == lease', '!self.appControlPaused.contains(resourceId)'):
+            self.assertLess(close.index(check), close.index('runBrowserAgentCommand'))
         browser = open(os.path.join(ROOT, "frontend", "app-browser.js"), encoding="utf-8").read()
         self.assertIn("window.__browserAgentCommand = (req) =>", browser)
         self.assertIn('req.action === "handoff"', browser)

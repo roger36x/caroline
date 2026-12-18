@@ -65,6 +65,41 @@ class ClosedLoop(Base):
         self.assertEqual(self.click()['id'], op['id'])
         self.assertNotIn('_approval_guard', str(self.rt.trace(op['id'], 's1')))
 
+    def test_navigation_invalidates_pending_and_approved_inputs_before_dispatch(self):
+        for state in ('waiting_user', 'approved'):
+            self.guarded_observe()
+            op = self.click(state)
+            read = self.rt.inspect(self.lease, 's1')
+            self.assertEqual(self.rt.next_operation('browser')['id'], read['id'])
+            if state == 'approved':
+                self.rt.approve(op['id'], True)
+            self.rt.complete(read['id'], False, error='navigation_pending')
+            with self.assertRaisesRegex(AppControlError, 'navigation_reinspect_required'):
+                self.rt.act(self.lease, 's1', 'fill', {'selector': '#field', 'value': 'x'})
+            self.assertEqual(self.rt.get_operation(op['id'])['status'], 'cancelled')
+            self.guarded_observe()
+            self.assertIsNone(self.rt.next_operation('browser'))
+            with self.assertRaises(AppControlError):
+                self.rt.approve(op['id'], True)
+
+    def test_failed_navigation_preserves_only_the_read_phase_of_a_sent_write(self):
+        self.guarded_observe()
+        op = self.rt.act(self.lease, 's1', 'click', {'selector': '#go',
+            'wait_for': {'selector': '#done'}}, '1:7', 'already-sent')
+        self.rt.approve(op['id'], True)
+        self.rt.next_operation('browser')
+        self.rt.complete(op['id'], True, {'approval_revalidated': True, 'action_executed': True})
+        probe = self.rt.next_operation('browser')
+        self.rt.complete(op['id'], False, error='wait_context_changed', dispatch_id=probe['dispatch_id'])
+        self.run_op(self.rt.inspect(self.lease, 's1'), ok=False, error='navigation_failed')
+        self.now[0] += 2
+        probe = self.rt.next_operation('browser')
+        self.assertEqual((probe['id'], probe['name']), (op['id'], 'wait'))
+        self.assertTrue(probe['output']['action_executed'])
+        self.rt.complete(op['id'], True, {}, observation_version='2:1', dispatch_id=probe['dispatch_id'])
+        with self.assertRaisesRegex(AppControlError, 'navigation_reinspect_required'):
+            self.rt.act(self.lease, 's1', 'fill', {'selector': '#field', 'value': 'x'})
+
     def test_guard_cannot_be_supplied_by_agent(self):
         with self.assertRaises(AppControlError):
             self.rt.act(self.lease, 's1', 'click', {
@@ -75,8 +110,13 @@ class ClosedLoop(Base):
         op = self.click()
         self.rt.approve(op['id'], True)
         self.rt.next_operation('browser')
+        queued = self.click('another')
+        self.rt.approve(queued['id'], True)
         done = self.rt.complete(op['id'], True, {'clicked': True})
         self.assertEqual(done['error'], 'approval_revalidation_unconfirmed')
+        self.assertEqual(done['next_step'], 'verify_outcome_do_not_replay')
+        self.assertTrue(done['output']['execution_uncertain'])
+        self.assertEqual(self.rt.get_operation(queued['id'])['error'], 'prior_write_unconfirmed')
         self.assertIsNone(self.rt.next_operation('browser'))
 
     def test_target_change_is_terminal_and_requires_new_approval(self):
