@@ -198,10 +198,26 @@ class ForkFacade(unittest.TestCase):
         assert ad.session_options(child)['model'] == 'fixture'
         assert not ad.session_options(child).get('runtime_roots')
         assert ad.session_options(child)['sandbox'] != 'danger-full-access'
-        assert ad._recap_request_env(child)['CAROLINE_TEMPORARY_ASSISTANT'] == '1'
+        # A temporary assistant records journal entries, and nothing else.
+        request_env = ad._recap_request_env(child)
+        assert request_env['CAROLINE_TEMPORARY_ASSISTANT'] == ''
+        assert request_env['CAROLINE_RECAP_REQUEST_PATH'] == ad._recap_request_env(sid)[
+            'CAROLINE_RECAP_REQUEST_PATH'].replace(
+                Path(ad._recap_request_path(sid)).name, Path(ad._recap_request_path(child)).name)
         with mock.patch('engine_adapters.recap.RecapMixin._recap_arm') as arm:
             ad._recap_arm(child, {})
-            arm.assert_not_called()
+            arm.assert_called_once_with(child, {})
+        with mock.patch('engine_adapters.recap.RecapMixin._recap_journal') as legacy, \
+                mock.patch('engine_adapters.recap.RecapMixin._recap_project_event') as project:
+            ad._recap_journal(child, 3, '子助理进展')
+            ad._recap_project_event(child, 3, {'task_changes': [{'task_id': 't', 'intent': 'complete'}]})
+            legacy.assert_not_called(); project.assert_not_called()
+            ad._recap_journal(sid, 3, '主助理进展')
+            ad._recap_project_event(sid, 3, {})
+            legacy.assert_called_once(); project.assert_called_once()
+        assert json.loads(Path(ad.index_path).read_text())[child]['recap']['text'] == '子助理进展'
+        assert ad._recap_workflow(child) == 'as-parent'
+        assert ad._recap_ref(child, 1, {'_shepherd_source': {'state': {'committed_offset': 7}}}) == child + '#7'
         assert [m['info']['id'] for m in ad.messages(child)] == ['user', 'assistant']
         assert ad.service.active(sid)['binding']['native_session_id'] != ad.service.active(child)['binding']['native_session_id']
         # A sub-assistant can fork another sub-assistant under the same main assistant,
