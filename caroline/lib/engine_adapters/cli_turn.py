@@ -1119,6 +1119,8 @@ class TurnRunnerMixin:
                 info["model"] = actual_model
             if ctx.get("esid"):
                 info["engine_sid"] = ctx["esid"]   # 分支锚点:从这条消息分叉 = resume 这个引擎会话
+            if ctx.get('_history_reduction'):
+                info['historyReduction'] = ctx['_history_reduction']
             if ctx.get("ms"):
                 info["ms"] = ctx["ms"]   # 本回合耗时随消息落盘,刷新后历史回合仍能显示
             usage = self._turn_usage(ctx)
@@ -1227,6 +1229,8 @@ class TurnRunnerMixin:
         actual_model = str(ctx.get("actual_model") or "").strip()
         if actual_model:
             boundary["model"] = actual_model
+        if ctx.get('_history_reduction'):
+            boundary['historyReduction'] = ctx['_history_reduction']
         usage = self._turn_usage(ctx)
         if usage:
             boundary["usage"] = usage

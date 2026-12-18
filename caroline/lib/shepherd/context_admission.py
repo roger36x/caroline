@@ -68,6 +68,42 @@ class Admission:
     reason: str
 
 
+def rejection_budget(evidence, boundary, *, retry, recovered, now):
+    """One automatic retry is strict. Later user turns can outlive a bad estimate."""
+    if not evidence:
+        return None
+    cap = evidence['history_tokens']
+    if retry:
+        return cap
+    # Small caps can be smaller than the immutable safety prefix + codec alone.
+    # Never retry with a larger payload automatically, but don't lock the route.
+    settled = boundary.get('committed_at') or boundary.get('settled_at') or 0
+    if recovered or cap < 2048 or (settled and now - settled >= 1800):
+        return None
+    return cap
+
+
+def native_compaction_target(engine, window, configured):
+    """Leave headroom before the history admission boundary; no new model calls."""
+    if str(configured or '').strip() not in ('', 'auto') or window <= 0:
+        return 0
+    target = window * 3 // 4
+    if engine == 'claude' and 100000 <= target <= 1000000:
+        return target
+    if engine == 'pi' and target >= 100000:
+        from .pi_compaction import PI_COMPACTION_MIN_HEADROOM
+        target = min(target, window - PI_COMPACTION_MIN_HEADROOM)
+        return target if target >= 100000 else 0
+    if engine == 'codex':
+        # Only the launcher's audited tiers, never an arbitrary -c value.
+        return next((n for n in (600000, 400000, 200000) if window//2 <= n <= window*4//5), 0)
+    return 0
+
+
+def history_capacity(window, current):
+    return window - current - max(8192, window // 10) if window > 0 else FALLBACK_HISTORY_TOKENS
+
+
 def admit(*, window, current, history, has_history, has_checkpoint, required,
           learned=None, rejected=False):
     """Decide before native serialization or resident acquisition."""
@@ -75,7 +111,7 @@ def admit(*, window, current, history, has_history, has_checkpoint, required,
         raise Conflict('目标模型上下文窗口未知，历史未派发')
     # Unknown capacity is not unlimited permission to restore a native cache.
     # This is a HISTORY transport cap, never a guessed model window.
-    budget = window - current - max(8192, window // 10) if window > 0 else FALLBACK_HISTORY_TOKENS
+    budget = history_capacity(window, current)
     if budget < 0:
         raise Conflict('当前输入、系统提示和预留空间超过上下文窗口；没有可用的降级上下文空间，未派发')
     if learned is not None:

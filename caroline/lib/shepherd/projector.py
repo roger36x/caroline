@@ -17,8 +17,19 @@ class ReadProjector:
         self.store = store
         self.resolver = resolver
 
+    def snapshot(self, conversation_id):
+        """Reuse one ledger read within a planning pass, never across a fence.
+
+        Public data still comes from the resolver and is checked on every read.
+        """
+        scoped = copy.copy(self)
+        scoped._ledger = (conversation_id, self.store.load_raw(conversation_id))
+        return scoped
+
     def project(self, conversation_id, start_offset=1, end_offset=None, cancelled=None):
-        state = self.store.load_raw(conversation_id)
+        snapshot = getattr(self, '_ledger', None)
+        state = (snapshot[1] if snapshot and snapshot[0] == conversation_id
+                 else self.store.load_raw(conversation_id))
         if state is None:
             raise InvalidState('Shepherd Conversation 不存在')
         end = len(state['turns']) if end_offset is None else end_offset

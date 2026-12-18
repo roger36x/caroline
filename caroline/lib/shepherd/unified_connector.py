@@ -1,6 +1,7 @@
 """Source-compatible connector whose authority is the shared event journal."""
 import hashlib
 import os
+import time
 
 from .unified_archive import UnifiedArchive
 from .coordinator import digest
@@ -485,6 +486,9 @@ class UnifiedConnector:
         # The runner then asks for the same turn rebuilt from verified history.
         skip_native=options.get('_skip_native_checkpoint') is True
         checkpoint=verified_checkpoint(self.archive.checkpoint(key) if key and not skip_native else None)
+        # Borrowed, migrated and portable checkpoints are not evidence that this
+        # particular route has accepted another turn since the rejection.
+        exact_through=checkpoint['through_seq'] if checkpoint else 0
         if checkpoint is None and key and not skip_native:
             checkpoint=verified_checkpoint(self.archive.checkpoint(legacy_key))
         if self.engine == 'codex' and key:
@@ -526,13 +530,14 @@ class UnifiedConnector:
         through=checkpoint['through_seq'] if checkpoint else 0
         rounds=[]  # Do not expand the archive before the admission decision.
         native=(checkpoint or {}).get('payload',{}).get('native')
-        from .context_admission import admit
+        from .context_admission import admit, history_capacity, rejection_budget
         from .context_budget import estimate_context_tokens
         # Scope includes provider/model/cwd/codec even when the model is unresolved;
         # unresolved checkpoints are still never reused.
         admission_key=digest(scope)
         learned=self.archive.context_limit(admission_key)
         rejected_through=0
+        learned_budget=None
         if learned:
             rejected_through=int(learned['turn_id'].rsplit(':',1)[1])
             if (rejected_through<1 or rejected_through>len(rows)
@@ -548,6 +553,10 @@ class UnifiedConnector:
                 # failed_recoverable turn, unlike a Working Context checkpoint,
                 # which is anchored to a completed turn.
                 raise SourceVerificationError('Shepherd context rejection coverage mismatch')
+            learned_budget=rejection_budget(learned, rejected_boundary,
+                retry=options.get('_strict_context_retry') is True,
+                recovered=exact_through>rejected_through,
+                now=time.time())
         try:limit=int(options.get('_context_window') or 0)
         except (TypeError,ValueError):limit=0
         current=max(0,int(options.get('_current_tokens') or 0))
@@ -561,11 +570,19 @@ class UnifiedConnector:
             has_checkpoint=(checkpoint is not None or (through < len(rows) and limit > 0)
                             or not options.get('_context_admission')),
             required=bool(options.get('_require_context_budget')),
-            learned=learned['history_tokens'] if learned else None,
-            rejected=bool(learned and through<=rejected_through))
+            learned=learned_budget,
+            rejected=learned_budget is not None and through<=rejected_through)
         plan=admit(history=0,**policy)
         cost=0
         projected_rounds=0
+        view=None
+        def project(start, end=None):
+            nonlocal projected_rounds, view
+            if view is None:
+                view=projector.snapshot(self.binding['conversation_id'])
+            batch=view.project(self.binding['conversation_id'],start,end_offset=end,cancelled=cancelled)
+            projected_rounds+=len(batch)
+            return batch
         if not plan.reason:
             if self.engine == 'codex':
                 from .codex_working_context import budget_items
@@ -580,9 +597,7 @@ class UnifiedConnector:
             for start in range(through+1,len(rows)+1,12):
                 if plan.reason:
                     break
-                batch=projector.project(self.binding['conversation_id'],start,
-                    end_offset=min(start+11,len(rows)),cancelled=cancelled)
-                projected_rounds+=len(batch)
+                batch=project(start,min(start+11,len(rows)))
                 for row in batch:
                     items=self.encode(row)
                     rounds.append(row)
@@ -593,33 +608,79 @@ class UnifiedConnector:
                     if plan.reason:
                         break
             del history_items
+        mixed_overflow=False
         if plan.reason:
             rows=state['rounds']
             if not rows:
                 raise Conflict('目标模型 Working Context 超过上下文窗口，未派发')
-            from .context_fallback import degraded_checkpoint
+            from .context_fallback import (HistoryBudgetExceeded, degraded_checkpoint,
+                                           prefix_digest, recent_tail, trimmed_tail)
+            from . import journal_digest
             portable=self._portable_context(state, persist=not read_only)
             if portable is not None and (checkpoint is None or portable['through_seq']>checkpoint['through_seq']):
                 checkpoint=portable
-            recent=projector.project(self.binding['conversation_id'],max(1,len(rows)-11), cancelled=cancelled)
-            projected_rounds+=len(recent)
-            checkpoint=degraded_checkpoint(
-                conversation_id=self.binding['conversation_id'],checkpoint=checkpoint,
-                rounds=recent,total_rounds=len(rows),through_seq=len(rows),
-                turn_id=rows[-1]['round_id'],source_hash=self._checkpoint_boundary_hash(rows[-1]),
-                history_budget=plan.history_budget,encode=self.encode,
-                target_engine=self.engine,target_model=options.get('model',''),
-                retrieval_hint=options.get('_history_hint',''),
-                retrieval_hint_in_system=options.get('_history_hint_in_system') is True)
+            original=checkpoint
+
+            def build_history(tail_count, tail_cost, budget):
+                end=len(rows)-tail_count
+                prefix_budget=min(plan.history_budget,budget-tail_cost)
+                # A later checkpoint cannot describe an earlier prefix. Keep it
+                # available for the all-excerpt plan at the original boundary.
+                base=original if original and original['through_seq']<=end else None
+                # Recorded outcomes of the rounds this prefix cannot carry. Local
+                # read; absent for derived views, which pass no journal home.
+                journal,journal_entries=journal_digest.digest(
+                    options.get('_journal_home'),self.binding['conversation_id'],end,
+                    journal_digest.token_budget(prefix_budget),origin=journal_digest.fork_origin(state))
+                excerpt_budget=prefix_budget-journal_digest.tokens(journal)
+                result=degraded_checkpoint(
+                    conversation_id=self.binding['conversation_id'],checkpoint=base,
+                    rounds=[] if tail_count else project(max(1,end-11)),
+                    total_rounds=end,through_seq=end,turn_id=rows[end-1]['round_id'],
+                    source_hash=self._checkpoint_boundary_hash(rows[end-1]),
+                    prefix_summary=prefix_digest(end,project,excerpt_budget) if tail_count else '',
+                    journal=journal,journal_entries=journal_entries,
+                    full_tail=tail_count,history_budget=prefix_budget,encode=self.encode,
+                    target_engine=self.engine,target_model=options.get('model',''),
+                    retrieval_hint=options.get('_history_hint',''),
+                    retrieval_hint_in_system=options.get('_history_hint_in_system') is True)
+                size=estimate_context_tokens(result['payload']['native']['items'])+tail_cost
+                if size>budget:
+                    raise HistoryBudgetExceeded('目标模型没有可用的降级上下文空间，历史未派发')
+                return result,size
+
             rounds=[]
-            cost=estimate_context_tokens(checkpoint['payload']['native'].get('items') or [])
-            if cost>plan.history_budget:
-                raise Conflict('目标模型没有可用的降级上下文空间，历史未派发')
+            if plan.reason=='context_over_budget' and limit>0 and learned_budget is None:
+                capacity=history_capacity(limit,current)
+                rounds,sizes=recent_tail(len(rows),capacity,project,self.encode)
+                # Local planning only: no model call, replay or lease change.
+                # Try the largest tail, then the customary prefix reserve, then excerpts.
+                smaller=trimmed_tail(rounds,sizes,capacity)
+                plans=[(rounds,sizes)]+([smaller] if len(smaller[0])<len(rounds) else [])
+                rounds=[]
+                for candidate,costs in plans:
+                    if not candidate:
+                        break
+                    try:
+                        checkpoint,cost=build_history(len(candidate),sum(costs),capacity)
+                        rounds=candidate
+                        break
+                    except HistoryBudgetExceeded:
+                        mixed_overflow=True
+                if rounds:
+                    mixed_overflow=False
+            if not rounds:
+                capacity=plan.history_budget
+                checkpoint,cost=build_history(0,0,capacity)
         self.admission={'version':1,'context_key':admission_key,'history_tokens':cost,'reason':plan.reason,
-                        'rejection_reason':learned.get('reason','') if learned else '',
+                        'rejection_reason':learned.get('reason','') if learned_budget is not None else '',
                         # This may be an explicit planning threshold, NOT a claim
                         # about the provider's actual model capacity.
                         'planning_window':limit,'current_tokens':current,
                         'checkpoint_through':through,'projected_rounds':projected_rounds,
-                        'fallback_history_budget':plan.history_budget if plan.reason else None}
+                        'fallback_history_budget':capacity if plan.reason else None}
+        if mixed_overflow:
+            self.admission['mixed_history_over_budget']=True
+        if options.get('_window_source') in ('catalog', 'configured', 'claude_usage', 'pi_catalog_cache', 'unknown'):
+            self.admission['window_source'] = options['_window_source']
         return key,checkpoint,rounds

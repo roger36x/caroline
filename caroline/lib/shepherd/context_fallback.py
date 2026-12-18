@@ -116,23 +116,191 @@ def _encoded(summary, *, checkpoint_id, through_seq, encode, target_engine):
     return items, public_hash
 
 
+def prefix_reserves(capacity):
+    """Smallest and customary token reserve for the excerpted prefix."""
+    from .context_admission import FALLBACK_HISTORY_TOKENS
+    full = min(FALLBACK_HISTORY_TOKENS, capacity // 4)
+    return min(full, FALLBACK_HISTORY_TOKENS // 4), full
+
+
+# Older whole turns in a bounded tail keep every call/result pair but only the
+# head and end of long textual tool outputs. Never applied to exact history.
+HISTORY_TOOL_OUTPUT_CHARS = 2000
+# One turn with hundreds of short results is bounded as a whole: the per-output
+# limit is lowered, never below the floor, until the turn's output text fits.
+HISTORY_TURN_TOOL_OUTPUT_CHARS = 24000
+HISTORY_TOOL_OUTPUT_FLOOR_CHARS = 240
+_OUTPUT_KINDS = ('function_call_output', 'custom_tool_call_output')
+
+
+def _clip_output_text(value, limit):
+    if len(value) <= limit:
+        return value
+    # The result, marker included, never exceeds the limit: clipping twice is a no-op.
+    marker = f'\n…[{len(value) - limit} characters of this historical tool output omitted]…\n'
+    keep = limit - len(marker)
+    head = keep * 2 // 3
+    return value[:head] + marker + value[len(value) - (keep - head):]
+
+
+def _output_texts(public):
+    for item in public:
+        if isinstance(item, dict) and item.get('type') in _OUTPUT_KINDS:
+            value = item.get('output')
+            if isinstance(value, str):
+                yield value
+            elif isinstance(value, list):
+                for block in value:
+                    if isinstance(block, dict) and isinstance(block.get('text'), str):
+                        yield block['text']
+
+
+def _turn_output_limit(public):
+    """Largest per-output limit whose clipped texts fit the turn budget."""
+    high = HISTORY_TOOL_OUTPUT_CHARS
+    sizes = [min(len(text), high) for text in _output_texts(public)]
+    if sum(sizes) <= HISTORY_TURN_TOOL_OUTPUT_CHARS:
+        return high
+    low = HISTORY_TOOL_OUTPUT_FLOOR_CHARS
+    while low < high:
+        middle = (low + high + 1) // 2
+        if sum(min(size, middle) for size in sizes) <= HISTORY_TURN_TOOL_OUTPUT_CHARS:
+            low = middle
+        else:
+            high = middle - 1
+    return low
+
+
+def clip_tool_outputs(row):
+    """Return (row, clipped count); the input row is never modified.
+
+    Item count, order, call ids and image blocks are unchanged, so native
+    injection is verified exactly as for an unclipped round.
+    """
+    public = row.get('public')
+    if not isinstance(public, list):
+        return row, 0
+    limit = _turn_output_limit(public)
+    out, clipped = [], 0
+    for item in public:
+        if isinstance(item, dict) and item.get('type') in _OUTPUT_KINDS:
+            value = item.get('output')
+            if isinstance(value, str):
+                short = _clip_output_text(value, limit)
+            elif isinstance(value, list):
+                short = [({**block, 'text':_clip_output_text(block['text'], limit)}
+                          if isinstance(block, dict) and isinstance(block.get('text'), str) else block)
+                         for block in value]
+            else:
+                short = value
+            if short != value:
+                item = {**item, 'output':short}
+                clipped += 1
+        out.append(item)
+    return ({**row, 'public':out}, clipped) if clipped else (row, 0)
+
+
+def recent_tail(total, capacity, project, encode):
+    """Pack whole verified turns, newest first; return them with their costs.
+
+    Only the smallest prefix reserve is held back here: the prefix is sized
+    from what the tail actually leaves, so a fixed reserve cannot evict a
+    whole turn that would have fit. The caller retries with `trimmed_tail`
+    when the remaining room cannot hold the prefix.
+
+    The newest turn is exact when it fits. Older turns, and a newest turn
+    that fits only that way, carry clipped tool output text.
+    """
+    from .context_admission import FALLBACK_HISTORY_TOKENS
+    from .context_budget import estimate_context_tokens
+    if capacity <= FALLBACK_HISTORY_TOKENS:
+        return [], []
+    available = capacity - prefix_reserves(capacity)[0]
+    tail, sizes = [], []
+    cost = 0
+    def measure(row):
+        items = encode(row)
+        return estimate_context_tokens(items) if items else 0
+    # Leave at least one older turn for the prefix. Never skip over a turn
+    # that does not fit: in particular, never split a call from its result.
+    batch_size = min(12, max(1, available // 4096))
+    for end in range(total, 1, -batch_size):
+        for row in reversed(project(max(2, end - batch_size + 1), end)):
+            short, clipped = clip_tool_outputs(row)
+            size = None
+            if not tail:
+                size = measure(row)
+                if size > available and clipped:
+                    size = None
+            if size is None:
+                row = short
+                size = measure(row)
+            if cost + size > available:
+                return tail[::-1], sizes[::-1]
+            tail.append(row)
+            sizes.append(size)
+            cost += size
+    return tail[::-1], sizes[::-1]
+
+
+def trimmed_tail(rounds, sizes, capacity):
+    """Drop the oldest whole turns until the customary prefix reserve is free."""
+    available = capacity - prefix_reserves(capacity)[1]
+    drop = 0
+    cost = sum(sizes)
+    while drop < len(sizes) and cost > available:
+        cost -= sizes[drop]
+        drop += 1
+    return rounds[drop:], sizes[drop:]
+
+
+def prefix_digest(end, project, budget):
+    """Extract bounded text from the beginning and the latest prefix delta.
+
+    No generated facts or tool outputs. Keep the ranges explicit so this
+    sparse digest cannot be mistaken for a summary of every intervening turn.
+    """
+    count = min(end, 12)
+    start = end - count + 1
+    rows = project(start, end)
+    per_turn = min(2400, max(160, budget // (count + 2)))
+    sections = []
+    if start > 1:
+        sections.append(_round_text(project(1, 1)[0], per_turn))
+        if start > 2:
+            sections.append(f'Rounds 2–{start - 1} not excerpted here; retrieve if needed.')
+    sections.extend(_round_text(row, per_turn) for row in rows)
+    return 'Verified excerpts of earlier rounds (not a complete record):\n' + '\n'.join(sections)
+
+
+class HistoryBudgetExceeded(Conflict):
+    """Only a local history size failure may trigger a smaller representation."""
+
+
 def degraded_checkpoint(*, conversation_id, checkpoint, rounds, total_rounds,
                         through_seq, turn_id, source_hash, history_budget, encode,
-                        target_engine, target_model, retrieval_hint='', retrieval_hint_in_system=False):
+                        target_engine, target_model, retrieval_hint='', retrieval_hint_in_system=False,
+                        prefix_summary='', full_tail=0, journal='', journal_entries=0):
     """Build a deterministic replacement context from verified public history."""
-    if history_budget <= 0 or through_seq < 1 or not turn_id or len(source_hash) != 64:
-        raise Conflict('目标模型没有可用的降级上下文空间')
+    if through_seq < 1 or not turn_id or len(source_hash) != 64:
+        raise Conflict('降级上下文的历史边界无效')
+    if history_budget <= 0:
+        raise HistoryBudgetExceeded('目标模型没有可用的降级上下文空间')
     max_chars = max(600, history_budget * 3 - 2048)
     old_native = (checkpoint or {}).get('payload', {}).get('native')
     old_limit = min(60000, max(160, max_chars // 5))
     old = _native_text(old_native, old_limit)
-    available = max(160, max_chars-len(_PREFIX)-len(old)-480)
+    available = max(160, max_chars-len(_PREFIX)-len(old)-len(journal)-480)
     recent_count = min(len(rounds), 12, max(1, available // 300))
     selected = rounds[-recent_count:] if recent_count else []
     per_round = min(24000, max(160, available // max(1, recent_count)))
     recent = [_round_text(row, per_round) for row in selected]
     skipped = max(0, int(total_rounds or 0) - len(recent))
     fixed=_PREFIX
+    if full_tail:
+        fixed += (f'This summary covers only the prefix through round {through_seq}. '
+                  f'The following {full_tail} historical rounds are provided separately, '
+                  'including their original tool history where available.\n')
     if retrieval_hint:
         if retrieval_hint_in_system:
             fixed+='\nUse the verified history retrieval instructions in the system prompt for missing context.\n'
@@ -141,7 +309,11 @@ def degraded_checkpoint(*, conversation_id, checkpoint, rounds, total_rounds,
     sections = [fixed]
     if old:
         sections.append('Earlier verified checkpoint summary:\n' + old)
-    if skipped:
+    if journal:
+        sections.append(journal)
+    if prefix_summary:
+        sections.append(prefix_summary)
+    if skipped and not full_tail:
         first_omitted=1
         last_omitted=max(1,int(total_rounds or 0)-len(recent))
         sections.append(f'{skipped} older conversation rounds ({first_omitted}-{last_omitted}) were represented only by the earlier summary or omitted. Search the verified Shepherd history before guessing missing decisions or facts; then read only a bounded neighborhood around a matching sequence.')
@@ -150,7 +322,7 @@ def degraded_checkpoint(*, conversation_id, checkpoint, rounds, total_rounds,
     summary = '\n\n'.join(sections)
     fixed_len=len(fixed)
     if fixed_len>max_chars:
-        raise Conflict('目标模型没有可用的降级上下文空间')
+        raise HistoryBudgetExceeded('目标模型没有可用的降级上下文空间')
     identity = {'conversation_id':conversation_id, 'through_seq':through_seq,
                 'turn_id':turn_id, 'source_hash':source_hash,
                 'target_engine':target_engine, 'target_model':target_model,
@@ -158,7 +330,7 @@ def degraded_checkpoint(*, conversation_id, checkpoint, rounds, total_rounds,
     checkpoint_id = 'degraded_' + digest(identity)[:32]
     while True:
         if max_chars < fixed_len:
-            raise Conflict('目标模型没有可用的降级上下文空间')
+            raise HistoryBudgetExceeded('目标模型没有可用的降级上下文空间')
         if len(summary)<=max_chars:
             bounded=summary
         else:
@@ -172,8 +344,17 @@ def degraded_checkpoint(*, conversation_id, checkpoint, rounds, total_rounds,
         if cost <= history_budget:
             break
         if max_chars <= max(600, fixed_len):
-            raise Conflict('目标模型没有可用的降级上下文空间')
+            raise HistoryBudgetExceeded('目标模型没有可用的降级上下文空间')
         max_chars = max(600, int(max_chars * .75))
+    # Recent excerpts end the summary. Count only those intersecting the final
+    # suffix, including a partial first excerpt but not a separator or old summary.
+    remaining = max_chars - fixed_len
+    loaded = 0
+    for excerpt in reversed(recent):
+        if remaining <= 0:
+            break
+        loaded += 1
+        remaining -= len(excerpt) + len('\n\n')
     return {'turn_id':turn_id, 'through_seq':through_seq,
             'payload':{'native':{'model':'degraded-context', 'items':items,
                 **({'portable_checkpoint_id':checkpoint_id} if target_engine=='codex' else {}),
@@ -181,7 +362,11 @@ def degraded_checkpoint(*, conversation_id, checkpoint, rounds, total_rounds,
                 'degraded_checkpoint_id':checkpoint_id,
                 'estimated_tokens':cost,
                 'degraded_context':{'format':'bounded-extractive-v1',
-                    'through_seq':through_seq,'omitted_rounds':skipped,
+                    'through_seq':through_seq, 'loaded_rounds':loaded + full_tail,
+                    'omitted_rounds':skipped + len(recent) - loaded,
+                    **({'full_tail':full_tail, 'total_rounds':total_rounds + full_tail} if full_tail else {}),
+                    # Counted only when the whole section survived the final budget cut.
+                    **({'journal_entries':journal_entries} if journal and journal in bounded else {}),
                     'target_engine':target_engine,'target_model':target_model,
                     'public_hash':public_hash}},
                 'source_hash':source_hash}}

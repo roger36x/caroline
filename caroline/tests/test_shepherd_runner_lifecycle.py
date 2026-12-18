@@ -902,12 +902,28 @@ class ClaudeEnvironment(unittest.TestCase):
             notice=publish.call_args.args[1]
             self.assertEqual(notice['stage'],'context_degraded')
             self.assertEqual(notice['state'],'ready')
-            self.assertIn('7 个较早回合',notice['details'][0])
+            self.assertIn('更早的 7 轮',notice['details'][0])
+            self.assertEqual(ctx['_history_reduction']['omittedRounds'], 7)
+            self.assertNotIn('loadedRounds', ctx['_history_reduction'])
+            create.return_value.degraded_context.update(loaded_rounds=12, through_seq=19)
+            publish.reset_mock()
+            adapter._connector.return_value.admission = {'reason':'context_over_budget'}
+            create.return_value._context_dispatched = True
+            harness.run.return_value = {'terminal_state':'interrupted_confirmed'}
+            interrupted = {k:v for k,v in ctx.items() if k != '_history_reduction'}
+            adapter._turn_dispatch(interrupted, [], {}, None)
+            self.assertEqual(interrupted['_history_reduction'],
+                             {'reason':'context_over_budget', 'omittedRounds':7,
+                              'loadedRounds':12, 'totalRounds':19})
+            self.assertFalse(any(call.args[1].get('stage') == 'context_degraded'
+                                 for call in publish.call_args_list))
+            harness.run.return_value = {'terminal_state':'completed'}
             create.reset_mock();publish.reset_mock()
             create.return_value.degraded_context=None
             unknown = {**ctx, 'opts':{'model':'gpt-6-astra'}}
             self.assertIsNone(adapter._turn_dispatch(unknown, [], {}, None))
             self.assertEqual(create.call_args.kwargs['options']['_context_window'], 0)
+            self.assertNotIn('_history_reduction', unknown)
             self.assertEqual(publish.call_args.args[1],{
                 'state':'ready','stage':'context_degraded'})
 

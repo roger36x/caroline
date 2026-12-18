@@ -11,6 +11,65 @@ from shepherd_product_fixture import ProductFixture
 
 @pytest.mark.native
 class ProductNative(unittest.TestCase):
+    def test_claude_auto_window_survives_cold_restart_without_a_catalog(self):
+        from shepherd.resident_process import drop
+        with tempfile.TemporaryDirectory() as root, ExitStack() as cleanup:
+            product = ProductFixture(root)
+            cleanup.callback(product.close)
+            for index in range(3):
+                text = 'first-turn-marker' + ' history item' * 7000 if index == 0 else 'continue'
+                ctx = product.context('claude', text)
+                ctx['opts']['model'] = 'opus'
+                self.assertIsNone(product.dispatch('claude', ctx, use_real_catalog=True))
+                runner = ctx['_shepherd_runner']
+                diag = runner.connector.admission
+                if index == 0:
+                    self.assertEqual(diag['window_source'], 'unknown')
+                    actual = runner.claude_window.window
+                    self.assertGreater(actual, 16384)
+                else:
+                    self.assertEqual(diag['window_source'], 'claude_usage')
+                    self.assertEqual(diag['planning_window'], actual)
+                    self.assertGreater(diag['history_tokens'], 16384)
+                    self.assertFalse(diag['reason'])
+                    self.assertNotIn('_history_reduction', ctx)
+                    self.assertIn('first-turn-marker', str(product.model.requests[-1]))
+                if index == 1:
+                    drop(runner.binding['binding_id'])
+                    product.reopen()
+            self.assertEqual(len(product.model.requests), 3)
+
+    def test_mixed_summary_and_tail_reach_model_once_after_switch(self):
+        from shepherd.harness import ExecutionHarness
+        from test_shepherd_unified_storage import JournalRunner
+        for engine in ('pi', 'claude', 'codex'):
+            with self.subTest(engine=engine), tempfile.TemporaryDirectory() as root, ExitStack() as stack:
+                product = ProductFixture(root)
+                stack.callback(product.close)
+                product.context('pi' if engine != 'pi' else 'claude', 'init')
+                service = product.adapter.service
+                active = service.active(product.sid)
+                c, lease = service.connector(active['binding']), active['lease']
+                for index, message in enumerate(('archived-violet-37 ' + 'detail ' * 30000, 'recent-green-93')):
+                    public = [{'type':'message','role':'assistant','content':[
+                        {'type':'output_text','text':message}]}]
+                    ExecutionHarness(service.coordinator,c,JournalRunner(c,public)).run(product.sid,
+                        lease_id=lease['lease_id'], generation=lease['generation'], prompt='previous',
+                        input_public=[{'type':'message','role':'user','content':[
+                            {'type':'input_text','text':f'fixture-{index}'}]}])
+                ctx = product.context(engine, 'continue')
+                with mock.patch('shepherd.execution_budget.model_context_window', return_value=64000):
+                    self.assertIsNone(product.dispatch(engine,ctx))
+                record = ctx['_history_reduction']
+                self.assertTrue(record['fullTail'])
+                self.assertEqual((record['loadedRounds'],record['totalRounds']), (1,2))
+                for marker in ('archived-violet-37','recent-green-93'):
+                    self.assertEqual(str(product.model.requests[-1]).count(marker),1)
+                product.reopen()
+                self.assertIsNone(product.turn(engine, 'resume')[0])
+                for marker in ('archived-violet-37','recent-green-93'):
+                    self.assertEqual(str(product.model.requests[-1]).count(marker),1)
+
     def test_pi_system_transcript_survives_reopen_and_following_turn(self):
         with tempfile.TemporaryDirectory() as root:
             product = ProductFixture(root)

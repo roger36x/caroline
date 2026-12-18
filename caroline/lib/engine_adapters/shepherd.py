@@ -89,8 +89,10 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         self.data_home = os.path.abspath(data_dir)
         self.shepherd_root = os.path.join(self.data_home, 'shepherd')
         self.compact_operations = CompactOperations(self.shepherd_root)
+        self._window_catalogs = {}
         self.service = Service(self.shepherd_root, storage="unified",
-                               claude_system_lookup=self._claude_static_system)
+                               claude_system_lookup=self._claude_static_system,
+                               context_preflight=self._preflight_context)
         from shepherd.history_retrieval import HistoryRetrieval
         self._history_retrieval = HistoryRetrieval(self.shepherd_root)
         self._history_search_lock = threading.Lock()
@@ -945,6 +947,16 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
             with self._lock:
                 if self._selection_epochs.get(sid) != epoch:
                     return
+            selected = self.selected_engine(sid)
+            if selected == self.session_engine(sid) and getattr(self.service, 'context_preflight', None):
+                active = self.service.active(sid)
+                binding = active.get('binding')
+                if (binding and not active['state'].get('pending_switch') and
+                        binding['connector_version'].startswith('unified-v1:')):
+                    self._preflight_context(sid, self.service.connector(binding),
+                        lambda: self._shutting_down or self._selection_epochs.get(sid) != epoch)
+                    self._switch_notice(sid, epoch=epoch)
+                    return
             self._apply_requested_engine(sid)
         except Exception as exc:
             # Keep the selection, but do not hide failed preparation until send.
@@ -1262,17 +1274,51 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
                 value['autocompact'] = threshold
         return value
 
+    def _remember_windows(self, sid, engine, catalog):
+        # Selection must not start an engine or call a remote model catalog.
+        # Cache just the public estimates; dispatch still reads current options.
+        if sid and isinstance(catalog, dict) and isinstance(catalog.get('models'), list):
+            rows = [item for model in catalog['models'] if isinstance(model, dict)
+                    for item in (model, *(model.get('variants') or [])) if isinstance(item, dict)]
+            now = time.monotonic()
+            with self._lock:
+                self._window_catalogs = {k:v for k,v in self._window_catalogs.items() if now-v[0] < 60}
+                self._window_catalogs[sid, engine] = (now, {'models': [
+                    {k: item.get(k) for k in ('id', 'default', 'contextWindow')} for item in rows]})
+        return catalog
+
+    @staticmethod
+    def _journal_home():
+        import deskcfg
+        return deskcfg.DATA_HOME
+
+    def _preflight_context(self, sid, connector, cancelled):
+        from shepherd.context_budget import estimate_context_tokens
+        from shepherd.execution_budget import model_context_window, runner_timeouts
+        engine = connector.engine
+        opts = self.session_options(sid, engine=engine)
+        at, catalog = self._window_catalogs.get((sid, engine), (0, {}))
+        window = model_context_window(catalog if time.monotonic() - at < 60 else {},
+                                      opts.get('model'), opts.get('provider'))
+        # The draft, attachments and live grounding are not known yet. Never
+        # pass this plan to dispatch or modify the target's durable checkpoints.
+        system = self._worker(engine).system_body(opts)
+        connector.context({**opts, '_context_admission':True, '_journal_home':self._journal_home(),
+            '_context_window':window or runner_timeouts(opts)['context_window'],
+            '_current_tokens':estimate_context_tokens({'system':system, 'input':'', 'grounding':''})},
+            read_only=True, cancelled=cancelled)
+
     def options_catalog(self, sid=None, engine=None):
         selected = engine or (self.selected_engine(sid) if sid else '')
         worker = self._worker(selected) if selected else None
-        return (self._engine_catalog(selected, worker.options_catalog())
+        return (self._remember_windows(sid, selected, self._engine_catalog(selected, worker.options_catalog()))
                 if worker else {'ui': self.ui_contract()})
 
     def options_for_session(self, sid, engine=None):
         selected = engine or self.selected_engine(sid)
         worker = self._worker(selected)
-        return self._engine_catalog(selected, worker.options_for_session(sid)
-                                    if hasattr(worker, 'options_for_session') else worker.options_catalog())
+        catalog = worker.options_for_session(sid) if hasattr(worker, 'options_for_session') else worker.options_catalog()
+        return self._remember_windows(sid, selected, self._engine_catalog(selected, catalog))
 
     def execution_name(self, sid=None):
         return self.selected_engine(sid) if sid else self.name
@@ -1354,6 +1400,9 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
             'opts':value,'model':self.config_label(sid, engine=selected)}})
         if 'model' in (patch or {}):
             self.refresh_environment(sid)
+        if (selected == self.selected_engine(sid) and getattr(self.service, 'context_preflight', None)
+                and {'model','provider','autocompact'}.intersection(patch or {})):
+            self._schedule_engine_prepare(sid)
         return value
 
     def _claude_static_system(self, sid):
@@ -1740,6 +1789,7 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         phases = PhaseTiming(lambda row: self._trace(ctx['sid'], {
             **row, 'seq': ctx.get('seq')}), started=getattr(timing, 'started', None))
         phases.mark('adapter.enter')
+        ctx.pop('_history_reduction', None)
         phases.call('adapter.require_execution', self._require_execution, ctx['sid'])
         rid = getattr(self._request_local, 'rid', '')
         if self._shutting_down or (rid and self.requests.cancelled(ctx['sid'], rid)):
@@ -1755,17 +1805,18 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
             return 'Shepherd 回合在派发前已取消'
         connector = phases.call('adapter.connector', self._connector, binding)
         opts = dict(ctx.get('opts') or {})
-        # Derive one verified Working Context budget for both timeout sizing and
-        # full-history admission. Prefer the model catalog; Codex model/list does
-        # not always advertise a window, so an explicit autocompact threshold is
-        # the conservative fallback. If neither exists, zero means unknown:
-        # unified runners retain native admission, never infer model capacity.
+        from shepherd.execution_budget import model_context_window, runner_timeouts
+        # Distinguish an actual catalog observation from a user threshold. Only
+        # the former can refresh Pi's cache; never promote a fallback to evidence.
         try:
-            from shepherd.execution_budget import runner_timeouts
-            opts['_context_window'] = runner_timeouts(
-                opts, phases.call('adapter.catalog', worker.options_catalog))['context_window']
-        except Exception:
-            opts['_context_window'] = 0
+            catalog = phases.call('adapter.catalog', worker.options_catalog)
+            advertised = model_context_window(catalog, opts.get('model'), opts.get('provider'))
+        except Exception as exc:
+            self._trace(ctx['sid'], {'ev':'window.catalog_error', 'engine':binding['engine'],
+                                     'error':type(exc).__name__})
+            advertised = 0
+        configured = runner_timeouts({'autocompact':opts.get('autocompact')})['context_window']
+        opts['_context_window'] = advertised or configured
         static_system = phases.call('adapter.system', worker.system_body, opts)
         dynamic_grounding = str(opts.get('_grounding') or '').strip()
         if binding['engine'] == 'pi' and not dynamic_grounding:
@@ -1776,6 +1827,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         system = worker._turn_system_prompt(opts)
         if unified:
             opts['_context_carrier'] = 'system'
+            # Bounded history may cite recorded outcomes of rounds it cannot carry.
+            opts['_journal_home'] = self._journal_home()
         elif binding['engine'] == 'claude':
             # Legacy private stores have immutable prompt snapshots. Preserve
             # their audited hidden-context receipt until explicitly migrated.
@@ -1797,6 +1850,21 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
             # 一年期令牌优先于钥匙串副本，避免常驻进程手里的复制令牌到期（见 claude_token.py）。
             import claude_token, deskcfg
             env = claude_token.apply(env, log=deskcfg.log)
+        window_cache = None
+        if unified and binding['engine'] in ('claude', 'pi'):
+            from shepherd.model_window import WindowCache
+            window_cache = WindowCache(connector, opts, env)
+            opts['_context_window'], opts['_window_source'] = window_cache.resolve(advertised, configured)
+        if unified and ctx.get('text') != '/compact':
+            from shepherd.context_admission import native_compaction_target
+            threshold = native_compaction_target(binding['engine'], opts['_context_window'], opts.get('autocompact'))
+            if threshold:
+                # These are per-invocation launcher settings, not saved options or
+                # evidence of a smaller model window. Pi validates the live route.
+                if binding['engine'] == 'pi':
+                    opts['_auto_compact_target'] = threshold
+                else:
+                    opts['autocompact'] = str(threshold)
         def on_process(process):
             ctx.update(proc=process)
             if self._shutting_down or ctx.get('aborted') or (rid and self.requests.cancelled(ctx['sid'], rid)):
@@ -1909,6 +1977,11 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
             ctx['sid'], lease_id=lease['lease_id'], generation=lease['generation'],
             prompt=ctx.get('text') or '', attempt_id='attempt_' + str(ctx.get('seq') or ''),
             input_public=input_public)
+        if window_cache is not None and row['terminal_state'] == 'completed':
+            # No cache write until both the native terminal and Coordinator commit.
+            observed = (getattr(runner.claude_window, 'window', 0)
+                        if binding['engine'] == 'claude' else advertised)
+            window_cache.save(observed)
         if row.get('compatibility'):
             self._publish_recovery_compatibility({
                 'conversation_id':ctx['sid'], 'compatibility':row['compatibility']})
@@ -1927,13 +2000,38 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         elif row['terminal_state']=='completed':
             self._env_publish(ctx['sid'], {'state':'ready','stage':'history_recovery'})
         degraded=getattr(runner,'degraded_context',None)
-        if row['terminal_state']=='completed' and isinstance(degraded,dict):
+        if isinstance(degraded,dict) and (row['terminal_state']=='completed'
+                or getattr(runner, '_context_dispatched', False) is True):
             omitted=int(degraded.get('omitted_rounds') or 0)
-            detail='已使用有界历史摘要和近期回合继续'
-            if omitted:detail+=f'；另有 {omitted} 个较早回合未带入目标模型'
-            self._env_publish(ctx['sid'], {'state':'ready','stage':'context_degraded',
-                'scope':'environment','label':'目标模型窗口较小，已使用降级上下文',
-                'details':[detail]})
+            admission = getattr(connector, 'admission', {})
+            reason = admission.get('reason') if isinstance(admission, dict) else None
+            labels = {'context_window_unknown':'模型窗口未知', 'context_over_budget':'历史超过预算',
+                      'no_compatible_checkpoint':'没有兼容的检查点', 'context_rejected':'引擎拒绝了原上下文'}
+            ctx['_history_reduction'] = {'reason':reason if reason in labels else 'unknown',
+                                         'omittedRounds':omitted}
+            loaded = degraded.get('loaded_rounds')
+            total = degraded.get('total_rounds', degraded.get('through_seq'))
+            if type(loaded) is int and 0 <= loaded and loaded + omitted == total:
+                ctx['_history_reduction'].update(loadedRounds=loaded, totalRounds=total)
+                if loaded and degraded.get('full_tail') == loaded:
+                    ctx['_history_reduction']['fullTail'] = True
+            # Preserve the marker on interrupted replies without replacing their error notice.
+            if row['terminal_state']=='completed':
+                detail=labels.get(reason, '已缩减历史') + '，完整历史保存在本机，可检索'
+                if omitted:detail+=f'；更早的 {omitted} 轮只带入少量节选或未带入本轮'
+                if ctx['_history_reduction'].get('fullTail'):
+                    detail+='；按原回合载入的较早回合中，长工具输出可能只保留首尾'
+                journal=degraded.get('journal_entries')
+                if type(journal) is int and journal>0:
+                    detail+=f'；另带入 {journal} 条较早回合的流水记录'
+                self._env_publish(ctx['sid'], {'state':'ready','stage':'context_degraded',
+                    'scope':'environment','label':(
+                        (f'仅载入最近 {loaded} 轮原文，共 {total} 轮'
+                         if ctx['_history_reduction'].get('fullTail')
+                         else f'仅载入最近 {loaded} 轮节选，共 {total} 轮')
+                        if reason=='context_over_budget' and 'loadedRounds' in ctx['_history_reduction']
+                        else '本轮仅载入部分历史'),
+                    'details':[detail]})
         elif row['terminal_state']=='completed':
             self._env_publish(ctx['sid'], {'state':'ready','stage':'context_degraded'})
         if unified and isinstance(runner.context_retries,int) and runner.context_retries>0:

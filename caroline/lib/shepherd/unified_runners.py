@@ -162,6 +162,7 @@ class UnifiedRunner(ReceiptRunner):
         self.operation='turn'
         from .context_admission import RejectionTracker
         self.context_tracker=RejectionTracker(connector.engine)
+        self.claude_window=None
         self.context_retryable=False
         self.context_retry_error=''
         self.on_context_retry=None
@@ -193,7 +194,10 @@ class UnifiedRunner(ReceiptRunner):
             system=self.system_text, grounding=self.options.get('_grounding', ''))
 
     def _observe_event(self, event, *args):
-        if self._context_dispatched:self.context_tracker.observe(event,*args)
+        if self._context_dispatched:
+            self.context_tracker.observe(event,*args)
+            if self.claude_window is not None:
+                self.claude_window.observe(event)
         if self._project_event:self._project_event(event,*args)
 
     def _review_enabled(self):
@@ -286,6 +290,9 @@ class UnifiedRunner(ReceiptRunner):
         self._timed('runner.prepare_input', self.prepare_input)
         from .context_admission import RejectionTracker, FALLBACK_HISTORY_TOKENS
         self.context_tracker=RejectionTracker(self.connector.engine)
+        if self.connector.engine == 'claude':
+            from .model_window import ClaudeWindow
+            self.claude_window = ClaudeWindow(self.connector.native_session_id)
         self.context_retryable=False
         self._context_dispatched=False
         self.checkpoint=None
@@ -294,6 +301,7 @@ class UnifiedRunner(ReceiptRunner):
         self._context_options=context_options={**self.options,
             '_context_window':window,
             '_context_admission':True,
+            '_strict_context_retry':self._context_retry_pending,
             '_history_hint':self.history_hint,
             '_history_hint_in_system':True,
             '_system_hash':self.options.get('_checkpoint_system_hash') or digest(self.system_text),

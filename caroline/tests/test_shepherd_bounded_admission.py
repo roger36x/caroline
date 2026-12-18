@@ -7,6 +7,7 @@ from shepherd.context_admission import admit
 from shepherd.coordinator import digest
 from shepherd.harness import ExecutionHarness
 from shepherd.projector import ReadProjector
+from shepherd.source_resolver import SourceResolver
 from test_shepherd_context_admission import RejectingRunner, run, setup
 from test_shepherd_unified_storage import ENGINES, JournalRunner
 
@@ -43,8 +44,30 @@ def test_unknown_window_with_large_native_checkpoint_is_bounded(tmp_path, engine
     _, checkpoint, rounds = c.context({'model': 'fixture', '_context_admission': True})
     assert c.admission['reason'] == 'context_window_unknown'
     assert c.admission['history_tokens'] <= 16384
-    assert checkpoint['payload']['native']['degraded_context']
+    info = checkpoint['payload']['native']['degraded_context']
+    assert (info['loaded_rounds'], info['omitted_rounds']) == (1, 0)
     assert rounds == []
+
+
+def test_loaded_count_uses_final_excerpts_not_initial_selection():
+    from shepherd.context_fallback import degraded_checkpoint
+    # A long retrieval hint consumes part of the suffix. Each round has its own
+    # marker even when the first retained excerpt starts mid-message.
+    markers = 'abcdefghijkl'
+    rows = [{'seq':i, 'public':[{'type':'message', 'role':role, 'content':char * 900}
+                               for role in ('user', 'assistant')]}
+            for i, char in enumerate(markers, 321)]
+    checkpoint = degraded_checkpoint(conversation_id='fixture', checkpoint=None,
+        rounds=rows, total_rounds=332, through_seq=332, turn_id='last', source_hash='a'*64,
+        history_budget=3000, encode=lambda row: row['public'], target_engine='pi',
+        target_model='fixture', retrieval_hint='x'*2300)
+    native = checkpoint['payload']['native']
+    text = native['items'][0]['content'][0]['text']
+    retained = [i for i, char in enumerate(markers, 321) if char * 3 in text]
+    assert 0 < len(retained) < 12
+    info = native['degraded_context']
+    assert info['loaded_rounds'] == len(retained)
+    assert retained == list(range(info['omitted_rounds'] + 1, 333))
 
 
 def append_history(service, c, lease, count=30):
@@ -68,15 +91,18 @@ def test_large_archive_is_not_fully_projected_before_fallback(tmp_path, engine, 
     with mock.patch.object(ReadProjector, 'project', observe):
         _, checkpoint, rounds = c.context({'model': 'fixture', '_context_window': window,
             '_context_admission': True})
-    assert checkpoint['payload']['native']['degraded_context']
-    assert not rounds
-    assert c.admission['history_tokens'] <= 16384
+    info = checkpoint['payload']['native']['degraded_context']
+    assert c.admission['history_tokens'] <= (window - 8192 if window else 16384)
     total = len(service.coordinator.state('admit')['rounds'])
     assert all((end if end is not None else total) - start + 1 <= 12 for start, end in calls)
     if window == 0:
         # No compatible checkpoint: only the recent fallback suffix is read.
+        assert not rounds and info['loaded_rounds'] == 12
         assert calls == [(total - 11, None)]
     else:
+        assert info['full_tail'] == len(rounds) > 0
+        assert info['total_rounds'] == total == info['omitted_rounds'] + len(rounds)
+        assert rounds == original(ReadProjector(service.store, SourceResolver([c])), 'admit', total-len(rounds)+1)
         assert sum((end if end is not None else total) - start + 1 for start, end in calls) < total
 
 

@@ -97,14 +97,14 @@ def test_shepherd_production_dispatch_uses_complete_current_system(cls, tmp_path
     facade.service.active.return_value = {'binding': binding, 'lease': {'lease_id': 'lease', 'generation': 1},
                                          'state': {}}
     facade._require_execution = mock.Mock()
-    facade._connector = mock.Mock(return_value=SimpleNamespace(unified=True))
+    facade._connector = mock.Mock(return_value=SimpleNamespace(unified=True, engine=cls.name))
     facade._worker = mock.Mock(return_value=worker)
     facade._active_turn = mock.Mock(return_value=False)
     facade._env_publish = mock.Mock()
     captured = []
     def runner_factory(connector, **kwargs):
         captured.append(kwargs)
-        return SimpleNamespace(context_retries=0, system_text=kwargs['system_text'],
+        return SimpleNamespace(context_retries=0, claude_window=None, system_text=kwargs['system_text'],
                                system_prompt_hash=lambda: hashlib.sha256(kwargs['system_text'].encode()).hexdigest())
     ctx = {'sid': 'public', 'opts': dict(OPTIONS), 'text': 'USER_RAW_TEXT',
            '_user_text': 'USER_RAW_TEXT', 'saved': [], 'seq': 1}
