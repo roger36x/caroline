@@ -1,19 +1,35 @@
 """Recap belongs to the public Conversation, never to a mutable active worker."""
 import copy
+import time
 
 from .recap import _want_autotitle
 
 
 class ShepherdRecapMixin:
+    def _recap_temporary(self, sid):
+        return bool((self.index.get(sid) or {}).get('assistant_parent'))
+
     def _recap_request_env(self, sid):
-        if (self.index.get(sid) or {}).get('assistant_parent'):
-            return {'CAROLINE_TEMPORARY_ASSISTANT': '1', 'CAROLINE_RECAP_REQUEST_PATH': ''}
+        # A temporary assistant records journal entries like its parent, so an
+        # explicit request is honoured; never inherit a stale marker.
         return {**super()._recap_request_env(sid), 'CAROLINE_TEMPORARY_ASSISTANT': ''}
 
-    def _recap_arm(self, sid, ctx):
-        # Temporary conversations share a working directory, not its memory ingestion.
-        if not (self.index.get(sid) or {}).get('assistant_parent'):
-            super()._recap_arm(sid, ctx)
+    def _recap_journal(self, sid, seq, text):
+        if not self._recap_temporary(sid):
+            return super()._recap_journal(sid, seq, text)
+        # A temporary assistant contributes journal entries only. The legacy
+        # journal.md stays with the main conversation; the session keeps its
+        # own latest recap for display.
+        with self._lock:
+            row = self.index.get(sid)
+            if row is not None:
+                row['recap'] = {'text': text, 'updated': int(time.time() * 1000), 'seq': seq}
+                self._save_index()
+
+    def _recap_project_event(self, sid, seq, event, snap=None):
+        # Its tasks change only by explicit command and are accepted by the parent.
+        if not self._recap_temporary(sid):
+            super()._recap_project_event(sid, seq, event, snap)
 
     def _recap_snapshot(self, sid, ctx):
         snap = super()._recap_snapshot(sid, ctx)
