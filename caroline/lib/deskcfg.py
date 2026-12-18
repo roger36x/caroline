@@ -60,8 +60,9 @@ ENGINES = {
     "codex": {"label": "Codex"},
     "pi": {"label": "Pi Coding"},
     "antigravity": {"label": "Antigravity"},
+    "freehand": {"label": "Freehand"},
 }
-SHEPHERD_ENGINES = ("claude", "codex", "pi", "antigravity")
+SHEPHERD_ENGINES = ("claude", "codex", "pi", "antigravity", "freehand")
 
 
 # macOS TCC 与 Windows 自动遍历保护目录由 protected_paths 统一定义。

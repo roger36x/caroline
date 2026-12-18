@@ -353,6 +353,8 @@ class UiContractMixin:
                 want = (want or _engine_pref()).strip()
                 if want not in GUI_ENGINES:
                     return self._send_json({"error": "unknown engine"}, 400)
+                if want == 'freehand':
+                    return self._send_json({'error': 'Freehand requires Shepherd'}, 400)
                 if want == 'antigravity':
                     from engines.antigravity import SPEC
                     if not SPEC.available():

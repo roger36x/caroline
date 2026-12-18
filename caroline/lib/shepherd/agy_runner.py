@@ -14,6 +14,7 @@ import uuid
 
 from .agy_codec import (CONTENT_UPDATES, TERMINAL_TOOL_STATUS, history_resource,
                         reviewed_update)
+from .host_env import child_env as _child_env
 from .store import Conflict, InvalidState
 
 PROFILE_ENV = 'CAROLINE_AGY_PROFILE'
@@ -33,28 +34,6 @@ SETUP_TIMEOUT = 90
 MODES = ('default', 'accept-edits', 'plan', 'auto')
 STOP = {'end_turn': 'completed', 'max_tokens': 'completed', 'max_turn_requests': 'completed',
         'refusal': 'completed', 'cancelled': 'interrupted_confirmed'}
-_ENV_KEYS = frozenset('HOME PATH TMPDIR TMP TEMP USER LOGNAME LANG LC_ALL LC_CTYPE'.split())
-# Non-secret, per-conversation Caroline runtime identity forwarded to agy turns
-# so caroline-msg / caroline-task / caroline-artifact / app-control keep working.
-# Sidecar runs stay on _ENV_KEYS alone; provider credentials and PROFILE_ENV are never forwarded.
-_CAROLINE_TURN_ENV_KEYS = frozenset((
-    'CAROLINE_SESSION_ID',
-    'CAROLINE_ENGINE',
-    'CAROLINE_PUBLIC_ENGINE',
-    'CAROLINE_UI_PORT',
-    'CAROLINE_UI_URL',
-    'CAROLINE_ROLE',
-    'CAROLINE_REPO_ROOT',
-    'CAROLINE_DATA_HOME',
-    'CAROLINE_MEMORY_ROOT',
-    'CAROLINE_PROMPT_LOCALE',
-    'CAROLINE_RECAP_REQUEST_PATH',
-    'CAROLINE_TEMPORARY_ASSISTANT',
-    'CAROLINE_APP_CONTROL_SESSION_CAPABILITY',
-    'CAROLINE_APP_CONTROL_SOCKET',
-    'CAROLINE_APP_CONTROL_CLI',
-))
-_TURN_ENV_KEYS = _ENV_KEYS | _CAROLINE_TURN_ENV_KEYS
 _EXACT_KEYS = frozenset(('command', 'commandline', 'cwd', 'path', 'file_path'))
 _NOOP = {'jsonrpc': '2.0', 'method': '$/desk/noop'}
 # Streaming chunks are coalesced before the FULL-sync archive write; a crash can
@@ -228,11 +207,6 @@ def _open_session(call, caps, session, params):
     if caps.get('loadSession') is True:
         return call('session/load', {**params, 'sessionId': session})
     return None
-
-
-def _child_env(env, *, turn=False):
-    allowed = _TURN_ENV_KEYS if turn else _ENV_KEYS
-    return {key: value for key, value in env.items() if key.upper() in allowed}
 
 
 def run_sidecar(*, binary, profile, cwd, env, system, session, history, prompt, timeout, run,

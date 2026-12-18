@@ -250,7 +250,7 @@ function hsEffortDefault(v) {
 function hsNewSessionEngine(wantShepherd) {
   const saved = typeof engineInfo !== "undefined" && engineInfo && engineInfo.shepherd_engine;
   if (!wantShepherd) return curEngine;
-  const candidates = ["claude", "codex", "pi", "antigravity"];
+  const candidates = ["claude", "codex", "pi", "antigravity", "freehand"];
   if (candidates.includes(saved)) return saved;
   if (candidates.includes(curEngine)) return curEngine;
   const availability = typeof engineInfo !== "undefined" && engineInfo?.available;
@@ -635,7 +635,7 @@ function hsCatalogRecall(engine) {
 }
 
 function hsRefreshDynamicModels(v, active) {
-  if (!v || !["pi", "antigravity"].includes(v.engine)) return Promise.resolve(false);
+  if (!v || !["pi", "antigravity", "freehand"].includes(v.engine)) return Promise.resolve(false);
   const engine = v.engine, sid = v.sid, epoch = v.shepherdPickEpoch;
   const basePath = v.ephemeral ? "/config?engine=" + encodeURIComponent(engine)
     : "/config?session=" + encodeURIComponent(sid);
@@ -677,7 +677,7 @@ function hsRefreshDynamicModels(v, active) {
 }
 
 async function hsPickModel(v, anchor) {
-  const dynamic = v.engine === "pi" || v.engine === "antigravity";
+  const dynamic = ["pi", "antigravity", "freehand"].includes(v.engine);
   const sharedCatalog = dynamic && typeof hsCatalogRecall === "function" && hsCatalogRecall(v.engine);
   if (sharedCatalog) v.catalog = sharedCatalog;
   const models = hsModels(v);

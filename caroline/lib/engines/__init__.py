@@ -9,12 +9,13 @@ from engines.claude import SPEC as CLAUDE
 from engines.codex import SPEC as CODEX
 from engines.pi import SPEC as PI
 from engines.antigravity import SPEC as ANTIGRAVITY
+from engines.freehand import SPEC as FREEHAND
 
 # cursor-agent 于 2026-08-05 退役:只是个 TUI 壳,维护面(隔离 HOME、准入闸、transcript 解析、
 # 设置页凭证卡)与收益不成正比,实际也没人用。
 # pi 于 2026-08-20 摘掉过旧的一次性 JSON 接入；2026-08-28 按官方持久 RPC、权限回调、
 # 会话树与 compact/clone 生命周期重新接入。
-ENGINES = {s.key: s for s in (CLAUDE, CODEX, PI, ANTIGRAVITY)}
+ENGINES = {s.key: s for s in (CLAUDE, CODEX, PI, ANTIGRAVITY, FREEHAND)}
 
 
 def get(key):

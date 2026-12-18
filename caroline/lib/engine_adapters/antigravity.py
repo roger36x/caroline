@@ -476,8 +476,8 @@ class AntigravityAdapter(CliAdapter):
         sid = ctx['sid']
         if ctx.get('aborted') or self._shutting_down:
             return None
-        from shepherd.agy_runner import _CAROLINE_TURN_ENV_KEYS
-        allowed_env = _ENV_KEYS | _CAROLINE_TURN_ENV_KEYS
+        from shepherd.host_env import TURN_CONTEXT_KEYS
+        allowed_env = _ENV_KEYS | TURN_CONTEXT_KEYS
         child_env = {key: value for key, value in env.items() if key.upper() in allowed_env}
         executable = shutil.which(self.binary)
         if not executable:

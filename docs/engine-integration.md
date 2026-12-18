@@ -1,6 +1,6 @@
 # 引擎与会话
 
-GUI 引擎注册为 `claude`、`codex`、`pi` 与独立预览引擎 `antigravity`。模型是引擎内部的选择，不因使用同一 CLI 的不同模型而新增引擎。
+GUI 引擎注册为 `claude`、`codex`、`pi`、`antigravity` 与仅用于 Shepherd 的 `freehand`。模型是引擎内部的选择，不因使用同一 CLI 的不同模型而新增引擎。
 
 Shepherd Mode 是独立的会话模式，不是额外的执行引擎。它保留当前执行引擎，使用同一个 Caroline Conversation 管理隐藏的原生 Binding。旧 Exp 实现已退役，运行态数据保持原样，不自动删除或原地迁移。
 
@@ -18,6 +18,17 @@ Shepherd Mode 是独立的会话模式，不是额外的执行引擎。它保留
 - 启动使用本地 ACP v1。普通消息由 `session/prompt` 发送；复开同一原生会话用 `session/load`，解析不了或加载失败不会另开会话重发。Caroline 保存自身消息投影，不收录在普通终端直接运行 `agy` 的历史。
 - 发出提示前要求官方进程明确回报 `default` 审批档。Caroline 只接管进程交给 ACP 客户端的单次审批；不代执行 ACP 文件或终端请求，不将此配置视为对原生工具的全面沙箱。取消和超时不会授权。只有匹配的 prompt 响应及已知 `stopReason` 才能确认终态。
 - 预览使用官方 CLI 当前模型；不支持从 Caroline 切换模型、分支、切入 Shepherd。使用不含敏感内容的新会话验收账号、真实调用、工具审批和取消后再扩大使用。
+
+## Freehand（Shepherd）
+
+- 可选安装 `uv tool install freehand-ai`，通过 `freehand login` 配置本机连接。使用 `freehand` 入口实际所在虚拟环境的 Python，`-I` 隔离导入。没有该解释器或原生模块不兼容时停止，不改用 ACP 或另一套 Python。原生探测只列本机当前连接默认模型和已保存清单，不把跨服务缓存当成可用模型。已配置不等于已验证线上权益。
+- Caroline 的 Freehand 菜单另按服务列出 Pi 的聊天模型，内部标识为 `pi/<provider>/<model>`。不再单列原生 `gpt-6.1-sol`；默认值或旧会话指向它时，使用 `pi/openai-codex/gpt-6.1-sol`，不可用时提示重新选择，不改投其他服务。需要本机 Node、兼容的 Pi SDK 和相应服务的 Pi 登录。只复用 [Pi 模型运行时](../caroline/lib/shepherd/freehand_pi.mjs)，不创建 Pi 会话或启用 Pi 工具。普通终端 Freehand 的配置和模型清单不变。切换服务会把此次对话需要的上下文发给所选服务，请确认它有权接收。
+- [模型桥接](../caroline/lib/shepherd/freehand_pi.py)仅加载 Caroline 允许的 Provider 扩展，派发前核对模型、输入类型、窗口及档位。凭证由 Pi 在本机解析，不复制到 Freehand。服务报错不会改投其他模型。原生模型与 Pi 模型共用 Freehand 上下文、压缩和审批路径，摘要请求不声明工具。
+- Freehand 调用 Pi 时，按 Shepherd 原生会话、模型路由和用途（对话、只读摘要、手动压缩）派生稳定的 `sessionId`。同一对话的工具续答与后续回合可复用缓存；是否发送 `prompt_cache_key` 由 Pi 的服务适配器决定。原生提示用 `$FREEHAND_SESSION/transcript.json` 引用当前临时文件，避免每轮路径变化破坏缓存前缀。`cached` 只累计服务报告的读取量，不代表命中保证。
+- [宿主](../caroline/lib/shepherd/freehand_host.py)直接调用原生 `Agent`，每轮独立进程和临时目录。当前系统约定附到原生系统提示，不作为用户历史恢复。检查点按模型、provider、连接、工作目录和 codec 隔离，只从已验证边界恢复原生消息，再转换公共后缀。窗口不足时使用有界历史并回读校验。只有已确认成功的原生终态才能替换检查点；手动压缩未产生更短的有效上下文时显式失败。
+- [执行与审批](../caroline/lib/shepherd/freehand_runner.py)按回合启动时的 Freehand 权限生效。默认「逐次确认」；「自动接受编辑」只自动放行结构化 `edit` / `write`，包括重定向在内的 Bash 命令仍逐条确认；「跳过权限确认」也允许 Bash 自动执行。界面会记住普通新会话的引擎默认值，临时子助理不继承免确认授权。未知档位回到逐次确认。拒绝、超时、取消和审批参数变化均不放行。
+- [文件工具](../caroline/lib/shepherd/freehand_files.py)不经过 shell，仅在工作目录和已关联项目的现有目录内创建、覆盖或精确替换文本，单文件上限 8 MiB。跳过确认不关闭受管记忆和归档检查；命令检查不是系统沙箱，免确认仅用于可信环境。摘要和手动压缩禁用工具。普通终端的 Freehand 会话不会导入 Caroline。
+- [专项回归](../caroline/tests/test_shepherd_freehand.py)使用临时 HOME、本机回环模型和真实 Freehand 模块；没有安装 Freehand 时原生用例跳过。当前核验版本为 0.1.5，未锁定用户安装版本。升级后应复测审批、中断、切换、压缩和历史回读。
 
 ## 新会话配置
 

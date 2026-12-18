@@ -1198,6 +1198,7 @@ const HS_AUTH_CMD = {
   claude: { login: "claude auth login", logout: "claude auth logout" },
   codex: { login: "codex login", logout: "codex logout" },
   pi: { login: "pi", logout: "pi" },
+  freehand: { login: "freehand login", logout: "freehand logout" },
 };
 function hsLoginShell(v, kind = "login", source = {}) {
   const eng = source.engine || (v && v.engine) || (typeof curEngine === "string" ? curEngine : "claude");

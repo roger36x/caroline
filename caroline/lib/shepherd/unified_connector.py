@@ -14,11 +14,13 @@ from .codex_codec import encode_round as codex_encode, CODEC_VERSIONS
 from .agy_codec import (encode_round as agy_encode, agy_public, CODEC_VERSION as AGY_CODEC,
                         PROJECTION_VERSION as AGY_PROJECTION_VERSION,
                         PROJECTION_VERSIONS as AGY_PROJECTION_VERSIONS)
+from . import freehand_codec
 from .tool_call_ids import history_projection_version
 from .image_content import model_patch_limited
 
 PREFIX = 'unified-v1:'
-CODECS = {'claude':CLAUDE_CODEC, 'pi':PI_CODEC, 'antigravity':AGY_CODEC, **CODEC_VERSIONS}
+CODECS = {'claude':CLAUDE_CODEC, 'pi':PI_CODEC, 'antigravity':AGY_CODEC,
+          'freehand':freehand_codec.CODEC_VERSION, **CODEC_VERSIONS}
 
 
 class UnifiedConnector:
@@ -52,6 +54,8 @@ class UnifiedConnector:
 
     def encode(self, row):
         if self.engine == 'claude': return encode_rounds(self.binding,[row])
+        if self.engine == 'freehand':
+            return freehand_codec.encode_round(row, model_image_limit=self.model_image_limit)
         if self.engine == 'antigravity':
             return agy_encode(row, model_image_limit=self.model_image_limit)
         return (pi_encode if self.engine=='pi' else codex_encode)(
@@ -117,7 +121,7 @@ class UnifiedConnector:
             raise SourceVerificationError('Shepherd unified projection version unsupported')
         events=source['events']
         native_kind={'claude':'claude_entry','pi':'pi_entry',
-                     'antigravity':'agy_update'}.get(self.engine,'codex_item')
+                     'antigravity':'agy_update','freehand':'freehand_entry'}.get(self.engine,'codex_item')
         allowed={native_kind,'runtime'} | ({'native_anchor'} if self.engine=='claude' else set())
         if any(not isinstance(event,dict) or event.get('type') not in allowed for event in events):
             raise SourceVerificationError('Shepherd unknown unified event')
@@ -188,6 +192,8 @@ class UnifiedConnector:
                     # TurnInputs record will be prepended by recovery.
                     grounding=''
             return claude_public(entries,version=2,grounding_uuid=grounding,grounding_sha256=metadata.get('grounding_sha256',''))
+        if self.engine=='freehand':
+            return freehand_codec.public(entries)
         if self.engine=='antigravity':
             # agy's own conversation database is opaque; the ACP updates received
             # by the main process are the complete reviewed source for this turn.
@@ -450,6 +456,8 @@ class UnifiedConnector:
         projection_version=history_projection_version(self.engine)
         if projection_version:
             scope['history_projection']=projection_version
+        if self.engine == 'freehand':
+            scope['route'] = options.get('_freehand_route', '')
         key=digest(scope)
         legacy_scope={'engine':self.engine,'codec':self.native_codec,'cwd':self.native_cwd,
                       'model':options.get('model',''),'provider':options.get('provider',''),
@@ -458,7 +466,7 @@ class UnifiedConnector:
                       'system_hash':options.get('_system_hash','')}
         if projection_version:
             legacy_scope['history_projection']=projection_version
-        legacy_key=digest(legacy_scope)
+        legacy_key=key if self.engine == 'freehand' else digest(legacy_scope)
         if not options.get('model'):
             key=None  # An unresolved default model cannot identify a reusable checkpoint.
         rows=state['rounds']

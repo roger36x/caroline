@@ -15,6 +15,7 @@ const _SETUP_ENGINE_META = {
   codex: ["O", "OpenAI 账号或 API Key"],
   pi: ["π", "多家模型服务，进入后输入 /login"],
   antigravity: ["A", "Google 账号 · 仅 macOS"],
+  freehand: ["F", "Python · uv"],
 };
 
 function _setupIcon(name) {
@@ -66,7 +67,7 @@ function _setupAction(label, action, kind = "secondary", extra = {}) {
 }
 
 function _setupEngineLogin(key) {
-  return ({ claude: "claude auth login", codex: "codex login", pi: "pi" })[key] || "";
+  return ({ claude: "claude auth login", codex: "codex login", pi: "pi", freehand: "freehand login" })[key] || "";
 }
 
 // tone：ready 绿点；none 空心点（未安装）；muted 与默认都是中性灰。未登录不另上色，页面只留一种状态色。
@@ -603,7 +604,7 @@ function _setupTrustedAuthLink(cmd, raw) {
   // 也不会被自动送进浏览器；终端原有的手动链接仍然可用。
   if (cmd.startsWith("lark-cli ")) return suffix("feishu.cn") || suffix("larksuite.com");
   if (cmd === "claude auth login") return suffix("anthropic.com") || suffix("claude.ai");
-  if (cmd === "codex login") return suffix("openai.com") || suffix("chatgpt.com");
+  if (cmd === "codex login" || cmd === "freehand login") return suffix("openai.com") || suffix("chatgpt.com");
   return "";
 }
 

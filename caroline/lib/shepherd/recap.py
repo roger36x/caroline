@@ -37,6 +37,9 @@ def _generate(ad, sid, run, snap):
     active = snap['_shepherd_source']
     state, binding = active['state'], active['binding']
     connector = ad._connector(binding)
+    if binding['engine'] == 'freehand':
+        from .freehand_runner import recap
+        return recap(ad, connector, sid, run, snap)
     if binding['engine'] == 'antigravity':
         return _generate_unified_agy(ad, connector, binding, sid, run, snap)
     if getattr(connector, 'unified', False) and binding['engine'] == 'pi':

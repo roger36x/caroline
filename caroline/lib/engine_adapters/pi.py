@@ -453,13 +453,14 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
                 ordered[index] = model
         return ordered
 
-    def options_catalog(self):
+    @classmethod
+    def model_options(cls):
         import settings
         current = settings._pi_current_model()
-        labels = {level: level.title() for level in self.THINK}
+        labels = {level: level.title() for level in cls.THINK}
         models = []
-        for model in self._ordered_model_catalog(settings._pi_model_catalog()):
-            levels = [x for x in (model.get("thinking_levels") or ["off"]) if x in self.THINK]
+        for model in cls._ordered_model_catalog(settings._pi_model_catalog()):
+            levels = [x for x in (model.get("thinking_levels") or ["off"]) if x in cls.THINK] or ["off"]
             efforts = [{"id": level, "label": labels[level]} for level in levels]
             # New sessions default to the highest advertised level; a saved
             # per-session effort or an explicit user selection still wins later.
@@ -467,13 +468,17 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
             option = {"id": model["id"],
                       "label": model.get("name") or model["id"],
                       "provider": model.get("provider") or "",
-                      "providerLabel": self.provider_label(model.get("provider")),
+                      "providerLabel": cls.provider_label(model.get("provider")),
                       "default": model["id"] == current,
                       "defaultEffort": effort,
                       "efforts": efforts,
                       "input": model.get("input") or [],
                       "contextWindow": model.get("context_window") or 0}
             models.append(option)
+        return models
+
+    def options_catalog(self):
+        models = self.model_options()
         modes = [
             {"id": "default", "label": "manual mode"},
             {"id": "acceptEdits", "label": "auto-accept edit mode"},
