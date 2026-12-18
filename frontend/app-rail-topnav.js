@@ -236,7 +236,7 @@ function desktopSidebarWidth() {
   if (!side) return;
   const body = document.body;
   const narrow = () => typeof isMobileView === "function" ? isMobileView()
-    : window.matchMedia("(max-width: 820px), (max-height: 520px) and (pointer: coarse)").matches;
+    : window.matchMedia("(max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse)").matches;
   // 持久化的是用户意图，不把窗口临时不足当成手动关闭。
   const collapseKey = "cd_side_collapsed";
   let manual = false, compact = false, explicitWidth = null;

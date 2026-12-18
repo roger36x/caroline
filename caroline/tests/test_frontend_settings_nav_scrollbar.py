@@ -18,7 +18,7 @@ const assert = require('node:assert/strict');
 const SEL = '.sm-inner-nav, #sm-settings-scroll';
 let mobile = true, computed = 0;
 const window = {matchMedia: query => {
-  assert.equal(query, '(max-width: 820px), (max-height: 520px) and (pointer: coarse)');
+  assert.equal(query, '(max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse)');
   return {matches:mobile};
 }};
 const getComputedStyle = () => { computed++; return {overflowX:'auto',overflowY:'hidden'}; };

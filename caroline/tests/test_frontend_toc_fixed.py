@@ -74,7 +74,7 @@ class TocSitsOnThePage(unittest.TestCase):
 
     def test_手机正文输入区和刻度预览共用收窄后的左沟槽(self):
         mobile = CSS[CSS.index('/* ---- 会话页的手机布局'):CSS.index('/* 档位行:', CSS.index('/* ---- 会话页的手机布局'))]
-        self.assertIn('@media (max-width: 820px), (max-height: 520px) and (pointer: coarse)', mobile)
+        self.assertIn('@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse)', mobile)
         self.assertIn('.hs-page .hs-wrap, .hs-page .hs-composer { --hs-pad-l: 22px; --hs-pad-r: 20px; }', mobile)
         self.assertIn('.hs-page .hs-peek { left: 22px; width: auto; max-width: none; right: 14px; }', mobile)
         self.assertIn('padding: 0 var(--hs-pad-r) 0 var(--hs-pad-l)', CSS)

@@ -111,7 +111,7 @@ class ShellOnPhone(unittest.TestCase):
         self.assertIn(".tm-keys { display: none; }", self.css)
         i = self.css.index(".tm-keys { display: none; }")
         seg = self.css[i:]
-        self.assertIn("@media (max-width: 820px), (max-height: 520px) and (pointer: coarse)", seg)
+        self.assertIn("@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse)", seg)
         self.assertIn(".tm-key {", seg)
 
     def test_键条让开_home_指示条(self):

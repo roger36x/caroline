@@ -203,7 +203,7 @@ function initGithubThemes() {
 const $ = (s) => document.querySelector(s);
 // 宽度小不等于手机：IDE 住进 Caroline 右侧栏时同样会小于 820px，但应继续使用主区全屏版的
 // 文件树、标签、面包屑、minimap 与 diff。只有窄屏触控设备才进入抽屉和触控放大模式。
-const MOBILE_MEDIA = matchMedia("(pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px)");
+const MOBILE_MEDIA = matchMedia("(pointer: coarse) and (max-width: 980px), (pointer: coarse) and (max-height: 520px)");
 const mobileIDE = () => MOBILE_MEDIA.matches;
 const ideCodeMetrics = () => mobileIDE()
   // 可见正文与会话正文同为 14.5px；真正接收焦点的 textarea 由 files.html 单独保持 16px，
