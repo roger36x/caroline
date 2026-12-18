@@ -25,7 +25,7 @@ PICKER_CLOSE = TERM_UI[PICKER_CLOSE_START:PICKER_CLOSE_END]
 
 
 def mobile_blocks():
-    marker = '@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {'
+    marker = '@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {'
     start = 0
     while True:
         i = CSS.find(marker, start)
@@ -47,7 +47,7 @@ def test_mobile_drawer_popovers_are_above_the_drawer_backdrop():
 
 
 def test_desktop_popover_layer_is_unchanged():
-    base = CSS[:CSS.index('@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {')]
+    base = CSS[:CSS.index('@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {')]
     rule = re.search(r"\.resume-pop\s*\{([^}]*)\}", base)
     assert rule and re.search(r"z-index:\s*50(?:\D|$)", rule.group(1)), rule.group(1) if rule else base
 

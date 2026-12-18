@@ -55,7 +55,7 @@ class 响应式布局(unittest.TestCase):
         content = re.search(r"\.settings-center-live \.sm-settings-content \{([^}]*)\}", CSS).group(1)
         self.assertIn("padding-top: 32px", content)
         self.assertIn("box-sizing: border-box", content)
-        mobile = CSS[CSS.index("@media (max-width: 820px), (max-height: 520px)"):]
+        mobile = CSS[CSS.index("@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px)"):]
         self.assertIn(".settings-center-live .sm-settings-content { padding-top: 0; }", mobile)
         self.assertIn(".resource-close { display: none; }", mobile)
         self.assertIn("#sm-close { display: none; }", mobile)
@@ -96,7 +96,7 @@ class 响应式布局(unittest.TestCase):
         self.assertIn("margin: 0 10px 18px", title)
 
     def test_手机子页面铺满且目录收成顶部横向导航(self):
-        mobile = CSS[CSS.index("@media (max-width: 820px), (max-height: 520px)"):]
+        mobile = CSS[CSS.index("@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px)"):]
         self.assertIn("#settings-modal { padding: 0; }", mobile)
         self.assertIn(".sm-panel { width: 100%; height: 100%; border: 0; border-radius: 0; }", mobile)
         self.assertIn("grid-template-rows: auto minmax(0,1fr)", mobile)
@@ -180,7 +180,7 @@ class 文案与层级(unittest.TestCase):
     def test_触屏窄屏输入框保留防缩放字号(self):
         self.assertRegex(
             CSS,
-            r"@media \(max-width: 820px\) and \(pointer: coarse\) \{[^}]*\.settings-center-live \.sm-input,[^}]*font-size: 16px",
+            r"@media \(max-width: 980px\) and \(pointer: coarse\) \{[^}]*\.settings-center-live \.sm-input,[^}]*font-size: 16px",
         )
 
     def test_引擎页主层只显示概览列表(self):

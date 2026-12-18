@@ -111,7 +111,7 @@
   #fbr-toolbar #crumb { gap: 5px; }
   #fbr-toolbar #crumb.fbr-compact .fb-crumb-arrow { display: none; }
 }
-@media (pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px) {
+@media (pointer: coarse) and (max-width: 980px), (pointer: coarse) and (max-height: 520px) {
   #fbr-toolbar { --fbr-inset: max(8px, env(safe-area-inset-left), env(safe-area-inset-right)); }
   html:not(.os-windows) #fbr-toolbar { font-size: 15px; }
   html:not(.os-windows) #fbr-toolbar #open-app { font-size: 13px; }

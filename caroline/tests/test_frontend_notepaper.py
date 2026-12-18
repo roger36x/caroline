@@ -1,5 +1,6 @@
 """TaskNote renames TaskPaper without migrating task data; Timeline leaves the catalog."""
 import json
+import re
 from pathlib import Path
 import subprocess
 
@@ -37,7 +38,8 @@ def test_page_fallback_names_change_but_registry_and_task_routes_do_not():
 def test_dark_iframe_declares_dark_color_scheme_for_transparent_backdrop():
     page = (FRONT / 'pages/taskpaper.html').read_text(encoding='utf-8')
     assert '<meta name="color-scheme" content="dark">' in page
-    assert 'html { color-scheme:dark; }' in page
+    # Text autosizing also lives in this rule; check the declaration, not the whole rule.
+    assert re.search(r'(?m)^html\s*\{[^{}]*\bcolor-scheme:\s*dark;', page)
     assert 'color-scheme:light;' in page
 
 

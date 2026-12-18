@@ -29,7 +29,7 @@ class MobilePageContract(unittest.TestCase):
         self.assertIn('.app.stack-layout[data-m="note"] .list-pane', h)
         self.assertIn("mGo('note')", h)
         self.assertIn(".app.stack-layout .search input, .app.stack-layout .editor { font-size:16px; }", h)
-        self.assertIn("(max-width: 820px) and (pointer: coarse)", h)
+        self.assertIn("(max-width: 980px) and (pointer: coarse)", h)
         self.assertIn("(max-height: 520px) and (pointer: coarse)", h)
         self.assertIn("notepadTouchStack.addEventListener('change', syncNotepadLayout)", h)
 
@@ -40,9 +40,18 @@ class MobilePageContract(unittest.TestCase):
         self.assertIn('[contenteditable]:not([contenteditable="false"])', theme)
         self.assertIn("font-size: 16px !important", theme)
 
+    def test_宿主与内嵌应用显式关闭宽屏自动字号放大(self):
+        for rel in ("style.css", "page-theme.css",
+                    "pages/notepad.html", "pages/taskpaper.html",
+                    "pages/excalidraw.html", "pages/file-browser.html",
+                    "pages/files.html"):
+            content = open(os.path.join(ROOT, "frontend", rel), encoding="utf-8").read()
+            self.assertIn("-webkit-text-size-adjust", content, rel)
+            self.assertIn("text-size-adjust", content, rel)
+
     def test_宿主输入控件统一避免手机聚焦缩放(self):
         style = open(os.path.join(ROOT, "frontend", "style.css"), encoding="utf-8").read()
-        self.assertIn('(pointer: coarse) and (max-width: 820px)', style)
+        self.assertIn('(pointer: coarse) and (max-width: 980px)', style)
         self.assertIn('input:not([type="checkbox"]):not([type="radio"]):not([type="range"])', style)
         self.assertIn('[contenteditable]:not([contenteditable="false"])', style)
         self.assertNotIn("maximum-scale=1", open(os.path.join(ROOT, "frontend", "index.html"), encoding="utf-8").read())

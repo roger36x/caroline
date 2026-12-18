@@ -547,6 +547,7 @@ html[data-theme="light"] .hljs-addition { color: #24292f; background-color: #daf
 html[data-theme="light"] .hljs-deletion { color: #82071e; background-color: #ffebe9; }
 
 * { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }   /* 锁死外层滚动:内容区各自 overflow,chrome 永不位移 */
 /* 非原生壳(浏览器直访、远端经隧道):窗口那层 vibrancy 不存在,补一层不透明底,
    否则 body 的透明会露出浏览器默认白底,侧栏与页面区整片发白。标由 index.html 的内联脚本打。 */
@@ -1779,13 +1780,13 @@ body.app-side-resizing iframe { pointer-events: none; }
 #overlay.app-page:not(.hs-head) :is(#ov-external, #ov-toside, #ov-min, #ov-close) svg,
 #app-side-expand svg, #app-side-collapse svg, #app-side-expand-2 svg, #app-side-collapse-2 svg,
 #main .app-side-full-actions button svg { stroke-width: 1.5; }
-@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {
   #main .app-side-full-actions [data-action="toside"] { display: none; }
 }
 #main.app-side-full :is(#app-side-expand, #app-side-expand-2, #app-side-collapse, #app-side-collapse-2) { display: none; }
 body.app-side-open #main.app-side-full #main-stage,
 body.app-side-double #main.app-side-full #app-side { visibility: hidden; pointer-events: none; }
-@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {
   /* 手机与矮窗:顶部另有自己的让位(状态栏、浮钮),桌面那一档不再叠加。
      写 :root 不写 body —— :root 是伪类(0,1,0),压得过上面那条同名的。 */
   :root { --page-drop: 0px; }
@@ -3389,7 +3390,7 @@ html[data-theme="light"] .frw-title-logo { content: url("/welcome-logo-light.png
 .frw-picker-empty { padding: 10px 8px; color: var(--ink-38); font-size: 12px; }
 html[data-theme="light"] .frw-notice { color: #7d6745; background: rgba(166,118,38,.07); }
 
-@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {
   #terminal.welcome-on .vibe-empty.frw-welcome { padding: calc(62px + env(safe-area-inset-top)) 18px 42px; justify-content: flex-start; }
   .frw-welcome .frw-frame { width: 100%; max-width: none; margin-top: 12vh; transform: none; }
   .frw-welcome .frw-title { margin-bottom: 20px; font-size: 27px; gap: 9px; }
@@ -3421,7 +3422,7 @@ html[data-theme="light"] .frw-notice { color: #7d6745; background: rgba(166,118,
   text-overflow: ellipsis; white-space: nowrap; text-align: center; margin-left: 0; }
 /* 手机:390px 下三列放不开(名称那列只剩 76px,装不下较长的工具名)。
    改成两行——名称独占一行,状态与按钮排在下一行、按钮贴右。列宽不再写死,按钮拿自然宽度。 */
-@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {
   .sm-card .it-login-row { display: flex; flex-wrap: wrap; gap: 6px 10px; }
   .sm-card .it-login-row .it-name-cell { flex: 1 1 100%; }
   .sm-card .it-login-row .pv-state { flex: 0 0 auto; }
@@ -3576,7 +3577,7 @@ html[data-theme="light"] .frw-notice { color: #7d6745; background: rgba(166,118,
 #overlay.once-page #ov-min, #overlay.once-page #ov-close { display: flex; }
 #overlay.app-page:not(.hs-head) #ov-toside { display: flex; }
 /* 手机侧栏也占满屏幕，只保留收起入口，回到原会话。与 MOBILE_MQ 保持一致。 */
-@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {
   #overlay.app-page:not(.hs-head) #ov-toside { display: none; }
 }
 /* 应用侧栏展开后由它自己的页头负责收起，避免留下两枚相同入口；独立的信息栏按钮保留。 */
@@ -4023,7 +4024,7 @@ body:has(#asset-body.wf-page) #conv-head { display: none; }   /* 工作流页头
 
 /* 手机上的任务详情与项目记忆共用同一张居中面板。桌面浮层左右 80px 的留白在窄屏会把
    正文压成细长列；改为接近全宽，在安全区内居中，并让壳固定、正文单独滚动。 */
-@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {
   .wf-sheet-back {
     align-items: center;
     padding: 10px 10px calc(10px + env(safe-area-inset-bottom));
@@ -4203,7 +4204,7 @@ body:has(#asset-body.wf-page) #conv-head { display: none; }   /* 工作流页头
    (实测过一次:#term-host 的手机内边距被第 1272 行的桌面值覆盖,欢迎页卡片挤成一列)。
    两件事:侧栏改抽屉,终端补一条附加键栏。判据用宽度而不是 UA——窄窗口的桌面浏览器
    同样受用,也免得为设备型号打补丁。断点取 820px:再宽一档三栏还能站得住。 */
-@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {
   #panel {
     position: fixed; left: 0; top: 0; bottom: 0; z-index: 60;
     width: min(84vw, 300px); flex-basis: min(84vw, 300px);
@@ -4308,7 +4309,7 @@ body:has(#asset-body.wf-page) #conv-head { display: none; }   /* 工作流页头
 /* 附加键栏:软键盘没有 Esc / Tab / 方向键,而 agent 的 TUI 重度依赖它们。
    只在手机宽度且终端在场时出现,吸在底部,按 safe-area 让开 home 条。 */
 #term-keys { display: none; }
-@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {
   body.term-on #term-keys {
     display: flex; gap: 6px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
     background: var(--surface-float, var(--ink-15)); border-top: 1px solid var(--border-weak-base);
@@ -4338,7 +4339,7 @@ body:has(#asset-body.wf-page) #conv-head { display: none; }   /* 工作流页头
 .foot-be:hover { color: var(--text-base); background: var(--lift-12); }
 
 
-@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {
   /* 手机抽屉离眼睛更远：默认侧栏各级文字统一提 0.5px；独立浮层与桌面端不跟随。 */
   #panel .side-brand .brand { font-size: 19.5px; }
   #panel .side-search input { font-size: 14px; }
@@ -4638,7 +4639,7 @@ html:not([data-theme="light"]) .overlay-content.hs-page {
 .hs-page .hs-bubble pre:first-child { margin-top: 1px; }
 .hs-page .hs-bubble pre:last-child { margin-bottom: 1px; }
 
-@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {
   /* 手机阅读距离更远，用户侧气泡单独提半像素；桌面端继续沿用正文基础字号。 */
   .hs-page .hs-u-body { font-size: 15px; }
   .hs-page .hs-u-body code, .hs-page .hs-u-body pre { font-size: 13px; }
@@ -5629,7 +5630,7 @@ html[data-theme="light"] .hs-page .hs-model-status-panel:has(.hs-model-version:n
 /* 手机正文列只有约 280px。压缩文案与桌面的 120px 固定轨道并排时会超过这一列，
    轨道被推到边框外、百分比完全看不见。状态行先钉住正文宽度；进度组最多占四成，
    只让轨道收缩，百分比仍保持完整。 */
-@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {
   .hs-page .hs-status { width: 100%; box-sizing: border-box; }
   .hs-page .hs-status .hs-cbar { flex: 0 1 112px; min-width: 72px; max-width: 40%; overflow: hidden; }
   .hs-page .hs-status .hs-cbar-t { flex: 1 1 auto; min-width: 32px; }
@@ -6208,7 +6209,7 @@ html:not([data-theme="light"]) .hs-page .hs-text.md code:not(pre code, .hs-path)
 
 /* 手机仍保留完整导航能力,只是把标签收成当前一张、压紧两层工具条。地址栏字号至少 16px,
    避免 iOS 聚焦时自动放大整页。 */
-@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {
   .br-tabs .br-tab:not(.active) { display: none; }
   .br-tab { flex: 1 1 auto; max-width: none; min-width: 0; }
   .br-tabs .br-new { margin-left: 2px; }
@@ -6379,7 +6380,7 @@ html.os-windows .brand { font-weight: 600; }
    断点与判据同上面那一段(宽度不看 UA);放在文件末尾同样是靠顺序取胜。
    会话页此前一处没适配:桌面那套内边距、刻度条、档位行都是按 1000px 以上的宽度定的,
    落到 390px 的手机上,正文被两侧各 84px 吃掉一半,一行只剩七八个字。 */
-@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {
   /* 路径片桌面上不断行(一条路径连着读更清楚),但 390px 放不下一条绝对路径,
      它会把整段推出屏幕。窄屏放开,宁可断也别看不见。
      这条必须写在上面那条桌面规则之后:两者选择器相同、特异度相同,靠先后定胜负,
@@ -6428,7 +6429,7 @@ html.os-windows .brand { font-weight: 600; }
   /* 输入框本身给足高度:手机上一屏就这么点,输入区再矮就只剩一行可见 */
   .hs-page .hs-inp { font-size: 16px; }   /* 16px 是 iOS 的门槛:小于它聚焦时整页会被放大 */
   /* 气泡与正文的最大宽度不再限:桌面靠 max-width 收住行长,手机上屏幕本身就是上限 */
-  .hs-page .hs-box, .hs-page .hs-env { max-width: none; }
+  .hs-page .hs-col, .hs-page .hs-box, .hs-page .hs-env { max-width: none; }
   /* 引擎状态条:摘要在窄屏上照样只占一行,靠省略号收尾,后半句点开箭头看。
      上一版在这里放开成三行并允许折行,想的是「切掉的那半截恰恰是为什么」;
      但三行同样装不下一句英文报错,末尾仍是硬切,而且切在字腰上。单行加省略号
@@ -6447,7 +6448,7 @@ html.os-windows .brand { font-weight: 600; }
 /* 手机触屏排版统一：iOS 苹方在 350 字重下会落到 Light 300，与 400 正文混排发虚。
    统一把基础字重提回 400，让侧边栏、用户气泡、输入框与 16.5px 正文保持一致节奏；
    仅作用于粗指针手机视口且排除 Windows，不影响桌面端（含窄窗与短窗 Mac）。 */
-@media (pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px) {
+@media (pointer: coarse) and (max-width: 980px), (pointer: coarse) and (max-height: 520px) {
   html:not(.os-windows) {
     --font-weight-regular: 400;
   }
@@ -6593,7 +6594,7 @@ html.os-windows .brand { font-weight: 600; }
    不是引擎 TUI——引擎那一路仍由 app-chat.js 的 termUsable 挡在手机之外,理由(80 列
    排版塌掉)对 ls / git status 不成立,所以 shell 这一路 2026-08-17 放行。 */
 .tm-keys { display: none; }
-@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {
   /* 内容贴近边缘:桌面留的左 16px 是给鼠标选取的余量,手机上那 16px 就是少两个字。
      底部让开 home 指示条。 */
   .tm-pane { padding: 6px 0 0 8px; }
@@ -7342,7 +7343,7 @@ html[data-theme="light"] .arr-freq input { color-scheme: light; }
   border: var(--menu-hairline) solid var(--border-base); border-radius: 10px; background: var(--ink-10); color: var(--ink-72);
   font: 350 12.5px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-@media (max-width: 820px) {
+@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {
   /* #asset-view 的手机基线是左 28 / 右 14（给会话刻度让位）；安排没有刻度，借回 8px，
      再补右 6px，得到物理上左右各 20px，搜索框与正文同宽。 */
   #asset-view .md.arrangements-page { width: auto; margin-left: -8px; margin-right: 6px; }
@@ -7736,7 +7737,7 @@ html[data-theme="light"] .setup-detail-status.ready { color: #15803d; }
 @media (min-width: 821px) {
   .resource-center .arr-search, .resource-center .ap-search { display: none; }
 }
-@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {
   #resource-modal { padding: 0; }
   .resource-close { display: none; }
   .settings-center-live .sm-settings-content { padding-top: 0; }
@@ -7827,7 +7828,7 @@ html[data-theme="light"] .setup-detail-status.ready { color: #15803d; }
   .settings-center-live #sm-host { width: min(720px,calc(100% - 40px)); }
 }
 
-@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {
   #settings-modal { padding: 0; }
   .sm-panel { width: 100%; height: 100%; border: 0; border-radius: 0; }
   #sm-close { display: none; }
@@ -7854,7 +7855,7 @@ html[data-theme="light"] .setup-detail-status.ready { color: #15803d; }
   .settings-center-live .sm-row { flex-wrap: wrap; }
   .settings-center-live .sm-row > .sm-key-wrap, .settings-center-live .sm-row > .sm-input { flex: 1 1 calc(100% - 80px); }
 }
-@media (max-width: 820px) and (pointer: coarse) {
+@media (max-width: 980px) and (pointer: coarse) {
   /* iOS 会放大小于 16px 的聚焦控件；只在触屏窄屏保留这一平台下限。 */
   .settings-center-live .sm-input,
   .settings-center-live .sm-card select { font-size: 16px; }
@@ -8029,7 +8030,7 @@ html[data-theme="light"] .appr-notice-card .hs-t1 { color: #252525; }
 
 /* iOS 会在聚焦小于 16px 的可编辑控件时自动放大页面。只在窄屏触控设备抬高编辑字号，
    不锁 viewport，也不影响用户主动双指缩放；checkbox / radio / range 不参与文本输入。 */
-@media (pointer: coarse) and (max-width: 820px),
+@media (pointer: coarse) and (max-width: 980px),
        (pointer: coarse) and (max-height: 520px) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
   textarea,
@@ -8465,7 +8466,7 @@ html[data-theme="light"] .asst-modal::backdrop { background: rgba(22, 22, 20, .1
 }
 
 /* 手机工作台阅读层级：不缩放页面、不改桌面；代码、统计图和状态徽标保留独立度量。 */
-@media (pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px) {
+@media (pointer: coarse) and (max-width: 980px), (pointer: coarse) and (max-height: 520px) {
   html:not(.os-windows) {
     --phone-reading: 16.5px;
     --phone-control: 16px;

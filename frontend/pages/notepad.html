@@ -5,6 +5,7 @@
 /* 极简两栏：列表 | 正文。不设文件夹栏；分类交给搜索，删除进「最近删除」。
    参照 Simplenote / Bear 的单列表加正文布局：一个搜索框、一个新建按钮、一条格式工具条。 */
 * { box-sizing:border-box; }
+html { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
 html,body { height:100%; }
 body { margin:0; background:#191919; color:#eaeaea; overflow:hidden;
        font:13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;
@@ -111,7 +112,7 @@ body.col-dragging { user-select:none; -webkit-user-select:none; cursor:col-resiz
 .app.stack-layout .search input, .app.stack-layout .editor { font-size:16px; }
 .app.stack-layout .editor { padding:10px 18px 40px; }
 .app.stack-layout .note-item { min-height:44px; }
-@media (pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px) {
+@media (pointer: coarse) and (max-width: 980px), (pointer: coarse) and (max-height: 520px) {
   html:not(.os-windows) :is(.ni-title, .list-empty) { font-size:15px; }
   html:not(.os-windows) :is(.ni-sub, .editor-date) { font-size:13px; }
   html:not(.os-windows) .text-btn { font-size:14px; }
@@ -558,7 +559,7 @@ function ensureActiveVisible() {
   if (!arr.some(n => n.id === activeId)) activeId = arr[0] ? arr[0].id : null;
 }
 const notepadApp = document.querySelector('.app');
-const notepadTouchStack = window.matchMedia('(max-width: 820px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse)');
+const notepadTouchStack = window.matchMedia('(max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse)');
 let notepadNavigated = false;
 let notepadLoaded = false;
 function mGo(level, remember = true) {

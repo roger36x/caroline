@@ -40,7 +40,7 @@ def test_mobile_box_and_context_rail_share_rounder_corners():
 def test_mobile_phone_typography_is_scoped_to_coarse_pointer_non_windows():
     marker = '/* 手机触屏排版统一：'
     phone = CSS[CSS.index(marker):CSS.index('/* ---- 终端应用的手机布局')]
-    assert '@media (pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px)' in phone
+    assert '@media (pointer: coarse) and (max-width: 980px), (pointer: coarse) and (max-height: 520px)' in phone
     assert '--font-weight-regular: 400;' in phone
     assert 'html:not(.os-windows) #conv-head { font-size: 17px; }' in phone
     assert 'html:not(.os-windows) #panel .side-brand .brand { font-size: 21px; }' in phone
@@ -150,12 +150,19 @@ async function run() {
     return out;
   };
   const phone = await measure('', 390, 844, true);
+  const foldablePhone = await measure('', 872, 672, true);
   const phoneKb = await measure('kb-open', 390, 460, true);
   const narrowMac = await measure('', 390, 844, false);
+  const foldableDesktop = await measure('', 872, 672, false);
   const desktop = await measure('', 1280, 800, false);
   const winPhone = await measure('os-windows', 390, 844, true);
   const lightPhone = await measure('', 390, 844, true, 'light');
   const lightDesktop = await measure('', 1280, 800, false, 'light');
+
+  if (foldablePhone['user-plain'].size !== '16.5px' || foldablePhone['inp'].size !== '16.5px' || foldablePhone['hs-comp'].padBottom !== '32px' || foldablePhone['brand'].size !== '21px')
+    throw Error('unfolded foldable missed phone typography ' + JSON.stringify([foldablePhone['user-plain'], foldablePhone['inp'], foldablePhone['hs-comp'], foldablePhone['brand']]));
+  if (foldableDesktop['user-plain'].size !== desktop['user-plain'].size || foldableDesktop['user-plain'].weight !== '350' || foldableDesktop['inp'].size !== '15px' || foldableDesktop['hs-comp'].padBottom !== '20px')
+    throw Error('872x672 desktop affected ' + JSON.stringify([foldableDesktop['user-plain'], foldableDesktop['inp'], foldableDesktop['hs-comp']]));
 
   if (phone['conv-head'].size !== '17px') throw Error('phone conv-head ' + phone['conv-head'].size);
   if (phone['brand'].size !== '21px' || phone['search-ic'].width !== '19px') throw Error('phone brand ' + JSON.stringify(phone['brand']) + JSON.stringify(phone['search-ic']));
@@ -249,6 +256,61 @@ function run() {{
   }}
 }}
 ''', width, 800)
+
+
+@pytest.mark.desktop
+@_native_webkit
+def test_native_webkit_unfolded_foldable_drawer_and_track_alignment(webkit):
+    css_json = __import__('json').dumps(CSS)
+    webkit('', f'''
+async function run() {{
+  const BASE = {css_json};
+  const TOUCH_CSS = BASE.replaceAll('(pointer: coarse)', '(min-width: 0px)');
+  const probe = async (touch) => {{
+    const f = document.createElement('iframe');
+    f.style.cssText = 'width:872px;height:672px;border:0';
+    document.body.appendChild(f);
+    const d = f.contentDocument;
+    d.open();
+    d.write('<!doctype html><html lang="zh"><head><style>' + (touch ? TOUCH_CSS : BASE) + '</style></head>'
+      + '<body><div id="app"><aside id="panel"><div class="side-brand"><span class="brand">Caroline</span></div></aside>'
+      + '<div id="main"><div id="main-stage"><div id="overlay" class="open hs-head"><div id="overlay-head">'
+      + '<span id="overlay-title">GLaDOS</span><div class="head-actions"><div id="ov-recent" style="display:flex">R</div></div></div>'
+      + '<div id="overlay-body"><main class="overlay-content hs-page"><div class="hs-wrap"><div class="hs-body">'
+      + '<div class="hs-stream hs-col"><p class="hs-text md">折叠屏展开态正文</p></div></div></div>'
+      + '<div class="hs-composer"><div class="hs-box hs-col"><div class="hs-inp">草稿</div></div></div>'
+      + '</main></div></div></div></div></div></body></html>');
+    d.close();
+    await new Promise(r => setTimeout(r, 20));
+    const cs = el => f.contentWindow.getComputedStyle(el);
+    const panel = d.getElementById('panel'), main = d.getElementById('main'), recent = d.getElementById('ov-recent');
+    const stream = d.querySelector('.hs-stream').getBoundingClientRect();
+    const box = d.querySelector('.hs-box').getBoundingClientRect();
+    const out = {{
+      panelPos: cs(panel).position,
+      panelRight: panel.getBoundingClientRect().right,
+      mainWidth: Math.round(main.getBoundingClientRect().width),
+      recentDisplay: cs(recent).display,
+      bodyPadL: cs(d.querySelector('.hs-body')).paddingLeft,
+      bodyPadR: cs(d.querySelector('.hs-body')).paddingRight,
+      streamLeft: Math.round(stream.left),
+      streamRight: Math.round(stream.right),
+      boxLeft: Math.round(box.left),
+      boxRight: Math.round(box.right),
+    }};
+    f.remove();
+    return out;
+  }};
+  const touch = await probe(true);
+  const desk = await probe(false);
+  if (touch.panelPos !== 'fixed' || touch.panelRight > 0 || touch.mainWidth !== 872 || touch.recentDisplay !== 'none')
+    throw Error('unfolded foldable did not enter drawer mode: ' + JSON.stringify(touch));
+  if (touch.bodyPadL !== '22px' || touch.bodyPadR !== '20px' || touch.streamLeft !== 22 || touch.boxLeft !== 22 || touch.streamRight !== 852 || touch.boxRight !== 852)
+    throw Error('unfolded foldable track misaligned: ' + JSON.stringify(touch));
+  if (desk.panelPos !== 'relative' || desk.panelRight <= 200 || desk.recentDisplay === 'none')
+    throw Error('desktop 872x672 unexpectedly entered mobile mode: ' + JSON.stringify(desk));
+}}
+''', 1000, 800)
 
 
 @pytest.mark.desktop

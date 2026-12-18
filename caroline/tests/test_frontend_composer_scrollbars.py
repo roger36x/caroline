@@ -39,7 +39,7 @@ def test_input_horizontal_overlay_is_suppressed_at_all_widths_even_with_editing_
 const assert = require('node:assert/strict');
 let mobile = true, created = 0;
 global.window = {matchMedia: query => {
-  assert.equal(query, '(max-width: 820px), (max-height: 520px) and (pointer: coarse)');
+  assert.equal(query, '(max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse)');
   return {matches:mobile};
 }};
 global.document = {createElement: () => {created++; throw Error('unexpected horizontal overlay');}};

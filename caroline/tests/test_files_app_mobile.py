@@ -11,9 +11,9 @@ ENTRY = open(os.path.join(ROOT, "frontend", "app-assets", "files", "src", "entry
 
 class MobileFilesApp(unittest.TestCase):
     def test_移动形制只在窄屏触控设备启用(self):
-        query = ('(pointer: coarse) and (max-width: 820px), '
+        query = ('(pointer: coarse) and (max-width: 980px), '
                  '(pointer: coarse) and (max-height: 520px)')
-        self.assertIn("@media (pointer: coarse) and (max-width: 820px),", HTML)
+        self.assertIn("@media (pointer: coarse) and (max-width: 980px),", HTML)
         self.assertIn("(pointer: coarse) and (max-height: 520px)", HTML)
         self.assertIn(f'matchMedia("{query}")', ENTRY)
         self.assertNotIn('matchMedia("(max-width: 820px),', ENTRY)

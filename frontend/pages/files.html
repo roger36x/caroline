@@ -356,7 +356,7 @@
   /* 只有真实触屏窄屏才切成抽屉。Caroline 的右侧应用栏虽然也可能小于 820px，但桌面鼠标环境
      仍应与主区全屏 IDE 共用同一套文件树、标签、面包屑和工具栏密度，不能仅凭宽度误判
      成手机并整体放大。横屏手机用高度兜底，两个分支都必须满足 pointer:coarse。 */
-  @media (pointer: coarse) and (max-width: 820px),
+  @media (pointer: coarse) and (max-width: 980px),
          (pointer: coarse) and (max-height: 520px) {
     html, body { height: 100dvh; }
     #explorer-head { display: none; }

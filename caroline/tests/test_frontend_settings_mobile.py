@@ -35,7 +35,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CSS = open(os.path.join(ROOT, "frontend", "style.css"), encoding="utf-8").read()
 CORE = open(os.path.join(ROOT, "frontend", "app-settings-core.js"), encoding="utf-8").read()
 
-MOBILE_Q = '@media (max-width: 820px), (max-height: 520px) and (pointer: coarse)'
+MOBILE_Q = '@media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse)'
 
 
 def rule(sel):

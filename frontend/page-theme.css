@@ -1,5 +1,6 @@
 :root {
   color-scheme: dark;
+  -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
   --pt-text: #eaeaea; --pt-strong: #fafafa; --pt-muted: #aeaeae; --pt-faint: #818181;
   --pt-link: #6d8fc8; --pt-surface: rgba(255,255,255,.03); --pt-code: rgba(255,255,255,.06);
   --pt-border: rgba(255,255,255,.09); --pt-input: #0d0b0b;
@@ -21,7 +22,7 @@ details.card, .out { background: var(--pt-surface) !important; border-color: var
 code { background: var(--pt-code) !important; border-color: var(--pt-border) !important; }
 input, textarea, select { background: var(--pt-input) !important; color: var(--pt-text) !important;
   border-color: var(--pt-border) !important; }
-@media (pointer: coarse) and (max-width: 820px),
+@media (pointer: coarse) and (max-width: 980px),
        (pointer: coarse) and (max-height: 520px) {
   body { padding: 16px !important; overflow-wrap: anywhere; }
   details.card { padding: 13px 14px !important; }

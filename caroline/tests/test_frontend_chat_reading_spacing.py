@@ -34,7 +34,7 @@ def test_reading_tuning_is_scoped_and_preserves_desktop_metrics():
     assert re.findall(r'\bfont-size:\s*([^;]+);', declarations) == ['15px', '16.5px']
     mobile = re.search(r'@media ([^{}]+)\{\s*([^{}]+)\{([^{}]+)\}\s*\}', declarations)
     assert mobile
-    assert mobile[1].strip() == '(pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px)'
+    assert mobile[1].strip() == '(pointer: coarse) and (max-width: 980px), (pointer: coarse) and (max-height: 520px)'
     assert mobile[2].strip() == ':where(html:not(.os-windows)) .hs-page .hs-text:not(.hs-lead)'
     assert [s.strip() for s in mobile[3].split(';') if s.strip()] == [
         'font-size: 16.5px', '--hs-mobile-read-line-height: 24px', '--hs-mobile-read-gap: 14.5px',
@@ -87,7 +87,7 @@ window.onload=()=>{
  const results=[];
  // A desktop WKWebView cannot supply a coarse primary pointer; simulate only that media feature.
  // Keep the viewport conditions real and also measure original CSS at the same narrow/short widths.
- const viewports=[[390,844,false],[1280,800,false],[900,390,false],[390,844,true],[900,390,true],[1280,800,true]];
+ const viewports=[[390,844,false],[872,672,false],[1280,800,false],[900,390,false],[390,844,true],[872,672,true],[900,390,true],[1280,800,true]];
  for(const platform of ['', 'os-windows']) for(const theme of ['cyan','light']) for(const [width,height,touch] of viewports) for(const language of ['zh','en','ja','ko']) {
   const f=document.createElement('iframe'); f.style.width=width+'px'; f.style.height=height+'px'; document.body.appendChild(f);
   const d=f.contentDocument; d.open(); d.write('<!doctype html><html lang="'+language+'" class="'+platform+'" data-theme="'+theme+'"><style>'+BASE+'</style>'+MARKUP+'</html>');d.close();
@@ -108,9 +108,9 @@ window.onload=()=>{
     result = subprocess.run([str(binary), str(page)], capture_output=True, text=True, timeout=55)
     assert result.returncode == 0, result.stderr
     metrics = json.loads(result.stdout)
-    assert len(metrics) == 96
+    assert len(metrics) == 128
     for case in metrics:
-        mobile = case['touch'] and (case['width'] <= 820 or case['height'] <= 520)
+        mobile = case['touch'] and (case['width'] <= 980 or case['height'] <= 520)
         before, after = case['before'], case['after']
         if case['platform'] == 'os-windows':
             assert after == before, (case['theme'], case['language'], case['width'])

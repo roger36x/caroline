@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/app-assets/excalidraw/vendor/index.css">
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   html, body, #app { height: 100%; width: 100%; }
   body { overflow: hidden; background: var(--default-bg-color, #121212); }
   .excalidraw .cv-trigger .cv-trigger-t {
@@ -46,7 +47,7 @@
   .cv-ops button:hover { opacity: 1; background: var(--button-hover-bg, rgba(0,0,0,.1)); }
   /* Excalidraw 的手机工具组实际宽约 495px，却在 390px 顶栏里居中，结果左右各裁一截。
      让承载 section 收进视口并横向滚动：默认先看见最左边的选择/基础图形，后面的工具可滑到。 */
-  @media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+  @media (max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse) {
     html, body, #app { height: 100dvh; }
     .excalidraw--mobile .App-top-bar > section {
       width: 100% !important; min-width: 0 !important; overflow-x: auto !important;
@@ -65,7 +66,7 @@
     .cv-input { min-height: 40px; }
   }
   /* 仅 Caroline 的画布列表；第三方工具栏和画布内文字仍由 Excalidraw 控制。 */
-  @media (pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px) {
+  @media (pointer: coarse) and (max-width: 980px), (pointer: coarse) and (max-height: 520px) {
     html:not(.os-windows) .cv-name { font-size: 15px; }
     html:not(.os-windows) .cv-meta { font-size: 13px; }
     html:not(.os-windows) .cv-new { font-size: 14px; }

@@ -508,7 +508,7 @@ async function onAppsChanged(rev) {
   // 手机侧栏、聊天正文及正文内横向滚动块（表格/代码块）只随滚动亮起；
   // 触摸后的模拟悬停或无关 DOM 变动不能让滑块常驻或凭空弹出。
   // 与侧栏抽屉的 CSS 断点一致，也覆盖横屏手机。
-  const MOBILE_MQ = "(max-width: 820px), (max-height: 520px) and (pointer: coarse)";
+  const MOBILE_MQ = "(max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse)";
   function isMobileViewport() {
     return typeof window !== "undefined" && !!window.matchMedia?.(MOBILE_MQ).matches;
   }
@@ -547,7 +547,7 @@ async function onAppsChanged(rev) {
     // 手机设置导航保留横向滑动和原生条隐藏样式，不再绘制顶部覆盖条。
     // 桌面左侧设置导航仍保留纵向滑块。
     if (key.matches(".settings-center-live .sm-inner-nav") &&
-        window.matchMedia?.("(max-width: 820px), (max-height: 520px) and (pointer: coarse)").matches) return false;
+        window.matchMedia?.("(max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse)").matches) return false;
     if (key.matches(SEL)) return true;
     const css = getComputedStyle(key);
     return /(auto|scroll)/.test(css.overflowY) || /(auto|scroll)/.test(css.overflowX);

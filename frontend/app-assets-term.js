@@ -139,7 +139,7 @@ function wireTermInput(term, ws, enc) {
 }
 // 手机判据:窄屏,或者矮屏 + 触摸(手机横屏宽度能到 844,按宽度判会漏掉)。
 // CSS 侧用同一条,两边改要一起改。
-const MOBILE_MQ = "(max-width: 820px), (max-height: 520px) and (pointer: coarse)";
+const MOBILE_MQ = "(max-width: 820px), (max-width: 980px) and (pointer: coarse), (max-height: 520px) and (pointer: coarse)";
 function isMobileView() { return window.matchMedia(MOBILE_MQ).matches; }
 const TERM_THEMES = {
   dark: {
