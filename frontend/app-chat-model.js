@@ -989,15 +989,7 @@ function hsStatus(v, state, label, tail) {
   const cls = "hs-status st-" + state;
   const classChanged = v.statusEl.className !== cls;
   if (classChanged) v.statusEl.className = cls;
-  // 终态(已完成 / 出错)并进本回合的操作行,排在时间戳之后:它讲的是这一回合的结果,
-  // 单独占一行会和上面那排图标错开半行。工作态不能并——操作行是回合收尾才挂的,
-  // 那时还不存在,而且工作态要一直跟在消息流末尾随内容走。
-  // appendChild 是移动不是复制,所以任何时刻只有一份终态在页面上。
-  // 一回合只留一处状态,位置固定在回复上方的那条「已完成」行里。
-  // 原来是两处:步骤行在上、工作态浮在消息流末尾随内容走,收尾时终态又跳进操作行——
-  // 同一件事在三个位置轮流出现,读起来就是乱。现在阶段、步数、耗时、用量都在这一行。
-  // 独占一行、置于本回合最顶,下面一条分隔线把它和步骤、正文隔开。
-  // 它是这一回合的总状态,不属于任何一段内容,和内容并排会读成内容的一部分。
+  // 工作态始终在回复上方。正常收尾后若没有过程可展开，hsProcTrim 只留下底部耗时。
   const lt = v.turns[v.turns.length - 1];
   const slot = lt ? hsProcBox(lt).querySelector(".hs-proc-slot") : null;
   // 槽位里可能已经有一条历史静态行(重建时 hsPour 先补的),活的一来就把它盖住。
@@ -1034,7 +1026,7 @@ function hsStatus(v, state, label, tail) {
   if (changed) hsStatusPaint(v);
   // 成功且没有过程时可以去掉占位；失败仍保留中性的“已停止”作为回合终态。
   // 具体错误由失败收尾写入同一过程区，不拼进状态标签。
-  if (state === "done" && label !== "已中断") hsProcTrim(lt);
+  if (state === "done" && label !== "已中断") hsProcTrim(lt, v.stats?.ms);
 }
 
 // 计时的统一刻度:一分钟内报秒,一小时内报分秒,再长报时分。跑动中与跑完后共用一份,

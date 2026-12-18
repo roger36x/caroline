@@ -17,7 +17,7 @@ from shepherd.turn_inputs import TurnInputs
 from shepherd.image_content import (image_block, model_image_info, model_patch_limited,
                                     MODEL_IMAGE_PATCH_LIMIT, ImageInputError)
 from shepherd.compact_operations import CompactOperations, CompactOperationConflict
-from pi_reasoning import is_openai_reasoning_provider, is_openai_summary_titles_only
+from pi_reasoning import is_openai_reasoning_provider, is_summary_titles_only
 
 
 def image_transport_notice(transport):
@@ -747,12 +747,16 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         info = message.get('info') or {}
         engine = str(info.get('engine') or fallback_engine)
         model = str(info.get('model') or fallback_model)
-        provider = model.split('/', 1)[0] if '/' in model else model
-        if engine != 'pi' or not is_openai_reasoning_provider(provider):
+        provider = model.split('/', 1)[0] if '/' in model else ''
+        openai_reasoning = (
+            engine == 'codex'
+            or (engine == 'pi' and is_openai_reasoning_provider(provider, model=model))
+        )
+        if not openai_reasoning:
             return message
         parts = [part for part in message.get('parts') or []
                  if not (part.get('type') == 'reasoning'
-                         and is_openai_summary_titles_only(provider, part.get('text')))]
+                         and is_summary_titles_only(part.get('text')))]
         return message if len(parts) == len(message.get('parts') or []) else {
             **message, 'parts': parts}
 

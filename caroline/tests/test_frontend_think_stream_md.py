@@ -69,7 +69,7 @@ class ThinkStreamsMarkdown(unittest.TestCase):
         # 完整 markdown 仍会生成，但由增量补丁并入，不能再覆盖整块 innerHTML。
         seg = think_branch()
         pieces = js_function("hsNarrativePieces")
-        self.assertIn("const settled = part.done || part.settled", seg)
+        self.assertIn("const settled = !!(part.done || part.settled);", seg)
         self.assertIn("hsStreamPaint(part, body, hsNarrativePieces(part, settled, !!part.done))", seg)
         self.assertIn("md.render(suffix).trim()", pieces)
         self.assertIn("if (final)", pieces)
