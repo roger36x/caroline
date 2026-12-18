@@ -597,7 +597,7 @@ class ProcessRendering(unittest.TestCase):
         self.assertTrue(m)
         seg = m.group(0)
         self.assertIn('label !== "已中断"', seg)
-        self.assertIn("hsProcTrim(lt)", seg)
+        self.assertIn('if (state === "done" && label !== "已中断") hsProcTrim(lt, v.stats?.ms)', seg)
 
     def test_新回合开始清理旧中断丢帧标志(self):
         m = re.search(r"async function hsDispatch\(v, text, atts\)[\s\S]+?hsStatusClear", CHAT)

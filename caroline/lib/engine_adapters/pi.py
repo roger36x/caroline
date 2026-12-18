@@ -667,6 +667,8 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
                 ctx["_pi_in_tool_message"] = False
                 ctx["_pi_text_parts"] = []
                 ctx["_pi_message_provider"] = str(message.get("provider") or "")
+                ctx["_pi_message_api"] = str(message.get("api") or "")
+                ctx["_pi_message_model"] = str(message.get("model") or "")
                 ctx["_pi_openai_thinking"] = {}
                 # overflow 之后的新 assistant 是恢复尝试。保留待 settled 的 CONTEXT，
                 # 但清掉上一次请求的 Provider 槽，防止新出现的无结构错误继承旧 code。
@@ -1093,16 +1095,26 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
                 part["type"] = "reasoning"
                 self._part_updated(ctx, part)
 
+    def _pi_is_openai_reasoning(self, ctx):
+        return is_openai_reasoning_provider(
+            ctx.get("_pi_message_provider"),
+            api=ctx.get("_pi_message_api", ""),
+            model=ctx.get("_pi_message_model", ""),
+        )
+
     def _pi_openai_thinking_done(self, ctx, pid, text):
         ctx.setdefault("_pi_openai_thinking", {}).pop(pid, None)
-        if not text or is_openai_summary_titles_only(ctx.get("_pi_message_provider"), text):
+        if not text or is_openai_summary_titles_only(
+                ctx.get("_pi_message_provider"), text,
+                api=ctx.get("_pi_message_api", ""),
+                model=ctx.get("_pi_message_model", "")):
             return
         part = self._ensure_part(ctx, pid, "reasoning", text=text)
         part["text"] = text
         self._part_updated(ctx, part)
 
     def _pi_flush_openai_thinking(self, ctx, content=None):
-        if not is_openai_reasoning_provider(ctx.get("_pi_message_provider")):
+        if not self._pi_is_openai_reasoning(ctx):
             return
         buffered = ctx.get("_pi_openai_thinking") or {}
         if not buffered:
@@ -1147,7 +1159,7 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
                 # native semantic event as text rather than presentation type.
                 self._delta(ctx, pid, "reasoning", delta, timing_field="text")
         elif kind in ("thinking_start", "thinking_delta"):
-            if is_openai_reasoning_provider(ctx.get("_pi_message_provider")):
+            if self._pi_is_openai_reasoning(ctx):
                 buffered = ctx.setdefault("_pi_openai_thinking", {})
                 if kind == "thinking_delta":
                     buffered[pid] = buffered.get(pid, "") + str(event.get("delta") or "")
@@ -1160,8 +1172,7 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
                 part["text"] = part.get("text", "") + delta
                 self._delta(ctx, pid, "reasoning", delta)
         elif kind in ("text_end", "thinking_end"):
-            if kind == "thinking_end" and is_openai_reasoning_provider(
-                    ctx.get("_pi_message_provider")):
+            if kind == "thinking_end" and self._pi_is_openai_reasoning(ctx):
                 buffered = ctx.setdefault("_pi_openai_thinking", {})
                 full = event.get("content")
                 text = full if isinstance(full, str) else buffered.get(pid, "")
@@ -1968,7 +1979,7 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
         return chain
 
     def _pi_parts(self, content, mid, sid, results=None, seq=0, commentary=False,
-                  provider=""):
+                  provider="", api="", model=""):
         if isinstance(content, str):
             content = [{"type": "text", "text": content}]
         parts, results = [], (results or {})
@@ -1982,7 +1993,9 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
                 parts.append(dict(base, type="reasoning" if commentary else "text", text=str(block["text"])))
             elif kind == "thinking" and str(block.get("thinking") or "").strip():
                 thinking = str(block["thinking"])
-                if not is_openai_summary_titles_only(provider, thinking):
+                if not is_openai_summary_titles_only(
+                        provider, thinking, api=api, model=model,
+                        signature=block.get("thinkingSignature")):
                     parts.append(dict(base, type="reasoning", text=thinking))
             elif kind == "image" and block.get("data"):
                 media_type = block.get("mimeType") or block.get("media_type") or "image/png"
@@ -2102,7 +2115,9 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
             parts = self._pi_parts(message.get("content") or [], current["info"]["id"],
                                    sid, results, seq,
                                    commentary=not self._pi_is_final_answer(message),
-                                   provider=str(message.get("provider") or ""))
+                                   provider=str(message.get("provider") or ""),
+                                   api=str(message.get("api") or ""),
+                                   model=str(message.get("model") or ""))
             current["parts"] += parts
             stop_reason = str(message.get("stopReason") or "")
             error_message = str(message.get("errorMessage") or "").strip()

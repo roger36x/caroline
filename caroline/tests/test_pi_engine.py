@@ -1895,9 +1895,24 @@ class Transcript(PiCase):
     def test_history_hides_only_openai_title_only_thinking(self):
         titles = "**Planning eval schema**\n\n**Defining tool policies**"
         self.assertTrue(is_openai_summary_titles_only("openai", titles))
+        self.assertTrue(is_openai_summary_titles_only("openai-codex", titles))
+        self.assertTrue(is_openai_summary_titles_only(
+            "custom-ext", titles, api="openai-codex-responses"))
+        self.assertTrue(is_openai_summary_titles_only(
+            "custom-ext", titles, model="custom-ext/gpt-5.4"))
+        self.assertTrue(is_openai_summary_titles_only(
+            "custom-ext", titles,
+            signature='{"type":"reasoning","encrypted_content":"enc"}'))
         self.assertEqual(self.ad._pi_parts(
             [{"type": "thinking", "thinking": titles}], "m1", "adp_test",
             provider="openai"), [])
+        self.assertEqual(self.ad._pi_parts(
+            [{"type": "thinking", "thinking": titles}], "m1b", "adp_test",
+            provider="openai-codex"), [])
+        self.assertEqual(self.ad._pi_parts(
+            [{"type": "thinking", "thinking": titles,
+              "thinkingSignature": '{"type":"reasoning","encrypted_content":"enc"}'}],
+            "m1c", "adp_test", provider="other-provider"), [])
         self.assertFalse(is_openai_summary_titles_only(
             "openai", "**Planning** with visible prose **kept**"))
         visible = titles + "\n\nThe schema needs two required fields."
@@ -1907,6 +1922,58 @@ class Transcript(PiCase):
         self.assertEqual(self.ad._pi_parts(
             [{"type": "thinking", "thinking": titles}], "m3", "adp_test",
             provider="deepseek")[0]["text"], titles)
+
+    def test_shepherd_codex_and_frontend_hide_encrypted_summary_titles_only(self):
+        import subprocess
+        from engine_adapters.shepherd import ShepherdAdapter
+        from engine_adapters.codex import CodexAdapter
+        title = "**Seeking freefall benchmarks**"
+        prose = "**Seeking freefall benchmarks**\nChecking repository README."
+        for engine, model in (("pi", "openai-codex/gpt-6.3-astra"),
+                              ("pi", "custom/gpt-5.4"),
+                              ("codex", "gpt-5.4")):
+            msg = {"info": {"engine": engine, "model": model},
+                   "parts": [{"id": "r1", "type": "reasoning", "text": title},
+                             {"id": "t1", "type": "tool", "tool": "webfetch"},
+                             {"id": "r2", "type": "reasoning", "text": prose}]}
+            filtered = ShepherdAdapter._presentation_message(msg)
+            self.assertEqual([p["id"] for p in filtered["parts"]], ["t1", "r2"])
+        non_openai = {"info": {"engine": "pi", "model": "deepseek/deepseek-reasoner"},
+                      "parts": [{"id": "r1", "type": "reasoning", "text": title}]}
+        self.assertEqual(len(ShepherdAdapter._presentation_message(non_openai)["parts"]), 1)
+
+        # Codex live _item drops title-only reasoning summary even after streaming deltas
+        codex = CodexAdapter.__new__(CodexAdapter)
+        replaced = []
+        codex._part_replaced = lambda _ctx, p: replaced.append(dict(p))
+        codex._part_updated = lambda _ctx, p: None
+        codex._delta = lambda *_a, **_kw: None
+        ctx = {"msg_id": "msg_1", "parts": {"msg_1_rs1": {"id": "msg_1_rs1", "type": "reasoning", "text": "**Seek"}},
+               "order": ["msg_1_rs1"]}
+        codex._item({"id": "rs1", "type": "reasoning",
+                     "summary": [{"type": "summary_text", "text": title}]}, ctx, done=True)
+        self.assertEqual(ctx["parts"], {})
+        self.assertEqual(ctx["order"], [])
+        self.assertEqual(replaced[0]["text"], "")
+
+        # Frontend helper parity (streaming partial bold title, settled bold title, prose, non-OpenAI)
+        detail_js = (Path(ROOT) / "frontend" / "app-chat-detail.js").read_text(encoding="utf-8")
+        fn1 = detail_js[detail_js.index("function hsIsOpenaiReasoningTurn"):
+                        detail_js.index("function hsDropEmptyThink")]
+        node_check = subprocess.run(
+            ["node", "-e", fn1 + """
+const assert = require('node:assert/strict');
+assert.equal(hsIsOpenaiReasoningTurn({engine:'pi', model:'openai-codex/gpt-6.3-astra'}, {}), true);
+assert.equal(hsIsOpenaiReasoningTurn({engine:'codex', model:'gpt-5.4'}, {}), true);
+assert.equal(hsIsOpenaiReasoningTurn({engine:'pi', model:'deepseek/deepseek-reasoner'}, {}), false);
+assert.equal(hsIsSummaryTitlesOnly('**Seeking freefall', false), true);
+assert.equal(hsIsSummaryTitlesOnly('**Seeking freefall benchmarks**', true), true);
+assert.equal(hsIsSummaryTitlesOnly('**Seeking freefall', true), false);
+assert.equal(hsIsSummaryTitlesOnly('**Seeking freefall benchmarks**\\nChecking benchmarks.', false), false);
+"""],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(node_check.returncode, 0, node_check.stderr)
 
     def test_grouped_history_applies_openai_title_filter_from_message_provider(self):
         path = self.write_rows([

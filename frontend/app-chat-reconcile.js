@@ -208,24 +208,26 @@ function hsRebuild(v, msgs) {
   }, true, "rebuild");
 }
 
-// 把一份转录倒进视图。历史回填与对账重建共用,不写两套渲染。
-// 历史回合的顶行。活的那一回合由 hsStatus 写(它带着阶段与秒表),历史没有,
-// 于是这里补一条静态的「已处理」加落盘的耗时——刷新之后那一行不该只剩一个箭头。
-// 既没有思考也没有工具调用的回合,收尾后把这一条整个撤掉:它此刻只剩一句「已处理」和
-// 一条分隔线,而没有任何可展开的东西——过程为空时,这一行讲不出信息,只是占位。
-// 跑动期间不撤,那时它是唯一的反馈。
-function hsProcTrim(t) {
-  const box = t && t.procEl;
-  if (!box) return;
-  if (box.querySelector(".hs-proc-body").children.length) return;
-  box.remove();
+// 正常收尾和历史回放共用。hsPaint 已去掉空摘要，工具、审批、压缩等仍可展开。
+// 没有可展开的内容时，连同分隔线撤掉顶栏，耗时只在回复时间旁显示。
+function hsProcTrim(t, ms) {
+  if (!t) return true;
+  const box = t.procEl;
+  const empty = !box || !box.querySelector(".hs-proc-body").children.length;
+  const duration = t.footEl?.querySelector(".hs-duration");
+  if (duration) {
+    duration.hidden = !empty || !(ms > 0);
+    duration.textContent = duration.hidden ? "" : hsClock(ms, true);
+  }
+  if (!empty) return false;
+  box?.remove();
   t.procEl = null;
+  return true;
 }
 
 function hsProcDone(t, ms) {
-  const has = [...t.parts.values()].some((q) => q.type === "tool" || q.type === "reasoning" || q.type === "approval");
-  if (!has) return;   // 过程为空的历史回合不补这一条
-  const box = hsProcBox(t);   // 没有工具调用的回合还没有这一条,补建
+  if (hsProcTrim(t, ms)) return;
+  const box = hsProcBox(t);
   const slot = box.querySelector(".hs-proc-slot");
   if (!slot || slot.firstChild) return;
   const dur = ms ? hsClock(ms, true) : "";

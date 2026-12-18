@@ -832,6 +832,7 @@ async function hsAgentOpen(v, a) {
   if (prompt) hsAgentPromptTurn(body, prompt.text);
   let totalProcessParts = 0;
   if (mobileLog) for (const m of (msgs || [])) for (const q of (m.parts || [])) {
+    if (q.type === "reasoning" && hsIsOpenaiReasoningTurn(m.info, v) && hsIsSummaryTitlesOnly(q.text || "", true)) continue;
     if ((q.type === "reasoning" || q.type === "tool") && !hsAgentPromptEcho(q.text || "", prompt)) totalProcessParts++;
   }
   const processSkip = Math.max(0, totalProcessParts - 60);
@@ -844,6 +845,7 @@ async function hsAgentOpen(v, a) {
     const parts = (m.parts || []).map((q, pi) => [pi, q]).filter(([pi, q]) => {
       if (prompt && prompt.mi === mi && prompt.pi === pi) return false;
       if ((q.type === "text" || q.type === "reasoning") && hsAgentPromptEcho(q.text || "", prompt)) return false;
+      if (q.type === "reasoning" && hsIsOpenaiReasoningTurn(m.info, v) && hsIsSummaryTitlesOnly(q.text || "", true)) return false;
       return true;
     });
     if (!parts.length) continue;

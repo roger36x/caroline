@@ -710,6 +710,41 @@ function hsTextAttach(t, el) {
   t.holder.insertBefore(el, foot && foot.parentNode === t.holder ? foot : null);
 }
 
+function hsIsOpenaiReasoningTurn(turn, v) {
+  const engine = String(turn?.engine || v?.producerEngine || v?.engine || "").trim().toLowerCase();
+  const model = String(turn?.model || v?.sessionOpts?.model || v?.modelPick || v?.realModel || "").trim().toLowerCase();
+  const provider = model.includes("/") ? model.split("/", 1)[0] : "";
+  const slug = model.includes("/") ? model.slice(model.lastIndexOf("/") + 1) : model;
+  return engine === "codex"
+    || provider === "openai" || provider.startsWith("openai-") || provider === "azure-openai"
+    || /^(?:gpt-|o1|o3|o4|codex-|chatgpt-)/.test(slug);
+}
+
+function hsIsSummaryTitlesOnly(text, settled) {
+  const lines = String(text || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  if (!lines.length) return false;
+  return lines.every((line) => {
+    for (const marker of ["**", "__"]) {
+      if (line.startsWith(marker) && line.endsWith(marker) && line.length > marker.length * 2) {
+        const inner = line.slice(marker.length, -marker.length).trim();
+        return inner.length > 0 && !inner.includes(marker);
+      }
+      if (!settled && line.startsWith(marker) && !line.slice(marker.length).includes(marker)) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
+function hsDropEmptyThink(part) {
+  if (!part.el) return;
+  part.el.remove();
+  part.el = null;
+  const proc = part.turn?.procEl;
+  if (proc && !proc.querySelector(".hs-proc-body")?.children.length) proc.classList.remove("has-steps");
+}
+
 function hsPaint(v, part) {
   if (part.type === "compact") { hsPaintCompact(v, part); return; }
   if (part.type === "approval") { hsPaintApproval(v, part); return; }
@@ -720,6 +755,38 @@ function hsPaint(v, part) {
                                 len: (part.text || "").length, pl: part.paintedLen || 0 });
 
   if (part.type === "reasoning") {
+    // 定稿时可能只剩空白，或流式占位被空摘要替换。折叠时正文还没渲染，
+    // 必须看原文；有待加载的完整内容时仍保留入口。
+    const rawThink = stripFraming(part.text).trim();
+    const settled = !!(part.done || part.settled);
+    let hideSummaryTitle = false;
+    if (rawThink && !part.textMore) {
+      const eng = String(part.turn?.engine || v?.producerEngine || v?.engine || "").trim().toLowerCase();
+      const mdl = String(part.turn?.model || v?.sessionOpts?.model || v?.modelPick || v?.realModel || "").trim().toLowerCase();
+      const prv = mdl.includes("/") ? mdl.split("/", 1)[0] : "";
+      const slg = mdl.includes("/") ? mdl.slice(mdl.lastIndexOf("/") + 1) : mdl;
+      if (eng === "codex" || prv === "openai" || prv.startsWith("openai-") || prv === "azure-openai"
+          || /^(?:gpt-|o1|o3|o4|codex-|chatgpt-)/.test(slg)) {
+        const lines = rawThink.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+        hideSummaryTitle = lines.length > 0 && lines.every((line) => {
+          for (const mk of ["**", "__"]) {
+            if (line.startsWith(mk) && line.endsWith(mk) && line.length > mk.length * 2) {
+              const inner = line.slice(mk.length, -mk.length).trim();
+              return inner.length > 0 && !inner.includes(mk);
+            }
+            if (!settled && line.startsWith(mk) && !line.slice(mk.length).includes(mk)) return true;
+          }
+          return false;
+        });
+      }
+    }
+    if (!part.textMore && ((part.done && !rawThink) || hideSummaryTitle)) {
+      part.el?.remove();
+      part.el = null;
+      const proc = part.turn?.procEl;
+      if (proc && !proc.querySelector?.(".hs-proc-body")?.children?.length) proc.classList?.remove("has-steps");
+      return;
+    }
     if (!part.el) {
       part.el = document.createElement("div");
       part.el.className = "hs-think";
@@ -736,7 +803,6 @@ function hsPaint(v, part) {
       hsProcHost(part.turn).appendChild(part.el);   // 同正文那一支:不在当前容器里就接回来
     }
     const body = part.el.querySelector(".hs-think-body");
-    const settled = part.done || part.settled;
     const dur = (part.time && part.time.start && part.time.end) ? hsDur(part.time.end - part.time.start) : "";
     const l = part.el.querySelector(".hs-think-l");
     hsSetText(l, settled ? (dur ? DeskI18n.t("think.doneFor", { dur }) : DeskI18n.t("think.done")) : DeskI18n.t("think.running"));

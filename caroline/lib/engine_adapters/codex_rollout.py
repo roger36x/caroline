@@ -5,6 +5,7 @@ import json
 import os
 import re as re_mod
 import threading
+from pi_reasoning import is_summary_titles_only
 from .bus import SCENE_SEPS
 from .execution_returns import from_agent_message, append_result
 
@@ -622,7 +623,7 @@ class CodexRolloutMixin:
                         continue
                     if t == "reasoning":
                         txt = self._rollout_text(p.get("summary") or p.get("content") or []).strip()
-                        if txt:
+                        if txt and not is_summary_titles_only(txt):
                             pend.append({"id": pid("r"), "type": "reasoning", "text": txt})
                             pend_at[0] = at or pend_at[0]
                         continue

@@ -551,7 +551,7 @@ function hsFoot(v, t) {
     // 回退挂在回复下面而不是发言下面:要撤的是这一轮产生的文件改动,
     // 它是回复的结果,人也是看完回复才决定不要的。
     '<button class="hs-fb" data-a="rewind" aria-label="回退" hidden>' + HS_ICONS.rewind + "</button>" +
-    '<span class="hs-time"></span>' +
+    '<span class="hs-time"></span><span class="hs-time hs-duration" hidden></span>' +
     '<span class="hs-gen" hidden><span class="hs-gen-usage" hidden></span><span class="hs-gen-model" hidden></span></span>';
   el.querySelector(".hs-time").textContent = hsWhen(t.at || hsMsgMs(t.msgId));
   const rw = el.querySelector('[data-a="rewind"]');

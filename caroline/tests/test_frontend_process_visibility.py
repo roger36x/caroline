@@ -9,7 +9,7 @@ from frontend_i18n_js import NODE_PRELUDE
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = "\n".join((ROOT / "frontend" / name).read_text(encoding='utf-8') for name in (
-    "app-chat-detail.js", "app-chat-tools.js", "app-chat-model.js"))
+    "app-chat-detail.js", "app-chat-tools.js", "app-chat-model.js", "app-chat-reconcile.js"))
 
 
 def function(name):
@@ -33,6 +33,8 @@ class El {
   get childNodes(){return this.children;}
   appendChild(el){if(el.parentNode)el.parentNode.children=el.parentNode.children.filter(x=>x!==el);
     this.children.push(el);el.parentNode=this;return el;}
+  remove(){if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(x=>x!==this);
+    this.parentNode=null;}
   append(...els){els.forEach(el=>this.appendChild(el));}
   insertBefore(el){return this.appendChild(el);}
   contains(el){return this===el||this.children.some(c=>c.contains?.(el));}
@@ -71,12 +73,55 @@ def run(code):
         pytest.skip("需要 node")
     names = ("hsProcBox", "hsProcRepaint", "hsProcHost", "hsPaint", "hsThinkFull",
              "hsTextAttach", "hsNarrativeStamp", "hsNarrativePieces", "hsResetNarrativeCommit",
-             "hsPaintLive", "hsPaintGap", "hsQueue", "hsOpenNarrative")
+             "hsPaintLive", "hsPaintGap", "hsQueue", "hsOpenNarrative", "hsClock",
+             "hsProcDone", "hsProcTrim", "hsProcInterrupted", "hsProcFailed", "hsStTxt")
     script = FIXTURE + "\n".join(function(n) for n in names)
     result = subprocess.run(["node", "-e", NODE_PRELUDE + script + "\n(async()=>{\n" + code
                              + "\n})().catch(e=>{console.error(e);process.exit(1)});"],
                             capture_output=True, text=True, timeout=20, encoding='utf-8')
     assert result.returncode == 0, result.stderr
+
+
+def test_summary_titles_hidden_only_for_openai_without_pending_text():
+    run(r'''
+const t = makeTurn(); t.engine = "codex";
+const title = add(t,"title","reasoning","**Heading**");
+assert.equal(title.el, null);
+const partial = add(t,"partial","reasoning","**Heading",{done:false});
+assert.equal(partial.el, null);
+partial.text = "**Heading**\nActual explanation"; hsPaint(t.view, partial);
+assert.ok(partial.el);
+assert.ok(add(t,"more","reasoning","**Heading**",{textMore:true}).el);
+t.engine = "claude";
+assert.ok(add(t,"other","reasoning","**Heading**").el);
+''')
+
+
+def test_empty_process_moves_duration_to_footer_on_completion_and_replay():
+    run(r'''
+function turn(){const t=makeTurn();t.footEl=new El();
+  t.footEl.innerHTML='<span class="hs-duration"></span>';return t;}
+const duration=t=>t.footEl.querySelector('.hs-duration');
+const live=turn(),p=add(live,'r','reasoning','partial',{done:false});
+assert.ok(p.el);p.done=true;p.text=' \n';hsPaint(live.view,p);
+hsProcTrim(live,12800);assert.equal(live.procEl,null);
+assert.equal(duration(live).textContent,'12.8s');assert.equal(duration(live).hidden,false);
+hsPaint(live.view,p);assert.equal(live.procEl,null); // 下一轮定稿不能重建旧占位
+for(const text of [null,'','  \n']){
+  const t=turn();t.procEl.remove();t.procEl=null;
+  if(text!==null)add(t,'r','reasoning',text);
+  hsProcDone(t,12800);assert.equal(t.procEl,null);assert.equal(duration(t).textContent,'12.8s');
+  hsProcDone(t,0);assert.equal(duration(t).hidden,true);
+}
+for(const [type,text,extra] of [['reasoning','有发现'],['reasoning','',{textMore:20}],['tool','']]){
+  const t=turn();add(t,'empty','reasoning','  ');add(t,'step',type,text,extra);
+  hsProcDone(t,12800);assert.ok(t.procEl.querySelector('.hs-proc-slot').firstChild);
+  assert.equal(duration(t).hidden,true);
+}
+for(const fn of [hsProcInterrupted,hsProcFailed]){
+  const t=turn();fn(t,12800);assert.ok(t.procEl.querySelector('.hs-proc-slot').firstChild);
+}
+''')
 
 
 def test_outer_toggle_reveals_both_narratives_in_order_and_releases_them():

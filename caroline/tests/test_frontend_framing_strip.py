@@ -68,7 +68,10 @@ class WiredIntoRendering(unittest.TestCase):
         paint = re.search(r"function hsPaint\(.*?\n}", CHAT, re.S).group(0)
         self.assertIn("const txt = stripFraming(part.text).trim();", pieces)
         self.assertEqual(paint.count("hsNarrativePieces(part,"), 3)
-        self.assertEqual(CHAT.count("stripFraming(part.text)"), 2)
+        stream = re.search(r"function hsStreamHtml\(.*?\n}", CHAT, re.S).group(0)
+        self.assertIn("source === undefined ? stripFraming(part.text)", stream)
+        self.assertIn("const rawThink = stripFraming(part.text).trim();", paint)
+        self.assertIn("!part.textMore && ((part.done && !rawThink) || hideSummaryTitle)", paint)
 
     def test_复制也过一遍(self):
         m = re.search(r"function hsCopy\(text\) \{[\s\S]*?\n}", CHAT)

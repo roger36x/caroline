@@ -4,6 +4,7 @@ import os
 import re
 import time
 from pathlib import Path
+from pi_reasoning import is_openai_summary_titles_only
 
 SAFE = re.compile(r'^[a-zA-Z0-9_-]+$')
 MAX_LOG_BYTES = 8 * 1024 * 1024
@@ -108,6 +109,10 @@ class PiSubagentViewMixin:
                 kind = event.get('type')
                 if kind == 'message_start':
                     current = message()
+                    native_start = event.get('message') or {}
+                    current['_meta'] = (native_start.get('provider', ''),
+                                        native_start.get('api', ''),
+                                        native_start.get('model', ''))
                 elif kind == 'message_update':
                     if current is None:
                         current = message()
@@ -129,13 +134,22 @@ class PiSubagentViewMixin:
                         continue
                     if current is None:
                         current = message(native.get('role', 'assistant'))
+                    meta = current.pop('_meta', ('', '', ''))
+                    provider = native.get('provider') or meta[0]
+                    api = native.get('api') or meta[1]
+                    model = native.get('model') or meta[2]
                     current['parts'] = [p for p in current['parts'] if p['type'] == 'tool']
                     for block in native.get('content') or []:
                         if not isinstance(block, dict):
                             continue
-                        if block.get('type') in ('text', 'thinking'):
-                            text_part(current, 'reasoning' if block['type'] == 'thinking' else 'text',
-                                      block.get('text') or block.get('thinking') or '')
+                        if block.get('type') == 'thinking':
+                            thinking = str(block.get('thinking') or '')
+                            if thinking.strip() and not is_openai_summary_titles_only(
+                                    provider, thinking, api=api, model=model,
+                                    signature=block.get('thinkingSignature')):
+                                text_part(current, 'reasoning', thinking)
+                        elif block.get('type') == 'text':
+                            text_part(current, 'text', block.get('text') or '')
                         elif block.get('type') == 'toolCall':
                             part = {'id': block['id'], 'type': 'tool', 'tool': block.get('name'),
                                 'state': {'status': 'running', 'input': block.get('arguments') or {}}}

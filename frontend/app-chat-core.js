@@ -1165,7 +1165,9 @@ function hsApply(v, type, p) {
       }
     }
     if (info.role === "assistant" && !(v.mobileDroppedMids && v.mobileDroppedMids.has(info.id))) {
-      hsTurnFor(v, info.id);
+      const at = hsTurnFor(v, info.id);
+      if (info.engine) at.engine = info.engine;
+      if (info.model) at.model = info.model;
     }
     hsTouch(v);
     return;

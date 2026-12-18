@@ -8,6 +8,7 @@ import time
 import uuid
 from .bus import SESSION_WINDOW
 from .cli import CliAdapter
+from pi_reasoning import is_summary_titles_only
 from .codex_rollout import CodexRolloutMixin
 from .codex_subagents import CodexSubagentsMixin
 from .model_catalog import order_gpt_model_slots
@@ -1464,6 +1465,14 @@ class CodexAdapter(RecallMixin, CodexRolloutMixin, CodexSubagentsMixin, CliAdapt
             txt = item.get("text") or ""
             if not txt and kind == "reasoning":
                 txt = self._rollout_text(item.get("summary") or [])
+            if kind == "reasoning" and is_summary_titles_only(txt):
+                if pid in ctx["parts"]:
+                    stale = ctx["parts"].pop(pid)
+                    if pid in ctx.get("order", []):
+                        ctx["order"].remove(pid)
+                    stale["text"] = ""
+                    self._part_replaced(ctx, stale)
+                return
             if not txt:
                 return
             part = self._ensure_part(ctx, pid, "text" if field == "text" else "reasoning", text="")
