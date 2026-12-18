@@ -26,6 +26,7 @@ from .codex_subagents import CodexSubagentsMixin
 from .codex import CODEX_DELTA, CodexAdapter
 from .pi import PiAdapter
 from .antigravity import AntigravityAdapter
+from .freehand import FreehandAdapter
 from .shepherd import ShepherdAdapter, ShepherdTrialAdapter
 try:
     from .persist import _resident

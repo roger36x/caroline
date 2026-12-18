@@ -1912,9 +1912,11 @@ body.app-side-double #main.app-side-full #app-side { visibility: hidden; pointer
 .brand-codex { color: #70c2a0; }
 html[data-theme="light"] .brand-claude { color: #b9765c; }
 html[data-theme="light"] .brand-codex { color: #349c78; }
-/* Original G badge, using the same short slanted ring as the A/C identifiers. */
+/* Original G/F badges, using the same short slanted ring as the A/C identifiers. */
 .brand-antigravity { color: #91b1fa; }
 html[data-theme="light"] .brand-antigravity { color: #466bad; }
+.brand-freehand { color: #c99be8; }
+html[data-theme="light"] .brand-freehand { color: #8352ad; }
 .fm-tag { flex: 0 0 auto; align-self: center; color: var(--text-weaker); font-size: 11px;
   border: 1px solid var(--border-weak-base); border-radius: 4px; padding: 0 5px; }
 #mode-pick { display: flex; align-items: center; gap: 6px; }

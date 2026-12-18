@@ -425,6 +425,20 @@ async function renderSettings() {
     gEngine.appendChild(pi);
   }
 
+  if (s.freehand?.supported) {
+    const fh = smSection('Freehand', 'uv tool install freehand-ai · freehand login', BRAND_ICONS.freehand);
+    const ready = s.freehand.installed && !!s.freehand.logged_in;
+    const state = DeskI18n.tx(!s.freehand.installed ? '未安装' : s.freehand.unknown ? '状态未知' : ready ? '已配置' : '未登录');
+    _routeSettingsSection(fh, 'engines', { engine: 'freehand', summary: 'Freehand · Python', state, ready });
+    const row = document.createElement('div'); row.className = 'sm-prov-head';
+    row.innerHTML = _pvState(ready, state);
+    const action = document.createElement('button'); action.className = 'sm-link-btn';
+    action.textContent = DeskI18n.tx(!s.freehand.installed ? '安装' : ready ? '管理凭证' : '登录');
+    action.onclick = () => s.freehand.installed
+      ? openLoginTUI('freehand login', DeskI18n.tx('{name} 登录', { name: 'Freehand' }))
+      : openSetupGuide({ card: 'engines' });
+    row.appendChild(action); fh.appendChild(row); gEngine.appendChild(fh);
+  }
   if (s.antigravity?.supported) {
     const t = (key, fallback) => DeskI18n.t('antigravity.' + key, {}, fallback);
     const agy = smSection('Antigravity', t('description', '预览：使用 Google 官方 CLI 登录。订阅权益以 Google 账号为准。'), BRAND_ICONS.antigravity);

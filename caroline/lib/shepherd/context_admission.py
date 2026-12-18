@@ -161,6 +161,11 @@ class RejectionTracker:
         if not isinstance(event, dict):
             return
         kind = str(event.get('type') or '')
+        if self.engine == 'freehand':
+            self.progress |= kind in ('delta', 'start', 'end', 'answer', 'compaction')
+            if kind == 'failure' and event.get('status') == 'context_full':
+                self._reject('context_length_exceeded')
+            return
         if self.engine == 'pi':
             message = _object(event.get('message'))
             if kind == 'message_end' and message.get('role') == 'assistant':

@@ -235,7 +235,7 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
             raise Conflict('统一存储试用新建已关闭')
         opts = dict(opts or {})
         engine = str(opts.pop('active_engine', '') or '').strip()
-        if engine not in ('claude', 'codex', 'pi', 'antigravity'):
+        if engine not in ('claude', 'codex', 'pi', 'antigravity', 'freehand'):
             raise ValueError('Shepherd 初始引擎无效')
         opts.update(shepherd_mode=True, active_engine=engine)
         row = super().create_session(domain=domain, task=task, opts=opts,
@@ -351,6 +351,9 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
             if assistant_parent:
                 # Preserve model preferences, not source sandbox/mode, extra roots, or native grants.
                 opts = {k: settings[k] for k in ('model', 'effort', 'autocompact') if k in settings}
+                if engine == 'freehand':
+                    # Never inherit the last global approval mode in a child.
+                    opts['mode'] = 'default'
                 if 'model' not in opts:
                     observed = (source.get('engine_models') or {}).get(engine)
                     if observed:
@@ -714,7 +717,7 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
     def selected_engine(self, sid):
         row = self.index.get(sid) or {}
         selected = str(row.get('selected_engine') or row.get('next_engine') or '')
-        return selected if selected in ('claude', 'codex', 'pi', 'antigravity') else self.session_engine(sid)
+        return selected if selected in ('claude', 'codex', 'pi', 'antigravity', 'freehand') else self.session_engine(sid)
 
     @staticmethod
     def _history_seq(state):
@@ -875,7 +878,7 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         self._check_namespace(sid)
         if self._shutting_down:
             raise Conflict('Caroline 正在退出，未切换引擎')
-        if engine not in ('claude', 'codex', 'pi', 'antigravity'):
+        if engine not in ('claude', 'codex', 'pi', 'antigravity', 'freehand'):
             raise Conflict('Shepherd 目标引擎无效')
         producer = self.session_engine(sid)
         coordinator = getattr(self.service, 'coordinator', None)
@@ -891,7 +894,7 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
                 from workbench import _wb_state_read
                 defaults = ((_wb_state_read().get('engine_opts') or {}).get(engine) or {})
                 row.setdefault('engine_opts', {})[engine] = self._engine_options(
-                    engine, self._worker(engine), self._engine_input_options(defaults, inherited=True))
+                    engine, self._worker(engine), self._session_defaults(sid, engine, defaults))
             row['selected_engine'] = engine
             row['selection_epoch'] = int(row.get('selection_epoch') or 0) + 1
             if not preparing:
@@ -1363,9 +1366,16 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         saved = ((self.index.get(sid) or {}).get('engine_opts') or {}).get(engine) or {}
         return copy.deepcopy(saved)
 
+    def _session_defaults(self, sid, engine, defaults):
+        inherited = self._engine_input_options(defaults, inherited=True)
+        if engine == 'freehand' and (self.index.get(sid) or {}).get('assistant_parent'):
+            # A child may first switch to Freehand long after it was forked.
+            inherited.pop('mode', None)
+        return inherited
+
     def session_options(self, sid, fallback=None, engine=None):
         selected = engine or self.selected_engine(sid)
-        inherited = self._engine_input_options(fallback, inherited=True)
+        inherited = self._session_defaults(sid, selected, fallback)
         saved = self._engine_input_options(self.saved_engine_options(sid, selected))
         worker = self._worker(selected)
         out = self._engine_options(selected, worker, {**inherited, **saved})
@@ -1382,7 +1392,7 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         selected = engine or self.selected_engine(sid)
         worker = self._worker(selected)
         value = self._engine_options(selected, worker, {
-            **self._engine_input_options(fallback, inherited=True),
+            **self._session_defaults(sid, selected, fallback),
             **self._engine_input_options(self.saved_engine_options(sid, selected)),
             **self._engine_input_options(patch)})
         with self._lock:
@@ -1410,15 +1420,15 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         return worker.system_body(self.session_options(sid, engine='claude'))
 
     def _worker(self, engine):
-        if engine not in ('claude', 'codex', 'pi', 'antigravity'):
+        if engine not in ('claude', 'codex', 'pi', 'antigravity', 'freehand'):
             raise Conflict('Shepherd Active Engine 无效')
         with self._worker_lock:
             worker = self._workers.get(engine)
             if worker is None:
                 from engine_adapters import (AntigravityAdapter, ClaudeAdapter, CodexAdapter,
-                                             PiAdapter)
+                                             FreehandAdapter, PiAdapter)
                 cls = {'claude':ClaudeAdapter,'codex':CodexAdapter,'pi':PiAdapter,
-                       'antigravity':AntigravityAdapter}[engine]
+                       'freehand':FreehandAdapter, 'antigravity':AntigravityAdapter}[engine]
                 worker = cls(self.data_home, self.workspace, self.bus)
                 self._bind_worker(worker)
                 self._workers[engine] = worker
@@ -1817,10 +1827,13 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
             advertised = 0
         configured = runner_timeouts({'autocompact':opts.get('autocompact')})['context_window']
         opts['_context_window'] = advertised or configured
+        if binding['engine'] == 'freehand':
+            opts = worker.execution_options(opts)
         static_system = phases.call('adapter.system', worker.system_body, opts)
         dynamic_grounding = str(opts.get('_grounding') or '').strip()
-        if binding['engine'] == 'pi' and not dynamic_grounding:
-            raise Conflict('Pi 系统约定构造失败，已停止启动')
+        if binding['engine'] in ('pi', 'freehand') and not dynamic_grounding:
+            name = 'Freehand' if binding['engine'] == 'freehand' else 'Pi'
+            raise Conflict(name + ' 系统约定构造失败，已停止启动')
         # Unified hosts bind the current context to the native system/developer
         # carrier. Its hash participates in host identity.
         unified = getattr(connector, 'unified', False) is True
@@ -1918,6 +1931,15 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
                 runtime_roots=worker._session_roots(ctx['sid'], opts), env=env,
                 on_process=on_process, on_stall=observe_stall,
                 image_paths=[x[1] for x in ctx.get('saved') or [] if x[0] == 'image'])
+        elif binding['engine'] == 'freehand':
+            if not unified:
+                raise Conflict('Freehand 仅支持统一存储的 Shepherd 会话')
+            runner = UnifiedRunner(connector, on_event=project,
+                runtime_roots=worker._session_roots(ctx['sid'], {}),
+                on_permission=lambda request: self._ask_claude_permission(ctx['sid'], request),
+                options=opts, system_text=system, env=env,
+                on_process=on_process, on_stall=observe_stall,
+                user_frame=worker.build_user_frame(ctx.get('text') or '', ctx.get('saved') or []))
         elif binding['engine'] == 'antigravity':
             if not unified:
                 raise Conflict('Antigravity 只支持统一存储的 Shepherd 会话')
@@ -1973,6 +1995,10 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
             image_block(saved[4], saved[3] or 'image/png')
             for saved in ctx.get('saved') or [] if saved[0] == 'image' and saved[4]],
             ctx.get('_attached_context'))
+        # Manual compaction is a host operation, not model input. In particular,
+        # a declined compaction must not replay the command after the old checkpoint.
+        if binding['engine'] == 'freehand' and ctx.get('text') == '/compact':
+            input_public = None
         row = harness.run(
             ctx['sid'], lease_id=lease['lease_id'], generation=lease['generation'],
             prompt=ctx.get('text') or '', attempt_id='attempt_' + str(ctx.get('seq') or ''),
@@ -2082,7 +2108,7 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         # 本回合实际派发到的 Producer；派发前就取消的回合退回当前绑定。选择器上的
         # selected/next_engine 只代表下一轮，不能拿来标注这一轮。
         engine = str(ctx.get('producer_engine') or self.session_engine(sid) or '')
-        return engine if engine in ('claude', 'codex', 'pi', 'antigravity') else ''
+        return engine if engine in ('claude', 'codex', 'pi', 'antigravity', 'freehand') else ''
 
     def _clear_turn_error_environment(self, sid):
         with self._lock:
@@ -2388,7 +2414,7 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         except Exception:
             return False
         return (binding.get('connector_version','').startswith('unified-v1:')
-                and self.selected_engine(sid) in ('claude', 'pi', 'codex', 'antigravity'))
+                and self.selected_engine(sid) in ('claude', 'pi', 'codex', 'antigravity', 'freehand'))
 
     def _recover_legacy_compact_notice(self, sid, operation):
         """Migrate the old Pi compact-as-permission projection from durable success."""

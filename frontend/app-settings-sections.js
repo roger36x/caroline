@@ -211,7 +211,7 @@ async function openLoginTUI(initCmd, headTitle, source) {
   } catch (e) { alert(DeskI18n.tx("打开登录终端失败：{error}", { error: e.message })); return; }
   if (!r || !r.id) { alert(DeskI18n.tx("打开登录终端失败")); return; }
   const engine = source?.engine || ({ "claude auth login": "claude", "codex login": "codex",
-    "pi": "pi" })[initCmd.trim()];
+    "pi": "pi", "freehand login": "freehand" })[initCmd.trim()];
   await _authTuiModal(r.id, headTitle, "shell", async () => {
     if (!engine) return;
     try {

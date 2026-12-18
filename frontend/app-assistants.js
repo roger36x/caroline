@@ -3,7 +3,7 @@
 // 每个助理固定一段长期会话(条目的 session 字段):点侧栏里的助理就接着这段聊;
 // 会话不在了(被删或首次打开)才新建,并写回 session。记忆按工作流隔离,助理之间不共享。
 
-const ASSISTANT_ENGINE_LABELS = { claude: "Claude Code", codex: "Codex", pi: "Pi", antigravity: "Antigravity" };
+const ASSISTANT_ENGINE_LABELS = { claude: "Claude Code", codex: "Codex", pi: "Pi", antigravity: "Antigravity", freehand: "Freehand" };
 let _asstActive = "";
 let _asstOpening = "";
 const _asstChildFolded = new Set();

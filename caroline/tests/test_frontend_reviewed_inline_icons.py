@@ -117,8 +117,41 @@ def test_engine_colors_follow_approved_demo_in_both_themes():
     css = (FRONT / 'style.css').read_text(encoding='utf-8')
     for rule in ('.brand-claude { color: #db9b7e; }', '.brand-codex { color: #70c2a0; }',
                  'html[data-theme="light"] .brand-claude { color: #b9765c; }',
-                 'html[data-theme="light"] .brand-codex { color: #349c78; }'):
+                 'html[data-theme="light"] .brand-codex { color: #349c78; }',
+                 '.brand-antigravity { color: #91b1fa; }',
+                 'html[data-theme="light"] .brand-antigravity { color: #466bad; }',
+                 '.brand-freehand { color: #c99be8; }',
+                 'html[data-theme="light"] .brand-freehand { color: #8352ad; }'):
         assert rule in css
+
+
+def test_antigravity_and_freehand_badges_share_family_iris_ring_and_letter_stroke():
+    events = (FRONT / 'app-events.js').read_text(encoding='utf-8')
+    block = events.split('const BRAND_ICONS = {', 1)[1].split('\n};', 1)[0]
+    for engine, label in (('antigravity', 'Antigravity'), ('freehand', 'Freehand')):
+        expr = re.search(r'^  ' + engine + r": '(.*)',$", block, re.M).group(1)
+        root = ET.fromstring(expr)
+        assert root.attrib['viewBox'] == '0 0 32 32'
+        assert root.attrib['role'] == 'img'
+        assert root.attrib['aria-label'] == label
+        assert 'brand-' + engine in root.attrib['class'].split()
+        assert 'desk-reviewed-icon' not in root.attrib['class'].split()
+        assert 'data-desk-icon' not in root.attrib
+        paint = root.find('s:g', NS)
+        ring, letter = list(paint)
+        assert ring.attrib['stroke-width'] == '0.7'
+        assert ring.attrib['stroke-linecap'] == 'round'
+        assert len(ring) == 24
+        for segment in ring:
+            nums = [float(v) for v in re.findall(r'-?\d+(?:\.\d+)?', segment.attrib['d'])]
+            x, y, dx, dy = nums
+            cx, cy = x + dx / 2 - 16, y + dy / 2 - 16
+            assert math.isclose(math.hypot(dx, dy), 1.8, abs_tol=0.0002)
+            assert math.isclose(math.hypot(cx, cy), 13.35, abs_tol=0.0002)
+            assert cx * dy - cy * dx > 0
+        assert letter.attrib['stroke-width'] == '2.8'
+        assert letter.attrib['stroke-linecap'] == 'round'
+        assert letter.attrib['stroke-linejoin'] == 'round'
 
 
 def test_confirmed_unused_definitions_stay_removed():

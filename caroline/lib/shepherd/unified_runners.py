@@ -314,7 +314,8 @@ class UnifiedRunner(ReceiptRunner):
                 'grounding':('' if self.options.get('_context_carrier') == 'system'
                              else self.options.get('_grounding',''))}) +
                 (len(self.image_paths or []) * IMAGE_TOKEN_RESERVE
-                 if self.connector.engine == 'codex' else 0)}
+                 if self.connector.engine == 'codex' else
+                 self.options.get('_freehand_overhead', 0) if self.connector.engine == 'freehand' else 0)}
         key, checkpoint, rounds=self._timed('runner.context', self.connector.context, context_options)
         native=(checkpoint or {}).get('payload',{}).get('native')
         degraded=(native.get('degraded_context')
@@ -407,6 +408,9 @@ class UnifiedRunner(ReceiptRunner):
                     terminal=self._claude(prompt,rounds,checkpoint,dispatch,on_native_locator)
                 elif self.connector.engine=='pi':
                     terminal=self._pi(prompt,rounds,checkpoint,dispatch,on_native_locator)
+                elif self.connector.engine=='freehand':
+                    from .freehand_runner import run_freehand
+                    terminal=run_freehand(self,prompt,rounds,checkpoint,dispatch,on_native_locator)
                 elif self.connector.engine=='antigravity':
                     from .agy_runner import run_agy
                     terminal=run_agy(self,prompt,rounds,checkpoint,dispatch,on_native_locator)

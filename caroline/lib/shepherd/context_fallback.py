@@ -73,6 +73,13 @@ def _native_text(native, limit):
     items = native.get('items') or [] if isinstance(native, dict) else native or []
     if not isinstance(items, list):
         return ''
+    if isinstance(native, dict) and native.get('format') == 'freehand-python-v1':
+        # Only a verified compaction marker identifies a summary. Never match user text.
+        import json
+        if (items and native.get('summary') and isinstance(items[0], dict)
+                and hashlib.sha256(json.dumps(items[0], sort_keys=True).encode()).hexdigest() == native['summary']):
+            return _clip(redact_history_text(_text(items[0].get('content'))), limit)
+        return ''
     values = []
     for item in items:
         if not isinstance(item, dict):
@@ -375,7 +382,8 @@ def degraded_checkpoint(*, conversation_id, checkpoint, rounds, total_rounds,
 def native_items(checkpoint):
     """Unwrap a local fallback without changing ordinary native checkpoints."""
     native=(checkpoint or {}).get('payload',{}).get('native')
-    if isinstance(native,dict) and native.get('degraded_checkpoint_id'):
+    if isinstance(native,dict) and (native.get('degraded_checkpoint_id') or
+                                    native.get('format') == 'freehand-python-v1'):
         return native['items']
     return native or []
 

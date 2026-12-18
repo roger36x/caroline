@@ -109,6 +109,11 @@ def normalize(engine, args):
             _field(event, 'delta', str)
         for key in ('tokenUsage', 'token_usage'):
             _field(event, key, dict)
+    elif engine == 'freehand':
+        if method in ('delta', 'answer'):
+            _field(event, 'text', str, required=True)
+        if method in ('start', 'end'):
+            _field(event, 'call', str, required=True)
     elif engine == 'antigravity':
         if method == 'agy_update':
             _field(event, 'update', dict, required=True)
@@ -137,6 +142,8 @@ def presentation_only(engine, args):
     if engine == 'claude':
         return kind in ('assistant', 'user', 'stream_event') or (
             kind == 'system' and event.get('subtype') in ('status', 'compact_boundary'))
+    if engine == 'freehand':
+        return kind in ('delta', 'start', 'end', 'answer', 'compaction')
     if engine == 'antigravity':
         return kind in ('agy_update', 'agy_config', 'agy_model', 'agy_usage', 'agy_terminal')
     return engine == 'pi' and kind in {

@@ -19,7 +19,7 @@ _ACTIVE = {'starting', 'waiting_terminal', 'running'}
 _TERMINAL = 'terminal'
 
 
-AUTH_COMMANDS = ('lark-cli auth login', 'claude auth login', 'codex login')
+AUTH_COMMANDS = ('lark-cli auth login', 'claude auth login', 'codex login', 'freehand login')
 
 
 def _description(command):

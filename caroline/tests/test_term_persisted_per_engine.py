@@ -29,7 +29,7 @@ def _row(sid, title="标题"):
 
 
 #: 有引擎侧落盘记录、需要工作台去扫的引擎。
-TRANSCRIPT_ENGINES = ("claude", "codex", "pi", "antigravity")
+TRANSCRIPT_ENGINES = ("claude", "codex", "pi", "antigravity", "freehand")
 
 #: 每个引擎从哪儿取会话记录。加引擎时补一行——底下那条用例会先告诉你缺了谁。
 PATCH = {
@@ -37,6 +37,10 @@ PATCH = {
     "codex": ("_codex_sessions", lambda eng: [_row("s-codex", "codex 的会话")]),
     "pi": ("_adapter", lambda eng: type("Ad", (), {"index": {
         "adp-pi": {"engine_sid": "s-pi", "title": "pi 的会话",
+                   "time": {"updated": 1786949222000}}}})()),
+    # Only the GUI index is discoverable, never terminal Freehand sessions.
+    "freehand": ("_adapter", lambda eng: type("Ad", (), {"index": {
+        "adp-fh": {"engine_sid": "s-freehand", "title": "freehand 的会话",
                    "time": {"updated": 1786949222000}}}})()),
     "antigravity": ("_adapter", lambda eng: type("Ad", (), {"index": {
         "adp-agy": {"engine_sid": "s-antigravity", "title": "antigravity 的会话",

@@ -416,7 +416,7 @@ function hsWhen(ms) {
 
 // 这条回复由哪个引擎生成。回合自己记着的为准(Shepherd 会话里各回合可能不同);
 // 普通会话只有一个引擎,/config 回来之后用会话引擎补。认不出的引擎名不显示,不猜。
-const HS_GEN_NAMES = { claude: "Claude", codex: "Codex", pi: "Pi", antigravity: "Antigravity" };
+const HS_GEN_NAMES = { claude: "Claude", codex: "Codex", pi: "Pi", antigravity: "Antigravity", freehand: "Freehand" };
 function hsCompactCount(value) {
   const n = Number(value);
   if (!Number.isFinite(n) || n < 0) return "";

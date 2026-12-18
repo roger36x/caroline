@@ -55,7 +55,8 @@ def _adapter(name):
             cls = {"claude": engine_adapters.ClaudeAdapter,
                    "codex": engine_adapters.CodexAdapter,
                    "pi": engine_adapters.PiAdapter,
-                   "antigravity": engine_adapters.AntigravityAdapter}[name]
+                   "antigravity": engine_adapters.AntigravityAdapter,
+                   "freehand": engine_adapters.FreehandAdapter}[name]
             adapter = cls(DATA_HOME, REPO_ROOT, _bus)
             _adapters[name] = adapter
             if hasattr(adapter, "resume_pending_recalls"):
@@ -186,6 +187,9 @@ def refresh_auth_notices(engine_name, provider=''):
             ready = proc.returncode == 0
         except Exception:
             pass
+    elif engine_name == 'freehand' and provider == 'freehand':
+        from engines.freehand import catalog
+        ready = catalog(refresh=True).get('ready')
     elif engine_name == 'pi' and provider and provider != 'pi':
         ready = settings._pi_auth_ready(provider, settings._pi_env())
     if ready is True:
