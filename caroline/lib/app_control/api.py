@@ -193,14 +193,18 @@ def handle(h, path, query, method):
                             str(b.get("intent") or ""))
             return _ok(h, op, 202)
 
-        if path == PREFIX + "/act" and method == "POST":
+        if path in (PREFIX + '/act', PREFIX + '/act-observe') and method == 'POST':
             b = _body(h)
-            sid = _agent(h, b.get("session_id"))
+            sid = _agent(h, b.get('session_id'))
+            # A legacy runtime ignores unknown /act fields. Never silently downgrade an explicit preview.
+            combined = path == PREFIX + '/act-observe'
+            if combined != ('observe_after' in b) or (combined and not isinstance(b['observe_after'], dict)):
+                raise AppControlError('invalid_observe_after', 422)
             op = rt.act(str(b.get("lease_id") or ""), sid,
                         str(b.get("action") or ""), b.get("input") or {},
                         str(b.get("expected_version") or ""),
                         str(b.get("idempotency_key") or ""), _turn_anchor(sid),
-                        str(b.get("intent") or ""))
+                        str(b.get("intent") or ""), observe_after=b.get('observe_after'))
             return _ok(h, op, 202)
 
         if path == PREFIX + "/yield" and method == "POST":
@@ -372,14 +376,26 @@ def handle(h, path, query, method):
             return _ok(h, rt.approve(str(b.get("operation_id") or ""),
                                      bool(b.get("approved")), "native_user"))
 
+        if path == PREFIX + '/host/wake' and method == 'GET':
+            _host(h)
+            first = urllib.parse.parse_qs(query).get('first', [''])[0]
+            ready = rt.wait_for_dispatch(first)
+            hint = {'ready_app': ready}
+            if not ready and rt.dispatch_idle():
+                hint['idle'] = True
+            return _ok(h, hint)
+
         if path == PREFIX + "/host/next" and method == "GET":
             _host(h)
             params = urllib.parse.parse_qs(query)
             app_id = (params.get("app_id") or [""])[0]
-            host = rt.host_seen(app_id)
+            preview = app_id == 'browser' and params.get('observe_after') == ['filter_summary_v1']
+            host = rt.host_seen(app_id, filter_summary_v1=preview)
+            wake = params.get('scheduler') == ['wake_v1']
+            if wake:
+                host['scheduler'] = 'wake_v1'
             return _ok(h, {"host": host, "operation": rt.next_operation(
-                app_id,
-                (params.get("resource_id") or [""])[0])})
+                app_id, (params.get("resource_id") or [""])[0], wake=wake, filter_summary_v1=preview)})
 
         if path == PREFIX + "/host/pending-approval" and method == "GET":
             _host(h)

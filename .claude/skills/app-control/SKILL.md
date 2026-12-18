@@ -31,8 +31,13 @@ description: 操作 Caroline 内置浏览器，包括打开和读取网页、填
 
 ## 网络排障与等待条件
 
+- **筛选摘要（实验）**：仅在 `app-control probe` 或 MCP `browser_status` 返回 `host.observe_after=filter_summary_v1` 时使用。单选 `select` 须指定租约、最新文档版本、幂等键和 `node_id`，`input.wait_for` 指向原先不可见的唯一结果区，例如 `{"selector":"#results","state":"visible"}`。在 `input` 外加 `--observe-after '{"scope":"#results"}'`（MCP 为 `observe_after`）。摘要仅列按钮名和禁用状态，不证明业务成功。缺失、过期、对象变更或需继续操作时先 `inspect document` 核实，不能重放。
+
+- **导航未完成：** `open` 只确认建好了标签。`navigation_pending` 时在原期限内有限次重读同一标签的 `inspect document`；`navigation_failed` 时停止并排查。`navigation_reinspect_required` 要求先重新读取文档、核对目标，不能重放旧动作。`settled=true` 不证明业务数据已经更新。
+
 - **资源加载排障：** 执行 `app-control inspect network --input '{"limit":200}'`，返回同源页面的资源时序、类型、传输大小与协议；地址仅保留 `origin + path`，不含查询串、请求头或响应正文。
 - **选择与常规等待：** 多选框用 `select --input '{"selector":"#team","values":["A","B"]}'`，单选仍用 `value`。`wait` 支持等待 `text`、`selector`、`locator`、`url`（`url_mode` 可选 `equals`/`contains`/`prefix`）或 `network_idle`，配 `timeout_ms`；配合 `selector`/`locator` 时还可指定 `attached`、`detached`、`visible`、`hidden`、`enabled`、`disabled`、`checked`、`unchecked`、`mixed` 状态及 `value`/`values`。`network_idle` 同时等待 DOM 稳定与同源 Fetch/XHR 清零，不统计跨域 iframe、WebSocket、图片和字体请求。
+- **写入结果未知：** 断线、运行端重启或超时后，先用原操作号查 `receipt`。`execution_uncertain:true` 或 `next_step:verify_outcome_do_not_replay` 表示无法确认结果，即使状态为 `failed` 也不能断定未执行。只读核对页面和业务记录；不要重放、换幂等键、刷新或关闭现场。重新观察只恢复页面操作资格，不证明写入未发生。无法核实时停下并告知用户。
 - **动作后置条件（`wait_for`）：** 发布、多层确认等异步操作可在动作 `input` 中加入 `wait_for`（字段同 `wait`），例如 `{"selector":"#publish","wait_for":{"selector":"[role=dialog]","state":"visible","timeout_ms":10000}}`。系统会先审批并执行动作，再只读探测条件；`action_executed:true` 不等于 `condition_met:true`。未带后置条件的指针回执会标为 `outcome:delivery_only`、`effect_verified:false`，不得据此宣称业务完成。发生 `postcondition_timeout` 时查询回执并重新观察，不得换幂等键重复点击。
 - **长等待：** 执行 `app-control act wait --timeout 0 --input '<条件>'` 立即拿到 `operation_id`，再用 `app-control status <operation_id>` 短查询。`timeout_ms` 上限为 `1800000`（30 分钟），运行时约每秒探测一次；重启会保留原期限且只恢复只读探测，绝不重放写动作。常用字段：`state:enabled` 等按钮解锁，`abort_if` 指定失败提示选择器（出现时返回 `wait_aborted`），`guard_url` 绑定完整业务页 URL 含查询串与 hash（变化时返回 `resource_changed`；仅在明确预期跳转时才省略）。标签关闭、用户介入或租约失效都会结束等待。
 

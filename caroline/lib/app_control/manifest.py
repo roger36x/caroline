@@ -120,6 +120,11 @@ def validate_agent_control(control):
         approval = row.get("approval", "risk_based")
         idem = row.get("idempotency")
         timeout = row.get("timeout_ms")
+        if 'observe_after' in row and (row['observe_after'] != 'filter_summary_v1'
+                or row.get('name') != 'select' or effect != 'reversible_write'
+                or not any(obs.get('name') == 'document' and obs.get('schema') == 'desk.browser.document/v1'
+                           for obs in observations)):
+            errors.append('agent_control.actions[%d].observe_after 只允许浏览器 select 筛选摘要' % i)
         if effect not in EFFECTS:
             errors.append("agent_control.actions[%d].effect 非法" % i)
         if approval not in APPROVALS:

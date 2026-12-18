@@ -36,21 +36,30 @@ class BrowserSearch(unittest.TestCase):
     def test_settle_loop_waits_for_non_null_matching_sample_and_preserves_timeout(self):
         control = (ROOT / "desktop/windows/src/control.rs").read_text(encoding="utf-8")
         self.assertIn('include_str!("../js/page-settled.js")', control)
-        self.assertIn("last: Option<String>", control)
+        self.assertIn("last: Option<(i64, String)>", control)
         self.assertIn("if n.is_some() && n == last", control)
-        self.assertIn("return done(self, Some(false))", control)
+        self.assertIn("return done(self, Some(String::new()))", control)
+        self.assertIn('command["settle_sample"]', control)
+        self.assertIn('app.navigation_error(&id)', control)
+        self.assertIn('app.epochs.get(&id).copied().unwrap_or(0) != epoch', control)
         self.assertIn("Instant::now() + Duration::from_secs_f64(budget), None", control)
 
     @unittest.skipUnless(shutil.which("node"), "node required")
     def test_blank_loading_and_same_size_navigation_samples(self):
         script = (ROOT / "desktop/windows/js/page-settled.js").read_text(encoding="utf-8")
+        swift = (ROOT / 'desktop/native/main.swift').read_text(encoding='utf-8')
+        probe = swift.split('private func waitForPageSettled', 1)[1].split('#"""', 1)[1].split('"""#', 1)[0]
+        self.assertEqual(probe.split(), script[script.index('(() =>'):].split())
         harness = r"""
 const vm = require('node:vm');
-const sample = (url, ready, count) => vm.runInNewContext(SCRIPT, {
-  location: {href: url}, document: {readyState: ready, getElementsByTagName: () => ({length: count})}
+const sample = (url, ready, count, timeOrigin = 1) => vm.runInNewContext(SCRIPT, {
+  performance: {timeOrigin}, location: {href: url}, document: {readyState: ready, getElementsByTagName: () => ({length: count})}
 });
 const assert = require('node:assert/strict');
-assert.equal(sample('about:blank', 'complete', 3), null);
+for (const url of ['', 'about:blank', 'about:blank#x', 'about:blank?x'])
+  assert.equal(sample(url, 'complete', 3), null);
+assert.notEqual(sample('https://example.test/', 'complete', 0), null);
+assert.notEqual(sample('https://example.test/', 'complete', 3, 1), sample('https://example.test/', 'complete', 3, 2));
 assert.equal(sample('https://duckduckgo.com/?q=test', 'loading', 3), null);
 assert.equal(sample('https://duckduckgo.com/?q=test', 'interactive', 3), null);
 const a = sample('https://duckduckgo.com/?q=test', 'complete', 100);

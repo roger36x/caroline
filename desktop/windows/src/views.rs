@@ -40,6 +40,8 @@ const FEISHU_APPLINK_HOSTS: &[&str] = &["applink.feishu.cn", "applink.larksuite.
 #[derive(Default)]
 pub struct ViewPolicy {
     pub allowed_hosts: HashSet<String>,
+    navigation_id: u64,
+    pub navigation_error: &'static str,
 }
 
 pub struct BrowserView {
@@ -279,7 +281,7 @@ impl App {
                 self.browsers.remove(&id);
                 self.contexts.remove(&id);
             }
-            let policy = Rc::new(RefCell::new(ViewPolicy { allowed_hosts: hosts }));
+            let policy = Rc::new(RefCell::new(ViewPolicy { allowed_hosts: hosts, ..Default::default() }));
             match self.create_browser_view(&id, &url, &mode, &chat_name, &tag_name, isolated, policy.clone()) {
                 Ok(webview) => {
                     if isolated {
@@ -431,11 +433,11 @@ impl App {
         if is_chrome_ua(mode) {
             set_chrome_user_agent(&core);
         }
-        self.attach_browser_events(id, &core);
+        self.attach_browser_events(id, &core, policy);
         Ok(webview)
     }
 
-    fn attach_browser_events(&self, id: &str, core: &ICoreWebView2) {
+    fn attach_browser_events(&self, id: &str, core: &ICoreWebView2, policy: Rc<RefCell<ViewPolicy>>) {
         let mut token = Default::default();
         let send = |phase: &'static str| {
             let proxy = self.proxy.clone();
@@ -445,17 +447,37 @@ impl App {
             }
         };
         unsafe {
+            // Track the main frame in the native callbacks, not the later UI event.
+            // Superseded completions must not clear a newer navigation's guard.
+            let starting = policy.clone();
             let start = send("start");
             let _ = core.add_NavigationStarting(
-                &NavigationStartingEventHandler::create(Box::new(move |_, _| {
+                &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                    let mut current = starting.borrow_mut();
+                    current.navigation_error = "navigation_pending";
+                    if let Some(args) = args {
+                        args.NavigationId(&mut current.navigation_id)?;
+                    }
                     start();
                     Ok(())
                 })),
                 &mut token,
             );
+            let committing = policy.clone();
             let commit = send("commit");
             let _ = core.add_ContentLoading(
-                &ContentLoadingEventHandler::create(Box::new(move |_, _| {
+                &ContentLoadingEventHandler::create(Box::new(move |_, args| {
+                    if let Some(args) = args {
+                        let mut id = 0;
+                        args.NavigationId(&mut id)?;
+                        let mut current = committing.borrow_mut();
+                        if current.navigation_id != 0 && current.navigation_id != id {
+                            return Ok(());
+                        }
+                        let mut error_page = windows::core::BOOL::default();
+                        args.IsErrorPage(&mut error_page)?;
+                        current.navigation_error = if error_page.as_bool() { "navigation_failed" } else { "" };
+                    }
                     commit();
                     Ok(())
                 })),
@@ -465,15 +487,21 @@ impl App {
             let fail = send("fail");
             let _ = core.add_NavigationCompleted(
                 &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
-                    let ok = args
-                        .map(|a| {
-                            let mut success = windows::core::BOOL::default();
-                            a.IsSuccess(&mut success).is_ok() && success.as_bool()
-                        })
-                        .unwrap_or(true);
-                    if ok {
+                    let mut success = windows::core::BOOL::default();
+                    if let Some(args) = args {
+                        let mut id = 0;
+                        args.NavigationId(&mut id)?;
+                        let current = policy.borrow().navigation_id;
+                        if current != 0 && current != id {
+                            return Ok(());
+                        }
+                        args.IsSuccess(&mut success)?;
+                    }
+                    if success.as_bool() {
+                        policy.borrow_mut().navigation_error = "";
                         finish()
                     } else {
+                        policy.borrow_mut().navigation_error = "navigation_failed";
                         fail()
                     }
                     Ok(())

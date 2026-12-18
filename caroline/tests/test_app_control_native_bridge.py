@@ -199,12 +199,11 @@ class PauseNotRevoke(unittest.TestCase):
         self.assertNotIn("revokeAppControl", seg)
 
     def test_暂停期间不派活(self):
-        """这条闸 2026-09-02 从原生挪到 Runtime。
-
-        取活改成全局(不带 resource_id)之后,原生这侧没有「按资源过滤」的位置了;
-        而 Runtime 的 next_operation 本来就 JOIN 了 l.status='active',暂停的租约不是
-        active,自然派不出活。闸只留一处,不在两边各写一遍。
-        """
+        """领取前查活动租约；领取后到达宿主时仍要拦住已经暂停或换租约的标签。"""
+        entry = SWIFT.split('private func executeAppControl', 1)[1].split('browserLastUsed[resourceId]', 1)[0]
+        for check in ('!appControlPaused.contains(resourceId)', 'appControlLease(resourceId) == lease',
+                      'appControlLastTouch[resourceId] == touchesAtClaim[resourceId]'):
+            self.assertIn(check, entry)
         seg = SWIFT[SWIFT.index("private func pollAppControl"):]
         seg = seg[:seg.index("private func executeAppControl")]
         self.assertIn("resumeIdleAppControl()", seg)
@@ -394,14 +393,16 @@ class InspectWaitsForSettle(unittest.TestCase):
     def test_等到文档完成且节点数稳定(self):
         seg = SWIFT[SWIFT.index("private func waitForPageSettled"):]
         seg = seg[:seg.index("\n    }\n")]
-        self.assertIn("readyState==='complete'", seg)
-        self.assertIn("n == last", seg)
-        self.assertIn("done(false)", seg)   # 超预算要如实说没安定
+        self.assertIn("readyState !== 'complete'", seg)
+        self.assertIn('sample == last, epoch == lastEpoch', seg)
+        self.assertIn('done("")', seg)   # 超预算不发稳定样本
 
     def test_读早了要看得见(self):
         seg = SWIFT[SWIFT.index("let runAdapter:"):]
         seg = seg[:seg.index("private func waitForPageSettled")]
-        self.assertIn('d["settled"] = settled', seg)
+        self.assertIn('d["settled"] = !sample.isEmpty', seg)
+        self.assertIn('command["settle_sample"] = sample', seg)
+        self.assertIn('self.appControlEpochs[resourceId] ?? 0) != epoch', seg)
 
 
 class BrowserViewLifecycle(unittest.TestCase):

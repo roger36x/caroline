@@ -267,13 +267,9 @@ function openSettings(){}
                             }''', {"welcome": welcome, "reference": reference, "properties": properties})
                             for name, a, b in actual:
                                 self.assertEqual(a, b, (theme, width, welcome, name))
-                        separator = page.evaluate('''() => {
-                          const a=getComputedStyle(document.querySelector(".frw-engine-sep"));
-                          const b=getComputedStyle(document.querySelector("#menu-reference .rp-sep"),"::before");
-                          return [a.height,b.height,a.backgroundColor,b.backgroundColor];
-                        }''')
-                        self.assertEqual(separator[0], separator[1])
-                        self.assertEqual(separator[2], separator[3])
+                        # The picker selects a starting engine, not a second session mode.
+                        self.assertEqual(page.locator('.frw-engine-sep').count(), 0)
+                        self.assertEqual(page.locator('.frw-engine-menu > :not(.frw-engine-item)').count(), 0)
                         box = page.locator(".frw-engine-menu").bounding_box()
                         self.assertGreaterEqual(box["x"], 0)
                         self.assertGreaterEqual(box["y"], 0)
@@ -309,7 +305,7 @@ function openSettings(){}
             }''')
             page.locator(".frw-attach").click()
             self.assertEqual(page.evaluate("window.folderCalls || 0"), 0)
-            self.assertIn("请先选择工作流", page.locator(".frw-error").inner_text())
+            self.assertIn("请先选择助理", page.locator(".frw-error").inner_text())
             page.locator(".frw-domain").select_option("ws-test")
             page.locator(".frw-attach").click()
             self.assertEqual(page.evaluate("window.apiCalls || 0"), 0)

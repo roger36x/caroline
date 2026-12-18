@@ -183,14 +183,36 @@ if os.environ.get("CAROLINE_PROMPT_LOCALE") == "en":
     TOOLS = [{**tool, "description": TOOL_DESCRIPTIONS_EN[tool["name"]]} for tool in TOOLS]
 
 
+_filter_ready = False
+
+
+def tool_list():
+    # No browser or network access on initialization. Only an explicit status check
+    # can advertise the experimental schema, and the runtime rechecks on dispatch.
+    if not _filter_ready:
+        return TOOLS
+    import copy
+    tools = copy.deepcopy(TOOLS)
+    act = next(t for t in tools if t['name'] == 'app_act')
+    act['inputSchema']['properties']['observe_after'] = {
+        'type': 'object', 'additionalProperties': False, 'required': ['scope'],
+        'properties': {'scope': {'type': 'string', 'pattern': '^#[A-Za-z][A-Za-z0-9_-]{0,63}$'},
+                       'max_nodes': {'type': 'integer', 'minimum': 1, 'maximum': 40}}}
+    return tools
+
+
 def call(name, args):
+    global _filter_ready
     args = args if isinstance(args, dict) else {}
     if name == "apps_list":
         return request("/workbench/app-control", timeout=5)
     if name == "browser_status":
         query = urllib.parse.urlencode({"session_id": SESSION_ID,
                                         "app_id": args.get("app_id") or "browser"})
-        return request("/workbench/app-control/probe?" + query, timeout=5)
+        _filter_ready = False
+        status = request("/workbench/app-control/probe?" + query, timeout=5)
+        _filter_ready = bool(SESSION_ID and (status.get('host') or {}).get('observe_after') == 'filter_summary_v1')
+        return status
     if not SESSION_ID:
         raise RuntimeError(_L("needs_session: MCP 未获得 Caroline 会话身份", "needs_session: the MCP server has no Caroline conversation identity"))
     if name == "browser_open":
@@ -209,8 +231,14 @@ def call(name, args):
             "expected_version": args.get("expected_version") or "",
             "idempotency_key": args.get("idempotency_key") or ""}, timeout=5)
     if name == "app_act":
-        return request("/workbench/app-control/act", {
-            "session_id": SESSION_ID, "lease_id": args.get("lease_id") or "",
+        extra = {}
+        if 'observe_after' in args:
+            if not _filter_ready:
+                raise RuntimeError('observe_after_unsupported: check browser_status')
+            extra['observe_after'] = args['observe_after']
+        path = '/workbench/app-control/act-observe' if extra else '/workbench/app-control/act'
+        return request(path, {
+            "session_id": SESSION_ID, "lease_id": args.get("lease_id") or "", **extra,
             "action": args.get("action") or "", "input": args.get("input") or {},
             "expected_version": args.get("expected_version") or "",
             "idempotency_key": args.get("idempotency_key") or ""}, timeout=5)
@@ -241,12 +269,12 @@ def result(value, error=False):
 def handle(msg):
     method = msg.get("method") or ""
     if method == "initialize":
-        return {"protocolVersion": PROTOCOL, "capabilities": {"tools": {"listChanged": False}},
+        return {"protocolVersion": PROTOCOL, "capabilities": {"tools": {"listChanged": True}},
                 "serverInfo": {"name": "desk-app-control", "version": "1.0.0"}}
     if method == "ping":
         return {}
     if method == "tools/list":
-        return {"tools": TOOLS}
+        return {"tools": tool_list()}
     if method == "tools/call":
         p = msg.get("params") or {}
         name = str(p.get("name") or "")
@@ -280,12 +308,15 @@ def main():
                 _log("收到通知 %s" % str(msg.get("method") or "?"))   # 无 id 不需应答
                 continue
             _log("收到请求 %s" % str(msg.get("method") or "?"))
+            previous_filter = _filter_ready
             try:
                 response = {"jsonrpc": "2.0", "id": msg["id"], "result": handle(msg)}
             except Exception as exc:
                 response = {"jsonrpc": "2.0", "id": msg["id"], "error": {
                     "code": -32601, "message": str(exc)}}
             sys.stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
+            if previous_filter != _filter_ready:
+                sys.stdout.write(json.dumps({'jsonrpc': '2.0', 'method': 'notifications/tools/list_changed'}) + '\n')
             sys.stdout.flush()
         except Exception:
             continue

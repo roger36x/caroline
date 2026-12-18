@@ -7862,6 +7862,8 @@ html[data-theme="light"] .setup-detail-status.ready { color: #15803d; }
 }
 @media (max-width: 480px) {
   .settings-center-live .sm-view-head { min-height: 78px; }
+  /* 手机连接的页头已显示同名标题，窄屏不再占用第二行。 */
+  .settings-center-live .sm-phone-section > .sm-title { display: none; }
   .settings-center-live .sm-card { padding: 15px 13px; }
   .settings-center-live .sm-engine-entry { min-height: 72px; padding: 12px; grid-template-columns: 32px minmax(0,1fr) 50px; gap: 10px; }
   .settings-center-live .sm-engine-entry-brand { width: 32px; height: 32px; }

@@ -43,7 +43,7 @@ final class RevalidateFixture: NSObject, WKNavigationDelegate {
         <html><body><p id=context>Release one</p><input value=original>
         <button id=go><span>Enter</span></button><button id=hidden style='display:none'>Enter</button>
         <span id=pointer style='cursor:pointer'>Custom entry</span></body></html>
-        """, baseURL: nil)
+        """, baseURL: URL(string: "https://approval.test/"))
     }
 
     func call(_ command: [String: Any], _ done: @escaping ([String: Any]) -> Void) {

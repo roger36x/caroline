@@ -118,6 +118,7 @@
         "idempotency": { "enum": ["none", "keyed", "required"] },
         "input_schema": { "type": "object" },
         "output_schema": { "type": "object" },
+        "observe_after": { "const": "filter_summary_v1" },
         "preconditions": { "type": "array", "items": { "type": "string" } },
         "undo_action": { "type": "string" }
       }

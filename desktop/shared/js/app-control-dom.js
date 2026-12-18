@@ -2,6 +2,9 @@ const state = globalThis.__deskAgentControl || (globalThis.__deskAgentControl = 
   const state = {seq: 0, rev: 1, nodes: new Map(), ids: new WeakMap(), observed: new WeakSet()};
   return state;
 })());
+// Re-rendered lists otherwise retain disconnected subtrees for the lifetime of the tab.
+for (const [id, el] of state.nodes) if (!el.isConnected) state.nodes.delete(id);
+if (!command.observe_after && command.kind === 'inspect' && command.name === 'document') state.filterSelection = null;
 const norm = (value, max = 500) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
 // 两条脱敏正则是唯一的密钥剔除口径，单行与保留换行两条清洗路径共用同一份。
 const scrub = (value) => String(value)
@@ -75,7 +78,8 @@ const sensitive = (el) => {
 };
 const nodeId = (el) => {
   let id = state.ids.get(el);
-  if (!id) { id = 'n' + (++state.seq); state.ids.set(el, id); state.nodes.set(id, el); }
+  if (!id) { id = 'n' + (++state.seq); state.ids.set(el, id); }
+  state.nodes.set(id, el);
   return id;
 };
 const version = () => String(epoch) + ':' + String(state.rev);
@@ -536,8 +540,17 @@ const networkSnapshot = (input = {}) => {
       cross_origin_frames: 'opaque', request_headers: 'unavailable', response_bodies: 'unavailable'}};
 };
 if (command.kind === 'inspect' && command.name === 'document') {
+  // Also guard immediate reads and the interval between the last probe and snapshot.
+  if (!location.href || /^about:blank(?:[?#]|$)/i.test(location.href))
+    return {ok: false, error: 'navigation_pending'};
+  const sample = command.settle_sample && JSON.parse(command.settle_sample);
+  if (sample && (sample[0] !== location.href || sample[1] !== (globalThis.performance?.timeOrigin ?? null)))
+    return {ok: false, error: 'navigation_pending'};
+  // A late render is not a navigation: keep the actual snapshot but downgrade stability.
+  const changed = sample && (document.readyState !== 'complete' || sample[2] !== document.getElementsByTagName('*').length);
   const output = snapshot(command.input || {});
   if (output.error) return {ok: false, error: output.error, observation_version: version()};
+  if (changed) output.settled = false;
   rememberApproval(output);
   return {ok: true, output, observation_version: output.observation_version};
 }
@@ -545,6 +558,44 @@ if (command.kind === 'inspect' && command.name === 'network') {
   return {ok: true, output: networkSnapshot(command.input || {}), observation_version: version()};
 }
 const input = command.input || {};
+const filter = command.observe_after;
+const exposed = el => {
+  if (!rendered(el) || el.closest('[inert],[aria-hidden=true],[data-app-control-protected]')) return false;
+  for (let p = el; p; p = p.parentElement) if (Number(getComputedStyle(p).opacity) === 0) return false;
+  const r = el.getBoundingClientRect();
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return hit === el || el.contains(hit);
+};
+const filterSummary = (root) => {
+  const prior = state.filterSelection;
+  state.filterSelection = null;
+  if (!prior || prior.operation !== filter.operation || prior.url !== location.href
+      || prior.node !== resolve(filter.node_id) || prior.node?.value !== prior.value
+      || !exposed(prior.node) || sensitive(prior.node) || !enabled(prior.node)
+      || prior.node.multiple || prior.node.selectedOptions[0] !== prior.option || prior.option.matches(':disabled')
+      || !root || (prior.root && prior.root !== root) || root.ownerDocument !== document || !rendered(root)
+      || document.querySelectorAll(filter.scope).length !== 1 || document.querySelector(filter.scope) !== root
+      || document.readyState !== 'complete') return {error: 'scope_changed'};
+  const unsafe = 'input,textarea,select,iframe,form,[contenteditable],[data-app-control-protected]';
+  if (root.closest(unsafe) || root.querySelector(unsafe) || root.shadowRoot
+      || root.querySelectorAll('*').length > 400 || root.getRootNode() !== document
+      || Array.from(root.querySelectorAll('*')).some(n => n.shadowRoot || sensitive(n))
+      || sensitive(root) || root.closest('[aria-hidden=true],[inert]')
+      || Array.from(document.querySelectorAll('dialog,[role=dialog],[role=alertdialog]')).some(rendered))
+    return {error: 'scope_unsafe'};
+  const buttons = [];
+  for (const el of root.querySelectorAll('button')) {
+    if (!rendered(el) || el.closest('[aria-hidden=true],[inert]')) continue;
+    if (buttons.length >= (filter.max_nodes || 24)) return {error: 'scope_truncated'};
+    if (!exposed(el) || el.hasAttribute('aria-labelledby') || el.hasAttribute('aria-describedby') || el.children.length)
+      return {error: 'scope_unsafe'};
+    const name = redact(el.getAttribute('aria-label') || el.innerText, 121);
+    if (!name || name.length > 120 || name.includes('[redacted]')) return {error: 'scope_unsafe'};
+    buttons.push({name, disabled: !enabled(el)});
+  }
+  if (!buttons.length) return {error: 'scope_empty'};
+  return {scope: filter.scope, observation_version: version(), buttons, truncated: false};
+};
 if (command.name === 'wait') {
   const delay = Math.max(0, Math.min(Number(input.milliseconds ?? 0), 10000));
   const wanted = norm(input.text || '', 1000);
@@ -618,6 +669,7 @@ if (command.name === 'wait') {
         ...(Array.isArray(values) ? {selected_values: values} : {}),
         network_pending: network.pending, network_tracked_frames: network.tracked_frames,
         network_opaque_frames: network.opaque_frames,
+        ...(filter ? {_filter_summary: filterSummary(target)} : {}),
         network_idle_basis: input.network_idle ? 'fetch_xhr_idle_and_dom_quiet_500ms' : ''},
         observation_version: version()};
     }
@@ -866,15 +918,25 @@ if (command.name === 'fill') {
       observation_version: version()};
     picked.push(option);
   }
+  if (filter) {
+    const previous = document.querySelectorAll(filter.scope);
+    if (version() !== filter.expected_version || el !== resolve(filter.node_id)
+        || el.ownerDocument !== document || el.multiple || sensitive(el) || el.value === input.value
+        || previous.length > 1 || rendered(previous[0]) || picked[0].value !== input.value
+        || !exposed(el) || !enabled(el) || picked[0].matches(':disabled') || document.readyState !== 'complete')
+      return {ok: false, error: 'filter_precondition_failed', observation_version: version()};
+    state.filterSelection = {operation: filter.operation, node: el, option: picked[0], root: previous[0],
+      value: input.value, url: location.href};
+  }
   const chosen = new Set(picked);
   for (const option of options) option.selected = chosen.has(option);
   selectedCount = options.filter(option => option.selected).length;
   fire(el, 'input'); fire(el, 'change');
   selectedResult = selectedValues(el);
   if (!Array.isArray(selectedResult) || selectedResult.length !== desired.length
-      || picked.some(option => !option.selected)) {
+      || picked.some(option => !option.selected || (filter && el.selectedOptions[0] !== option))) {
     return {ok: false, error: 'select_state_not_reached',
-      output: {selected_values: selectedResult || [], requested_values: desired},
+      output: {action_executed: true, selected_values: selectedResult || [], requested_values: desired},
       observation_version: version()};
   }
 } else if (command.name === 'click' || command.name === 'coordinate_click') {
@@ -928,8 +990,8 @@ if (modal.length) changes.push('dialog_opened');
 state.rev += 1;
 return {ok: true, output: {url: afterUrl, changes, requires_reinspect: changes.length > 0,
   modal_count: modal.length, action_executed: true,
-  effect_verified: selectedCount === undefined ? false : true,
-  outcome: selectedCount === undefined ? 'delivery_only' : 'effect_verified',
+  effect_verified: selectedCount !== undefined && !filter,
+  outcome: selectedCount === undefined || filter ? 'delivery_only' : 'effect_verified',
   ...(selectedCount === undefined ? {} : {selected_count: selectedCount,
-    selected_values: selectedResult, condition_met: true})},
+    selected_values: selectedResult, ...(!filter ? {condition_met: true} : {})})},
   observation_version: version()};

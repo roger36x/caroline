@@ -286,6 +286,15 @@ export function createAppControlBrowserSearch(options = {}) {
             { signal: callOptions.signal, timeoutMs: Math.min(15_000, left),
               settleMs: Math.min(left, SEARCH_OBSERVATION_SETTLE_MS[attempt]) }));
           diagnostics.inspections += 1;
+          // New hosts withhold the initial blank instead of returning a usable snapshot.
+          // Spend the same observation budget, never issue a second navigation.
+          if (observed?.status === 'failed' && observed.error === 'navigation_pending') {
+            if (!moreObservations) {
+              throw new BrowserSearchError('provider_navigation_mismatch', '搜索页面尚未完成导航', { retryable: true });
+            }
+            startupObservations += 1;
+            continue;
+          }
           const snapshot = operationOutput(observed, '读取');
           diagnostics.snapshot_nodes = Array.isArray(snapshot.nodes) ? snapshot.nodes.length : 0;
           diagnostics.snapshot_truncated = Boolean(snapshot.truncated);

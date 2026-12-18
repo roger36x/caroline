@@ -18,6 +18,8 @@ final class BackgroundFixture: NSObject, WKNavigationDelegate {
     let userField = NSTextField(string: "user text unchanged")
     let appControlWorld = WKContentWorld.world(name: "background-fixture")
     var appControlEpochs = ["test": 1]
+    var browsers: [String: WKWebView] { ["test": view] }
+    var browserNavigationErrors: [String: String] = [:]
     var appControlLastTouch: [String: Date] = [:]
     var appControlPaused = Set<String>()
     var appControlNativeInputUntil: [String: Date] = [:]

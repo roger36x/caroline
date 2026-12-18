@@ -224,6 +224,7 @@ def main():
     parser.add_argument("--lease", default="")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("list", help="列出可操作应用")
+    sub.add_parser('probe', help='只读查询宿主能力与授权状态，不连接网页')
     sub.add_parser("claim", help="认领用户刚刚交出的应用")
     opening = sub.add_parser("open", help="自己开一个网页并直接持有它")
     opening.add_argument("url")
@@ -247,6 +248,7 @@ def main():
     act.add_argument("action")
     act.add_argument("--input", default="{}", help="JSON 对象")
     act.add_argument("--expected-version", default="")
+    act.add_argument('--observe-after', help='实验性筛选摘要 JSON；须指定 select、版本、幂等键及可见条件')
     act.add_argument("--idempotency-key", default="")
     act.add_argument("--timeout", type=int, default=900)
     act.add_argument("--intent", default="", help="给用户审批时显示的一句话执行目的")
@@ -276,6 +278,9 @@ def main():
 
     if args.command == "list":
         result = request("/workbench/app-control")
+    elif args.command == 'probe':
+        result = request('/workbench/app-control/probe?' + urllib.parse.urlencode({
+            'session_id': session_id(args), 'app_id': args.app}))
     elif args.command == "claim":
         result = claim(args)
     elif args.command == "open":
@@ -310,11 +315,23 @@ def main():
                 raise ValueError("not object")
         except Exception:
             raise RuntimeError("--input 必须是 JSON 对象")
-        operation = request("/workbench/app-control/act", {
+        extra = {}
+        if args.observe_after is not None:
+            try:
+                spec = json.loads(args.observe_after)
+                if not isinstance(spec, dict):
+                    raise ValueError()
+            except ValueError:
+                raise RuntimeError('--observe-after 必须是 JSON 对象')
+            if args.action != 'select' or not args.expected_version or not args.idempotency_key or not args.lease:
+                raise RuntimeError('--observe-after 要求明确租约、select、观察版本和幂等键')
+            extra['observe_after'] = spec
+        path = '/workbench/app-control/act-observe' if extra else '/workbench/app-control/act'
+        operation = request(path, {
             "lease_id": lease(args), "session_id": session_id(args), "action": args.action,
             "input": value, "expected_version": args.expected_version,
             "idempotency_key": args.idempotency_key,
-            "intent": args.intent,
+            "intent": args.intent, **extra,
         })
         result = wait_terminal(operation, args.timeout, session_id(args))
     elif args.command == "status":

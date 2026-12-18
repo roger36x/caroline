@@ -442,11 +442,11 @@ class NativeL1Mixin:
                     "UPDATE leases SET needs_inspect=0 WHERE id=? AND status='active' "
                     "AND updated_at<=?", (row["lease_id"], row["created_at"]))
                 self.db.execute(
-                    "INSERT INTO observations(app_id,resource_id,version,value_json,updated_at) "
-                    "VALUES(?,?,?,?,?) ON CONFLICT(app_id,resource_id) DO UPDATE SET "
+                    "INSERT INTO observations(app_id,resource_id,version,value_json,updated_at,lease_id) "
+                    "VALUES(?,?,?,?,?,?) ON CONFLICT(app_id,resource_id) DO UPDATE SET "
                     "version=excluded.version,value_json=excluded.value_json,"
-                    "updated_at=excluded.updated_at",
-                    (row["app_id"], row["resource_id"], after, _json(projected), now))
+                    "updated_at=excluded.updated_at,lease_id=excluded.lease_id",
+                    (row["app_id"], row["resource_id"], after, _json(projected), now, row['lease_id']))
                 self.db.execute(
                     "UPDATE desktop_targets SET last_verified_at=? WHERE lease_id=?",
                     (now, row["lease_id"]))

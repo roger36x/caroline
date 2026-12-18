@@ -1,6 +1,9 @@
 """Caroline App Control MCP transport 的无网络协议回归。"""
+import io
 import json
 import os
+import runpy
+from unittest import mock
 import subprocess
 import sys
 import unittest
@@ -31,6 +34,32 @@ class AppControlMcp(unittest.TestCase):
         inspect = next(row for row in rows[1]["result"]["tools"]
                        if row["name"] == "app_inspect")
         self.assertIn("input", inspect["inputSchema"]["properties"])
+
+    def test_filter_preview_requires_explicit_negotiation_and_updates_catalog(self):
+        mod = runpy.run_path(SERVER)
+        env = mod['call'].__globals__
+        args = {'lease_id': 'l', 'action': 'select', 'input': {}, 'observe_after': {'scope': '#result'}}
+        def offered():
+            act = next(tool for tool in mod['tool_list']() if tool['name'] == 'app_act')
+            return 'observe_after' in act['inputSchema']['properties']
+        request = mock.Mock(return_value={'host': {'observe_after': 'filter_summary_v1'}})
+        with mock.patch.dict(env, SESSION_ID='fixture', request=request, _log=lambda _: None):
+            self.assertFalse(offered())
+            with self.assertRaisesRegex(RuntimeError, 'unsupported'):
+                mod['call']('app_act', args)
+            request.assert_not_called()
+            frame = {'id': 1, 'method': 'tools/call', 'params': {'name': 'browser_status'}}
+            with mock.patch.object(sys, 'stdin', io.StringIO(json.dumps(frame) + '\n')), \
+                    mock.patch.object(sys, 'stdout', io.StringIO()) as stream:
+                mod['main']()
+                self.assertEqual(json.loads(stream.getvalue().splitlines()[1])['method'],
+                                 'notifications/tools/list_changed')
+            self.assertTrue(offered())
+            mod['call']('app_act', args)
+            self.assertEqual(request.call_args.args[0], '/workbench/app-control/act-observe')
+            request.return_value = {'host': {}}
+            mod['call']('browser_status', {})
+            self.assertFalse(offered())
 
     def test_inspect_forwards_declared_observation_input(self):
         with open(SERVER, encoding="utf-8") as stream:
