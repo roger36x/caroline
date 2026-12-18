@@ -355,7 +355,20 @@ def test_mobile_body_composer_and_preview_gutter(theme, viewport, sit_disabled):
                 }''')
                 assert metrics['bodyLeft'] == metrics['composerLeft'] == '22px'
                 assert metrics['bodyRight'] == metrics['composerRight'] == '20px'
-                assert metrics['composerBottom'] == '20px'
+                # Coarse pointers reserve more space until the keyboard opens.
+                assert metrics['composerBottom'] == '32px'
+                gaps = page.evaluate("""() => {
+                    const root = document.documentElement;
+                    const gap = () => getComputedStyle(document.querySelector('.hs-composer')).paddingBottom;
+                    root.classList.add('kb-open');
+                    const keyboard = gap();
+                    root.classList.remove('kb-open');
+                    root.classList.add('os-windows');
+                    const base = gap();
+                    root.classList.remove('os-windows');
+                    return [keyboard, base, gap()];
+                }""")
+                assert gaps == ['8px', '20px', '32px']
                 assert metrics['boxRadius'] == metrics['railTopRadius'] == '26px'
                 assert metrics['railBottomRadius'] == '0px'
                 assert abs(metrics['normal']['width'] - 10 * 2 / 3) < .02

@@ -403,7 +403,8 @@ window.webkit.messageHandlers.result.postMessage({warm,turns,retained,stable,ela
 @pytest.mark.parametrize("width", [390, 1280])
 @pytest.mark.desktop
 def test_webkit_outer_process_toggle_restores_narratives_with_bounded_work(tmp_path, width):
-    funcs = [source_function(CORE, "stripFraming")]
+    from frontend_i18n_js import BROWSER_SCRIPT
+    funcs = [BROWSER_SCRIPT, source_function(CORE, "stripFraming")]
     funcs += [source_function(DETAIL, name) for name in (
         "hsLiteHtml", "hsSafeCut", "hsStreamHtml", "hsNarrativeStamp", "hsNarrativePieces",
         "hsStreamNodeSame", "hsStreamNodes", "hsStreamMark", "hsStreamPatchHead", "hsStreamPatchTail",
@@ -480,6 +481,7 @@ window.webkit.messageHandlers.result.postMessage({collapsedMs,collapsedNodes,ope
     assert result.returncode == 0, result.stderr
     data = json.loads(result.stdout)
     print(json.dumps(data, ensure_ascii=False))
+    assert "error" not in data, data
     assert data["width"] == width
     assert data["collapsedNodes"] == 0
     assert data["openedRenders"] == 2
