@@ -32,7 +32,31 @@ def _clip(value, limit):
     return value[:left] + ' …[truncated]… ' + value[-(limit-left-16):]
 
 
-def _round_text(row, limit):
+def _size(text):
+    """UTF-8 bytes: the unit the fallback encoder is charged in, three per token."""
+    return len(text.encode('utf-8'))
+
+
+def _head(text, limit):
+    return text.encode('utf-8')[:max(0, limit)].decode('utf-8', 'ignore')
+
+
+def _tail(text, limit):
+    return text.encode('utf-8')[-limit:].decode('utf-8', 'ignore') if limit > 0 else ''
+
+
+def _clip_bytes(value, limit):
+    """`_clip` with the limit in UTF-8 bytes; identical for ASCII text."""
+    value = ' '.join(str(value or '').split())
+    if _size(value) <= limit:
+        return value
+    if limit < 80:
+        return _head(value, limit)
+    left = int(limit * .62)
+    return _head(value, left) + ' …[truncated]… ' + _tail(value, limit - left - 20)
+
+
+def _round_text(row, limit, clip=_clip):
     users, assistants, tools = [], [], []
     images = reasoning = outputs = 0
     for item in row.get('public') or []:
@@ -57,16 +81,16 @@ def _round_text(row, limit):
             reasoning += 1
     parts = [f"Round {row.get('seq')} ({row.get('outcome') or 'unknown'}):"]
     if users:
-        parts.append('User: ' + _clip('\n'.join(users), max(160, limit * 2 // 5)))
+        parts.append('User: ' + clip('\n'.join(users), max(160, limit * 2 // 5)))
     if assistants:
-        parts.append('Assistant: ' + _clip('\n'.join(assistants), max(200, limit // 2)))
+        parts.append('Assistant: ' + clip('\n'.join(assistants), max(200, limit // 2)))
     omitted = []
     if tools: omitted.append('tools=' + ', '.join(tools[:16]))
     if outputs: omitted.append(f'{outputs} tool outputs')
     if reasoning: omitted.append(f'{reasoning} reasoning blocks')
     if images: omitted.append(f'{images} images')
     if omitted: parts.append('Omitted: ' + '; '.join(omitted))
-    return _clip('\n'.join(parts), limit)
+    return clip('\n'.join(parts), limit)
 
 
 def _native_text(native, limit):
@@ -78,7 +102,7 @@ def _native_text(native, limit):
         import json
         if (items and native.get('summary') and isinstance(items[0], dict)
                 and hashlib.sha256(json.dumps(items[0], sort_keys=True).encode()).hexdigest() == native['summary']):
-            return _clip(redact_history_text(_text(items[0].get('content'))), limit)
+            return _clip_bytes(redact_history_text(_text(items[0].get('content'))), limit)
         return ''
     values = []
     for item in items:
@@ -98,7 +122,7 @@ def _native_text(native, limit):
             continue
         if value:
             values.append(redact_history_text(value))
-    return _clip('\n'.join(values), limit)
+    return _clip_bytes('\n'.join(values), limit)
 
 
 def _encoded(summary, *, checkpoint_id, through_seq, encode, target_engine):
@@ -293,15 +317,17 @@ def degraded_checkpoint(*, conversation_id, checkpoint, rounds, total_rounds,
         raise Conflict('降级上下文的历史边界无效')
     if history_budget <= 0:
         raise HistoryBudgetExceeded('目标模型没有可用的降级上下文空间')
-    max_chars = max(600, history_budget * 3 - 2048)
+    # Every limit below is in UTF-8 bytes, the unit `estimate_tokens` charges:
+    # a character count admits three times the budget for CJK text.
+    max_bytes = max(600, history_budget * 3 - 2048)
     old_native = (checkpoint or {}).get('payload', {}).get('native')
-    old_limit = min(60000, max(160, max_chars // 5))
+    old_limit = min(60000, max(160, max_bytes // 5))
     old = _native_text(old_native, old_limit)
-    available = max(160, max_chars-len(_PREFIX)-len(old)-len(journal)-480)
+    available = max(160, max_bytes-_size(_PREFIX)-_size(old)-_size(journal)-480)
     recent_count = min(len(rounds), 12, max(1, available // 300))
     selected = rounds[-recent_count:] if recent_count else []
     per_round = min(24000, max(160, available // max(1, recent_count)))
-    recent = [_round_text(row, per_round) for row in selected]
+    recent = [_round_text(row, per_round, _clip_bytes) for row in selected]
     skipped = max(0, int(total_rounds or 0) - len(recent))
     fixed=_PREFIX
     if full_tail:
@@ -313,11 +339,12 @@ def degraded_checkpoint(*, conversation_id, checkpoint, rounds, total_rounds,
             fixed+='\nUse the verified history retrieval instructions in the system prompt for missing context.\n'
         else:
             fixed+='\nVerified history retrieval (keep this instruction):\n'+redact_history_text(str(retrieval_hint).strip(),12000)+'\n'
-    sections = [fixed]
+    # The journal follows the fixed instructions and is kept whole or not at
+    # all: its entries are standing decisions, and a suffix cut would drop
+    # them before any recent excerpt.
+    sections = []
     if old:
         sections.append('Earlier verified checkpoint summary:\n' + old)
-    if journal:
-        sections.append(journal)
     if prefix_summary:
         sections.append(prefix_summary)
     if skipped and not full_tail:
@@ -326,9 +353,11 @@ def degraded_checkpoint(*, conversation_id, checkpoint, rounds, total_rounds,
         sections.append(f'{skipped} older conversation rounds ({first_omitted}-{last_omitted}) were represented only by the earlier summary or omitted. Search the verified Shepherd history before guessing missing decisions or facts; then read only a bounded neighborhood around a matching sequence.')
     if recent:
         sections.append('Recent verified rounds:\n' + '\n\n'.join(recent))
-    summary = '\n\n'.join(sections)
-    fixed_len=len(fixed)
-    if fixed_len>max_chars:
+    body = '\n\n'.join(sections)
+    head = fixed + ('\n\n' + journal if journal else '')
+    summary = head + ('\n\n' + body if body else '')
+    fixed_len=_size(fixed)
+    if fixed_len>max_bytes:
         raise HistoryBudgetExceeded('目标模型没有可用的降级上下文空间')
     identity = {'conversation_id':conversation_id, 'through_seq':through_seq,
                 'turn_id':turn_id, 'source_hash':source_hash,
@@ -336,32 +365,36 @@ def degraded_checkpoint(*, conversation_id, checkpoint, rounds, total_rounds,
                 'summary_hash':hashlib.sha256(summary.encode()).hexdigest()}
     checkpoint_id = 'degraded_' + digest(identity)[:32]
     while True:
-        if max_chars < fixed_len:
+        if max_bytes < fixed_len:
             raise HistoryBudgetExceeded('目标模型没有可用的降级上下文空间')
-        if len(summary)<=max_chars:
-            bounded=summary
+        if head != fixed and _size(head) > max_bytes:
+            head = fixed
+        full = head + ('\n\n' + body if body else '')
+        if _size(full)<=max_bytes:
+            bounded=full
         else:
-            # Fixed safety/retrieval instructions are never clipped. Preserve the
-            # newest suffix after them; older summary material is disposable.
-            tail=max(0,max_chars-fixed_len)
-            bounded=fixed+(('\n\n…[historical context truncated]…\n\n'+summary[-tail:]) if tail else '')
+            # Fixed safety/retrieval instructions and a journal that fits are
+            # never clipped. Preserve the newest suffix after them; older
+            # summary material is disposable.
+            tail=max(0,max_bytes-_size(head))
+            bounded=head+(('\n\n…[historical context truncated]…\n\n'+_tail(body,tail)) if tail else '')
         items, public_hash = _encoded(bounded, checkpoint_id=checkpoint_id,
             through_seq=through_seq, encode=encode, target_engine=target_engine)
         cost = estimate_tokens(items)
         if cost <= history_budget:
             break
-        if max_chars <= max(600, fixed_len):
+        if max_bytes <= max(600, fixed_len):
             raise HistoryBudgetExceeded('目标模型没有可用的降级上下文空间')
-        max_chars = max(600, int(max_chars * .75))
+        max_bytes = max(600, int(max_bytes * .75))
     # Recent excerpts end the summary. Count only those intersecting the final
     # suffix, including a partial first excerpt but not a separator or old summary.
-    remaining = max_chars - fixed_len
+    remaining = max_bytes - _size(head)
     loaded = 0
     for excerpt in reversed(recent):
         if remaining <= 0:
             break
         loaded += 1
-        remaining -= len(excerpt) + len('\n\n')
+        remaining -= _size(excerpt) + len('\n\n')
     return {'turn_id':turn_id, 'through_seq':through_seq,
             'payload':{'native':{'model':'degraded-context', 'items':items,
                 **({'portable_checkpoint_id':checkpoint_id} if target_engine=='codex' else {}),
@@ -373,7 +406,7 @@ def degraded_checkpoint(*, conversation_id, checkpoint, rounds, total_rounds,
                     'omitted_rounds':skipped + len(recent) - loaded,
                     **({'full_tail':full_tail, 'total_rounds':total_rounds + full_tail} if full_tail else {}),
                     # Counted only when the whole section survived the final budget cut.
-                    **({'journal_entries':journal_entries} if journal and journal in bounded else {}),
+                    **({'journal_entries':journal_entries} if journal and head != fixed else {}),
                     'target_engine':target_engine,'target_model':target_model,
                     'public_hash':public_hash}},
                 'source_hash':source_hash}}

@@ -275,11 +275,85 @@ def test_journal_selection_is_bounded_by_count_budget_and_round():
     # Budget: the same order of preference, never over the token share.
     text, count = journal.select(many, 'admit', 200, 300)
     assert 0 < count < 30 and journal.tokens(text) <= 300
-    assert all(' 决定 ' in line for line in text.split('\n')[1:]) and '#100 决定' in text
+    lines = text.split('\n')[1:]
+    decided = [line for line in lines if ' 决定 ' in line]
+    # A shorter routine line may fill what the last standing one left over.
+    assert len(decided) >= count - 1 and decided[-1] == '#100 决定 decided 100'
+    assert decided == [f'#{seq} 决定 decided {seq}' for seq in range(101 - len(decided), 101)]
     # One topic restated round after round keeps only its newest lines.
     echo = [_entry(seq, '决定', f'same decision {seq}', topic='loop') for seq in range(1, 9)]
     assert journal.select(echo, 'admit', 8, 4000)[0].split('\n')[1:] == [
         '#7 决定 [loop] same decision 7', '#8 决定 [loop] same decision 8']
+
+
+def test_journal_tokens_use_the_fallback_encoder_measure_for_cjk():
+    from shepherd import journal_digest as journal
+    from shepherd.coordinator import estimate_tokens
+    for text in ('plain ascii entry', '底图定为四节，字符上限 6,000。' * 40, 'mixed 混合 "quoted"\nline'):
+        assert journal.tokens(text) == estimate_tokens(text)
+    assert journal.tokens('') == 0
+
+
+def test_journal_marks_an_answered_ask_and_lets_it_give_way_first():
+    from shepherd import journal_digest as journal
+    rows = [_entry(1, '提出', 'sync which branch', topic='sync'),
+            _entry(2, '提出', 'install freehand', topic='freehand'),
+            _entry(3, '完成', 'synced and restarted', topic='sync'),
+            _entry(3, '决定', 'keep the old shell', topic='sync'),
+            # Same round, no topic and an earlier answer never settle an ask.
+            _entry(4, '提出', 'review the plan', topic='plan'), _entry(4, '决定', 'defer ranking', topic='plan'),
+            _entry(5, '提出', 'untitled ask'), _entry(6, '完成', 'untitled work'),
+            _entry(7, '完成', 'earlier work', topic='late'), _entry(8, '提出', 'follow up', topic='late')]
+    lines = journal.select(rows, 'admit', 8, 4000)[0].split('\n')[1:]
+    assert lines[0] == '#1 提出 [sync] sync which branch [later: #3 决定]'
+    assert [line for line in lines if '[later:' in line] == lines[:1]
+    assert len(lines) == len(rows)
+    # The mark survives the per-entry clip.
+    long = [_entry(1, '提出', 'x' * 900, topic='sync'), _entry(2, '完成', 'done', topic='sync')]
+    assert journal.select(long, 'admit', 2, 4000)[0].split('\n')[1].endswith(' [later: #2 完成]')
+    # Under pressure it goes before routine work; an open ask outlasts both.
+    pad = ' pad' * 60
+    pressed = [_entry(1, '提出', 'answered' + pad, topic='sync'), _entry(2, '完成', 'done' + pad, topic='sync'),
+               _entry(3, '提出', 'open' + pad, topic='open')]
+    whole = journal.select(pressed, 'admit', 3, 10 ** 6)[0].split('\n')[1:]
+    assert [line.split(' ')[0] for line in whole] == ['#1', '#2', '#3'] and whole[0].endswith('[later: #2 完成]')
+    cost = [journal.tokens(line) + 1 for line in whole]
+    room = journal.tokens(journal._HEADER)
+    kept = lambda budget: [line.split(' ')[0] for line in
+                           journal.select(pressed, 'admit', 3, budget)[0].split('\n')[1:]]
+    assert kept(room + cost[2]) == ['#3']
+    assert kept(room + cost[2] + cost[1]) == ['#2', '#3']
+    assert kept(room + sum(cost) - 1) == ['#2', '#3'] and kept(room + sum(cost)) == ['#1', '#2', '#3']
+
+
+def test_fallback_keeps_a_cjk_journal_whole_within_the_budget():
+    from shepherd import journal_digest as journal
+    from shepherd.context_fallback import degraded_checkpoint
+    from shepherd.coordinator import estimate_tokens
+    entries = [_entry(seq, '决定', f'第{seq}轮决定：底图保留四节，字符上限调到六千，界面不改。', topic=f't{seq}')
+               for seq in range(1, 61)]
+    rows = [{'seq':seq, 'outcome':'completed', 'public':[
+                {'type':'message', 'role':role, 'content':f'第{seq}轮' + '较长的中文正文。' * 900}
+                for role in ('user', 'assistant')]} for seq in range(61, 73)]
+    def build(budget, text, count):
+        native = degraded_checkpoint(conversation_id='fixture', checkpoint=None, rounds=rows,
+            total_rounds=72, through_seq=72, turn_id='last', source_hash='a' * 64,
+            history_budget=budget, encode=lambda row: row['public'], target_engine='pi',
+            target_model='fixture', journal=text, journal_entries=count)['payload']['native']
+        assert native['estimated_tokens'] == estimate_tokens(native['items']) <= budget
+        return native['items'][0]['content'][0]['text'], native['degraded_context']
+    for budget in (8000, 16000, 32000):
+        section, count = journal.select(entries, 'admit', 60, journal.token_budget(budget))
+        assert count > 10
+        text, info = build(budget, section, count)
+        assert section in text and info['journal_entries'] == count
+        assert text.index('Journal entries') < text.index('Recent verified rounds')
+        # The excerpts were sized in bytes: the newest round is still there.
+        assert '第72轮' in text and info['loaded_rounds'] >= 1
+    # A section that cannot fit is left out whole, never cut to a fragment.
+    section, count = journal.select(entries, 'admit', 60, 10 ** 6)
+    text, info = build(1200, section, count)
+    assert 'Journal entries' not in text and 'journal_entries' not in info
 
 
 def test_journal_of_a_forked_conversation_covers_inherited_rounds_from_its_source():

@@ -7,7 +7,8 @@ When: only while a bounded fallback context is being built, and only for
 rounds that are not loaded as whole turns. Ordinary turns, exact history and
 derived recap or peer views never receive journal entries.
 How many: a fixed entry ceiling and a share of the fallback text budget;
-standing outcomes are kept before routine ones, newest first.
+standing outcomes are kept before routine ones, newest first. An ask that a
+later round answered on the same topic stays, marked, and gives way first.
 """
 import json
 import re
@@ -24,10 +25,16 @@ ENTRY_CHARS = 400
 # Decisions and blockers describe standing state; asks and findings explain it;
 # completed, sent and received work is the first to give way.
 _TIERS = (('决定', '受阻'), ('提出', '发现'), ('完成', '发出', '收到'))
+# A topic is coarser than one matter, so a later outcome marks an earlier ask
+# instead of removing it: the ask may still be open.
+_ASKS = ('提出',)
+_ANSWERS = ('完成', '决定')
 _REF = re.compile(r'^([A-Za-z0-9_\-]+)#(\d+)$')
 _HEADER = ('Journal entries recorded after earlier rounds that are not loaded below '
            '(one line per outcome: #round, kind, topic, text). They are notes, not the '
-           'original record: retrieve the cited round before relying on a detail.')
+           'original record: retrieve the cited round before relying on a detail. '
+           '"[later: #round kind]" marks an ask that a later round on the same topic '
+           'may have settled; check that round before treating the ask as open.')
 
 
 def fork_origin(state):
@@ -46,8 +53,8 @@ def token_budget(history_budget):
 
 
 def tokens(text):
-    """Same measure as the fallback encoder: serialized bytes, three per token."""
-    return (len(json.dumps(text)) + 2) // 3 if text else 0
+    """Same measure as the fallback encoder: serialized UTF-8 bytes, three per token."""
+    return (len(json.dumps(text, ensure_ascii=False).encode('utf-8')) + 2) // 3 if text else 0
 
 
 def _candidates(rows, conversation_id, through_seq, origin):
@@ -80,7 +87,7 @@ def _candidates(rows, conversation_id, through_seq, origin):
         if origin and match.group(1) == conversation_id and seq < origin[1]:
             continue
         found.append((seq, len(found), row))
-    out = []
+    live = []
     for seq, order, row in found:
         if row.get('excluded') is True or row.get('id') in replaced:
             continue
@@ -91,8 +98,21 @@ def _candidates(rows, conversation_id, through_seq, origin):
         if fix:
             text += ' [corrected: ' + ' '.join(fix.split()) + ']'
         topic = ' '.join(str(row.get('topic') or '').split())
-        line = f'#{seq} {row["kind"]}' + (f' [{topic}]' if topic else '') + ' ' + text
-        out.append((seq, order, str(row['kind']), redact_history_text(line, ENTRY_CHARS), topic))
+        live.append((seq, order, str(row['kind']), text, topic))
+    answers = {}
+    for seq, _, kind, _, topic in live:
+        if topic and kind in _ANSWERS:
+            answers.setdefault(topic, []).append((seq, kind))
+    out = []
+    for seq, order, kind, text, topic in live:
+        line = redact_history_text(f'#{seq} {kind}' + (f' [{topic}]' if topic else '') + ' ' + text,
+                                   ENTRY_CHARS)
+        # Only a later round answers an ask; the same round usually records both.
+        later = min((item for item in answers.get(topic, ()) if item[0] > seq), default=None) \
+            if kind in _ASKS else None
+        if later:
+            line += f' [later: #{later[0]} {later[1]}]'
+        out.append((seq, order, kind, line, topic, later is not None))
     return out
 
 
@@ -104,8 +124,10 @@ def select(rows, conversation_id, through_seq, budget_tokens, *, origin=None):
     candidates = _candidates(rows, conversation_id, through_seq, origin)
     chosen, used, per_topic = [], 0, {}
     ranked = {kind: index for index, kinds in enumerate(_TIERS) for kind in kinds}
-    # Unknown kinds rank last instead of disappearing.
-    for item in sorted(candidates, key=lambda x: (ranked.get(x[2], len(_TIERS)), -x[0], -x[1])):
+    # Unknown kinds and answered asks rank last instead of disappearing.
+    def tier(item):
+        return len(_TIERS) if item[5] else ranked.get(item[2], len(_TIERS))
+    for item in sorted(candidates, key=lambda x: (tier(x), -x[0], -x[1])):
         if len(chosen) >= MAX_ENTRIES:
             break
         group = (item[4], item[2])
