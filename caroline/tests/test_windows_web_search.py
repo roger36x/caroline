@@ -52,14 +52,25 @@ class BrowserSearch(unittest.TestCase):
         self.assertEqual(probe.split(), script[script.index('(() =>'):].split())
         harness = r"""
 const vm = require('node:vm');
-const sample = (url, ready, count, timeOrigin = 1) => vm.runInNewContext(SCRIPT, {
-  performance: {timeOrigin}, location: {href: url}, document: {readyState: ready, getElementsByTagName: () => ({length: count})}
-});
+const ctx = vm.createContext({crypto: require('node:crypto').webcrypto, performance: {timeOrigin: 1},
+  location: {}, document: {getElementsByTagName: () => ({length: ctx.count})}});
+const sample = (url, ready, count) => {
+  ctx.location.href = url;
+  ctx.document.readyState = ready;
+  ctx.count = count;
+  return vm.runInContext(SCRIPT, ctx);
+};
 const assert = require('node:assert/strict');
 for (const url of ['', 'about:blank', 'about:blank#x', 'about:blank?x'])
   assert.equal(sample(url, 'complete', 3), null);
 assert.notEqual(sample('https://example.test/', 'complete', 0), null);
-assert.notEqual(sample('https://example.test/', 'complete', 3, 1), sample('https://example.test/', 'complete', 3, 2));
+const original = sample('http://example.test/', 'complete', 3);
+ctx.performance.timeOrigin += 1;  // WKWebView can drift without a commit.
+assert.equal(sample('http://example.test/', 'complete', 3), original);
+ctx.document = {...ctx.document};  // Same address, node count and clock; different document.
+const replacement = sample('http://example.test/', 'complete', 3);
+assert.notEqual(replacement, original);
+assert.equal(sample('http://example.test/', 'complete', 3), replacement);
 assert.equal(sample('https://duckduckgo.com/?q=test', 'loading', 3), null);
 assert.equal(sample('https://duckduckgo.com/?q=test', 'interactive', 3), null);
 const a = sample('https://duckduckgo.com/?q=test', 'complete', 100);

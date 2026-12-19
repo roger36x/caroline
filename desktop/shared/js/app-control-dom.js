@@ -544,7 +544,10 @@ if (command.kind === 'inspect' && command.name === 'document') {
   if (!location.href || /^about:blank(?:[?#]|$)/i.test(location.href))
     return {ok: false, error: 'navigation_pending'};
   const sample = command.settle_sample && JSON.parse(command.settle_sample);
-  if (sample && (sample[0] !== location.href || sample[1] !== (globalThis.performance?.timeOrigin ?? null)))
+  // Never mint an identity here: a replaced document cannot validate an old sample.
+  const identity = globalThis.__deskSettleIdentity;
+  if (sample && (sample[0] !== location.href || identity?.doc !== document
+      || !sample[1] || sample[1] !== identity.id))
     return {ok: false, error: 'navigation_pending'};
   // A late render is not a navigation: keep the actual snapshot but downgrade stability.
   const changed = sample && (document.readyState !== 'complete' || sample[2] !== document.getElementsByTagName('*').length);

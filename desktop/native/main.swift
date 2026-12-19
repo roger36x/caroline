@@ -1799,7 +1799,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         let js = #"""
         (() => {
           if (!location.href || /^about:blank(?:[?#]|$)/i.test(location.href) || document.readyState !== 'complete') return null;
-          return JSON.stringify([location.href, globalThis.performance?.timeOrigin, document.getElementsByTagName('*').length]);
+          // A clock reading can drift within one WebKit document. Keep the reference in
+          // the isolated world and pass only its stable id to the host. getRandomValues
+          // also works on non-secure origins, unlike randomUUID.
+          let identity = globalThis.__deskSettleIdentity;
+          if (identity?.doc !== document) {
+            const id = crypto.getRandomValues(new Uint32Array(4)).join('-');
+            identity = globalThis.__deskSettleIdentity = {doc: document, id};
+          }
+          return JSON.stringify([location.href, identity.id, document.getElementsByTagName('*').length]);
         })()
         """#
         func step() {
@@ -2833,7 +2841,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
           if (!location.href || /^about:blank(?:[?#]|$)/i.test(location.href))
             return {ok: false, error: 'navigation_pending'};
           const sample = command.settle_sample && JSON.parse(command.settle_sample);
-          if (sample && (sample[0] !== location.href || sample[1] !== (globalThis.performance?.timeOrigin ?? null)))
+          // Never mint an identity here: a replaced document cannot validate an old sample.
+          const identity = globalThis.__deskSettleIdentity;
+          if (sample && (sample[0] !== location.href || identity?.doc !== document
+              || !sample[1] || sample[1] !== identity.id))
             return {ok: false, error: 'navigation_pending'};
           // A late render is not a navigation: keep the actual snapshot but downgrade stability.
           const changed = sample && (document.readyState !== 'complete' || sample[2] !== document.getElementsByTagName('*').length);
