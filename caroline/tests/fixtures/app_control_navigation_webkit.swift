@@ -14,6 +14,7 @@ final class NavigationFixture: NSObject, WKNavigationDelegate, WKURLSchemeHandle
     var browserNavigationErrors: [String: String] = [:]
     let script = try! String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8)
     var beforeSnapshot = ""
+    var previousSample: String?
     func appControlDOMScript() -> String { beforeSnapshot + "\n" + script }
     var remaining = 100
     var view: WKWebView { browsers["test"]! }
@@ -43,6 +44,13 @@ final class NavigationFixture: NSObject, WKNavigationDelegate, WKURLSchemeHandle
     func webView(_ wv: WKWebView, didFinish nav: WKNavigation!) {
         updateBrowserNavigation(wv, nav, "finish")
         if wv.url?.absoluteString == "about:blank" { inspect("immediate", 0) }
+        if let stale = previousSample {
+            previousSample = nil
+            // Feed the previous document's sample to a fresh snapshot at the same URL.
+            let encoded = try! JSONEncoder().encode(stale)
+            beforeSnapshot = "command.settle_sample = \(String(decoding: encoded, as: UTF8.self));"
+            inspect("sameURL", 1500)
+        }
     }
     func webView(_ wv: WKWebView, didFailProvisionalNavigation nav: WKNavigation!, withError error: Error) {
         updateBrowserNavigation(wv, nav, "fail")
@@ -82,6 +90,33 @@ final class NavigationFixture: NSObject, WKNavigationDelegate, WKURLSchemeHandle
         case "redirect":
             guard ok, out["settled"] as? Bool == true, out["title"] as? String == "Other",
                   observationVersion.hasPrefix("3:"), (timing?["settle_ms"] ?? 0) >= 300 else { fail("mixed samples") }
+            // Simulate a 1 ms drift between the settled sample and the actual read.
+            beforeSnapshot = "Object.defineProperty(performance, 'timeOrigin', {value: performance.timeOrigin + 1, configurable: true});"
+            inspect("clockDrift", 1500)
+        case "clockDrift":
+            guard ok, out["settled"] as? Bool == true, observationVersion.hasPrefix("3:") else {
+                fail("clock drift mistaken for navigation: \(error)")
+            }
+            beforeSnapshot = "delete globalThis.__deskSettleIdentity;"
+            inspect("missingIdentity", 1500)
+        case "missingIdentity":
+            guard !ok, error == "navigation_pending", out["nodes"] == nil, observationVersion.isEmpty else {
+                fail("missing document identity accepted")
+            }
+            waitForPageSettled(view, resourceId: "test", budget: 1.5) { sample in
+                guard let sample = sample, !sample.isEmpty else { self.fail("no sample before reload") }
+                self.previousSample = sample
+                self.view.loadHTMLString("<html><title>Other</title><body></body></html>",
+                                         baseURL: URL(string: "https://fixture.test/other"))
+            }
+        case "sameURL":
+            guard !ok, error == "navigation_pending", out["nodes"] == nil, observationVersion.isEmpty,
+                  appControlEpochs["test"] == 4 else { fail("stale sample accepted after reload") }
+            beforeSnapshot = ""
+            inspect("fresh", 1500)
+        case "fresh":
+            guard ok, out["settled"] as? Bool == true, observationVersion.hasPrefix("4:"),
+                  out["url"] as? String == "https://fixture.test/other" else { fail("fresh read after reload") }
             beforeSnapshot = "document.body.appendChild(document.createElement('p'));"
             inspect("lateRender", 1500)
         case "lateRender":
