@@ -518,7 +518,8 @@ class ProcessRendering(unittest.TestCase):
         self.assertIn('join("\\n\\n")', seg)
         self.assertIn("const atts = []", seg)
         self.assertIn("atts.push(...(q.atts || []))", seg)
-        self.assertIn("hsDispatch(v, text, atts)", seg)
+        self.assertIn('list.some(q => q.labRevision !== v.modelLab.revision)', seg)
+        self.assertLess(seg.index('list.some(q => q.labRevision'), seg.index('hsDispatch(v, text, atts, list[0].labRevision)'))
 
     def test_Esc不依赖输入框焦点(self):
         self.assertIn("function hsEscape(v, ev)", CHAT)
@@ -600,7 +601,7 @@ class ProcessRendering(unittest.TestCase):
         self.assertIn('if (state === "done" && label !== "已中断") hsProcTrim(lt, v.stats?.ms)', seg)
 
     def test_新回合开始清理旧中断丢帧标志(self):
-        m = re.search(r"async function hsDispatch\(v, text, atts\)[\s\S]+?hsStatusClear", CHAT)
+        m = re.search(r"async function hsDispatch\(v, text, atts, labRevision\)[\s\S]+?hsStatusClear", CHAT)
         self.assertTrue(m)
         self.assertIn("v.interruptDrop = false", m.group(0))
         self.assertIn("v.turnGeneration = Number(v.turnGeneration || 0) + 1", m.group(0))
@@ -613,7 +614,8 @@ class ProcessRendering(unittest.TestCase):
         self.assertTrue(m)
         seg = m.group(0)
         self.assertIn("if (v.busy || !v.turnReady || (v.queue || []).length) {", seg)
-        self.assertIn("(v.queue = v.queue || []).push({ text, atts })", seg)
+        self.assertIn('const queued = v.modelLab ? {text, atts, labRevision:v.modelLab.revision} : {text, atts}', seg)
+        self.assertIn('(v.queue = v.queue || []).push(queued)', seg)
         self.assertNotIn("v.busy && v.interrupting", seg)
         self.assertNotIn("hsFill(v, text)", seg)
 

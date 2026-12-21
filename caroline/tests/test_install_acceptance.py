@@ -227,3 +227,76 @@ def test_backend_skips_external_background_work_before_acceptance_serving():
                      'self_update").start_background', 'task_watch.start'):
         assert source.index(external, boundary) > boundary
     assert '_serve_until_shutdown()\n    sys.exit(0)' in source[boundary:]
+
+
+def test_installed_settings_do_not_disclose_or_mutate_credentials(monkeypatch, tmp_path):
+    """Probe the isolated booted application, not an imported handler or user's app."""
+    import secrets
+    from urllib.error import HTTPError
+    from urllib.request import Request
+
+    if os.name == 'posix':
+        import tempfile
+        nested = tmp_path / ('nested-' * 14)
+        nested.mkdir()
+        monkeypatch.setattr(tempfile, 'tempdir', str(nested))
+    marker = secrets.token_hex(24)
+    original_env = install_check.isolated_env
+    original_get = install_check._get
+    checked = []
+
+    def isolated(root, sandbox):
+        env = original_env(root, sandbox)
+        home = Path(env['HOME'])
+        env['CFFIXED_USER_HOME'] = str(home)
+        config = home/'.config/caroline/env'
+        config.parent.mkdir(mode=0o700, parents=True)
+        config.write_text(''.join(f'{family}_API_KEY={marker}\n'
+                                  f'{family}_BASE_URL=https://{marker}.invalid\n'
+                                  for family in ('OPENAI', 'ANTHROPIC')), encoding='utf-8')
+        config.chmod(0o600)
+        return env
+
+    def read_settings(opener, url):
+        with opener.open(url, timeout=15) as response:
+            if 'no-store' not in response.headers.get('Cache-Control', ''):
+                raise RuntimeError('settings cache protection missing')
+            raw = response.read()
+        if marker.encode() in raw:
+            raise RuntimeError('credential marker in settings response')
+        obj = json.loads(raw)
+        for engine in ('claude', 'codex'):
+            info = obj[engine]
+            if not info.get('api_key_set') or not info.get('base_url_set'):
+                raise RuntimeError('configured status missing')
+            if 'api_key' in info or 'base_url' in info:
+                raise RuntimeError('sensitive field in response')
+        return obj['ui']
+
+    def probe(opener, url, timeout):
+        raw = original_get(opener, url, timeout)
+        # install_check has already verified the backend PID before fetching '/'.
+        if isinstance(url, str) and url.endswith('/') and not checked:
+            target = url + 'workbench/settings'
+            before = read_settings(opener, target)
+            change = {'ui': {'log_overlay': not before['log_overlay']}, 'codex': {'api_key': ''}}
+            request = Request(target, data=json.dumps(change).encode(), method='PUT',
+                              headers={'Content-Type': 'application/json'})
+            try:
+                original_get(opener, request, timeout)
+            except HTTPError as exc:
+                with exc:
+                    if exc.code != 403 or marker.encode() in exc.read():
+                        raise RuntimeError('unexpected legacy write response') from None
+            else:
+                raise RuntimeError('legacy sensitive write accepted')
+            if before != read_settings(opener, target):
+                raise RuntimeError('partially applied sensitive update')
+            checked.append(True)
+        return raw
+
+    monkeypatch.setattr(install_check, 'isolated_env', isolated)
+    monkeypatch.setattr(install_check, '_get', probe)
+    report = install_check.check(ROOT)
+    assert report['ok'], (report['checks'], report.get('error', '').replace(marker, '<omitted>')[:110])
+    assert checked and report['model_requests'] == 'not_run'

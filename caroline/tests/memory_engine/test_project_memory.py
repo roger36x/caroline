@@ -219,15 +219,14 @@ def test_invalid_utf8_staging_is_removed_and_reported_recoverable(tmp_path, mem_
     staging = str(tmp_path / "staging.md")
     script = r'''
 import os, sys
-path = os.environ["BAD_STAGING"]
+path = sys.argv[1]
 os.makedirs(os.path.dirname(path), exist_ok=True)
 with open(path, "wb") as f:
     f.write(b"---\nid: project-memory-risk\ntype: project\ntier: notes\nkind: judgment\nconfidence: reported\nrole: rollup\nsummary: x\ncapsule: ")
     f.write(b"\x98")
     f.write(b"\n---\n\n## Project context\n\ntext\n")
 '''
-    monkeypatch.setenv("BAD_STAGING", staging)
-    monkeypatch.setattr(project_memory, "_command", lambda: [sys.executable, "-c", script])
+    monkeypatch.setattr(project_memory, "_command", lambda: [sys.executable, "-c", script, staging])
 
     ok, reason, detail = project_memory.run_engine(host, [("risk", {"staging": staging})])
 
@@ -320,9 +319,10 @@ def _fake_pi(tmp_path, monkeypatch, **behaviour):
     script.write_text(_FAKE_PI.replace("{python}", sys.executable), encoding="utf-8")
     script.chmod(0o755)
     log = tmp_path / "pi.log"
-    monkeypatch.setenv("FAKE_PI_LOG", str(log))
-    for key, value in behaviour.items():
-        monkeypatch.setenv("FAKE_PI_" + key, value)
+    original_env = project_memory._model_env
+    controls = {"FAKE_PI_" + k: v for k, v in behaviour.items()}
+    monkeypatch.setattr(project_memory, "_model_env", lambda **kw: {
+        **original_env(**kw), "FAKE_PI_LOG": str(log), **controls})
     monkeypatch.setattr(project_memory.cli_path, "which", lambda name: str(script) if name == "pi" else None)
     if os.name == 'nt':
         # Windows does not execute Python shebang fixtures. Keep real protocol

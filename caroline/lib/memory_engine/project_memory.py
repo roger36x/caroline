@@ -836,6 +836,24 @@ def _clean_inline_output(text):
     return text + "\n" if text else ""
 
 
+def _model_env(*, pi=False):
+    """Background models have no turn, remote access or host-control identity."""
+    allowed = set("""
+        HOME PATH USER LOGNAME SHELL TMPDIR TMP TEMP LANG LANGUAGE LC_ALL LC_CTYPE TZ
+        USERPROFILE SYSTEMROOT WINDIR COMSPEC APPDATA LOCALAPPDATA PATHEXT PROGRAMFILES
+        XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME CLAUDE_CODE_GIT_BASH_PATH
+        HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY NODE_EXTRA_CA_CERTS SSL_CERT_DIR
+        SSL_CERT_FILE REQUESTS_CA_BUNDLE PYTHONUTF8 PYTHONIOENCODING
+    """.split())
+    if pi:
+        allowed.add('PI_CODING_AGENT_DIR')
+    env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
+    env.setdefault('PATH', os.defpath)
+    if pi:
+        env['PI_OFFLINE'] = '1'
+    return env
+
+
 def _run_pi(pi, model, prompt, cwd, system=PI_SYSTEM, timeout=PI_TIMEOUT):
     """调用一次 Pi。返回 ``(正文或 None, 失败类别, 说明, 用量)``。"""
     cmd = [pi, "-p", "--mode", "json", "--no-session", "--no-tools", "--no-extensions", "--no-skills",
@@ -845,7 +863,7 @@ def _run_pi(pi, model, prompt, cwd, system=PI_SYSTEM, timeout=PI_TIMEOUT):
         # Decode in the caller, not Windows subprocess reader threads: their
         # UnicodeDecodeError can otherwise become only a warning plus stdout=None.
         result = subprocess.run(cmd, input=prompt.encode("utf-8"), capture_output=True,
-                                timeout=timeout, cwd=cwd, env={**os.environ, "PI_OFFLINE": "1"})
+                                timeout=timeout, cwd=cwd, env=_model_env(pi=True))
         stdout = result.stdout.decode("utf-8")
         stderr = result.stderr.decode("utf-8")
     except subprocess.TimeoutExpired:
@@ -1028,7 +1046,7 @@ def run_engine(host, ws_items):
                 f.write(f"{int(t_wall)} ws={','.join(ws for ws, _ in ws_items)}\n")
             import oscompat
             result = oscompat.run_with_success_marker(
-                base_cmd, "MEMORY_ENGINE_PROCESS_OK", sent,
+                base_cmd, "MEMORY_ENGINE_PROCESS_OK", sent, env=_model_env(),
                 input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT, cwd=host.mem_root,
             )
             if not os.path.exists(sent):

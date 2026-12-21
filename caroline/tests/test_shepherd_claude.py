@@ -1249,7 +1249,9 @@ export function query({options}) {
         control_thread=threading.Thread(target=accept_control,daemon=True);control_thread.start()
         self.addCleanup(lambda:(control.close(),control_thread.join(timeout=2)))
         runtime_marker=self.root/'desk-data-write'
-        python=("import pathlib,socket,urllib.request;"
+        python=("import os,pathlib,socket,urllib.request;"
+                "assert not {'ANTHROPIC_API_KEY','ANTHROPIC_AUTH_TOKEN','ANTHROPIC_BASE_URL',"
+                "'CLAUDE_CODE_OAUTH_TOKEN'}.intersection(os.environ);"
                 f"assert urllib.request.urlopen('http://127.0.0.1:{probe.server_port}/caroline-probe').read()==b'caroline-probe-ok';"
                 f"s=socket.socket(socket.AF_UNIX);s.connect({str(control_path)!r});s.sendall(b'probe');s.close();"
                 f"pathlib.Path({str(runtime_marker)!r}).write_text('ok')")

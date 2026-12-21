@@ -457,7 +457,8 @@ class CodexAdapter(RecallMixin, CodexRolloutMixin, CodexSubagentsMixin, CliAdapt
         if not esid:
             return {"ok": False, "error": f"这段 {self.APPSERVER_LABEL} 会话还没有可压缩的历史"}
         opts = self.session_options(sid, {})
-        env = os.environ.copy()
+        from credstore import secrets_env
+        env = secrets_env(os.environ, engine=self.name)
         env.update(self.spawn_env(opts))
         cmd_at = int(time.time() * 1000)
         self._append_compact_command(sid, cmd_at)

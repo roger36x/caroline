@@ -42,6 +42,13 @@ def clean_claude_parent_env(env):
             if key not in CLAUDE_TRANSIENT_ENV}
 
 
+def claude_process_env(explicit):
+    """Only the spawned bridge needs this. Never serialize it into a request."""
+    from credstore import secrets_env
+    parent = secrets_env(os.environ)
+    return clean_claude_parent_env({**parent, **(explicit or {})})
+
+
 class ReceiptRunner:
     def recover_result(self, round_id):
         receipt = self.receipts.read(self.binding, round_id, required=False)
@@ -70,7 +77,8 @@ class PiRunner(ReceiptRunner):
         self.options = dict(options or {})
         self.system_text = str(system_text or '')
         from pi_extensions import without_legacy_web_secrets
-        self.env = without_legacy_web_secrets(env or os.environ)
+        from credstore import secrets_env
+        self.env = without_legacy_web_secrets(env if env is not None else secrets_env(engine='pi'))
         self.timeout = timeout
         self.command = command
         self.user_frame = user_frame
@@ -176,7 +184,8 @@ class CodexFamilyRunner(ReceiptRunner):
         self.options = dict(options or {})
         self.system_text = str(system_text or '')
         self.runtime_roots = list(runtime_roots or [])
-        self.env = dict(env or os.environ)
+        from credstore import secrets_env
+        self.env = dict(env) if env is not None else secrets_env(engine=self.binding.get('engine'))
         self.timeout = timeout
         self.image_paths = image_paths
         self.on_process = on_process
@@ -425,7 +434,6 @@ class ClaudeRunner(ReceiptRunner):
             # interrupts that request after one hour; it never submits a second
             # Shepherd Turn from outside Claude's own retry loop.
             'retryBudgetMs': 60 * 60 * 1000,
-            'env': self.env or None,
         }
         fd, path = tempfile.mkstemp(prefix='.shepherd-claude-', suffix='.json',
                                     dir=self.connector.native.root)
@@ -437,7 +445,7 @@ class ClaudeRunner(ReceiptRunner):
             budget = runner_timeouts(self.options, idle_timeout=self.timeout)
             self.process = process = NativeProcess(
                 [self.connector.node_binary, self.bridge, path],
-                cwd=self.connector.native_cwd, env=clean_claude_parent_env(os.environ),
+                cwd=self.connector.native_cwd, env=claude_process_env(self.env),
                 timeout=budget['idle_timeout'], hard_timeout=budget['hard_timeout'],
                 operation='compact' if prompt == '/compact' else 'turn',
                 cancel_frame={'type':'cancel'}, on_process=self.on_process,

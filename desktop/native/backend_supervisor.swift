@@ -648,3 +648,95 @@ final class BackendSupervisor {
         }
     }
 }
+
+// Both channels pin the active supervisor generation and verify the peer PID.
+// The read-only settings reviewer and synthetic model lab use distinct sockets.
+struct ModelReviewTarget: Equatable {
+    let pid: Int32
+    let generation: String
+}
+
+extension BackendSupervisor {
+    var modelReviewTarget: ModelReviewTarget? {
+        queue.sync {
+            guard case .healthy(let active, _) = phaseValue, active == generation,
+                  let process = child, process.isRunning else { return nil }
+            return ModelReviewTarget(pid: process.processIdentifier, generation: active)
+        }
+    }
+}
+
+struct ModelReviewReceipt: Decodable {
+    let generation: String
+    let issues: [String]
+}
+
+private func modelExchange(_ target: ModelReviewTarget, lab: Bool, request: Data) -> Data? {
+    guard target.pid > 1, UUID(uuidString: target.generation)?.uuidString.lowercased() == target.generation else { return nil }
+    let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+    guard fd >= 0 else { return nil }
+    defer { Darwin.close(fd) }
+    var disabled: Int32 = 1
+    var timeout = timeval(tv_sec: 3, tv_usec: 0)
+    guard fcntl(fd, F_SETFD, FD_CLOEXEC) != -1,
+          setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &disabled, socklen_t(MemoryLayout<Int32>.size)) == 0,
+          setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size)) == 0,
+          setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size)) == 0 else { return nil }
+    let location = lab ? "/tmp/caroline-lab-\(target.generation)/commands" : "/tmp/caroline-review-\(target.generation)/status"
+    let path = Array(location.utf8) + [UInt8(0)]
+    var address = sockaddr_un()
+    let size = MemoryLayout<sockaddr_un>.size
+    guard path.count <= MemoryLayout.size(ofValue: address.sun_path) else { return nil }
+    address.sun_family = sa_family_t(AF_UNIX)
+    address.sun_len = UInt8(size)
+    withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path) }
+    let result = withUnsafePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, socklen_t(size)) }
+    }
+    var peer: pid_t = 0
+    var length = socklen_t(MemoryLayout<pid_t>.size)
+    guard result == 0, getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &peer, &length) == 0,
+          length == MemoryLayout<pid_t>.size, peer == target.pid else { return nil }
+    guard request.count <= 100000 else { return nil }
+    var sent = 0
+    while sent < request.count {
+        let count = request.withUnsafeBytes { bytes in
+            Darwin.send(fd, bytes.baseAddress!.advanced(by: sent), bytes.count - sent, 0)
+        }
+        guard count > 0 else { return nil }
+        sent += count
+    }
+    var data = Data()
+    var buffer = [UInt8](repeating: 0, count: 512)
+    while data.count < 2048 {
+        let n = buffer.withUnsafeMutableBytes { Darwin.recv(fd, $0.baseAddress, $0.count, 0) }
+        guard n > 0 else { return nil }
+        data.append(contentsOf: buffer.prefix(n))
+        if data.last == 10 { break }
+    }
+    return data.count <= 2048 && data.last == 10 ? data : nil
+}
+
+func readModelReview(_ target: ModelReviewTarget) -> [String]? {
+    let request = Data("review-v1 \(target.generation)\n".utf8)
+    guard let data = modelExchange(target, lab: false, request: request),
+          let report = try? JSONDecoder().decode(ModelReviewReceipt.self, from: data),
+          report.generation == target.generation else { return nil }
+    return report.issues
+}
+
+// Request identity prevents replay. A missing response has unknown outcome;
+// callers must reconcile with workbench state rather than resubmit it.
+func modelLabExchange(_ target: ModelReviewTarget, _ fields: [String:Any]) -> [String:Any]? {
+    let nonce = UUID().uuidString.lowercased()
+    var envelope = fields
+    envelope["generation"] = target.generation
+    envelope["nonce"] = nonce
+    guard var data = try? JSONSerialization.data(withJSONObject: envelope) else { return nil }
+    data.append(10)
+    guard let response = modelExchange(target, lab: true, request: data),
+          let body = try? JSONSerialization.jsonObject(with: response) as? [String:Any],
+          body["generation"] as? String == target.generation, body["nonce"] as? String == nonce else { return nil }
+    if body["error"] as? String == "conflict" { return ["conflict": true] }
+    return body["result"] as? [String:Any]
+}

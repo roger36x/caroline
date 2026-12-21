@@ -120,7 +120,8 @@ def ensure_fresh_subscription(binary, env=None, now=time.time, expires_at=keycha
     """
     global _last_failure
     env = dict(os.environ if env is None else env)
-    if (env.get("ANTHROPIC_API_KEY") or env.get("ANTHROPIC_BASE_URL") or not binary
+    if (env.get("ANTHROPIC_API_KEY") or env.get("ANTHROPIC_AUTH_TOKEN")
+            or env.get("ANTHROPIC_BASE_URL") or not binary
             or any(env.get(k) for k in ("CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
                                         "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_OAUTH_TOKEN"))):
         return "skipped"

@@ -119,26 +119,8 @@ def runtime_path():
 
 
 def load_secrets(environ):
-    """读取 ~/.config/caroline/env(KEY=value 每行一条)。PATH 只由启动器管理，不被覆盖。"""
-    try:
-        with open(SECRETS, encoding="utf-8") as stream:
-            lines = stream.read().splitlines()
-    except OSError:
-        return
-    for raw in lines:
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("export "):
-            line = line[7:].strip()
-        key, sep, value = line.partition("=")
-        key = key.strip()
-        if not sep or not key.replace("_", "").isalnum() or key.upper() == "PATH":
-            continue
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
-        environ[key] = value
+    from credstore import load_startup_settings
+    load_startup_settings(environ, SECRETS)
 
 
 def pythonpath():
@@ -363,7 +345,9 @@ def frontend_ready():
 
 def cmd_ui(args):
     phase("begin")
-    host_token = os.environ.pop("CAROLINE_APP_CONTROL_HOST_TOKEN", "")
+    host_identity = {k: os.environ.pop(k) for k in (
+        "CAROLINE_APP_CONTROL_HOST_TOKEN", "CAROLINE_HOST_CONTROL_TOKEN", "CAROLINE_REMOTE_TOKEN"
+    ) if k in os.environ}
     if not native_host_alive():
         return 75
     from provision.setup_runtime import node_command
@@ -393,9 +377,8 @@ def cmd_ui(args):
     if os.environ.get("CAROLINE_NATIVE_LAUNCH") != "1":
         # 原生壳自己持有休眠抑制；命令行直接运行时由后端进程持有。
         oscompat.inhibit_sleep()
-    if host_token:
-        os.environ["CAROLINE_APP_CONTROL_HOST_TOKEN"] = host_token
     phase("exec ui server")
+    os.environ.update(host_identity)
     server = os.path.join(LIB, "ui_server.py")
     sys.argv = [server, os.path.join(PROJECT_ROOT, "frontend"), str(port), str(port + 1), WORKSPACE]
     import runpy
@@ -581,6 +564,10 @@ def cmd_app_install(args):
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     command, args = (argv[0], argv[1:]) if argv else ("", [])
+    if command == 'ui':
+        from credstore import capture_launch_credentials, restrict_backend_environment
+        capture_launch_credentials(os.environ)
+        restrict_backend_environment(os.environ)
     os.environ["PATH"] = runtime_path()
     load_secrets(os.environ)
     from network_proxy import apply_environment

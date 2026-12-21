@@ -144,7 +144,7 @@ let failedCompactCommand = false;
 // the public turn from outside the SDK.
 const bashEnvPath = `${payload.dbPath}.bash-env-${randomUUID()}`;
 await writeFile(bashEnvPath,claudeBashEnvBody,{encoding:'utf8',mode:0o600,flag:'wx'});
-const runtimeEnv = {...stableParentEnv(), ...(payload.env || {}), ...claudeTurnEnv,
+const runtimeEnv = {...stableParentEnv(), ...claudeTurnEnv,
   CLAUDE_CODE_RETRY_WATCHDOG:'1',
   // The pinned Claude CLI otherwise keeps Bash's `cd` across tool calls and
   // stamps later parent records with that foreign cwd.

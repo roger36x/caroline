@@ -246,7 +246,7 @@ def _clip(text, limit=RECAP_MAX_CHARS):
 def _engine_env(ad, opts):
     """与正常回合同源的环境。凭证文件只读进子进程环境,不记录、不输出。"""
     import prompt_locale
-    env = secrets_env(os.environ)
+    env = secrets_env(os.environ, engine=getattr(ad, 'name', None))
     env.update(ad.spawn_env(opts or {}))
     env[prompt_locale.ENV] = prompt_locale.of(opts)
     sanitize = getattr(type(ad), "sanitize_process_env", None)

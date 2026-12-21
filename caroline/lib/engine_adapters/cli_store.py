@@ -386,14 +386,18 @@ class SessionStoreMixin:
         refs = [x for x in (m.get("refs") or []) if isinstance(x, str) and x]
         return refs[0] if refs else ""
 
-    def create_session(self, domain="", task=False, opts=None, *, _turn_guard=None, _shepherd_fork_pending=False):
+    def create_session(self, domain="", task=False, opts=None, *, _turn_guard=None, _shepherd_fork_pending=False, _model_lab=False):
         """task=True:agentic app 的执行记录会话,不进侧栏 Vibing 列(记录另在任务行里显示)。
 
         TUI 退场前这一档走 `_term_open(task=True)`,标记落在 term meta 上;GUI 建的会话
         没有 PTY,标记只能从这里带下去——落一份进适配器索引(_gui_unstarted 据它跳过),
         首轮拿到引擎 id 后再随归属一起登记进 meta(_term_persisted 据它跳过)。两处都要有,
         缺一处的表现是执行记录会在侧栏里冒出来一条同名会话。"""
-        sid = getattr(self, "SESSION_ID_PREFIX", "adp_") + uuid.uuid4().hex[:14]
+        prefix = getattr(self, 'SESSION_ID_PREFIX', 'adp_')
+        if _model_lab:
+            from model_lab import PREFIX
+            prefix = PREFIX
+        sid = prefix + uuid.uuid4().hex[:14]
         now = int(time.time() * 1000)
         obj = {"id": sid, "title": "", "time": {"created": now, "updated": now}, "domain": domain}
         if task:

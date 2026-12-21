@@ -4,40 +4,33 @@
 """
 import importlib
 import os
-import shutil
 import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 
 class SettingsUiTheme(unittest.TestCase):
     def setUp(self):
-        self.base = tempfile.mkdtemp(prefix="settings-ui-theme-")
-        self.repo = os.path.join(self.base, "repo")
-        self.frontend = os.path.join(self.base, "frontend")
-        self.data = os.path.join(self.base, "data")
-        for path in (self.repo, self.frontend, self.data):
-            os.makedirs(path, exist_ok=True)
-
-        os.environ["CAROLINE_DATA_HOME"] = self.data
-        sys.argv = ["test", self.frontend, "0", "0", self.repo]
+        tmp = tempfile.TemporaryDirectory(prefix="settings-ui-theme-")
+        self.addCleanup(tmp.cleanup)
         lib = os.path.join(os.path.dirname(__file__), "..", "lib")
-        if lib not in sys.path:
-            sys.path.insert(0, lib)
-
-        for name in ("settings", "workbench", "deskcfg", "credstore", "engines"):
-            sys.modules.pop(name, None)
-
+        # Keep the same module objects as other tests collected in this process.
+        # Use an isolated state file instead of reloading deskcfg and credstore.
+        with mock.patch.object(sys, "path", [lib, *sys.path]), \
+             mock.patch.object(sys, "argv", ["test", tmp.name, "0", "0", tmp.name]), \
+             mock.patch.dict(os.environ, CAROLINE_DATA_HOME=tmp.name):
+            self.settings = importlib.import_module("settings")
         engines = types.ModuleType("engines")
         engines.ENGINES = {}
-        sys.modules["engines"] = engines
-        self.settings = importlib.import_module("settings")
-
-    def tearDown(self):
-        for name in ("settings", "workbench", "deskcfg", "credstore", "engines"):
-            sys.modules.pop(name, None)
-        shutil.rmtree(self.base, ignore_errors=True)
+        engine_patch = mock.patch.dict(sys.modules, {"engines": engines})
+        engine_patch.start()
+        self.addCleanup(engine_patch.stop)
+        import workbench
+        state = mock.patch.object(workbench, "WB_STATE", os.path.join(tmp.name, "state.json"))
+        state.start()
+        self.addCleanup(state.stop)
 
     def test_ui_theme_defaults_and_persists_selected_preset(self):
         ui = self.settings._settings_get()["ui"]

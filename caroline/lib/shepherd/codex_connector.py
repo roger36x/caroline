@@ -614,7 +614,8 @@ class CodexFamilyConnector:
 
     @staticmethod
     def _env(engine, home):
-        env = dict(os.environ)
+        from credstore import secrets_env
+        env = secrets_env(os.environ, engine=engine)
         env['CODEX_HOME'] = home
         return env
 

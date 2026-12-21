@@ -282,6 +282,33 @@ def _compact_limit(opts, binary="codex"):
     return value if value in (200000, 400000, 600000) else 0
 
 
+def _verify_no_tools(conn, cwd, binary, left, *, pilot=False):
+    # Verify process-level gates before any source thread is resumed or
+    # forked.  User/project config can add MCP and tool features; this
+    # check fails closed if a binary ignores one of our overrides.
+    config = (conn.request("config/read", {
+        "cwd": cwd, "includeLayers": False}, overall=left()).get("config") or {})
+    features = config.get("features") or {}
+    mcp = ((config.get("orchestrator") or {}).get("mcp") or {})
+    # A configured server without a verifiable global off switch fails closed.
+    mcp_safe = mcp.get("enabled") is False
+    required_off = ("shell_tool", "apps", "browser_use", "computer_use",
+                    "multi_agent", "hooks", "plugins", "image_generation",
+                    "tool_suggest", "web_search_cached", "web_search_request",
+                    "artifact", "code_mode", "code_mode_host", "enable_mcp_apps",
+                    "js_repl", "multi_agent_v2", "request_permissions_tool",
+                    "search_tool", "tool_search", "unified_exec", "memories")
+    if os.path.basename(str(binary)) == "codex":
+        required_off += ("view_image", "skill_search", "sleep_tool",
+                         "current_time_reminder", "deferred_executor",
+                         "in_app_local_automation", "psp", "standalone_web_search",
+                         "unified_exec_tty", "external_agent_memory_import")
+    if (config.get("web_search") != "disabled" or not mcp_safe
+            or features.get("memory_self_evolution") is True
+            or any(features.get(name) is not False for name in required_off)):
+        raise AppServerError("无法核验 Codex 工具隔离，已停止派发" if pilot else "peer 隔离支线无法关闭全部工具")
+
+
 def _appserver_argv(binary, opts=None):
     engine = os.path.basename(str(binary or ""))
     no_tools = bool((opts or {}).get("_no_tools"))
@@ -420,8 +447,15 @@ class _Connection:
         # 于是同一段会话再也发不出消息,报错还写着「正在别处使用(终端那侧)」,把人引向别处。
         # 2026-08-10 实见一个 ppid=1 的孤儿占着 Caroline Opt 的记录,而 ui_server 一直活着。
         # 独立成组之后,close 可以按组收,一个都不落。
+        if env is None:
+            from credstore import secrets_env
+            env = secrets_env(engine='codex')
         env = _with_macos_system_proxy(env)
         argv = _appserver_argv(binary, opts)
+        # Keep custom exclusion lists intact. Codex's core shell environment
+        # omits auth variables even for names its default filtering misses.
+        if any(env.get(k) for k in ('OPENAI_API_KEY', 'CODEX_API_KEY', 'ACCESS_TOKEN', 'CAROLINE_MODEL_ACCESS')):
+            argv += ['-c', 'shell_environment_policy.inherit="core"']
         # Every Caroline-owned app-server is supervised. If the backend is SIGKILLed,
         # the supervisor kills the whole writer group instead of leaving a native
         # thread lock behind. Shepherd additionally persists exact PID evidence.
@@ -1466,30 +1500,7 @@ def recap_fork(thread_id, prompt, cwd=None, env=None, binary="codex", timeout=12
             cancel_run.bind(conn.proc)
         conn.initialize(overall=left())
         if no_tools:
-            # Verify process-level gates before any source thread is resumed or
-            # forked.  User/project config can add MCP and tool features; this
-            # check fails closed if a binary ignores one of our overrides.
-            config = (conn.request("config/read", {
-                "cwd": cwd, "includeLayers": False}, overall=left()).get("config") or {})
-            features = config.get("features") or {}
-            mcp = ((config.get("orchestrator") or {}).get("mcp") or {})
-            # A configured server without a verifiable global off switch fails closed.
-            mcp_safe = mcp.get("enabled") is False
-            required_off = ("shell_tool", "apps", "browser_use", "computer_use",
-                            "multi_agent", "hooks", "plugins", "image_generation",
-                            "tool_suggest", "web_search_cached", "web_search_request",
-                            "artifact", "code_mode", "code_mode_host", "enable_mcp_apps",
-                            "js_repl", "multi_agent_v2", "request_permissions_tool",
-                            "search_tool", "tool_search", "unified_exec", "memories")
-            if os.path.basename(str(binary)) == "codex":
-                required_off += ("view_image", "skill_search", "sleep_tool",
-                                 "current_time_reminder", "deferred_executor",
-                                 "in_app_local_automation", "psp", "standalone_web_search",
-                                 "unified_exec_tty", "external_agent_memory_import")
-            if (config.get("web_search") != "disabled" or not mcp_safe
-                    or features.get("memory_self_evolution") is True
-                    or any(features.get(name) is not False for name in required_off)):
-                raise AppServerError("peer 隔离支线无法关闭全部工具")
+            _verify_no_tools(conn, cwd, binary, left)
         params = {"threadId": thread_id, "ephemeral": True, "excludeTurns": True}
         if read_only:
             params.update(approvalPolicy="untrusted", sandbox="read-only")
@@ -1777,7 +1788,8 @@ def run_turn(cwd, env, thread_id, text, opts, system_text="", image_paths=None,
     total_timeout = (max(.001, float(hard_timeout)) if hard_timeout is not None
                      else base_timeout * 8)
     deadline = time.monotonic() + total_timeout
-    codex_turn = operation == 'turn' and os.path.basename(str(binary)) == 'codex'
+    codex_turn = (operation == 'turn' and os.path.basename(str(binary)) == 'codex'
+                  and (opts or {}).get('_codex_dispatch') is None)
     capacity_delays = CAPACITY_RETRY_DELAYS if codex_turn else ()
     routing_delays = WORKSPACE_ROUTING_RETRY_DELAYS if codex_turn else ()
     current_thread, current_text = thread_id, text
@@ -1935,6 +1947,14 @@ def _run_turn_once(cwd, env, thread_id, text, opts, system_text="", image_paths=
              on_history_injected=None, on_stall=None,
              session_recap=True, writer_lock_root=None, owner=None):
     """执行一次原生 turn；容量策略由外层 run_turn 独占。"""
+    pilot = (opts or {}).get('_codex_dispatch')
+    if pilot is not None:
+        from model_services import CodexDispatch
+        if (not isinstance(pilot, CodexDispatch)
+                or (not pilot.allow_tools and not opts.get('_no_tools'))
+                or not on_working_context or not session_id or thread_id):
+            raise AppServerError('受管模型必须由本机执行器选择')
+        pilot.check_current()
     # timeout 是软停滞观察窗口；hard_timeout 是包含启动、工具和审批等待的绝对上限。
     # 两者都从这里开始，避免 initialize/resume 落在计时之外。
     timeout = max(0.001, float(timeout))
@@ -2114,7 +2134,13 @@ def _run_turn_once(cwd, env, thread_id, text, opts, system_text="", image_paths=
         if cancelled and cancelled():
             return thread_id
         environment("working", f"正在读取 {label} 配置", "config")
-        caps = catalog(cwd=cwd, env=effective_env, conn=conn, on_notification=relay, binary=binary)
+        if pilot is not None:
+            _verify_no_tools(conn, cwd, binary, lambda: 8, pilot=True)
+            # A provider's custom model need not be present in Codex's native
+            # catalog. Neither read nor populate the binary-wide native cache.
+            caps = {'models': [{'id': pilot.model}]}
+        else:
+            caps = catalog(cwd=cwd, env=effective_env, conn=conn, on_notification=relay, binary=binary)
         if cancelled and cancelled():
             return thread_id
         model, effort, mode_id = _selected(caps, opts or {})
@@ -2149,6 +2175,8 @@ def _run_turn_once(cwd, env, thread_id, text, opts, system_text="", image_paths=
                 thread_id = ""
                 if model:
                     base["model"] = model
+        if pilot is not None:
+            base['modelProvider'] = pilot.provider
         if model and not thread_id:
             base["model"] = model
         if roots:
@@ -2165,6 +2193,9 @@ def _run_turn_once(cwd, env, thread_id, text, opts, system_text="", image_paths=
         else:
             environment("working", "正在创建会话", "thread")
             started = conn.request("thread/start", base, relay, overall=_left())
+        if pilot is not None and created and (started.get('modelProvider') != pilot.provider
+                                                  or started.get('model') != pilot.model):
+            raise AppServerError('Codex 未确认目标模型与连接')
         thread = started.get("thread") or {}
         thread_id = thread.get("id") or thread_id
         if not thread_id:
@@ -2362,6 +2393,8 @@ def _run_turn_once(cwd, env, thread_id, text, opts, system_text="", image_paths=
             elif belongs_to_turn(method, params):
                 dispatch(method, params)
 
+        if pilot is not None:
+            pilot.check_current()
         if on_turn_submitting and on_turn_submitting(thread_id) is False:
             keep = True
             return thread_id
@@ -2538,7 +2571,7 @@ def _run_turn_once(cwd, env, thread_id, text, opts, system_text="", image_paths=
             entry.turn_id = ""
             entry.interrupt_requested = False
             entry.at = time.time()
-            if not keep or entry.conn.proc.poll() is not None:
+            if not keep or entry.conn.proc.poll() is not None or (pilot and not pilot.is_current()):
                 drop_session(session_id, entry)
         elif conn is not None:
             conn.close()

@@ -2,6 +2,7 @@
 import http.server
 import json
 import os
+import secrets
 from pathlib import Path
 import shutil
 import sys
@@ -43,7 +44,10 @@ class NativeTools(unittest.TestCase):
                     is_turn = 'fixture-' + mode in json.dumps(body.get('input'))
                     if mode not in fixture['sent'] and name and is_turn:
                         fixture['sent'].add(mode)
-                        command = 'printf approved > ' + str(root/mode)
+                        # Test presence only. Neither a value nor the environment
+                        # itself may be printed by the tool or included in a failure.
+                        command = ('test -z "${OPENAI_API_KEY+x}${CAROLINE_MODEL_ACCESS+x}" '
+                                   '&& printf approved > ' + str(root/mode))
                         args = {'sandbox_permissions':'require_escalated', 'justification':'Synthetic local approval test'}
                         if name == 'exec_command': args['cmd'] = command
                         elif name == 'shell': args['command'] = ['bash','-lc',command]
@@ -92,6 +96,9 @@ class NativeTools(unittest.TestCase):
                         active = service.active('conversation'); lease = active['lease']
                         connector = service.connector(active['binding'])
                         runner = CodexFamilyRunner(connector, timeout=30,
+                            env={**connector._env(engine, connector.home),
+                                 'OPENAI_API_KEY': secrets.token_hex(16),
+                                 'CAROLINE_MODEL_ACCESS': secrets.token_hex(16)},
                             options={'model':'gpt-5.6','sandbox':'read-only'},
                             on_event=lambda method,params:events.append((method,params)),
                             on_approval=lambda msg,conn:worker._approval_ask('public',msg,conn))

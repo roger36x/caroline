@@ -202,7 +202,7 @@ function syncEngineReadiness(source, opts = {}) {
           changed = true;
         }
       }
-      if (!row.unknown && typeof row.logged_in === "boolean") {
+      if ((!row.unknown || row.source_conflict) && typeof row.logged_in === "boolean") {
         if (nextAuth[row.key] !== row.logged_in) {
           nextAuth[row.key] = row.logged_in;
           changed = true;
@@ -213,8 +213,8 @@ function syncEngineReadiness(source, opts = {}) {
     const keys = Object.keys((engineInfo && engineInfo.engines) || ENGINE_DESC);
     for (const key of keys) {
       const c = source[key];
-      if (!c || typeof c !== "object" || c.unknown) continue;
-      const ok = Boolean(c.logged_in || c.subscription || c.api_key_set);
+      if (!c || typeof c !== "object" || (c.unknown && !c.source_conflict)) continue;
+      const ok = !c.source_conflict && Boolean(c.logged_in || c.subscription || c.api_key_set);
       if (nextAuth[key] !== ok) {
         nextAuth[key] = ok;
         changed = true;

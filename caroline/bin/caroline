@@ -19,6 +19,38 @@
 #   caroline smoke [engine]               # [开发态] 终端管线冒烟(需 app 已启动)
 set -euo pipefail
 
+# Never source the credential store. The backend reads non-secret launcher
+# options as data. Keep unrelated parent credentials out of preflight and UI.
+if [[ "${1:-}" == ui ]]; then
+  unset CAROLINE_NATIVE_CREDENTIAL_PIPE CAROLINE_REVIEW_ENV_ONLY
+  # Remember only the presence of unsupported provider variables. No values
+  # are handed to the status checker, model workers or diagnostic messages.
+  set +x
+  if [[ -n "${OPENROUTER_API_KEY:-}${DEEPSEEK_API_KEY:-}${GROQ_API_KEY:-}${MISTRAL_API_KEY:-}${GEMINI_API_KEY:-}${GOOGLE_API_KEY:-}${CODEX_API_KEY:-}${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
+    export CAROLINE_REVIEW_ENV_ONLY=1
+  fi
+  # Keep the five supported native settings as unexported shell variables;
+  # helpers never see them. A full legacy env file is never evaluated.
+  export -n ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL OPENAI_API_KEY OPENAI_BASE_URL
+  # The shell needs to pass host identities only to the final backend, not
+  # to uname, Python discovery, frontend checks, Git or workspace helpers.
+  export -n CAROLINE_APP_CONTROL_HOST_TOKEN CAROLINE_HOST_CONTROL_TOKEN CAROLINE_REMOTE_TOKEN
+  while IFS= read -r _name; do
+    case "$_name" in
+      HOME|PATH|PWD|SHELL|USER|LOGNAME|TMPDIR|TMP|TEMP|LANG|LANGUAGE|LC_*|TERM|TZ|XDG_*|\
+      HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NO_PROXY|http_proxy|https_proxy|all_proxy|no_proxy|\
+      SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE|\
+      PYTHONIOENCODING|PYTHONUTF8|PYTHONDONTWRITEBYTECODE|INVOCATION_ID|GOENV|\
+      MEMORY_ENGINE_PROJECT_MEMORY|MEMORY_ENGINE_CMD|MEMORY_ENGINE_MODEL|MEMORY_ENGINE_PI_MODELS|\
+      MEMORY_ENGINE_DREAM|MEMORY_ENGINE_DREAM_INTERVAL|\
+      CAROLINE_*|PI_CODING_AGENT_DIR|PI_CODING_AGENT_SESSION_DIR|PI_KV_*|CODEX_HOME|FREEHAND_HOME|\
+      DESK_SHEPHERD_CLAUDE_BINARY|DESK_SHEPHERD_CLAUDE_SDK_ROOT) ;;
+      *) export -n "$_name" 2>/dev/null || true ;;
+    esac
+  done < <(compgen -e)
+  unset _name
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Git Bash must use the native Windows launcher, not POSIX provisioning/rsync.
 case "$(uname -s)" in
@@ -33,6 +65,10 @@ case "$(uname -s)" in
     if [[ -z "$_desk_python" || ! -f "$_desk_python" ]]; then
       echo "caroline: Caroline managed Python not found; run install.ps1 or set CAROLINE_PYTHON." >&2
       exit 1
+    fi
+    if [[ "${1:-}" == ui ]]; then
+      export CAROLINE_APP_CONTROL_HOST_TOKEN CAROLINE_HOST_CONTROL_TOKEN CAROLINE_REMOTE_TOKEN
+      export ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL OPENAI_API_KEY OPENAI_BASE_URL
     fi
     exec "$_desk_python" "$SCRIPT_DIR/../lib/desk_launcher.py" "$@"
     ;;
@@ -67,14 +103,12 @@ case "${1:-}" in
   prepare|install) desk_python_ensure || exit 1 ;;
   *) desk_python_select || exit 1 ;;
 esac
-_DESK_MANAGED_PATH="$PATH"
 ENGINE_HOME="${CAROLINE_ENGINE_HOME:-$HOME/.local/share/caroline/engine-home}"   # 引擎 config 隔离
 DATA_HOME="${CAROLINE_DATA_HOME:-$HOME/.local/share/caroline/data}"              # 会话/DB 隔离(不混入用户全局引擎目录)
 WORKSPACE="${CAROLINE_WORKSPACE:-$HOME/.local/share/caroline/workspace}"          # 运行态:agent cwd、会话归属、产物落点
 
 # 本地密钥(TESTFLOW_TOKEN 等;仓库外,chmod 600;格式:KEY=value 每行一条)
 SECRETS="$HOME/.config/caroline/env"
-if [[ -f "$SECRETS" ]]; then set -a; source "$SECRETS"; set +a; fi
 # App Control 宿主令牌不能被启动前的 lint/准备子进程继承。先从环境摘走，
 # 只在最终 exec Python 后端的瞬间恢复；普通 CLI 与 Agent 子进程始终看不到它。
 _DESK_APP_CONTROL_HOST_TOKEN="${CAROLINE_APP_CONTROL_HOST_TOKEN:-}"
@@ -86,9 +120,6 @@ _native_host_alive() {
   [[ "$PPID" -eq "$expected" ]] || return 1
   kill -0 "$expected" 2>/dev/null
 }
-# 凭证文件里可能残留 PATH 行。凭证仍照常加载，但运行时路径只由启动器管理，
-# 不能被遗留行覆盖；否则适配器可能找不到已安装好的 node/codex。
-export PATH="$_DESK_MANAGED_PATH"
 mkdir -p "$ENGINE_HOME" "$DATA_HOME"
 [[ "${1:-}" == "ui" ]] && startup_phase "environment ready"
 # 凭证不从全局拷贝:由用户用各引擎原生命令显式写入,隔离边界保持单一、可解释。
@@ -265,11 +296,21 @@ case "$cmd" in
     # 补 -s(PreventSystemSleep):比 -i 强的一档,2026-08-26 查 pmset -g assertions 时它是 0,
     # 也就是从来没人持有过。两条边界要知道:一、-s 只在接电源时有效,用电池时这一项不起
     # 作用(-i 仍在);二、合盖照样睡,那是 clamshell sleep,除非接了外接显示器。
+    # One-shot handoff after *all* startup helpers. printf is a shell builtin,
+    # not a command line. The reader closes FD 9 before importing any engines.
+    set +x
+    if [[ -n "${ANTHROPIC_API_KEY:-}${ANTHROPIC_AUTH_TOKEN:-}${ANTHROPIC_BASE_URL:-}${OPENAI_API_KEY:-}${OPENAI_BASE_URL:-}" ]]; then
+      exec 9< <(builtin printf '%s\0' "${ANTHROPIC_API_KEY:-}" "${ANTHROPIC_AUTH_TOKEN:-}" \
+                "${ANTHROPIC_BASE_URL:-}" "${OPENAI_API_KEY:-}" "${OPENAI_BASE_URL:-}")
+      export CAROLINE_NATIVE_CREDENTIAL_PIPE=1
+    fi
     if [[ "${CAROLINE_NATIVE_LAUNCH:-}" != "1" ]] && command -v caffeinate >/dev/null 2>&1; then
       startup_phase "exec ui server"
+      export CAROLINE_REMOTE_TOKEN
       exec caffeinate -is python3 "$SCRIPT_DIR/../lib/ui_server.py" "$PROJECT_ROOT/frontend" "$UIPORT" "$EPORT" "$WORKSPACE"
     fi
     startup_phase "exec ui server"
+    export CAROLINE_HOST_CONTROL_TOKEN CAROLINE_REMOTE_TOKEN
     if [[ -n "$_DESK_APP_CONTROL_HOST_TOKEN" ]]; then
       export CAROLINE_APP_CONTROL_HOST_TOKEN="$_DESK_APP_CONTROL_HOST_TOKEN"
     fi
@@ -645,7 +686,7 @@ LAUNCH
     [[ -d "$PROJECT_ROOT/.desk/agents" ]] && echo "agents    : $(ls "$PROJECT_ROOT/.desk/agents" | wc -l | tr -d ' ') 个" || echo "agents    : 缺失"
     [[ -d "$PROJECT_ROOT/.claude/skills" ]] && echo "skills    : $(ls "$PROJECT_ROOT/.claude/skills" | wc -l | tr -d ' ') 个" || echo "skills    : 缺失"
     [[ -d "$PROJECT_ROOT/knowledge/deepwiki" ]] && echo "knowledge : $(ls "$PROJECT_ROOT/knowledge/deepwiki" 2>/dev/null | wc -l | tr -d ' ') 仓" || echo "knowledge : 空(见 knowledge/access-gaps.md)"
-    [[ -n "${TESTFLOW_TOKEN:-}" ]] && echo "secrets   : TESTFLOW_TOKEN ok" || echo "secrets   : TESTFLOW_TOKEN 缺失(写入 $SECRETS,chmod 600)"
+    grep -qE "^(export )?TESTFLOW_TOKEN=.+" "$SECRETS" 2>/dev/null && echo "secrets   : TESTFLOW_TOKEN ok" || echo "secrets   : TESTFLOW_TOKEN 缺失(写入 $SECRETS,chmod 600)"
     echo "manifest  : $(python3 "$SCRIPT_DIR/../lib/validate_manifest.py" "$PROJECT_ROOT" | tail -1)"
     ;;
   *)

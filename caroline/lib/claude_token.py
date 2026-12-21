@@ -5,7 +5,7 @@ Shepherd 经 Agent SDK 恢复 Claude 会话时，会从钥匙串复制一份不�
 `claude setup-token` 生成一年期令牌；设为 CLAUDE_CODE_OAUTH_TOKEN 时，CLI 优先使用它，
 不再依赖那份复制件。
 
-令牌不放进 ~/.config/caroline/env：那份文件会注入所有引擎（含 Pi、Codex）的子进程。
+令牌不放进 ~/.config/caroline/env：长期授权仅供原生 Claude 进程使用。
 这里单独存放，只在 Shepherd 的 Claude 主回合与 recap 注入；Bash 工具的子进程由
 Shepherd 的 BASH_ENV 脚本清除，不会被 env 之类的命令打印出来。
 
@@ -100,6 +100,13 @@ def apply(env, path=None, log=None):
     令牌文件无效时记录日志并保持原环境（回到钥匙串登录），不中断回合。
     """
     out = dict(env or {})
+    # A gateway must never receive the user's native subscription. Even an
+    # inherited subscription is ineligible when a different channel is selected.
+    if any(out.get(key) for key in ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN',
+            'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX',
+            'CLAUDE_CODE_USE_FOUNDRY')):
+        out.pop(ENV_NAME, None)
+        return out
     if out.get(ENV_NAME):
         return out
     try:

@@ -19,8 +19,8 @@ def _calls():
     分号和括号(比如带说明的引擎名那条),任何"扫到某个符号为止"的写法都会截错。
     函数定义那处是 smSection(title, ...),没有引号,不在此列。"""
     out = []
-    for m in re.finditer(r'smSection\("', JS):
-        i = m.end() - 2          # 停在左括号上
+    for m in re.finditer(r'smSection\((?="|_smText\()', JS):
+        i = m.end() - 1          # 停在左括号上
         depth, j = 0, i
         while j < len(JS):
             if JS[j] == "(":
@@ -52,7 +52,7 @@ class 每节都要挂载(unittest.TestCase):
 class 每节都有图标(unittest.TestCase):
     def test_全部小节都传了icon(self):
         """少一节的话目录里那一行就缺一枚,一列图标中间空一格比全都没有更显眼。"""
-        self.assertEqual(len(_calls()), 14, "小节数变了,这条要跟着核对")
+        self.assertEqual(len(_calls()), 20, "小节数变了,这条要跟着核对")
         for c in _calls():
             self.assertTrue("ICONS." in c or "BRAND_ICONS." in c or "ARR_SYS_ICONS." in c,
                             "有一节没传图标:" + c[:40])

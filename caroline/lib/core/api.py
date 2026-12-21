@@ -88,6 +88,9 @@ def handle(h, p, q, method):
             assert isinstance(data, dict)
         except Exception:
             return h._send_json({"error": "invalid json"}, 400)
+        from model_services import has_route_fields, has_routed_defaults
+        if has_route_fields(data) or has_routed_defaults(data.get('engine_opts')):
+            return h._send_json({'error': 'invalid engine defaults'}, 400)
         # 兼容短暂发布过的前端：它把局部更新 POST 到旧路径；传统完整保存始终是 PUT。
         if method == "POST":
             _wb_state_patch(data)

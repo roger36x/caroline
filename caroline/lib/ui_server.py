@@ -30,6 +30,13 @@ def _startup_stats_report(mark):
         mark, count, total, top))
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+if __name__ == '__main__':
+    from credstore import capture_launch_credentials, load_startup_settings, restrict_backend_environment
+    if os.name != 'nt':
+        capture_launch_credentials(os.environ)
+    restrict_backend_environment(os.environ)
+    if os.name != 'nt':
+        load_startup_settings(os.environ)
 import logbuf
 logbuf.install()   # 尽早装:tee stdout/stderr 进环形缓冲,供前端日志悬浮窗(/workbench/logs)轮询
 import deskcfg     # 模块形式引入:后台线程日志统一走 deskcfg.log("<模块>", msg),悬浮窗按 [模块] 过滤
@@ -293,6 +300,11 @@ class Handler(UiStaticMixin, UiBootMixin, UiContractMixin, UiRemoteGateMixin, Ui
             return
         return self._local_mutation("PUT")
 
+    def do_PATCH(self):
+        if not self._gate():
+            return
+        return self._local_mutation("PATCH")
+
     def do_HEAD(self):
         if not self._gate():
             return
@@ -335,6 +347,9 @@ class AppControlUnixHandler(Handler):
         return self._local_mutation("POST")
 
     def do_PUT(self):
+        return self._send_json({"error": "method_not_allowed"}, 405)
+
+    def do_PATCH(self):
         return self._send_json({"error": "method_not_allowed"}, 405)
 
     def do_DELETE(self):
@@ -457,6 +472,27 @@ _APP_CONTROL_THREAD.start()
 deskcfg.log("ui", f"http://{_BIND}:{UI_PORT}/"
             + ("  [远端令牌已启用]" if _BIND != "127.0.0.1" else ""))
 deskcfg.log("startup", f"后端已监听({(time.perf_counter() - PROCESS_STARTED) * 1000:.0f}ms)")
+# Independent of HTTP, the remote listener and the App Control token. A check
+# failure must be visible but cannot force a user to log in again.
+_model_review = None
+if os.environ.get('CAROLINE_MODEL_REVIEW') == '1':
+    try:
+        from model_compatibility import start as _start_model_review
+        _model_review = _start_model_review(DATA_HOME)
+    except (ImportError, OSError, ValueError, RuntimeError) as exc:
+        deskcfg.log('model-review', '本机配置检查不可用：' + type(exc).__name__)
+
+
+_model_lab_channel = None
+if _model_review is not None:
+    try:
+        import runtime_identity
+        from model_lab import LabChannel
+        _model_lab_channel = LabChannel(runtime_identity)
+    except (ImportError, OSError, ValueError, RuntimeError) as exc:
+        deskcfg.log('model-lab', '本机模拟通道不可用：' + type(exc).__name__)
+
+
 def _serve_until_shutdown():
     try:
         if sys.platform == "win32":
@@ -467,6 +503,13 @@ def _serve_until_shutdown():
         else:
             _SERVER_THREAD.join()
     finally:
+        if _model_lab_channel is not None:
+            try:
+                _model_lab_channel.close()
+            except OSError as exc:
+                deskcfg.log('model-lab', '模拟通道关闭异常：' + type(exc).__name__)
+        if _model_review is not None:
+            _model_review.close()
         if _LAN_LISTENER is not None:
             _LAN_LISTENER.close()
         if _SERVE_SERVER is not None:

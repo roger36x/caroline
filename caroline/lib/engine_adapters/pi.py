@@ -541,7 +541,7 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
                "--no-approve"]
         cmd += prompt_isolation_args()
         cmd += provider_extension_args()
-        web_env = secrets_env(os.environ)
+        web_env = secrets_env(os.environ, engine='pi')
         cmd += web_extension_args(web_env)
         if not opts.get('_subagent_delivery'):
             cmd += subagent_extension_args()
@@ -2269,7 +2269,7 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
 
     def _control_env(self, sid):
         from pi_extensions import without_legacy_web_secrets
-        env = without_legacy_web_secrets(secrets_env(os.environ))
+        env = without_legacy_web_secrets(secrets_env(os.environ, engine='pi'))
         env.update(self.spawn_env(self.session_options(sid, {})))
         return env
 

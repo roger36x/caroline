@@ -169,7 +169,7 @@ def test_secrets_cannot_override_active_proxy_policy(policy, monkeypatch):
         'https_proxy': 'old', 'HTTP_PROXY': 'old', 'NO_PROXY': 'old', 'SYNTHETIC_KEY': 'value'})
     env = credstore.secrets_env({'CAROLINE_NETWORK_MODE': 'manual', 'HTTPS_PROXY': 'new'})
     assert env['HTTPS_PROXY'] == 'new' and 'https_proxy' not in env and 'HTTP_PROXY' not in env
-    assert env['SYNTHETIC_KEY'] == 'value'
+    assert 'SYNTHETIC_KEY' not in env
 
 
 def test_route_local_security_and_revision_conflict(policy):

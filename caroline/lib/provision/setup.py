@@ -93,13 +93,14 @@ def _engines():
     for key, binary, label in rows:
         c = cred.get(key) if isinstance(cred.get(key), dict) else {}
         # api_key_set 也算配好:claude/codex 两条路都能用,只认 OAuth 会把用 key 的人判成未配。
-        ok = any(c.get(k) for k in LOGIN_KEYS) or bool(c.get("api_key_set"))
+        ok = not c.get("source_conflict") and (any(c.get(k) for k in LOGIN_KEYS) or bool(c.get("api_key_set")))
         out.append({"key": key, "label": label,
                     "installed": bool(shutil.which(binary)),
                     "logged_in": ok,
                     "install": installs.get(key, ""),
                     # 查不到 ≠ 没登录(超时那一档),照实传给前端,别写成"未登录"配一颗"去登录"的钮
-                    "unknown": bool(c.get("unknown"))})
+                    "unknown": bool(c.get("unknown") or c.get("source_conflict")),
+                    **({"source_conflict": True} if c.get("source_conflict") else {})})
     return out
 
 

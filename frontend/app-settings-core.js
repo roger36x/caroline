@@ -1,17 +1,6 @@
 // 由 app-settings.js 分拆(2026-08-27,纯搬移;specs/2026-08-27-repo-partition-2.md),第 1/4 片
-// caroline 前端(app.js 拆分):设置面板:逐引擎凭证 / 网关配置
-// 经典脚本按序加载共享全局作用域,加载顺序见 index.html。勿单独重排。
-// ---- 设置面板：凭证写本机密钥文件与各引擎自己的配置层，不碰 repo ----
-// Engine status strings are generated in Chinese; only the known fixed ones are translated.
-const _SM_ENGINE_SUMMARY_KEYS = {"订阅或 API key": "engines.summary.claude", "登录或 API key": "engines.summary.codex",
-  "Provider 管理": "engines.summary.pi", "登录与配置": "engines.summary.default"};
-const _SM_ENGINE_STATE_KEYS = {"订阅已登录": "engines.state.subscription", "使用 API key": "engines.state.usesKey",
-  "状态未知": "engines.state.unknown", "未配置": "engines.state.unset", "已登录": "engines.state.signedIn",
-  "已有可用 provider": "engines.state.providerReady", "未配置 provider": "engines.state.providerUnset"};
-const _SM_ENGINE_ACTION_KEYS = {"配置": "engines.action.configure", "查看": "engines.action.view", "登录": "engines.action.signIn"};
-function _smBindKnown(node, keys, zh) {
-  if (node && keys[zh]) DeskI18n.bind(node, keys[zh], {}, "text", zh);
-}
+// 软件安装、订阅授权与 API 配置是三份独立状态。不能从其中一份推断另外两份。
+const _smText = (key, args = {}) => DeskI18n.t('connections.' + key, args);
 
 function openSettings() {
   // 设置是临时配置任务，不再替换主区导航。保留原页面在背后，关闭后会话、滚动位置与
@@ -75,7 +64,11 @@ const _SM_NAV_MODEL = [
   { items: [
     { id: "appearance", title: "外观与行为" },
   ] },
-  { title: "模型与引擎", items: [{ id: "engines", title: "AI 引擎" }] },
+  { title: "模型与引擎", items: [
+    { id: "engines", title: "AI 引擎" },
+    { id: "subscriptions", title: "订阅账号", keywords: "登录 授权 订阅 ChatGPT Claude Google login" },
+    { id: "api-services", title: "API 服务", keywords: "密钥 key 网关 Base URL OpenAI Anthropic Google Gemini DeepSeek OpenRouter" },
+  ] },
   { title: "连接", items: [
     { id: "network", title: "网络与代理" },
     { id: "browser", title: "浏览器操控" },
@@ -93,7 +86,9 @@ const _SM_NAV_MODEL = [
 ];
 const _SM_VIEW_COPY = {
   appearance: ["外观与行为", "调整当前设备的界面语言与主题。"],
-  engines: ["AI 引擎", "查看可用状态；登录与高级选项在各引擎中配置。"],
+  engines: ["AI 引擎", "安装和更新本机引擎。运行参数在会话中调整。"],
+  subscriptions: ["订阅账号", "通过官方引擎登录。订阅额度和 API 费用分开结算。"],
+  "api-services": ["API 服务", "按用量计费。订阅额度用完时，不会自动切换到 API。"],
   network: ["网络与代理", "配置本机的网络连接方式，统一浏览器、AI 引擎与安装下载。"],
   browser: ["浏览器操控", "查看内置浏览器能力、授权路径与站点权限。"],
   phone: ["手机连接", "通过可信局域网或 Tailscale，将手机连接到 Caroline。"],
@@ -180,7 +175,7 @@ function _wireSettingsSearch(host) {
   const open = () => {
     const q = input.value.trim().toLowerCase();
     if (!q) { close(); return; }
-    const hits = flat.filter((item) => (item.title + ' ' + DeskI18n.t('settings.' + item.id)).toLowerCase().includes(q)).slice(0, 6);
+    const hits = flat.filter((item) => (item.title + ' ' + (item.keywords || '') + ' ' + DeskI18n.t('settings.' + item.id)).toLowerCase().includes(q)).slice(0, 6);
     results.innerHTML = hits.length ? hits.map((item) =>
       `<button type="button" data-settings-result="${escapeHtml(item.id)}">${escapeHtml(DeskI18n.t('settings.' + item.id))}</button>`
     ).join("") : `<span>${escapeHtml(DeskI18n.t('settings.noMatch'))}</span>`;
@@ -304,41 +299,30 @@ async function renderSettings() {
   _routeSettingsSection(ap, "appearance");
   gPref.appendChild(ap);
 
-  // ===== claude code:订阅或 key =====
-  const cl = smSection("Claude Code", "订阅登录或 API key，二选一。", BRAND_ICONS.claude);
-  const st = document.createElement("div"); st.className = "sm-prov-head";
-  // 查询失败不等于未配置；已确认的订阅或 key 仍优先显示。
-  const stText = s.claude.subscription ? "订阅已登录" : (s.claude.api_key_set ? "使用 API key" : (s.claude.unknown ? "状态未知" : "未配置"));
-  _routeSettingsSection(cl, "engines", {
-    engine: "claude", summary: "订阅或 API key", state: stText,
-    ready: s.claude.subscription || s.claude.api_key_set,
-  });
-  st.innerHTML = _pvState(s.claude.subscription || s.claude.api_key_set, stText);
-  const loginBtn = document.createElement("button"); loginBtn.className = "sm-link-btn";
-  loginBtn.textContent = s.claude.subscription ? DeskI18n.tx("重新登录") : DeskI18n.tx("登录订阅");
-  loginBtn.onclick = () => put({ login: "claude" }, null, () => {});
-  st.appendChild(loginBtn); cl.appendChild(st);
-
-  const ckRow = document.createElement("div"); ckRow.className = "sm-row sm-prov-key";
-  const ckf = keyField("ANTHROPIC_API_KEY（可选）", s.claude.api_key_mask, s.claude.api_key);
-  const ckSave = document.createElement("button"); ckSave.className = "sm-save"; ckSave.textContent = DeskI18n.tx("保存");
-  ckSave.onclick = (ev) => { const v = ckf.newKey(); if (v) put({ claude: { api_key: v } }, ev.target); };
-  ckRow.append(ckf, ckSave);
-  if (s.claude.api_key_set) {
-    const ckDel = document.createElement("button"); ckDel.className = "sm-del"; ckDel.textContent = DeskI18n.tx("删");
-    ckDel.onclick = () => { if (confirm(DeskI18n.tx("删除 {name}？", { name: "ANTHROPIC_API_KEY" }))) put({ claude: { api_key: null } }); };
-    ckRow.appendChild(ckDel);
+  const cl = smSection("Claude Code", "", BRAND_ICONS.claude);
+  const cx = smSection("Codex", "", BRAND_ICONS.codex);
+  const pi = smSection("Pi Coding", "", BRAND_ICONS.pi);
+  _routeSettingsSection(cl, "engines", { engine: "claude" });
+  _routeSettingsSection(cx, "engines", { engine: "codex" });
+  _routeSettingsSection(pi, "engines", { engine: "pi" });
+  gEngine.appendChild(cl);
+  gEngine.appendChild(cx);
+  gEngine.appendChild(pi);
+  if (s.freehand?.supported) {
+    const fh = smSection("Freehand", "", BRAND_ICONS.freehand);
+    _routeSettingsSection(fh, "engines", { engine: "freehand" });
+    gEngine.appendChild(fh);
   }
-  cl.appendChild(ckRow);
-  const cbRow = document.createElement("div"); cbRow.className = "sm-row";
-  cbRow.innerHTML = `<input class="sm-input cb-url" placeholder="${DeskI18n.txh("Anthropic 兼容网关（可选）")}" value="${escapeHtml(s.claude.base_url)}">
-    <button class="sm-save cb-save">${DeskI18n.txh("保存")}</button>`;
-  cbRow.querySelector(".cb-save").onclick = (ev) =>
-    put({ claude: { base_url: cbRow.querySelector(".cb-url").value.trim() } }, ev.target);
-  cl.appendChild(cbRow);
+  if (s.antigravity?.supported) {
+    const agy = smSection("Antigravity", "", BRAND_ICONS.antigravity);
+    _routeSettingsSection(agy, "engines", { engine: "antigravity" });
+    gEngine.appendChild(agy);
+  }
+  _smConnections(gEngine, s);
+
   // Caroline 阅读主题:CC 自定义主题(柔化正文对比+舒适 diff 配色),开关写 ~/.claude(新会话生效)。
   // 异步回填;旧后端 404(路由需重启 Caroline)时整行不出现。
-  (async () => {
+  if (_smCanManage()) (async () => {
     let st2 = null;
     try { st2 = await api("/workbench/claude-theme", { timeout: 8000 }); } catch { return; }
     if (!st2 || !cl.isConnected) return;
@@ -361,118 +345,8 @@ async function renderSettings() {
       sw.disabled = false;
     };
     row.append(state, sw);
-    cl.insertBefore(row, ckRow);   // 放登录态行之后、key 输入行之前
+    cl.appendChild(row);
   })();
-  gEngine.appendChild(cl);
-
-  // ===== codex:与 claude 同构(本机登录 codex login 或 OPENAI_API_KEY) =====
-  const cx = smSection("Codex", "本机登录或 API key，二选一。", BRAND_ICONS.codex);
-  const cxst = document.createElement("div"); cxst.className = "sm-prov-head";
-  const cxText = s.codex.logged_in ? "已登录" : (s.codex.api_key_set ? "使用 API key" : (s.codex.unknown ? "状态未知" : "未配置"));
-  _routeSettingsSection(cx, "engines", {
-    engine: "codex", summary: "登录或 API key", state: cxText,
-    ready: s.codex.logged_in || s.codex.api_key_set,
-  });
-  cxst.innerHTML = _pvState(s.codex.logged_in || s.codex.api_key_set, cxText);
-  const cxLogin = document.createElement("button"); cxLogin.className = "sm-link-btn";
-  cxLogin.textContent = s.codex.logged_in ? DeskI18n.tx("重新登录") : DeskI18n.tx("登录");
-  cxLogin.onclick = () => put({ login: "codex" }, null, () => {});
-  cxst.appendChild(cxLogin); cx.appendChild(cxst);
-
-  const xkRow = document.createElement("div"); xkRow.className = "sm-row sm-prov-key";
-  const xkf = keyField("OPENAI_API_KEY（可选）", s.codex.api_key_mask, s.codex.api_key);
-  const xkSave = document.createElement("button"); xkSave.className = "sm-save"; xkSave.textContent = DeskI18n.tx("保存");
-  xkSave.onclick = (ev) => { const v = xkf.newKey(); if (v) put({ codex: { api_key: v } }, ev.target); };
-  xkRow.append(xkf, xkSave);
-  if (s.codex.api_key_set) {
-    const xkDel = document.createElement("button"); xkDel.className = "sm-del"; xkDel.textContent = DeskI18n.tx("删");
-    xkDel.onclick = () => { if (confirm(DeskI18n.tx("删除 {name}？", { name: "OPENAI_API_KEY" }))) put({ codex: { api_key: null } }); };
-    xkRow.appendChild(xkDel);
-  }
-  cx.appendChild(xkRow);
-  const xbRow = document.createElement("div"); xbRow.className = "sm-row";
-  xbRow.innerHTML = `<input class="sm-input xb-url" placeholder="${DeskI18n.txh("OpenAI 兼容网关（可选）")}" value="${escapeHtml(s.codex.base_url)}">
-    <button class="sm-save xb-save">${DeskI18n.txh("保存")}</button>`;
-  xbRow.querySelector(".xb-save").onclick = (ev) =>
-    put({ codex: { base_url: xbRow.querySelector(".xb-url").value.trim() } }, ev.target);
-  cx.appendChild(xbRow);
-  gEngine.appendChild(cx);
-
-  // ===== Pi：凭证与 provider 均由 Pi 自己管理，Caroline 只展示探测结果 =====
-  if (s.pi) {
-    const pi = smSection("Pi Coding", "凭证与 Provider 由 Pi 管理。", BRAND_ICONS.pi);
-    const pist = document.createElement("div"); pist.className = "sm-prov-head";
-    const piReady = !!s.pi.logged_in;
-    const piText = s.pi.unknown ? "状态未知" : (piReady ? "已有可用 provider" : "未配置 provider");
-    _routeSettingsSection(pi, "engines", {
-      engine: "pi", summary: "Provider 管理", state: piText, ready: piReady,
-    });
-    pist.innerHTML = _pvState(piReady, piText);
-    const piLogin = document.createElement("button"); piLogin.className = "sm-link-btn";
-    piLogin.textContent = piReady ? DeskI18n.tx("管理凭证") : DeskI18n.tx("登录");
-    piLogin.onclick = () => openLoginTUI("pi", DeskI18n.tx("Pi 登录 · 进入后输入 /login"));
-    pist.appendChild(piLogin); pi.appendChild(pist);
-    const providers = Array.isArray(s.pi.providers) ? s.pi.providers : [];
-    const details = [];
-    if (providers.length) details.push("Provider " + providers.join(DeskI18n.tx("、")));
-    if (s.pi.current_model) details.push(DeskI18n.tx("当前模型 {model}", { model: s.pi.current_model }));
-    if (Array.isArray(s.pi.models) && s.pi.models.length) details.push(DeskI18n.tx("{count} 个可用模型", { count: s.pi.models.length }));
-    for (const detail of details) {
-      const row = document.createElement("div"); row.className = "sm-prov-head";
-      row.innerHTML = '<span class="sm-prov-line">' + escapeHtml(detail) + "</span>";
-      pi.appendChild(row);
-    }
-    gEngine.appendChild(pi);
-  }
-
-  if (s.freehand?.supported) {
-    const fh = smSection('Freehand', 'uv tool install freehand-ai · freehand login', BRAND_ICONS.freehand);
-    const ready = s.freehand.installed && !!s.freehand.logged_in;
-    const state = DeskI18n.tx(!s.freehand.installed ? '未安装' : s.freehand.unknown ? '状态未知' : ready ? '已配置' : '未登录');
-    _routeSettingsSection(fh, 'engines', { engine: 'freehand', summary: 'Freehand · Python', state, ready });
-    const row = document.createElement('div'); row.className = 'sm-prov-head';
-    row.innerHTML = _pvState(ready, state);
-    const action = document.createElement('button'); action.className = 'sm-link-btn';
-    action.textContent = DeskI18n.tx(!s.freehand.installed ? '安装' : ready ? '管理凭证' : '登录');
-    action.onclick = () => s.freehand.installed
-      ? openLoginTUI('freehand login', DeskI18n.tx('{name} 登录', { name: 'Freehand' }))
-      : openSetupGuide({ card: 'engines' });
-    row.appendChild(action); fh.appendChild(row); gEngine.appendChild(fh);
-  }
-  if (s.antigravity?.supported) {
-    const t = (key, fallback) => DeskI18n.t('antigravity.' + key, {}, fallback);
-    const agy = smSection('Antigravity', t('description', '预览：使用 Google 官方 CLI 登录。订阅权益以 Google 账号为准。'), BRAND_ICONS.antigravity);
-    const installed = !!s.antigravity.installed;
-    const agyReady = installed && !!s.antigravity.logged_in;
-    const state = !installed
-      ? t('missing', '尚未安装官方 agy CLI')
-      : (agyReady
-        ? t('loggedIn', '已登录')
-        : (s.antigravity.unknown ? t('unknown', '已安装 · Google 登录状态未核实') : t('signedOut', '未登录')));
-    _routeSettingsSection(agy, 'engines', { engine: 'antigravity', summary: 'Google Antigravity', state, ready: agyReady });
-    const row = document.createElement('div'); row.className = 'sm-prov-head';
-    row.innerHTML = _pvState(agyReady, state);
-    if (installed) {
-      const login = document.createElement('button'); login.className = 'sm-link-btn';
-      login.textContent = agyReady ? t('reSignIn', '重新登录') : t('signIn', '用 Google 账号登录');
-      login.onclick = () => openAntigravityLogin();
-      row.appendChild(login);
-    } else {
-      // 安装入口与其他引擎同在首次设置的「AI 引擎」一栏，这里直接定位过去。
-      const install = document.createElement('button'); install.className = 'sm-link-btn';
-      install.textContent = t('installCli', '安装 Antigravity CLI');
-      install.onclick = () => openSetupGuide({ card: 'engines' });
-      row.appendChild(install);
-    }
-    agy.appendChild(row);
-    if (agyReady && Array.isArray(s.antigravity.models) && s.antigravity.models.length) {
-      const detail = document.createElement('div'); detail.className = 'sm-prov-head';
-      detail.innerHTML = '<span class="sm-prov-line">' + escapeHtml(DeskI18n.tx('{count} 个可用模型', { count: s.antigravity.models.length })) + '</span>';
-      agy.appendChild(detail);
-    }
-    gEngine.appendChild(agy);
-  }
-
   const network = smSection("网络与代理", "保存本机配置，不修改系统代理。", ICONS.browser);
   _routeSettingsSection(network, "network");
   gTools.appendChild(network);
@@ -633,6 +507,622 @@ async function renderSettings() {
   refreshUpdateStatus();
 }
 
+// Lab 有单独的原生壳和数据目录；检测标记仅决定显示，不提供后端授权。
+function _smLab() { return document.documentElement.dataset.carolineLab === '1'; }
+function _smCanManage() { return !_smLab() && isLocalView(); }
+
+function _smAction(text, run, className = 'sm-link-btn') {
+  const button = document.createElement('button');
+  button.type = 'button'; button.className = className; button.textContent = text;
+  button.onclick = async () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    try { await run(); }
+    catch { alert(_smText('unknownOutcome')); }
+    finally { button.disabled = false; }
+  };
+  return button;
+}
+
+// 此处只读固定布尔字段，不将供应商返回的 URL、账号名或配置正文挂入 DOM。
+function _smSubscriptionRows(s) {
+  const rows = [
+    ['codex', 'ChatGPT', 'Codex', 'logged_in'],
+    ['claude', 'Claude', 'Claude Code', 'subscription'],
+    ['antigravity', 'Google', 'Antigravity', 'logged_in'],
+  ];
+  return rows.map(([engine, name, client, flag]) => {
+    const info = s[engine] || {};
+    const supported = engine !== 'antigravity' || info.supported === true;
+    const present = supported && info.installed !== false && info[flag] === true;
+    const state = !supported ? 'unsupported' : info.installed === false ? 'absent'
+      : present ? (engine === 'codex' ? 'record' : 'signedIn')
+      : info.unknown || info[flag] !== false ? 'uncertain' : 'signedOut';
+    return {engine, name, client, state, present};
+  });
+}
+
+// API 服务采用 Caroline 自绘的方阵细短斜线外框与几何内芯，不复刻厂商官方标识。
+// 引擎/订阅使用圆形光圈（BRAND_ICONS），API 服务使用超椭圆方阵光圈以形成同族区分。
+const _SM_PROVIDER_RING = '<path stroke="currentColor" stroke-width="0.72" stroke-linecap="round" d="'
+  + 'M15.37 3.18l1.26 -1.26M19.23 3.20l1.31 -1.21M22.96 3.53l1.54 -0.90M26.21 4.91l1.78 0M28.15 7.83l1.54 0.90M28.75 11.52l1.31 1.21'
+  + 'M28.82 15.37l1.26 1.26M28.80 19.23l1.21 1.31M28.47 22.96l0.90 1.54M27.09 26.21l0 1.78M24.17 28.15l-0.90 1.54M20.48 28.75l-1.21 1.31'
+  + 'M16.63 28.82l-1.26 1.26M12.77 28.80l-1.31 1.21M9.04 28.47l-1.54 0.90M5.79 27.09l-1.78 0M3.85 24.17l-1.54 -0.90M3.25 20.48l-1.31 -1.21'
+  + 'M3.18 16.63l-1.26 -1.26M3.20 12.77l-1.21 -1.31M3.53 9.04l-0.90 -1.54M4.91 5.79l0 -1.78M7.83 3.85l0.90 -1.54M11.52 3.25l1.21 -1.31"/>';
+const _SM_PROVIDER_ART = {
+  openai: '<rect x="10.4" y="9.4" width="11.2" height="13.2" rx="5.6" stroke="currentColor" stroke-width="2.65"/>',
+  anthropic: '<path d="M10.2 22.6 14.85 9.8c.35-.95 1.95-.95 2.3 0l4.65 12.8M12.3 17.5h7.4" stroke="currentColor" stroke-width="2.65" stroke-linecap="round" stroke-linejoin="round"/>',
+  gemini: '<path d="M21.2 11.4C19.9 10.1 18.1 9.4 16 9.4c-4.1 0-6.8 2.8-6.8 6.6s2.7 6.6 6.8 6.6c2.1 0 3.9-.7 5.3-2v-4.1h-4.9" stroke="currentColor" stroke-width="2.65" stroke-linecap="round" stroke-linejoin="round"/>',
+  deepseek: '<path d="M11.3 9.4h4.1c4.2 0 6.9 2.7 6.9 6.6s-2.7 6.6-6.9 6.6h-4.1Z" stroke="currentColor" stroke-width="2.65" stroke-linecap="round" stroke-linejoin="round"/>',
+  openrouter: '<path d="M11.4 22.6V9.4h5.1c2.5 0 4.2 1.5 4.2 3.7s-1.7 3.7-4.2 3.7h-5.1m5.3 0 4.1 5.8" stroke="currentColor" stroke-width="2.65" stroke-linecap="round" stroke-linejoin="round"/>',
+  custom: '<g stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M10 12.6h1.4m4.2 0h6.4M10 19.4h6.4m4.2 0H22"/><circle cx="13.5" cy="12.6" r="2.1"/><circle cx="18.5" cy="19.4" r="2.1"/></g>',
+};
+
+function _smProviderIcon(id) {
+  return `<svg class="sm-provider-icon sm-provider-${id}" viewBox="0 0 32 32" fill="none" aria-hidden="true" focusable="false"><g fill="none">${_SM_PROVIDER_RING}${_SM_PROVIDER_ART[id]}</g></svg>`;
+}
+
+function _smApiRows(s) {
+  // 自定义网关的 key 不能归到官方 API；Pi 就绪也不证明有 API Key。
+  const rows = [
+    ['openai', 'OpenAI', 'codex'], ['anthropic', 'Anthropic', 'claude'], ['gemini', 'Google Gemini'],
+    ['deepseek', 'DeepSeek'], ['openrouter', 'OpenRouter'], ['custom', _smText('custom'), 'custom'],
+  ];
+  return rows.map(([id, name, engine]) => {
+    const sources = engine === 'custom' ? ['codex', 'claude'].filter(k => s[k]?.base_url_set === true)
+      : engine && !s[engine]?.base_url_set ? [engine] : [];
+    const conflict = sources.some(k => s[k]?.source_conflict === true);
+    const configured = sources.some(k => s[k]?.api_key_set === true);
+    const gateway = engine === 'custom' && sources.length > 0;
+    const state = conflict ? 'conflict' : configured ? 'hasKey' : gateway ? 'hasGateway'
+      : sources.some(k => s[k]?.unknown && s[k]?.api_key_set !== false) ? 'uncertain' : 'notManaged';
+    const clients = sources.filter(k => s[k]?.api_key_set || s[k]?.base_url_set || s[k]?.source_conflict)
+      .map(k => k === 'codex' ? 'Codex' : 'Claude Code').join(' / ');
+    return {id, name, engine, state, clients, configured};
+  });
+}
+
+function _smServiceLine(name, detail, state, button, icon) {
+  const row = document.createElement('div'); row.className = 'sm-service-line';
+  const brand = document.createElement('span'); brand.className = 'sm-engine-entry-brand';
+  brand.innerHTML = icon;
+  const copy = document.createElement('div'); copy.className = 'sm-service-copy';
+  const title = document.createElement('strong'); title.textContent = name;
+  const note = document.createElement('small'); note.textContent = detail;
+  const status = document.createElement('span'); status.className = 'sm-service-status';
+  status.dataset.state = state; status.textContent = _smText(state);
+  copy.append(title, note); row.append(brand, copy, status);
+  if (button) row.appendChild(button);
+  return row;
+}
+
+function _smFoot(section, text, action) {
+  const foot = document.createElement('div'); foot.className = 'sm-service-foot';
+  const info = document.createElement('span'); info.textContent = text;
+  foot.appendChild(info);
+  if (action) foot.appendChild(action);
+  section.appendChild(foot);
+}
+
+async function _smRefresh() {
+  if (!_smCanManage()) return;
+  await api('/workbench/setup', {method:'POST', headers:{'content-type':'application/json'},
+    body:JSON.stringify({refresh:true}), timeout:25000});
+  _smCache = null;
+  if (document.getElementById('sm-host')) await renderSettings();
+}
+
+function _smLogin(engine, name) {
+  if (!_smCanManage()) return;
+  if (engine === 'antigravity') return openAntigravityLogin();
+  const command = _setupEngineLogin(engine);
+  if (command) return openLoginTUI(command, engine === 'pi' ? DeskI18n.tx('Pi 登录 · 进入后输入 /login')
+    : DeskI18n.tx('{name} 登录', { name }), {engine});
+}
+
+function _smConnections(group, settings) {
+  const sub = smSection(_smText('accounts'), '', ICONS.lock);
+  _routeSettingsSection(sub, 'subscriptions');
+  sub.classList.add('sm-services');
+  const local = _smCanManage();
+  for (const item of _smSubscriptionRows(settings)) {
+    const {engine, name, client, state, present} = item;
+    const action = state === 'unsupported' ? null : _smLab() ? _smAction(_smText('previewLogin'), () => _smPreviewLogin(name, client))
+      : !local ? null : state === 'absent'
+      ? _smAction(_smText('toEngines'), () => _activateSettingsView('engines'))
+      : _smAction(_smText(present ? 'relogin' : 'login'), () => _smLogin(engine, name));
+    if (local && action) { action.dataset.subscriptionEngine = engine; action.disabled = true; }
+    sub.appendChild(_smServiceLine(name, _smText('native', {client}), state, action, BRAND_ICONS[engine]));
+  }
+  if (!local) _smFoot(sub, _smText(_smLab() ? 'offline' : 'localOnly'));
+  _smFoot(sub, _smText('useKey'), _smAction(_smText('toApi'), () => _activateSettingsView('api-services')));
+  group.appendChild(sub);
+
+  const services = smSection(_smText('providers'), '', ICONS.lock);
+  _routeSettingsSection(services, 'api-services');
+  services.classList.add('sm-services');
+  for (const item of _smApiRows(settings)) {
+    const {name, engine, state, clients} = item;
+    const detail = state === 'conflict' ? DeskI18n.t('modelServices.conflictDetail')
+      : clients ? _smText('legacy', {client:clients}) : engine === 'custom' ? 'Base URL + API Key' : 'API Key';
+    const canEdit = local && !_smLab();
+    const btnLabel = _smText(_smLab() ? 'preview' : canEdit ? 'configure' : 'details');
+    const button = _smAction(btnLabel, () => canEdit
+      ? _smOpenProviderManager(item, settings, services)
+      : _smApiDetail(item, settings));
+    const line = _smServiceLine(name, detail, state, button, _smProviderIcon(item.id));
+    line.dataset.serviceId = item.id;
+    services.appendChild(line);
+  }
+  const review = globalThis.webkit?.messageHandlers?.modelReview;
+  _smFoot(services, _smText(_smLab() ? 'labKeys' : 'keyHint'), local && review?.postMessage
+    ? _smAction(DeskI18n.t('modelServices.inspect'), () => review.postMessage('review-v1')) : null);
+  group.appendChild(services);
+  if (!_smLab()) _smLoadManagedSummary(services);
+  // 原生引擎自带的账号不推断为某一厂商的订阅或 API 计费方式。
+  if (local) {
+    const native = smSection(_smText('external'), _smText('externalHint'), ICONS.terminal);
+    _routeSettingsSection(native, 'subscriptions'); native.classList.add('sm-services');
+    for (const [engine, name] of [['pi','Pi'],['freehand','Freehand']]) {
+      if (!settings[engine] || settings[engine].supported === false) continue;
+      const info = settings[engine];
+      const state = info.installed === false ? 'absent' : info.unknown ? 'uncertain' : info.logged_in ? 'record' : 'signedOut';
+      const action = _smAction(_smText('nativeManage'), () => _smLogin(engine, name));
+      action.dataset.subscriptionEngine = engine; action.disabled = true;
+      native.appendChild(_smServiceLine(name, _smText(engine + 'Note'), state, action, BRAND_ICONS[engine]));
+    }
+    group.appendChild(native);
+  }
+  const lab = globalThis.webkit?.messageHandlers?.modelLab;
+  if (typeof lab?.postMessage === 'function' && isLocalView()) {
+    const demo = smSection(_smText('testTitle'), _smText('testNote'), BRAND_ICONS.codex);
+    _routeSettingsSection(demo, 'api-services');
+    demo.classList.add('sm-services', 'sm-lab-service');
+    _smFoot(demo, _smText('testAccounts'), _smAction(DeskI18n.t('lab.open'), () => _smOpenLab(lab)));
+    group.appendChild(demo);
+  }
+}
+
+async function _smLoadManagedSummary(section) {
+  let data;
+  try { data = await api('/workbench/model-services/catalog', {timeout: 8000}); }
+  catch { return; }
+  if (!section.isConnected || !data?.providers) return;
+  const labels = {codex: 'Codex', pi: 'Pi', freehand: 'Freehand'};
+  for (const [sid, info] of Object.entries(data.providers)) {
+    const row = section.querySelector(`[data-service-id="${sid}"]`);
+    if (!row) continue;
+    const status = row.querySelector('.sm-service-status');
+    const note = row.querySelector('.sm-service-copy small');
+    if (info && info.connections > 0) {
+      if (status && status.dataset.state !== 'conflict') {
+        status.dataset.state = 'managed';
+        status.textContent = _smText('managedCount', {count: info.connections});
+      }
+      if (note && Array.isArray(info.engines) && info.engines.length) {
+        note.textContent = _smText('sharedEngines', {
+          engines: info.engines.map((e) => labels[e] || e).join(' · '),
+        });
+      }
+    } else if (status && status.dataset.state === 'managed') {
+      status.dataset.state = 'notManaged';
+      status.textContent = _smText('notManaged');
+      if (note) note.textContent = sid === 'custom' ? 'Base URL + API Key' : 'API Key';
+    }
+  }
+}
+
+async function _smOpenLab(lab) {
+  const result = await lab.postMessage({action:'open'});
+  if (result?.cancelled) return;
+  if (result?.conflict) { alert(DeskI18n.t('lab.conflict')); return; }
+  if (result?.sid && /^adp_lab_[a-f0-9]{14}$/.test(result.sid)) {
+    _leaveSettings();
+    await openHtmlSession(result.sid, DeskI18n.t('lab.title'), true);
+    return;
+  }
+  if (result?.default && Array.isArray(result.paused)) {
+    alert(DeskI18n.t('lab.changed', {account: result.default, paused: result.paused.join(', ') || '—'}));
+    return;
+  }
+  alert(DeskI18n.t('lab.unknown'));
+}
+
+// In the isolated build this is an ephemeral walkthrough, not an account or a route.
+function _smPreviewLogin(name, client) {
+  if (!_smLab()) return;
+  const {dialog, add} = _smDetail(name);
+  add('p', _smText('native', {client}));
+  add('small', _smText('noAuth'));
+  const result = add('p', ''); result.setAttribute('role', 'status');
+  const next = _smAction(_smText('tryLogin'), () => {
+    result.textContent = _smText('authResult', {client}); next.hidden = true;
+  });
+  dialog.appendChild(next); _smShowDetail(dialog);
+}
+
+function _smShowDetail(dialog) {
+  dialog.appendChild(_smAction(DeskI18n.t('common.close'), () => dialog.close()));
+  dialog.onclose = () => dialog.remove();
+  document.body.appendChild(dialog); dialog.showModal();
+}
+
+function _smDetail(name) {
+  const dialog = document.createElement('dialog'); dialog.className = 'sm-api-detail';
+  dialog.setAttribute('aria-label', name);
+  const add = (tag, text) => {
+    const node = document.createElement(tag); node.textContent = text; dialog.appendChild(node); return node;
+  };
+  add('h2', name);
+  return {dialog, add};
+}
+
+// Lab does not accept even a pasted key. The preview never calls a settings API.
+function _smApiDetail(item, settings) {
+  const {dialog, add} = _smDetail(item.name);
+  add('p', _smText('metered'));
+  if (_smLab()) {
+    add('small', _smText('previewOnly'));
+    if (item.engine === 'custom') add('code', 'Base URL · https://gateway.example/v1');
+    const key = add('code', 'API Key · —');
+    const result = add('p', ''); result.setAttribute('role','status');
+    const next = _smAction(_smText('fill'), () => {
+      if (next.dataset.filled) {
+        result.textContent = _smText('simulated'); next.hidden = true;
+      } else {
+        key.textContent = 'API Key · •••• 0420'; next.dataset.filled = 'yes';
+        next.textContent = _smText('test');
+      }
+    });
+    dialog.appendChild(next);
+  } else {
+    add('p', item.state === 'conflict' ? DeskI18n.t('modelServices.conflictDetail') : _smText('keyHint'));
+    if (item.clients) add('small', _smText('legacy', {client:item.clients}));
+    if (_smCanManage() && settings.pi?.logged_in !== undefined && item.engine !== 'custom') {
+      add('small', _smText('piNote'));
+      dialog.appendChild(_smAction(_smText('openPi'), () => { dialog.close(); return _smLogin('pi','Pi'); }));
+    }
+  }
+  _smShowDetail(dialog);
+}
+
+const _smUpdateState = new Map();
+
+const _SM_MODEL_HINTS = {
+  openai: 'gpt-5.4, gpt-5.4-mini',
+  anthropic: 'claude-sonnet-4-6, claude-opus-4-6',
+  gemini: 'gemini-2.5-pro, gemini-2.5-flash',
+  deepseek: 'deepseek-chat, deepseek-reasoner',
+  openrouter: 'openai/gpt-5.4, anthropic/claude-sonnet-4-6',
+  custom: 'my-model-id',
+};
+const _SM_PROTOCOL_LABELS = {
+  responses: 'Responses API',
+  chat_completions: 'Chat Completions',
+  anthropic_messages: 'Anthropic Messages',
+  google_generative_ai: 'Google Gemini API',
+};
+const _SM_ENGINE_LABELS = {codex: 'Codex', pi: 'Pi', freehand: 'Freehand'};
+
+function _smOpId(prefix) {
+  return prefix + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+}
+
+async function _smOpenProviderManager(item, settings, servicesSection) {
+  if (_smLab() || !_smCanManage()) return _smApiDetail(item, settings);
+  const dialog = document.createElement('dialog');
+  dialog.className = 'sm-api-detail sm-provider-dialog';
+  dialog.setAttribute('aria-label', item.name);
+
+  const head = document.createElement('div');
+  head.className = 'sm-pm-head';
+  const brand = document.createElement('span');
+  brand.className = 'sm-engine-entry-brand';
+  brand.innerHTML = _smProviderIcon(item.id);
+  const titleWrap = document.createElement('div');
+  const h2 = document.createElement('h2'); h2.textContent = item.name;
+  const sub = document.createElement('small'); sub.textContent = _smText('metered');
+  titleWrap.append(h2, sub);
+  head.append(brand, titleWrap);
+
+  const listBox = document.createElement('div'); listBox.className = 'sm-pm-list';
+  const formBox = document.createElement('form'); formBox.className = 'sm-pm-form';
+  const notice = document.createElement('p'); notice.className = 'sm-pm-notice'; notice.setAttribute('role', 'status');
+  const foot = document.createElement('div'); foot.className = 'sm-pm-foot';
+  const closeBtn = _smAction(DeskI18n.t('common.close'), () => dialog.close());
+  foot.appendChild(closeBtn);
+  dialog.append(head, listBox, formBox, notice, foot);
+
+  let template = null;
+  const headers = {'Content-Type': 'application/json', 'X-Caroline-Settings': '1'};
+
+  async function reload() {
+    notice.textContent = '';
+    let data;
+    try {
+      data = await api('/workbench/model-services/connections?service_id=' + encodeURIComponent(item.id), {timeout: 8000});
+    } catch (err) {
+      notice.textContent = err?.detail || _smText('unknownOutcome');
+      return;
+    }
+    template = data?.templates?.[item.id] || null;
+    renderList(data?.connections || []);
+    if (!formBox.childElementCount && template) renderForm(template);
+    if (servicesSection) _smLoadManagedSummary(servicesSection);
+  }
+
+  function renderList(connections) {
+    listBox.replaceChildren();
+    if (!connections.length) {
+      const empty = document.createElement('div'); empty.className = 'sm-pm-empty';
+      empty.textContent = _smText('noConnections');
+      listBox.appendChild(empty);
+      return;
+    }
+    for (const conn of connections) {
+      const card = document.createElement('div'); card.className = 'sm-pm-item';
+      const top = document.createElement('div'); top.className = 'sm-pm-item-top';
+      const nameEl = document.createElement('strong'); nameEl.textContent = conn.alias;
+      const badge = document.createElement('span'); badge.className = 'sm-pm-badge';
+      badge.dataset.status = conn.status;
+      badge.textContent = _smText(conn.status === 'active' ? 'active' : 'paused');
+      top.append(nameEl, badge);
+
+      const meta = document.createElement('small'); meta.className = 'sm-pm-meta';
+      const engText = (conn.engines || []).map((e) => _SM_ENGINE_LABELS[e] || e).join(' · ');
+      const parts = [_smText('sharedEngines', {engines: engText}), _SM_PROTOCOL_LABELS[conn.protocol] || conn.protocol];
+      if (conn.models?.length) parts.push(conn.models.join(', '));
+      if (item.id === 'custom' && conn.base_url) parts.push(conn.base_url);
+      meta.textContent = parts.join(' · ');
+
+      const actions = document.createElement('div'); actions.className = 'sm-pm-actions';
+      const verifyBtn = _smAction(_smText('verify'), async () => {
+        notice.textContent = _smText('verifying');
+        try {
+          const res = await api('/workbench/model-services/verify', {
+            method: 'POST', headers, timeout: 15000,
+            body: JSON.stringify({connection_id: conn.connection_id}),
+          });
+          notice.textContent = res.ok
+            ? _smText('verifyOk', {count: res.model_count || 0})
+            : _smText('verifyFail', {category: res.category || 'error'});
+          if (res.ok) await reload();
+        } catch (err) {
+          notice.textContent = err?.detail || _smText('unknownOutcome');
+        }
+      });
+      const toggleStatus = conn.status === 'active' ? 'paused' : 'active';
+      const toggleBtn = _smAction(_smText(conn.status === 'active' ? 'pause' : 'resume'), async () => {
+        try {
+          await api('/workbench/model-services/connections', {
+            method: 'PATCH', headers,
+            body: JSON.stringify({
+              connection_id: conn.connection_id,
+              expected_revision: conn.revision,
+              status: toggleStatus,
+              operation_id: _smOpId('st'),
+            }),
+          });
+          await reload();
+        } catch (err) {
+          notice.textContent = err?.detail || _smText('unknownOutcome');
+        }
+      });
+      const rotateBtn = _smAction(_smText('rotateKey'), async () => {
+        const nextKey = prompt(_smText('newSecretPrompt'));
+        if (!nextKey || !nextKey.trim()) return;
+        try {
+          await api('/workbench/model-services/connections', {
+            method: 'PATCH', headers,
+            body: JSON.stringify({
+              connection_id: conn.connection_id,
+              expected_revision: conn.revision,
+              secret: nextKey.trim(),
+              operation_id: _smOpId('rot'),
+            }),
+          });
+          await reload();
+        } catch (err) {
+          notice.textContent = err?.detail || _smText('unknownOutcome');
+        }
+      });
+      const delBtn = _smAction(_smText('remove'), async () => {
+        if (!confirm(_smText('removeConfirm', {alias: conn.alias}))) return;
+        try {
+          await api('/workbench/model-services/connections', {
+            method: 'DELETE', headers,
+            body: JSON.stringify({
+              connection_id: conn.connection_id,
+              expected_revision: conn.revision,
+              operation_id: _smOpId('del'),
+            }),
+          });
+          await reload();
+        } catch (err) {
+          notice.textContent = err?.detail || _smText('unknownOutcome');
+        }
+      });
+      actions.append(verifyBtn, toggleBtn, rotateBtn, delBtn);
+      card.append(top, meta, actions);
+      listBox.appendChild(card);
+    }
+  }
+
+  function renderForm(tpl) {
+    const heading = document.createElement('h3'); heading.textContent = _smText('addTitle');
+    formBox.appendChild(heading);
+
+    const field = (labelText, control) => {
+      const wrap = document.createElement('label'); wrap.className = 'sm-pm-field';
+      const span = document.createElement('span'); span.textContent = labelText;
+      wrap.append(span, control);
+      formBox.appendChild(wrap);
+      return control;
+    };
+
+    const aliasInput = field(_smText('aliasLabel'), Object.assign(document.createElement('input'), {
+      type: 'text', required: true, autocomplete: 'off',
+      placeholder: _smText('aliasPlaceholder', {sample: item.name + ' 个人'}),
+    }));
+
+    let urlInput = null;
+    if (item.id === 'custom') {
+      urlInput = field(_smText('baseUrlLabel'), Object.assign(document.createElement('input'), {
+        type: 'url', required: true, autocomplete: 'off',
+        placeholder: 'https://gateway.example.com/v1',
+      }));
+    }
+
+    const secretInput = field(_smText('secretLabel'), Object.assign(document.createElement('input'), {
+      type: 'password', required: true, autocomplete: 'off', placeholder: 'sk-...',
+    }));
+
+    const protoSelect = document.createElement('select');
+    for (const proto of tpl.protocols || []) {
+      const opt = document.createElement('option');
+      opt.value = proto; opt.textContent = _SM_PROTOCOL_LABELS[proto] || proto;
+      protoSelect.appendChild(opt);
+    }
+    field(_smText('protocolLabel'), protoSelect);
+
+    const engWrap = document.createElement('div'); engWrap.className = 'sm-pm-checks';
+    const engInputs = [];
+    for (const eng of tpl.engines || []) {
+      const lbl = document.createElement('label');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.value = eng;
+      cb.checked = eng === 'pi' || (eng === 'codex' && protoSelect.value === 'responses');
+      lbl.append(cb, document.createTextNode(_SM_ENGINE_LABELS[eng] || eng));
+      engWrap.appendChild(lbl);
+      engInputs.push(cb);
+    }
+    const syncCodex = () => {
+      const cx = engInputs.find((c) => c.value === 'codex');
+      if (!cx) return;
+      const ok = protoSelect.value === 'responses';
+      cx.disabled = !ok;
+      if (!ok) cx.checked = false;
+    };
+    protoSelect.onchange = syncCodex;
+    syncCodex();
+    field(_smText('enginesLabel'), engWrap);
+
+    const modelsInput = field(_smText('modelsLabel'), Object.assign(document.createElement('input'), {
+      type: 'text', required: true, autocomplete: 'off',
+      placeholder: _SM_MODEL_HINTS[item.id] || 'model-id',
+      value: _SM_MODEL_HINTS[item.id] || '',
+    }));
+
+    const remoteLbl = document.createElement('label'); remoteLbl.className = 'sm-pm-inline';
+    const remoteCb = document.createElement('input'); remoteCb.type = 'checkbox';
+    remoteLbl.append(remoteCb, document.createTextNode(_smText('remoteAllow')));
+    formBox.appendChild(remoteLbl);
+
+    const submit = document.createElement('button');
+    submit.type = 'submit'; submit.className = 'sm-link-btn sm-pm-submit';
+    submit.textContent = _smText('save');
+    formBox.appendChild(submit);
+
+    formBox.onsubmit = async (ev) => {
+      ev.preventDefault();
+      if (submit.disabled) return;
+      const engines = engInputs.filter((c) => c.checked && !c.disabled).map((c) => c.value);
+      const models = modelsInput.value.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
+      submit.disabled = true; submit.textContent = _smText('saving'); notice.textContent = '';
+      try {
+        const payload = {
+          alias: aliasInput.value.trim(),
+          service_id: item.id,
+          engines,
+          protocol: protoSelect.value,
+          models,
+          secret: secretInput.value.trim(),
+          remote_allowed: remoteCb.checked,
+          operation_id: _smOpId('add'),
+        };
+        if (urlInput) payload.base_url = urlInput.value.trim();
+        await api('/workbench/model-services/connections', {
+          method: 'POST', headers, body: JSON.stringify(payload),
+        });
+        aliasInput.value = ''; secretInput.value = '';
+        if (urlInput) urlInput.value = '';
+        await reload();
+      } catch (err) {
+        notice.textContent = err?.detail || _smText('unknownOutcome');
+      } finally {
+        submit.disabled = false; submit.textContent = _smText('save');
+      }
+    };
+  }
+
+  dialog.onclose = () => dialog.remove();
+  document.body.appendChild(dialog);
+  dialog.showModal();
+  await reload();
+}
+async function _smUpdate(engine, title, button) {
+  if (!_smCanManage() || _smUpdateState.has(engine) || !confirm(_smText('updateAsk',{name:title}))) return;
+  _smUpdateState.set(engine, 'updating'); button.textContent = _smText('updating');
+  let reply;
+  try {
+    reply = await api('/workbench/engine-update', {method:'POST', headers:{'content-type':'application/json'},
+      body:JSON.stringify({engine}), timeout:620000});
+  } catch { /* The operation may be in flight. Do not submit it again. */ }
+  if (reply?.unknown || typeof reply?.ok !== 'boolean') {
+    _smUpdateState.set(engine, 'unknownOutcome');
+    button.textContent = _smText('checkFirst'); alert(_smText('unknownOutcome')); return;
+  }
+  _smUpdateState.delete(engine); button.textContent = _smText('update');
+  alert(DeskI18n.t(reply.ok ? 'ctx.updateSuccess' : 'ctx.updateFailed', {engine:title}));
+  if (reply.ok) await _smRefresh();
+}
+
+async function _smInventory(host, entries) {
+  let rows;
+  try { rows = (await api('/workbench/setup', {timeout:20000}))?.groups?.engines?.detail; }
+  catch { rows = null; }
+  if (!host.isConnected || !entries[0]?.row.isConnected) return;
+  const available = Array.isArray(rows);
+  for (const {engine, row, title, modal, section} of entries) {
+    const info = available && rows.find(item => item.key === engine);
+    const known = typeof info?.installed === 'boolean';
+    const label = _smText(!known ? 'uncertain' : info.installed ? 'installed' : 'absent');
+    row.dataset.settingsReady = known ? String(info.installed) : 'unknown';
+    const state = row.querySelector('.sm-engine-entry-state');
+    state.classList.toggle('ready', !!info?.installed);
+    state.querySelector('span').textContent = label;
+    row.querySelector('.sm-engine-entry-action').textContent = _smText(known && !info.installed && _smCanManage() ? 'install' : 'details');
+    modal.querySelector('.sm-engine-dialog-copy p').textContent = label;
+    const controls = section.querySelector('.sm-engine-controls'); controls.replaceChildren();
+    if (!known) controls.appendChild(_smAction(_smText('refresh'), () => { _closeSettingsEngineDialog(); return _smInventory(host, entries); }));
+    else if (!_smCanManage()) controls.textContent = _smText(_smLab() ? 'offline' : 'localOnly');
+    else if (!info.installed) {
+      if (info.install) controls.appendChild(_smAction(_smText('install'), () => {
+        _closeSettingsEngineDialog(); return openSetupGuide({card:'engines', installEngine:engine});
+      }));
+      else controls.textContent = _smText('manual');
+    } else if (['claude', 'codex', 'pi'].includes(engine)) {
+      const update = _smAction(_smText(_smUpdateState.has(engine) ? 'checkFirst' : 'update'), () => _smUpdate(engine, title, update));
+      update.disabled = _smUpdateState.has(engine); controls.appendChild(update);
+    } else controls.textContent = _smText('manual');
+    const login = host.querySelector(`[data-subscription-engine="${engine}"]`);
+    if (login) login.disabled = !known;
+    if (login && known && !info.installed) {
+      login.textContent = _smText('toEngines'); login.onclick = () => _activateSettingsView('engines');
+      login.parentElement.querySelector('.sm-service-status').textContent = label;
+    }
+  }
+  if (_smActiveView === 'engines') _smInstalledCount(host);
+}
+
+function _smInstalledCount(host) {
+  const rows = [...host.querySelectorAll('.sm-engine-entry')];
+  const head = host.querySelector('.sm-view-state');
+  if (rows.length && rows.every(r => r.dataset.settingsReady !== 'unknown')) {
+    DeskI18n.bind(head, 'connections.count', {count:rows.filter(r=>r.dataset.settingsReady==='true').length});
+  } else { head.removeAttribute('data-desk-i18n'); head.textContent = ''; }
+}
+
 function _routeSettingsSection(section, view, meta) {
   section.dataset.settingsView = view;
   if (!meta) return section;
@@ -658,7 +1148,8 @@ function _finishSettingsCenter(host, settings) {
     const overview = document.createElement("section");
     overview.className = "sm-section sm-engine-overview";
     overview.dataset.settingsView = "engines";
-    overview.innerHTML = '<div class="sm-engine-list-head"><h2>可用引擎</h2><p>选择一个引擎管理登录与高级选项。</p></div>';
+    overview.innerHTML = '<div class="sm-engine-list-head"><h2></h2><p></p></div>';
+    const entries = [];
     DeskI18n.bind(overview.querySelector("h2"), "engines.list");
     DeskI18n.bind(overview.querySelector("p"), "engines.listHint");
     const list = document.createElement("div");
@@ -666,23 +1157,21 @@ function _finishSettingsCenter(host, settings) {
     for (const section of engineSections) {
       const title = section.querySelector(".sm-title")?.textContent.trim() || DeskI18n.tx("引擎");
       const icon = section.querySelector(".sm-title-ic")?.innerHTML || "";
-      const state = section.dataset.settingsState || "状态未知";
-      const summary = section.dataset.settingsSummary || "登录与配置";
-      const ready = section.dataset.settingsReady === "true";
-      const actionLabel = ready ? "配置" : state === "状态未知" ? "查看" : "登录";
-
+      const engine = section.dataset.settingsEngine;
+      const summary = _smText('engine.' + engine);
+      const state = _smText('checking');
+      const actionLabel = _smText('details');
+      const controls = document.createElement('div'); controls.className = 'sm-engine-controls';
+      controls.textContent = state;
+      section.appendChild(controls);
       const row = document.createElement("button"); row.type = "button";
       row.className = "sm-engine-entry";
-      row.dataset.settingsReady = ready ? "true" : "false";
+      row.dataset.settingsReady = "unknown";
       row.dataset.settingsEngine = section.dataset.settingsEngine;
       row.innerHTML = `<span class="sm-engine-entry-brand">${icon}</span>`
         + `<span class="sm-engine-entry-copy"><b>${escapeHtml(title)}</b><small>${escapeHtml(summary)}</small></span>`
-        + `<span class="sm-engine-entry-state ${ready ? "ready" : ""}">${ready ? _PV_CHECK : ""}<span>${escapeHtml(state)}</span></span>`
+        + `<span class="sm-engine-entry-state"><span>${escapeHtml(state)}</span></span>`
         + `<span class="sm-engine-entry-action">${actionLabel}</span>`;
-      _smBindKnown(row.querySelector(".sm-engine-entry-copy small"), _SM_ENGINE_SUMMARY_KEYS, summary);
-      _smBindKnown(row.querySelector(".sm-engine-entry-state > span"), _SM_ENGINE_STATE_KEYS, state);
-      _smBindKnown(row.querySelector(".sm-engine-entry-action"), _SM_ENGINE_ACTION_KEYS, actionLabel);
-
       const modal = document.createElement("div");
       modal.className = "nw-modal sm-engine-modal";
       modal.hidden = true;
@@ -700,8 +1189,10 @@ function _finishSettingsCenter(host, settings) {
       document.body.appendChild(modal);
       row.onclick = () => _openSettingsEngineDialog(modal);
       list.appendChild(row);
+      entries.push({engine,row,title,modal,section});
     }
     overview.appendChild(list);
+    _smInventory(host, entries);
     engineGroup.appendChild(overview);
   }
 
@@ -713,7 +1204,7 @@ function _finishSettingsCenter(host, settings) {
 }
 
 function _activateSettingsView(view) {
-  _smActiveView = view || "engines";
+  _smActiveView = view === "model-services" ? "api-services" : view || "engines";
   const host = document.getElementById("sm-host");
   _paintSettingsNav();
   if (!host) return;
@@ -726,8 +1217,7 @@ function _activateSettingsView(view) {
     DeskI18n.bind(head.querySelector('p'), 'settings.' + _smActiveView + '.description', {}, 'text', copy[1]);
     const state = head.querySelector(".sm-view-state");
     if (_smActiveView === "engines") {
-      const entries = [...host.querySelectorAll(".sm-engine-entry")];
-      DeskI18n.bind(state, 'settings.ready', {count: entries.filter((entry) => entry.dataset.settingsReady === "true").length});
+      _smInstalledCount(host);
     } else { state.removeAttribute('data-desk-i18n'); state.textContent = ""; }
   }
 

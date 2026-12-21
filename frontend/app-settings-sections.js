@@ -82,34 +82,6 @@ async function renderBrowserSection(box) {
   }
   box.appendChild(grantsBox);
 }
-const EYE_SVG = '<svg viewBox="0 0 32 32" width="15" height="15" data-desk-scattered="12" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3.8 16Q8.4 8.6 16 8.6T28.2 16Q23.6 23.4 16 23.4T3.8 16Z"/><circle cx="16" cy="16" r="3.2"/></g></svg>';
-// 单个密钥输入框 + 框内显示/隐藏切换。已设 key:直接显示掩码内容(头4+星+尾4),
-// 眼睛在掩码/明文间切换;用户改动后(值既非掩码也非明文)按新 key 处理。
-function keyField(placeholder, masked, full) {
-  masked = masked || ""; full = full || "";
-  const wrap = document.createElement("div"); wrap.className = "sm-key-wrap";
-  const inp = document.createElement("input"); inp.className = "sm-input pv-newkey";
-  inp.autocomplete = "off"; inp.placeholder = DeskI18n.tx(placeholder);
-  if (masked) { inp.type = "text"; inp.value = masked; }
-  else { inp.type = "password"; }
-  const eye = document.createElement("button"); eye.className = "sm-eye"; eye.type = "button";
-  eye.innerHTML = EYE_SVG; eye.setAttribute("aria-label", DeskI18n.tx("显示 / 隐藏"));
-  eye.onclick = () => {
-    if (masked && (inp.value === masked || inp.value === full)) {
-      const showFull = inp.value === masked;
-      inp.value = showFull ? full : masked;
-      eye.classList.toggle("on", showFull);
-    } else {
-      inp.type = inp.type === "password" ? "text" : "password";
-      eye.classList.toggle("on");
-    }
-  };
-  wrap.append(inp, eye);
-  wrap._input = inp; wrap._masked = masked; wrap._full = full;
-  // 取用户输入的新 key:值非空且不等于掩码/明文才算改动
-  wrap.newKey = () => { const v = inp.value; return (v && v !== masked && v !== full) ? v : ""; };
-  return wrap;
-}
 // 引擎凭证登录通用 TUI:app 内嵌 xterm 跑引擎原生 login(如 codex login)
 // 登录终端弹窗：保留原有 shell、关闭与断线重连交互，只展示任务标题和终端。
 async function _authTuiModal(termId, headTitle, engineTag, onClose) {

@@ -43,6 +43,8 @@ def load_runtime_token():
     if _RUNTIME_TOKEN is not None:
         raise RuntimeError('远程访问运行令牌已固定，变更须重启。')
     _RUNTIME_TOKEN = token()
+    # The listener owns this value after startup, not future child processes.
+    os.environ.pop(TOKEN_ENV, None)
 
 
 def token():

@@ -514,7 +514,10 @@ class ShellScripts(unittest.TestCase):
         bridge = (ROOT / "desktop" / "windows" / "js" / "main-bridge.js").read_text(encoding="utf-8")
         names = set(re.findall(r"'(\w+)'", bridge.split("const names = [", 1)[1].split("]", 1)[0]))
         # nativeControl(macOS 原生应用观察)有意不在 Windows 暴露；appControlUser 属于浏览器面板。
-        self.assertEqual(handlers - names, {"nativeControl", "appControlUser"})
+        # modelReview requires a verified native parent and Darwin LOCAL_PEERPID.
+        # Never expose a placeholder handler: WebKit presence gates the button.
+        self.assertNotIn('modelReview', names)
+        self.assertEqual(handlers - names, {"nativeControl", "appControlUser", "modelReview"})
 
     @unittest.skipUnless(shutil.which("node"), "需要 node")
     def test_bridge_shim_and_shortcut_mapping(self):
@@ -650,11 +653,12 @@ class Launcher(unittest.TestCase):
         import desk_launcher
         with tempfile.TemporaryDirectory() as tmp:
             secrets = Path(tmp, "env")
-            secrets.write_text("# comment\nexport A_TOKEN='x y'\nPATH=/evil\nB=2\nbad line\n")
+            secrets.write_text('# comment\nPATH=wrong\nexport CAROLINE_SERVE_PORT="7876"\n'
+                               'B=2\nOPENAI_API_KEY=fixture\n', encoding='utf-8')
             env = {"PATH": "keep"}
             with mock.patch.object(desk_launcher, "SECRETS", str(secrets)):
                 desk_launcher.load_secrets(env)
-        self.assertEqual(env, {"PATH": "keep", "A_TOKEN": "x y", "B": "2"})
+        self.assertEqual(env, {"PATH": "keep", "CAROLINE_SERVE_PORT": "7876"})
 
     def test_tool_shims(self):
         import desk_launcher

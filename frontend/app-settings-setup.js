@@ -254,7 +254,14 @@ async function openSetupGuide(opts) {
   }
   _setupPaint(back, st);
   _setupPollPending(back);
-  await _setupFindTask(back);
+  const previous = await _setupFindTask(back);
+  // Re-read the official inventory. Never accept a command from the caller.
+  if (opts?.installEngine && back.isConnected && !previous?.attachable && !st.operation_pending) {
+    const entry = _setupEngineSummary(st).all.find(e => e.key === opts.installEngine);
+    if (entry?.install && !entry.installed && confirm(DeskI18n.t('connections.installAsk', {name:entry.label}))) {
+      await _setupRunInPanel(back, entry.install, DeskI18n.tx('安装 {name}', {name:entry.label}));
+    }
+  }
 }
 
 async function _setupFindTask(back) {

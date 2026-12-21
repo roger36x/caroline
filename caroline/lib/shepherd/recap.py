@@ -443,7 +443,7 @@ def _generate_native(connector, worker, binding, sid, run, snap, opts, env):
         os.chmod(path, 0o600)
         payload = {'sdkRoot':connector.sdk_root, 'dbPath':path,
                    'sessionId':binding['native_session_id'], 'cwd':connector.native_cwd,
-                   'claudeBinary':connector.claude_binary, 'env':env,
+                   'claudeBinary':connector.claude_binary,
                    'model':opts.get('model'), 'effort':opts.get('effort'),
                    'systemPrompt':'\n\n'.join(x for x in (
                        worker.system_body(opts), opts.get('_grounding')) if x),
@@ -454,9 +454,10 @@ def _generate_native(connector, worker, binding, sid, run, snap, opts, env):
             json.dump(payload, stream, ensure_ascii=False)
         if run.cancelled.is_set():
             return ''
+        from .runners import claude_process_env
         process = NativeProcess([connector.node_binary,
             str(Path(__file__).with_name('claude_recap.mjs')), input_path],
-            cwd=connector.native_cwd, env=env, timeout=RECAP_TIMEOUT,
+            cwd=connector.native_cwd, env=claude_process_env(env), timeout=RECAP_TIMEOUT,
             cancel_frame={'type':'cancel'}, on_process=run.bind)
         answer = ''
         try:

@@ -85,7 +85,7 @@ class QueueAlwaysDrains(unittest.TestCase):
         seg = fn("hsSend")
         # 2026-08-25 起是 .then(看返回值).catch(兜异常):hsDispatch 自己吞掉 POST 的
         # 异常并回 false,只挂 catch 的话失败时什么都不做,人打的那句话就没了。
-        self.assertIn("hsDispatch(v, text, atts).then(", seg)
+        self.assertIn("hsDispatch(v, text, atts, queued.labRevision).then(", seg)
         self.assertIn(".catch((e) => {", seg)
         self.assertIn("hsRestoreUnsent(v, text, atts)", seg, "失败要把话放回输入框")
 

@@ -54,6 +54,9 @@ def source_drift_notice(compatibility):
                 '下一轮不再出现这类记录时，本提示自动消失。']}
 
 
+from model_lab import managed as _lab_session, MODEL as _LAB_MODEL
+
+
 class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
     name = 'shepherd'
     trial = False
@@ -230,18 +233,32 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
             out['active_engine'] = engine
         return out
 
-    def create_session(self, domain='', task=False, opts=None, *, _turn_guard=None, _shepherd_fork_pending=False):
+    def create_session(self, domain='', task=False, opts=None, *, _turn_guard=None, _shepherd_fork_pending=False, _lab_route=None):
         if self.trial and not self.trial_policy()['create']:
             raise Conflict('统一存储试用新建已关闭')
         opts = dict(opts or {})
         engine = str(opts.pop('active_engine', '') or '').strip()
         if engine not in ('claude', 'codex', 'pi', 'antigravity', 'freehand'):
             raise ValueError('Shepherd 初始引擎无效')
+        if _lab_route is not None and (self.trial or engine != 'codex' or task or domain
+                                      or not getattr(self, 'model_lab', None)):
+            raise Conflict('模拟连接仅允许新建独立空白会话')
         opts.update(shepherd_mode=True, active_engine=engine)
         row = super().create_session(domain=domain, task=task, opts=opts,
-                                     _turn_guard=_turn_guard, _shepherd_fork_pending=_shepherd_fork_pending)
+                                     _turn_guard=_turn_guard, _shepherd_fork_pending=_shepherd_fork_pending,
+                                     **({'_model_lab': True} if _lab_route is not None else {}))
         sid = row['id']
         try:
+            if _lab_route is not None:
+                created = self.service.create(sid, engine, self.session_cwd(sid))
+                self.model_lab.routes.bind_new(self.service.coordinator.state(sid), _lab_route)
+                with self._lock:
+                    current = self.index[sid]
+                    current.update(shepherd_mode=True, shepherd_trial=False, engine='codex',
+                                   binding_id=created['binding_id'], producer_generation=created['lease']['generation'],
+                                   title='Codex · 本机模拟', engine_opts={'codex': self.session_options(sid)})
+                    self._save_index()
+                return copy.deepcopy(current)
             # A new Conversation must snapshot the same engine defaults that
             # its first turn would inherit through /config and dispatch.  Saving
             # only active_engine/shepherd_mode left Pi without a session model:
@@ -278,7 +295,50 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
                 super().delete_session(sid)
             raise
 
+    def session_cwd(self, sid):
+        if not _lab_session(sid):
+            return super().session_cwd(sid)
+        if sid not in self.index or os.path.basename(sid) != sid:
+            raise Conflict('无效的模拟会话')
+        path = os.path.join(self.data_home, 'model-lab', 'work', sid)
+        os.makedirs(path, mode=0o700, exist_ok=True)
+        if os.path.realpath(path) != os.path.join(os.path.realpath(self.data_home), 'model-lab', 'work', sid):
+            raise Conflict('模拟工作目录不能重定向')
+        return path
+
+    def lab_status(self, sid):
+        if not _lab_session(sid):
+            return None
+        try:
+            if getattr(self, 'model_lab', None):
+                return self.model_lab.describe(sid)
+        except Exception as exc:
+            self._trace(sid, {'ev':'lab.unavailable', 'error':type(exc).__name__})
+        return {'offline': True}
+
+    def _lab_authority(self, sid, dispatch):
+        from model_services import CodexDispatch
+        lab = getattr(self, 'model_lab', None)
+        if (not lab or not isinstance(dispatch, CodexDispatch) or dispatch._store is not lab.routes
+                or dispatch.selection.session_id != sid):
+            raise Conflict('模拟会话仅接受本机原生壳发送，不能切换到原生账号')
+        dispatch.check_current()
+        active = self.service.active(sid)
+        dispatch.verify(active['binding'] or {})
+        dispatch.verify_history(active['state'])
+
+    def _recap_arm(self, sid, ctx):
+        if not _lab_session(sid):
+            return super()._recap_arm(sid, ctx)
+
+    def peer_prompt_async(self, sid, *args, **kwargs):
+        if _lab_session(sid):
+            raise Conflict('模拟会话不接受外部问询')
+        return super().peer_prompt_async(sid, *args, **kwargs)
+
     def can_fork_session(self, sid):
+        if _lab_session(sid):
+            return False
         row = self.index.get(sid) or {}
         return not row.get('assistant_parent') and not row.get('shepherd_fork_pending')
 
@@ -296,6 +356,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         return True
 
     def fork_session(self, sid, msg_id='', *, assistant_parent='', assistant_child_name=''):
+        if _lab_session(sid):
+            raise Conflict('模拟会话不支持分支或委派')
         """Branch at a settled reply. Temporary assistants select the latest reply under the same locks."""
         from shepherd.fork import copy_history
         self._require_execution(sid)
@@ -698,6 +760,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         return 'shepherd:claude' if engine == 'claude' else engine
 
     def grounding(self, sid, first_turn):
+        if _lab_session(sid):
+            return {}
         grounding = super().grounding(sid, first_turn)
         if self.session_engine(sid) == 'pi' and not str(
                 (grounding or {}).get('constant') or '').strip():
@@ -875,6 +939,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
             self._peer_user_release(sid)
 
     def _switch_engine_fenced(self, sid, engine):
+        if _lab_session(sid):
+            raise Conflict('模拟会话不能切换到原生引擎')
         self._check_namespace(sid)
         if self._shutting_down:
             raise Conflict('Caroline 正在退出，未切换引擎')
@@ -888,6 +954,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
             row = self.index.get(sid)
             if row is None:
                 raise Conflict('Shepherd Conversation 不存在')
+            if (row.get('model_selections') or {}).get(self.selected_engine(sid)):
+                raise Conflict('已绑定受管连接，请通过统一选择接口切换')
             if not (row.get('engine_opts') or {}).get(engine):
                 # First use of an engine inherits its own current defaults,
                 # just as creating a Conversation directly on that engine does.
@@ -923,10 +991,16 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
             timer.cancel()
 
     def _schedule_engine_prepare(self, sid):
+        if _lab_session(sid):
+            return
         if self.trial and not self.trial_policy()['execute']: return
         """Debounce best-effort catch-up; clicks and turns never wait for it."""
         with self._lock:
             if self._shutting_down or sid not in self.index:
+                return
+            row = self.index.get(sid) or {}
+            if (row.get('model_selections') or {}).get(row.get('active_engine')):
+                # B2: never pre-warm a managed selection before explicit consent/send.
                 return
             epoch = self._selection_epochs.get(sid, 0) + 1
             self._selection_epochs[sid] = epoch
@@ -939,6 +1013,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         timer.start()
 
     def _prepare_selected_engine(self, sid, epoch):
+        if _lab_session(sid):
+            return
         with self._lock:
             if self._shutting_down or self._selection_epochs.get(sid) != epoch:
                 return
@@ -1113,6 +1189,9 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
                     'applied_offset':binding.get('imported_through_seq', binding.get('applied_offset', 0))}
 
     def _before_turn_start(self, sid):
+        if _lab_session(sid):
+            self._lab_authority(sid, getattr(self._request_local, 'lab', None))
+            return
         rid = getattr(self._request_local, 'rid', '')
         compact = self._compact_operation_state(sid)
         compact_id = getattr(getattr(self, '_compact_local', None), 'operation_id', '')
@@ -1256,7 +1335,10 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         on this Conversation remains valid.  Shepherd routing flags belong only
         to the public facade and are never native engine options.
         """
+        from model_services import ROUTE_FIELDS
         value = dict(raw) if isinstance(raw, dict) else {}
+        for key in ROUTE_FIELDS:
+            value.pop(key, None)
         if inherited:
             value.pop('desk_role', None)
         # Prompt language is Conversation metadata kept on the facade row,
@@ -1296,6 +1378,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         return deskcfg.DATA_HOME
 
     def _preflight_context(self, sid, connector, cancelled):
+        if _lab_session(sid):
+            return
         from shepherd.context_budget import estimate_context_tokens
         from shepherd.execution_budget import model_context_window, runner_timeouts
         engine = connector.engine
@@ -1312,12 +1396,16 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
             read_only=True, cancelled=cancelled)
 
     def options_catalog(self, sid=None, engine=None):
+        if _lab_session(sid):
+            return self.options_for_session(sid)
         selected = engine or (self.selected_engine(sid) if sid else '')
         worker = self._worker(selected) if selected else None
         return (self._remember_windows(sid, selected, self._engine_catalog(selected, worker.options_catalog()))
                 if worker else {'ui': self.ui_contract()})
 
     def options_for_session(self, sid, engine=None):
+        if _lab_session(sid):
+            return {'models': [{'id': _LAB_MODEL, 'label': '本机模拟'}]}
         selected = engine or self.selected_engine(sid)
         worker = self._worker(selected)
         catalog = worker.options_for_session(sid) if hasattr(worker, 'options_for_session') else worker.options_catalog()
@@ -1353,14 +1441,156 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
             self._save_index()
 
     def config_label(self, sid=None, engine=None):
+        if _lab_session(sid):
+            return 'Codex · 本机模拟'
         if not sid:
             return 'Shepherd'
         selected = engine or self.selected_engine(sid)
         row = self.index.get(sid) or {}
+        managed = (row.get('model_selections') or {}).get(selected)
+        if isinstance(managed, dict) and managed.get('model_source') == 'managed':
+            alias = str(managed.get('alias') or '').strip()
+            model = str(managed.get('model') or '').strip()
+            tail = ' / '.join(part for part in (alias, model) if part)
+            return selected + (' · ' + tail if tail else '')
         actual = str((row.get('engine_models') or {}).get(selected) or '')
         if not actual and selected == self.session_engine(sid):
             actual = str(row.get('model') or '')
         return selected + (' · ' + actual if actual else '')
+
+    def model_selection_state(self, sid):
+        """Return per-engine managed selections and selection_revision (B1)."""
+        with self._lock:
+            row = self.index.get(sid) or {}
+            return {
+                'selection_revision': int(row.get('selection_revision') or 0),
+                'model_selections': copy.deepcopy(row.get('model_selections') or {}),
+            }
+
+    def update_model_selection(self, sid, payload, *, registry, remote=False):
+        """Atomic B1/B2 managed selection entry for PUT /session/{sid}/selection.
+
+        Invalidates any pending 0.25s engine pre-warm immediately before checking
+        consent. Never writes managed fields to engine_opts or global defaults.
+        """
+        from model_registry import ConflictError, ForbiddenError, IncompatibleError, RegistryError
+        import hashlib, json
+        if _lab_session(sid):
+            raise ConflictError('模拟会话请使用原生模拟面板切换')
+        if not isinstance(payload, dict):
+            raise RegistryError('请求体必须是 JSON 对象')
+        op_id = str(payload.get('operation_id') or '').strip()
+        if not op_id or len(op_id) > 128:
+            raise RegistryError('缺少有效的 operation_id')
+        expected_rev = payload.get('expected_revision')
+        if type(expected_rev) is not int or expected_rev < 0:
+            raise RegistryError('缺少有效的 expected_revision')
+        engine = str(payload.get('engine') or '').strip()
+        if engine not in ('claude', 'codex', 'pi', 'antigravity', 'freehand'):
+            raise IncompatibleError('未知目标引擎')
+        source = str(payload.get('model_source') or '').strip()
+        if source not in ('native', 'managed'):
+            raise RegistryError('model_source 必须是 native 或 managed')
+
+        # B2 enforcement: cancel any pending 0.25s prepare timer immediately.
+        self._cancel_engine_prepare(sid)
+
+        target_route = None
+        if source == 'managed':
+            route_id = str(payload.get('route_id') or '').strip()
+            route_epoch = payload.get('route_epoch')
+            if not route_id or type(route_epoch) is not int or route_epoch <= 0:
+                raise RegistryError('受管选择必须提供有效的 route_id 与 route_epoch')
+            target_route = registry.resolve_route(
+                route_id, route_epoch=route_epoch, engine=engine, remote=remote)
+
+        op_digest = hashlib.sha256(json.dumps({
+            'engine': engine, 'model_source': source, 'expected_revision': expected_rev,
+            'route_id': target_route['route_id'] if target_route else None,
+            'route_epoch': target_route['route_epoch'] if target_route else None,
+        }, sort_keys=True).encode('utf-8')).hexdigest()
+
+        coordinator = getattr(self.service, 'coordinator', None)
+        state = coordinator.state(sid) if coordinator else None
+        through_seq = len((state or {}).get('turns') or [])
+
+        with self._lock:
+            row = self.index.get(sid)
+            if row is None:
+                raise RegistryError('会话不存在', code='not_found', status=404)
+            ops = row.setdefault('selection_ops', {})
+            if op_id in ops:
+                prev = ops[op_id]
+                if prev.get('digest') != op_digest:
+                    raise ConflictError('相同 operation_id 不允许更换目标参数')
+                return prev['status'], copy.deepcopy(prev['body'])
+
+            cur_rev = int(row.get('selection_revision') or 0)
+            if cur_rev != expected_rev:
+                raise ConflictError('会话选择版本已变化，请刷新后重试')
+
+            current_engine = row.get('active_engine') or self.session_engine(sid)
+            selections = row.get('model_selections') or {}
+            current_sel = selections.get(current_engine) or selections.get(engine)
+            current_cid = (current_sel or {}).get('connection_id')
+            target_cid = target_route['connection_id'] if target_route else None
+
+            # B2 consent gate: non-empty conversations crossing a managed recipient
+            # boundary require explicit host consent; never auto-commit or pre-warm.
+            crossing_managed = (current_cid != target_cid) and (current_cid is not None or target_cid is not None)
+            if through_seq > 0 and crossing_managed:
+                if remote:
+                    raise ForbiddenError('跨账号或受管边界传递历史必须在本机确认')
+                body = {
+                    'state': 'awaiting_consent',
+                    'reason': 'history_consent_required',
+                    'through_seq': through_seq,
+                    'expected_revision': cur_rev,
+                    'current': copy.deepcopy(current_sel),
+                    'target': copy.deepcopy(target_route),
+                }
+                return 409, body
+
+            new_rev = cur_rev + 1
+            row['selection_revision'] = new_rev
+            row['active_engine'] = engine
+            row.setdefault('model_selections', {})
+            if source == 'managed':
+                saved = {
+                    'model_source': 'managed',
+                    'route_id': target_route['route_id'],
+                    'route_epoch': target_route['route_epoch'],
+                    'connection_id': target_route['connection_id'],
+                    'alias': target_route['alias'],
+                    'service_id': target_route['service_id'],
+                    'billing': target_route['billing'],
+                    'protocol': target_route['protocol'],
+                    'model': target_route['model'],
+                }
+                row['model_selections'][engine] = saved
+            else:
+                saved = None
+                row['model_selections'].pop(engine, None)
+
+            body = {
+                'state': 'committed',
+                'selection_revision': new_rev,
+                'engine': engine,
+                'model_source': source,
+                'selection': copy.deepcopy(saved),
+            }
+            ops[op_id] = {'digest': op_digest, 'status': 200, 'body': copy.deepcopy(body)}
+            # Keep bounded operation history per session.
+            if len(ops) > 32:
+                for old_key in list(ops.keys())[:-32]:
+                    ops.pop(old_key, None)
+            self._save_index()
+
+        self.bus.publish({'type': 'session.selection', 'properties': {
+            'sessionID': sid, 'engine': engine, 'model_source': source,
+            'selection_revision': new_rev, 'selection': copy.deepcopy(saved),
+        }})
+        return 200, body
 
     def saved_engine_options(self, sid, engine):
         saved = ((self.index.get(sid) or {}).get('engine_opts') or {}).get(engine) or {}
@@ -1374,6 +1604,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         return inherited
 
     def session_options(self, sid, fallback=None, engine=None):
+        if _lab_session(sid):
+            return {'model': _LAB_MODEL, 'sandbox': 'read-only'}
         selected = engine or self.selected_engine(sid)
         inherited = self._session_defaults(sid, selected, fallback)
         saved = self._engine_input_options(self.saved_engine_options(sid, selected))
@@ -1389,6 +1621,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         return self.session_options(sid, fallback, engine=self.session_engine(sid))
 
     def update_session_options(self, sid, patch, fallback=None, engine=None):
+        if _lab_session(sid):
+            raise Conflict('模拟会话仅支持原生面板选取模拟账号')
         selected = engine or self.selected_engine(sid)
         worker = self._worker(selected)
         value = self._engine_options(selected, worker, {
@@ -1513,6 +1747,16 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
 
     def prompt_async(self, sid, text, opts=None, atts=None, **kwargs):
         self._require_execution(sid)
+        dispatch = kwargs.pop('_lab_dispatch', None)
+        if _lab_session(sid):
+            if atts or kwargs.get('requested_engine') or kwargs.get('peer_request_id'):
+                raise Conflict('模拟会话仅支持普通文本')
+            self._lab_authority(sid, dispatch)
+            # Revalidate inside the real turn lock, before storing the user bubble.
+            kwargs['_before_dispatch'] = lambda: setattr(self._request_local, 'lab', dispatch)
+            opts = self.session_options(sid)
+        elif dispatch is not None:
+            raise Conflict('已有会话不能改为模拟连接')
         peer_request_id = str(kwargs.get('peer_request_id') or '')
         if peer_request_id:
             # Compatibility callers must enter the sidecar before Shepherd's
@@ -1669,6 +1913,7 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
                 self._receipt_settle_failed(sid, exc)
             finally:
                 self._request_local.rid = ''
+                self._request_local.lab = None
             # super()._run_serial has released turn_guard at this point. A
             # terminal source that failed only during readback can now finish
             # without waiting for another user action.
@@ -1816,68 +2061,80 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         connector = phases.call('adapter.connector', self._connector, binding)
         opts = dict(ctx.get('opts') or {})
         from shepherd.execution_budget import model_context_window, runner_timeouts
-        # Distinguish an actual catalog observation from a user threshold. Only
-        # the former can refresh Pi's cache; never promote a fallback to evidence.
-        try:
-            catalog = phases.call('adapter.catalog', worker.options_catalog)
-            advertised = model_context_window(catalog, opts.get('model'), opts.get('provider'))
-        except Exception as exc:
-            self._trace(ctx['sid'], {'ev':'window.catalog_error', 'engine':binding['engine'],
-                                     'error':type(exc).__name__})
-            advertised = 0
-        configured = runner_timeouts({'autocompact':opts.get('autocompact')})['context_window']
-        opts['_context_window'] = advertised or configured
-        if binding['engine'] == 'freehand':
-            opts = worker.execution_options(opts)
-        static_system = phases.call('adapter.system', worker.system_body, opts)
-        dynamic_grounding = str(opts.get('_grounding') or '').strip()
-        if binding['engine'] in ('pi', 'freehand') and not dynamic_grounding:
-            name = 'Freehand' if binding['engine'] == 'freehand' else 'Pi'
-            raise Conflict(name + ' 系统约定构造失败，已停止启动')
-        # Unified hosts bind the current context to the native system/developer
-        # carrier. Its hash participates in host identity.
-        unified = getattr(connector, 'unified', False) is True
-        system = worker._turn_system_prompt(opts)
-        if unified:
+        lab = _lab_session(ctx['sid'])
+        if lab:
+            dispatch = getattr(self._request_local, 'lab', None)
+            self._lab_authority(ctx['sid'], dispatch)
+            if not getattr(connector, 'unified', False) or binding['engine'] != 'codex':
+                raise Conflict('模拟会话的实际执行引擎不符')
+            unified, window_cache, env = True, None, None
+            system = static_system = 'Offline text-only routing test. No tools.'
+            opts = self.session_options(ctx['sid'])
             opts['_context_carrier'] = 'system'
-            # Bounded history may cite recorded outcomes of rounds it cannot carry.
-            opts['_journal_home'] = self._journal_home()
-        elif binding['engine'] == 'claude':
-            # Legacy private stores have immutable prompt snapshots. Preserve
-            # their audited hidden-context receipt until explicitly migrated.
-            from context_delivery import system_context
-            system = static_system
-            opts['_grounding'] = system_context(opts)
-        base_env = _env
-        if binding['engine'] == 'claude':
-            # `_env` begins with the Caroline backend environment. After a restart
-            # initiated inside Claude, that can contain the parent turn's
-            # temporary config/messaging identity. Do not forward it into the
-            # new private Binding; explicit Caroline/provider settings remain.
-            from shepherd.runners import clean_claude_parent_env
-            base_env = clean_claude_parent_env(base_env)
-        env = {**base_env, **phases.call('adapter.spawn_env', worker.spawn_env, opts),
-               'CAROLINE_ENGINE': binding['engine'],
-               'CAROLINE_PUBLIC_ENGINE': self.name}
-        if binding['engine'] == 'claude':
-            # 一年期令牌优先于钥匙串副本，避免常驻进程手里的复制令牌到期（见 claude_token.py）。
-            import claude_token, deskcfg
-            env = claude_token.apply(env, log=deskcfg.log)
-        window_cache = None
-        if unified and binding['engine'] in ('claude', 'pi'):
-            from shepherd.model_window import WindowCache
-            window_cache = WindowCache(connector, opts, env)
-            opts['_context_window'], opts['_window_source'] = window_cache.resolve(advertised, configured)
-        if unified and ctx.get('text') != '/compact':
-            from shepherd.context_admission import native_compaction_target
-            threshold = native_compaction_target(binding['engine'], opts['_context_window'], opts.get('autocompact'))
-            if threshold:
-                # These are per-invocation launcher settings, not saved options or
-                # evidence of a smaller model window. Pi validates the live route.
-                if binding['engine'] == 'pi':
-                    opts['_auto_compact_target'] = threshold
-                else:
-                    opts['autocompact'] = str(threshold)
+        else:
+            # Distinguish an actual catalog observation from a user threshold. Only
+            # the former can refresh Pi's cache; never promote a fallback to evidence.
+            try:
+                catalog = phases.call('adapter.catalog', worker.options_catalog)
+                advertised = model_context_window(catalog, opts.get('model'), opts.get('provider'))
+            except Exception as exc:
+                self._trace(ctx['sid'], {'ev':'window.catalog_error', 'engine':binding['engine'],
+                                         'error':type(exc).__name__})
+                advertised = 0
+            configured = runner_timeouts({'autocompact':opts.get('autocompact')})['context_window']
+            opts['_context_window'] = advertised or configured
+            if binding['engine'] == 'freehand':
+                opts = worker.execution_options(opts)
+            static_system = phases.call('adapter.system', worker.system_body, opts)
+            dynamic_grounding = str(opts.get('_grounding') or '').strip()
+            if binding['engine'] in ('pi', 'freehand') and not dynamic_grounding:
+                name = 'Freehand' if binding['engine'] == 'freehand' else 'Pi'
+                raise Conflict(name + ' 系统约定构造失败，已停止启动')
+            # Unified hosts bind the current context to the native system/developer
+            # carrier. Its hash participates in host identity.
+            unified = getattr(connector, 'unified', False) is True
+            system = worker._turn_system_prompt(opts)
+            if unified:
+                opts['_context_carrier'] = 'system'
+                # Bounded history may cite recorded outcomes of rounds it cannot carry.
+                opts['_journal_home'] = self._journal_home()
+            elif binding['engine'] == 'claude':
+                # Legacy private stores have immutable prompt snapshots. Preserve
+                # their audited hidden-context receipt until explicitly migrated.
+                from context_delivery import system_context
+                system = static_system
+                opts['_grounding'] = system_context(opts)
+            from credstore import secrets_env
+            base_env = secrets_env(_env, engine=binding['engine'])
+            if binding['engine'] == 'claude':
+                # `_env` begins with the Caroline backend environment. After a restart
+                # initiated inside Claude, that can contain the parent turn's
+                # temporary config/messaging identity. Do not forward it into the
+                # new private Binding; explicit Caroline/provider settings remain.
+                from shepherd.runners import clean_claude_parent_env
+                base_env = clean_claude_parent_env(base_env)
+            env = {**base_env, **phases.call('adapter.spawn_env', worker.spawn_env, opts),
+                   'CAROLINE_ENGINE': binding['engine'],
+                   'CAROLINE_PUBLIC_ENGINE': self.name}
+            if binding['engine'] == 'claude':
+                # 一年期令牌优先于钥匙串副本，避免常驻进程手里的复制令牌到期（见 claude_token.py）。
+                import claude_token, deskcfg
+                env = claude_token.apply(env, log=deskcfg.log)
+            window_cache = None
+            if unified and binding['engine'] in ('claude', 'pi'):
+                from shepherd.model_window import WindowCache
+                window_cache = WindowCache(connector, opts, env)
+                opts['_context_window'], opts['_window_source'] = window_cache.resolve(advertised, configured)
+            if unified and ctx.get('text') != '/compact':
+                from shepherd.context_admission import native_compaction_target
+                threshold = native_compaction_target(binding['engine'], opts['_context_window'], opts.get('autocompact'))
+                if threshold:
+                    # These are per-invocation launcher settings, not saved options or
+                    # evidence of a smaller model window. Pi validates the live route.
+                    if binding['engine'] == 'pi':
+                        opts['_auto_compact_target'] = threshold
+                    else:
+                        opts['autocompact'] = str(threshold)
         def on_process(process):
             ctx.update(proc=process)
             if self._shutting_down or ctx.get('aborted') or (rid and self.requests.cancelled(ctx['sid'], rid)):
@@ -1913,6 +2170,16 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         project = EventProjection(binding['engine'], worker, ctx, projection_warning)
         observe_stall = lambda payload: self._observe_runner_stall(ctx, payload)
         observe_review = lambda payload: self._observe_execution_review(ctx, payload)
+        managed_dispatch = None
+        if not lab and unified and binding['engine'] in ('codex', 'pi'):
+            managed_sel = self.model_selection_state(ctx['sid'])['model_selections'].get(binding['engine'])
+            if managed_sel:
+                from model_registry import default_registry
+                managed_dispatch = default_registry(self.data_home).build_dispatch(
+                    ctx['sid'], binding['binding_id'], binding['engine'], managed_sel, allow_tools=True)
+                opts = {k: v for k, v in opts.items() if k not in ('model', 'provider')}
+                ctx['_usage_model'] = managed_dispatch.model
+                ctx['_usage_provider'] = managed_dispatch.provider
         if binding['engine'] == 'claude':
             runner = phases.call('adapter.runner_create',
                 UnifiedRunner if unified else ClaudeRunner, connector, on_event=project,
@@ -1923,12 +2190,15 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
                 user_frame=phases.call('adapter.user_frame', worker.build_user_frame,
                     ctx.get('text') or '', ctx.get('saved') or []))
         elif binding['engine'] == 'codex':
+            active_dispatch = dispatch if lab else managed_dispatch
             runner = phases.call('adapter.runner_create',
                 UnifiedRunner if unified else CodexFamilyRunner, connector,
                 on_event=project,
-                on_approval=lambda message, conn: worker._approval_ask(ctx['sid'], message, conn),
+                **({'managed_dispatch': active_dispatch} if active_dispatch is not None else {}),
+                on_approval=None if lab else lambda message, conn: worker._approval_ask(ctx['sid'], message, conn),
                 options=opts, system_text=system,
-                runtime_roots=worker._session_roots(ctx['sid'], opts), env=env,
+                runtime_roots=[] if lab else worker._session_roots(ctx['sid'], opts),
+                env=None if active_dispatch is not None else env,
                 on_process=on_process, on_stall=observe_stall,
                 image_paths=[x[1] for x in ctx.get('saved') or [] if x[0] == 'image'])
         elif binding['engine'] == 'freehand':
@@ -1956,10 +2226,13 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
             runner = phases.call('adapter.runner_create',
                 UnifiedRunner if unified else PiRunner, connector,
                 on_event=project,
+                **({'managed_dispatch': managed_dispatch} if managed_dispatch is not None else {}),
                 on_process=on_process, on_stall=observe_stall,
                 on_review=observe_review if unified else None,
-                options=opts, system_text=system, env=env,
-                command=phases.call('adapter.command', worker.build_cmd, ctx.get('text') or '', None, opts),
+                options=opts, system_text=system,
+                env=None if managed_dispatch is not None else env,
+                command=None if managed_dispatch is not None else phases.call(
+                    'adapter.command', worker.build_cmd, ctx.get('text') or '', None, opts),
                 user_frame=phases.call('adapter.user_frame', worker.build_user_frame,
                     ctx.get('text') or '', ctx.get('saved') or []))
         if unified:
@@ -2407,6 +2680,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         return str(text or '').strip() == '/compact'
 
     def compact_available(self, sid):
+        if _lab_session(sid):
+            return False
         """Only engines with an owned, restorable compact snapshot advertise it."""
         self._check_namespace(sid)
         try:
@@ -2494,6 +2769,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
                 'result':result, **({'error':error} if error else {})}
 
     def compact_session_async(self, sid, operation_id=''):
+        if _lab_session(sid):
+            raise Conflict('模拟会话未启用压缩')
         """Admit compaction quickly; completion is projected by event/state."""
         self._require_execution(sid)
         operation_id = str(operation_id or ('compact_' + uuid.uuid4().hex))[:128]
@@ -2626,6 +2903,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         return out
 
     def compact_session(self, sid, *, started=None, admitted=False, operation_id=''):
+        if _lab_session(sid):
+            raise Conflict('模拟会话未启用压缩')
         """Run compaction as a serialized unified turn, never as a native slash prompt."""
         self._require_execution(sid)
         if not self.compact_available(sid):

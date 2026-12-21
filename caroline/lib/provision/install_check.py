@@ -6,6 +6,7 @@ reused. A passing report proves boot/import/routes, not login or model access.
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 from datetime import datetime, timezone
 import importlib.util
 import json
@@ -121,9 +122,17 @@ def check(root: Path, timeout: float = 30) -> dict:
         return report
     report["checks"]["python_packages"] = "passed"
     started = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="desk-install-check-") as directory:
-        sandbox = Path(directory)
+    with ExitStack() as cleanup:
+        sandbox = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix="desk-install-check-")))
         env = isolated_env(root, sandbox)
+        # sockaddr_un.sun_path has 104 bytes on Darwin, including the NUL.
+        # A nested TMPDIR may exceed that even before creating the listener.
+        # Keep HOME/workspace and the log in the caller's sandbox; shorten only
+        # this disposable data root. Do not skip the actual control socket.
+        socket_path = Path(env['CAROLINE_DATA_HOME']) / 'app-control.sock'
+        if os.name == 'posix' and len(os.fsencode(socket_path)) >= 104:
+            short = cleanup.enter_context(tempfile.TemporaryDirectory(dir='/tmp', prefix='ci-data-'))
+            env['CAROLINE_DATA_HOME'] = env['XDG_DATA_HOME'] = short
         log = sandbox / "backend.log"
         # Reserve a random loopback port, then release immediately before spawn.
         # The tiny bind race fails explicitly; pid verification prevents accepting
@@ -184,7 +193,7 @@ def check(root: Path, timeout: float = 30) -> dict:
                         if not isinstance(sid, str) or not sid or sid in created:
                             raise RuntimeError(f"Empty {engine} session creation failed")
                         created.append(sid)
-                    index = sandbox / "data" / "adapter" / engine / "sessions.json"
+                    index = Path(env["CAROLINE_DATA_HOME"]) / "adapter" / engine / "sessions.json"
                     persisted = json.loads(index.read_text(encoding="utf-8"))
                     previous = json.loads(Path(str(index) + ".previous").read_text(encoding="utf-8"))
                     if not all(sid in persisted for sid in created) or created[0] not in previous:

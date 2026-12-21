@@ -232,14 +232,16 @@ class TranslatedSurfaces(unittest.TestCase):
         for key in ('sit.memory', 'sit.memoryOpen', 'sit.noMemory', 'sit.noMemoryOverview', 'sit.memoryUnavailable'):
             self.assertIn(key, self.messages)
 
-    def test_engine_status_maps_keep_the_generated_chinese(self):
+    def test_engine_installation_and_billing_status_keys(self):
         core = self.files['frontend/app-settings-core.js']
-        maps = core[core.index('const _SM_ENGINE_SUMMARY_KEYS'):core.index('function _smBindKnown')]
-        pairs = __import__('re').findall(r'"([^"]+)": "([\w.]+)"', maps)
-        self.assertGreaterEqual(len(pairs), 14)
-        for zh, key in pairs:
-            self.assertEqual(self.messages[key][0], zh, key)
-            self.assertIn(f'"{zh}"', core.replace(maps, ''), zh)   # still produced by the settings code
+        keys = set(__import__('re').findall(r"_smText\('([a-zA-Z]+)'", core))
+        keys.update(('unsupported', 'absent', 'record', 'signedIn', 'signedOut', 'uncertain',
+                     'conflict', 'hasKey', 'hasGateway', 'notManaged', 'installed', 'checking'))
+        self.assertGreaterEqual(len(keys), 25)
+        for key in keys:
+            self.assertIn('connections.' + key, self.messages)
+        for view in ('engines', 'subscriptions', 'api-services'):
+            self.assertIn('settings.' + view + '.description', self.messages)
 
     def test_sidebar_groups_are_found_by_marker_not_by_translated_text(self):
         init = self.files['frontend/app-init.js']

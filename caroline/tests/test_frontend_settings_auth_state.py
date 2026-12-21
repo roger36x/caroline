@@ -1,5 +1,4 @@
-"""执行设置页实际渲染片段，区分查询失败、未配置与已配置。"""
-import json
+"""Execute settings and picker code without native sign-in, credentials or model access."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -7,120 +6,110 @@ import unittest
 from frontend_i18n_js import NODE_PRELUDE
 
 ROOT = Path(__file__).resolve().parents[2]
-JS = (ROOT / "frontend/app-settings-core.js").read_text(encoding="utf-8")
-BLOCKS = {
-    "claude": ("const cl = smSection", "const loginBtn =", "st"),
-    "codex": ("const cx = smSection", "const cxLogin =", "cxst"),
-    "pi": ("const pi = smSection", "const piLogin =", "pist"),
-}
+JS = (ROOT / 'frontend/app-settings-core.js').read_text(encoding='utf-8')
+CHAT = (ROOT / 'frontend/app-chat-opts.js').read_text(encoding='utf-8')
 
 
-@unittest.skipUnless(shutil.which("node"), "需要 Node 执行真实前端片段")
+@unittest.skipUnless(shutil.which('node'), 'needs node')
 class AuthState(unittest.TestCase):
-    def render(self, engine, state):
-        start, end, node = BLOCKS[engine]
-        block = JS[JS.index(start):JS.index(end, JS.index(start))]
-        i = JS.index("function _pvState(")
-        paint = JS[i:JS.index("\n}", i) + 2]
-        code = """
-const document = {createElement: () => ({})};
-const BRAND_ICONS = {};
-const smSection = () => ({});
-const escapeHtml = s => s;
-const _PV_CHECK = '<check>';
-let meta;
-const _routeSettingsSection = (_section, _view, value) => { meta = value; };
-""" + "const s = " + json.dumps({engine: state}) + ";\n" + paint + block
-        code += f"\nconsole.log(JSON.stringify({{text:meta.state, ready:!!meta.ready, html:{node}.innerHTML}}));"
-        r = subprocess.run(["node", "-e", NODE_PRELUDE + code], capture_output=True, text=True, timeout=10, encoding='utf-8')
-        self.assertEqual(r.returncode, 0, r.stderr)
-        return json.loads(r.stdout)
+    def run_js(self, program):
+        code = (NODE_PRELUDE + "\nconst assert=require('node:assert/strict');\n" +
+                JS[JS.index('const _smText'):JS.index('function openSettings')] +
+                JS[JS.index('function _smLab()'):JS.index('function _smServiceLine(')] +
+                '\n(async()=>{\n' + program + '\n})().catch(e=>{console.error(e);process.exit(1)})')
+        run = subprocess.run(['node'], input=code, text=True, encoding='utf-8',
+                             capture_output=True, timeout=12)
+        self.assertEqual(run.returncode, 0, run.stderr)
 
-    def test_未知状态不冒充未配置或已登录(self):
-        for engine in BLOCKS:
-            with self.subTest(engine=engine):
-                got = self.render(engine, {"unknown": True})
-                self.assertEqual(got["text"], "状态未知")
-                self.assertFalse(got["ready"])
-                self.assertIn("状态未知", got["html"])
-                self.assertNotIn("<check>", got["html"])
+    def test_subscription_is_not_inferred_from_api(self):
+        self.run_js('''
+for (const [engine, flag] of [['claude','subscription'],['codex','logged_in']]) {
+  for (const [cfg, expected] of [ [{unknown:true},'uncertain'], [{[flag]:false},'signedOut'],
+      [{[flag]:true,unknown:true}, engine==='claude'?'signedIn':'record'] ]) {
+    const s = {[engine]:{...cfg,api_key_set:true,api_key:'hidden-value'}};
+    const row = _smSubscriptionRows(s).find(a=>a.engine===engine);
+    assert.equal(row.state,expected);
+    assert.equal(row.present,cfg[flag]===true);
+    assert.equal(_smApiRows(s).find(a=>a.engine===engine).state,'hasKey');
+    assert.ok(!JSON.stringify([row,_smApiRows(s)]).includes('hidden-value'));
+  }
+}
+''')
 
-    def test_明确无凭证仍显示未配置(self):
-        for engine in ("claude", "codex"):
-            with self.subTest(engine=engine):
-                got = self.render(engine, {"unknown": False, "api_key_set": False})
-                self.assertEqual(got["text"], "未配置")
-                self.assertFalse(got["ready"])
+    def test_official_and_gateway_have_distinct_sources(self):
+        self.run_js('''
+const s = {codex:{logged_in:true,api_key_set:true,base_url_set:true,source_conflict:true,
+            base_url:'private-address'},pi:{logged_in:true,providers:['private-account']}};
+const rows = _smApiRows(s);
+assert.equal(rows.length,6);
+assert.deepEqual(rows.slice(0,5).map(r=>r.name),['OpenAI','Anthropic','Google Gemini','DeepSeek','OpenRouter']);
+assert.equal(rows[0].state,'notManaged');
+assert.equal(rows[5].state,'conflict');
+assert.ok(!JSON.stringify(rows).includes('private-'));
+s.codex.source_conflict=false; s.codex.api_key_set=false;
+assert.equal(_smApiRows(s)[5].state,'hasGateway');
+assert.ok(_smApiRows({pi:{logged_in:true}}).every(r=>!r.configured));
+''')
 
-    def test_订阅查询失败不遮盖已配置的_key(self):
-        for engine in ("claude", "codex"):
-            with self.subTest(engine=engine):
-                got = self.render(engine, {"unknown": True, "api_key_set": True})
-                self.assertEqual(got["text"], "使用 API key")
-                self.assertTrue(got["ready"])
+    def test_provider_icons_are_local_distinct_and_independent_of_auth(self):
+        self.run_js('''
+const rows = _smApiRows({codex:{base_url_set:true},claude:{source_conflict:true}});
+assert.deepEqual(rows.map(r=>r.id),['openai','anthropic','gemini','deepseek','openrouter','custom']);
+assert.deepEqual(rows.map(r=>r.id),_smApiRows({}).map(r=>r.id));
+assert.equal((_SM_PROVIDER_RING.match(/M/g)||[]).length,24);
+const drawings = rows.map(({id}) => {
+  const svg = _smProviderIcon(id);
+  assert.match(svg, /^<svg .*viewBox="0 0 32 32" fill="none" aria-hidden="true"/);
+  assert.doesNotMatch(svg, /<text|<image|href=|undefined|var\\(--gemini-tip\\)/);
+  assert.ok(svg.includes(_SM_PROVIDER_RING));
+  return svg.match(/<svg[^>]*>(.+)<\\/svg>/s)[1];
+});
+assert.equal(new Set(drawings).size,rows.length);
+''')
 
-    def test_重新查询成功恢复已登录(self):
-        for engine, field, label in (("claude", "subscription", "订阅已登录"),
-                                     ("codex", "logged_in", "已登录")):
-            with self.subTest(engine=engine):
-                self.assertEqual(self.render(engine, {"unknown": True})["text"], "状态未知")
-                got = self.render(engine, {field: True})
-                self.assertEqual(got["text"], label)
-                self.assertTrue(got["ready"])
-                self.assertIn("<check>", got["html"])
+    def test_google_native_and_uninstalled_are_distinct(self):
+        self.run_js('''
+for (const [cfg,state] of [[{supported:false},'unsupported'],[{installed:false},'absent'],
+  [{installed:true,unknown:true},'uncertain'],[{installed:true,logged_in:true},'signedIn'],
+  [{installed:true,logged_in:false},'signedOut']]) {
+ const row = _smSubscriptionRows({antigravity:{supported:true,...cfg}})[2];
+ assert.equal(row.name,'Google'); assert.equal(row.state,state);
+}
+''')
 
-    def _render_antigravity(self, state):
-        start = "if (s.antigravity?.supported) {"
-        end = "const network = smSection"
-        block = JS[JS.index(start):JS.index(end, JS.index(start))]
-        i = JS.index("function _pvState(")
-        paint = JS[i:JS.index("\n}", i) + 2]
-        code = """
-const mk = () => ({ children: [], appendChild(c) { this.children.push(c); } });
-const document = { createElement: (tag) => Object.assign(mk(), { tag }) };
-const BRAND_ICONS = {};
-const sections = [];
-const smSection = () => { const n = mk(); sections.push(n); return n; };
-const gEngine = mk();
-const escapeHtml = s => s;
-const _PV_CHECK = '<check>';
-let meta;
-const _routeSettingsSection = (_section, _view, value) => { meta = value; };
-""" + "const s = " + json.dumps({"antigravity": state}) + ";\n" + paint + block + """
-const sec = sections[0];
-const row = sec?.children?.[0];
-const btn = row?.children?.[0];
-const detail = sec?.children?.[1];
-console.log(JSON.stringify({
-  text: meta?.state, ready: !!meta?.ready, html: row?.innerHTML || '',
-  action: btn?.textContent || '', detail: detail?.innerHTML || ''
-}));
-"""
-        r = subprocess.run(["node", "-e", NODE_PRELUDE + code], capture_output=True, text=True, timeout=10, encoding='utf-8')
-        self.assertEqual(r.returncode, 0, r.stderr)
-        return json.loads(r.stdout)
+    def test_lab_snapshot_checked_before_asking_native_owner(self):
+        self.run_js(CHAT[CHAT.index('async function hsLabSwitch'):CHAT.index('async function hsPickModel')] + '''
+const calls=[], notices=[];
+const alert=msg=>notices.push(msg), hsEngineSync=async()=>{}, hsOptsPaint=()=>{};
+const hsMenuAnchor=()=>{}, openCtxMenu=(x,y,items)=>items;
+globalThis.webkit={messageHandlers:{modelLab:{postMessage:async msg=>{calls.push(msg);return {cancelled:true}}}}};
+const v={sid:'adp_lab_fixture',modelLab:{revision:2,account:'A'}};
+const anchor={isConnected:true,getBoundingClientRect:()=>({left:40,top:200})};
+const items=await hsLabPicker(v,anchor);
+assert.equal(calls.length,0); assert.equal(items.length,3); assert.ok(items[1].disabled&&items[1].checked);
+v.modelLab.revision++; await items[2].fn(); assert.equal(calls.length,0);
+const menu=await hsLabPicker(v,anchor); await menu[2].fn();
+assert.deepEqual(calls,[{action:'switch',sid:v.sid,revision:3,account:'B'}]);
+assert.equal(v.modelLab.account,'A'); assert.equal(v.labChanging,false);
+v.busy=true; await menu[2].fn(); assert.equal(calls.length,1);
+''')
 
-    def test_antigravity_区分已登录未登录未核实与未安装(self):
-        logged = self._render_antigravity({"supported": True, "installed": True, "logged_in": True,
-                                           "unknown": False, "models": ["m1", "m2"]})
-        self.assertEqual(logged["text"], "已登录")
-        self.assertTrue(logged["ready"])
-        self.assertIn("<check>", logged["html"])
-        self.assertEqual(logged["action"], "重新登录")
-        self.assertIn("2 个可用模型", logged["detail"])
+    def test_installation_not_derived_from_signin(self):
+        self.run_js(JS[JS.index('async function _smInventory'):JS.index('function _smInstalledCount')] + '''
+const _smActiveView='subscriptions'; const api=async()=>({groups:{engines:{detail:[
+ {key:'claude',installed:true,logged_in:false}, {key:'codex',installed:false,logged_in:true}]}}});
+globalThis.isLocalView=()=>false; document.documentElement.dataset={}; document.createElement=()=>({});
+const node=()=>({dataset:{}, isConnected:true, querySelector:node, appendChild(){}, replaceChildren(){}, classList:{toggle(){}}});
+const entries=['claude','codex','pi'].map(engine=>({engine,row:node(),section:node(),modal:node()}));
+await _smInventory({isConnected:true,querySelector:()=>null},entries);
+assert.deepEqual(entries.map(e=>e.row.dataset.settingsReady),['true','false','unknown']);
+''')
 
-        signed_out = self._render_antigravity({"supported": True, "installed": True, "logged_in": False, "unknown": False})
-        self.assertEqual(signed_out["text"], "未登录")
-        self.assertFalse(signed_out["ready"])
-        self.assertEqual(signed_out["action"], "用 Google 账号登录")
-        self.assertEqual(signed_out["detail"], "")
-
-        unknown = self._render_antigravity({"supported": True, "installed": True, "logged_in": False, "unknown": True})
-        self.assertEqual(unknown["text"], "已安装 · Google 登录状态未核实")
-        self.assertFalse(unknown["ready"])
-        self.assertEqual(unknown["action"], "用 Google 账号登录")
-
-        missing = self._render_antigravity({"supported": True, "installed": False, "logged_in": False, "unknown": False})
-        self.assertEqual(missing["text"], "尚未安装官方 agy CLI")
-        self.assertFalse(missing["ready"])
-        self.assertEqual(missing["action"], "安装 Antigravity CLI")
+    def test_no_real_credential_editor_or_lab_auth_call(self):
+        block = JS[JS.index('function _smPreviewLogin'):JS.index('const _smUpdateState')]
+        self.assertNotIn('api(', block)
+        self.assertNotIn('input', block)
+        self.assertNotIn('localStorage', block)
+        self.assertIn('if (!_smLab()) return;', block)
+        self.assertIn("lab.postMessage({action:'open'})", JS)
+        self.assertIn('await openHtmlSession(result.sid', JS)

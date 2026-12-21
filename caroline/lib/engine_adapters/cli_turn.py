@@ -571,7 +571,9 @@ class TurnRunnerMixin:
         if delivery and rid:
             user_msg["info"]["delivery_request_id"] = rid
         from .attachment_context import reference_catalog
-        _references, reference_index = reference_catalog(self, sid, user_msg)
+        from model_lab import managed
+        text_only = managed(sid)
+        _references, reference_index = ([], '') if text_only else reference_catalog(self, sid, user_msg)
         if delivery and rid:
             delivery.storing(sid, rid, message_id=umid)
         self._append_msg(sid, user_msg)
@@ -592,13 +594,13 @@ class TurnRunnerMixin:
         # and resume. It belongs to application context, never the user frame.
         _g = self.grounding(sid, first_turn=True)
         from .session_naming import prepare, delivered
-        name_ticket = prepare(self, sid)
+        name_ticket = None if text_only else prepare(self, sid)
         product_command = getattr(self, '_is_product_command', None)
         native_command = ((getattr(self, 'name', '') in ('claude', 'pi')
                            and text.lstrip().startswith('/'))
                           or (callable(product_command) and product_command(text)))
         task_hint = ''
-        if not native_command:
+        if not native_command and not text_only:
             try:
                 import task_ledger
                 from deskcfg import DATA_HOME
@@ -648,8 +650,8 @@ class TurnRunnerMixin:
         self._live[sid] = ctx
         self._turn_state_publish(sid, ctx, self.TURN_RUNNING)
         self._checkpoint_live(ctx, force=True)
-        # 动态读取凭证，使设置面板的修改下一回合即生效；运行时路径与会话身份仍由 Caroline 托管。
-        env = secrets_env(os.environ)
+        # Shepherd resolves the actual producer only after binding the turn.
+        env = secrets_env(os.environ, engine=self.name)
         # 数据根:memory 的命令据此定位记忆实例。不给这一条,skill 脚本只能
         # 靠启发式猜——分发态里 skill 经软链 resolve 到代码根(home),而数据根是并列的
         # workspace,猜的结果是 home/.memory(随发行版附带的空实例),search/list 全查

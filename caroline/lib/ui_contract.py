@@ -233,6 +233,14 @@ class UiContractMixin:
                 except Exception:
                     pass
             engine_name = ad.execution_name(session_id) if hasattr(ad, "execution_name") else ad.name
+            from model_lab import managed
+            if managed(session_id):
+                if ad.name != 'shepherd' or session_id not in ad.index:
+                    return self._send_json({'error': 'unknown demo session'}, 404)
+                return self._send_json({'engine':'codex', 'shepherd_mode':True,
+                    'model_lab':ad.lab_status(session_id), 'model':ad.config_label(session_id),
+                    'opts':ad.session_options(session_id), 'options':ad.options_for_session(session_id),
+                    'execution':ad.execution_status(session_id), 'caps':{'stream':True}, 'slash':[]})
             legacy = _wb_state_read().get("engine_opts", {}).get(engine_name, {})
             # 会话跑出来的异常比引擎级预检更具体。原来字典里写了两次 environment,
             # 后一项会静默覆盖前一项,刷新后证书/限流等现场因此消失。
@@ -587,22 +595,49 @@ class UiContractMixin:
                     return self._send_json({"error": "not a Shepherd conversation"}, 400)
                 try:
                     body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                    from model_services import has_route_fields
+                    if has_route_fields(body) or has_route_fields(body.get('opts')):
+                        raise ValueError('旧引擎接口不能选择受管连接')
                     target = str(body.get("engine") or "").strip()
                     if target not in SHEPHERD_ENGINES:
                         raise ValueError("unknown engine")
                     return self._send_json(ad.switch_engine(seg[2], target))
                 except (ValueError, RuntimeError) as exc:
                     return self._send_json({"error": str(exc)}, 409)
+        if len(seg) == 4 and seg[3] == "selection":
+            if method != "PUT":
+                return self._send_json({"error": "method not allowed"}, 405)
+            if ad.name != "shepherd":
+                return self._send_json({"error": "not a Shepherd conversation"}, 400)
+            from model_registry import RegistryError, default_registry
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(length) or b"{}")
+            except Exception:
+                return self._send_json({"error": "bad body"}, 400)
+            remote = not getattr(self, "_lan_local_request", lambda: False)()
+            try:
+                status, res = ad.update_model_selection(
+                    seg[2], body, registry=default_registry(ad.data_home), remote=remote)
+                return self._send_json(res, status)
+            except RegistryError as exc:
+                return self._send_json({"error": str(exc), "code": exc.code}, exc.http_status)
         if len(seg) == 4 and seg[3] == "settings":
             engine_name = ad.execution_name(seg[2]) if hasattr(ad, "execution_name") else ad.name
             legacy = _wb_state_read().get("engine_opts", {}).get(engine_name, {})
             if method == "GET":
-                return self._send_json({"opts": ad.session_options(seg[2], legacy)})
+                out = {"opts": ad.session_options(seg[2], legacy)}
+                if ad.name == "shepherd" and hasattr(ad, "model_selection_state"):
+                    out.update(ad.model_selection_state(seg[2]))
+                return self._send_json(out)
             if method == "POST":
                 length = int(self.headers.get("Content-Length", 0))
                 try:
                     body = json.loads(self.rfile.read(length) or b"{}")
+                    from model_services import has_route_fields
                     patch = body.get("opts") or {}
+                    if has_route_fields(body) or has_route_fields(patch):
+                        raise ValueError('旧设置接口不能选择受管连接')
                     target_engine = str(body.get("engine") or engine_name).strip()
                     assert isinstance(patch, dict)
                     if ad.name == "shepherd" and target_engine not in SHEPHERD_ENGINES:

@@ -37,7 +37,7 @@ function escapeHtml(s){return String(s);}
 const v={opts:{model:'model-20'}};
 let picked=null;
 function hsUI(){return {};}
-function hsModel(){return {id:v.opts.model};}
+function hsModel(){return MODELS.find(m=>m.id===v.opts.model) || {id:v.opts.model};}
 function hsModelRoute(){return hsModel();}
 function hsModelRoutePatch(model){return {model:model.id};}
 function hsVariants(){return [];}
@@ -413,7 +413,7 @@ function openCtxMenu(x,y,items){captured=items;return {isOpen:()=>true,setLabels
 openCtxMenu.anchorNext=()=>{};
 const v={opts:{model:'openai/gpt-6'}};
 function hsUI(){return {};}
-function hsModel(){return {id:v.opts.model};}
+function hsModel(){return MODELS.find(m=>m.id===v.opts.model) || {id:v.opts.model};}
 function hsModelRoute(){return null;}
 function hsModelRoutePatch(m){return {model:m.id};}
 function hsVariants(){return [];}
@@ -427,6 +427,10 @@ function hsModels(){return MODELS;}
             + function("app-chat-opts.js", "hsShowModelMenu") + r'''
 MODELS = JSON.parse(process.argv[1]);
 hsShowModelMenu(v, {getBoundingClientRect(){return {left:0,top:0,right:0,bottom:0};}});
+const billing = captured.pop();
+if (billing.header !== '计费来源' || !billing.sep || billing.modelGroup || billing.fn) throw Error('missing billing footer');
+const owner = hsModel().providerLabel;
+if (billing.value !== (owner ? owner + ' · ' : '') + '由引擎管理') throw Error('unverified billing type');
 console.log(JSON.stringify(captured.map(it => it.header ? '#' + it.header + (it.sep ? '|sep' : '') : it.label)));
 '''
         out = subprocess.run(["node", "-e", script, json.dumps(models)],

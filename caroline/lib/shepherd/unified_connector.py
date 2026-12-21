@@ -23,6 +23,22 @@ CODECS = {'claude':CLAUDE_CODEC, 'pi':PI_CODEC, 'antigravity':AGY_CODEC,
           'freehand':freehand_codec.CODEC_VERSION, **CODEC_VERSIONS}
 
 
+def _text_only_history(batch):
+    """Rebuild an allowlisted text projection; never pass raw tool/attachment rows."""
+    for row in batch:
+        for item in row['public']:
+            if item.get('type') != 'message' or item.get('role') not in ('user', 'assistant'):
+                raise Conflict('历史含非对话内容，请新建空白会话')
+            content = item.get('content')
+            if isinstance(content, str):
+                continue
+            if not isinstance(content, list) or any(
+                    not isinstance(part, dict) or part.get('type') not in ('text', 'input_text', 'output_text')
+                    or not isinstance(part.get('text'), str) for part in content):
+                raise Conflict('历史含非文本内容，请新建空白会话')
+    return batch
+
+
 class UnifiedConnector:
     unified = True
     supports_interrupted_recovery = True
@@ -439,7 +455,7 @@ class UnifiedConnector:
                 break
         return best
 
-    def context(self, options, *, read_only=False, cancelled=None):
+    def context(self, options, *, read_only=False, cancelled=None, pilot_dispatch=None):
         self.configure_target(options)
         from .source_resolver import SourceResolver
         from .projector import ReadProjector
@@ -453,6 +469,21 @@ class UnifiedConnector:
         # the runner, never taken from a historical prompt snapshot.
         scope={'engine':self.engine,'codec':self.native_codec,'cwd':self.native_cwd,
                'model':options.get('model',''),'provider':options.get('provider','')}
+        # A new recipient gets verified public text, not migrated checkpoints,
+        # old native summaries, unknown-window excerpts or workspace journals.
+        pilot_text = pilot_dispatch is not None
+        if pilot_text:
+            from model_services import CodexDispatch, PiDispatch
+            expected_engine = (pilot_dispatch.selection.route.engine
+                               if isinstance(pilot_dispatch, (CodexDispatch, PiDispatch)) else '')
+            allowed_models = ({pilot_dispatch.model, getattr(pilot_dispatch, 'model_ref', pilot_dispatch.model)}
+                              if expected_engine else set())
+            if (not expected_engine or self.engine != expected_engine
+                    or scope['provider'] != pilot_dispatch.provider or scope['model'] not in allowed_models):
+                raise Conflict('无效的试点执行授权')
+            pilot_dispatch.verify(self.binding)
+            pilot_dispatch.verify_history(state)
+            scope['pilot_text_only'] = True
         projection_version=history_projection_version(self.engine)
         if projection_version:
             scope['history_projection']=projection_version
@@ -497,9 +528,9 @@ class UnifiedConnector:
         # Borrowed, migrated and portable checkpoints are not evidence that this
         # particular route has accepted another turn since the rejection.
         exact_through=checkpoint['through_seq'] if checkpoint else 0
-        if checkpoint is None and key and not skip_native:
+        if checkpoint is None and key and not skip_native and not pilot_text:
             checkpoint=verified_checkpoint(self.archive.checkpoint(legacy_key))
-        if self.engine == 'codex' and key:
+        if self.engine == 'codex' and key and not pilot_text:
             # Model selection is not an archive reset. Native Codex accepts a
             # previous model's working history and validates opaque items itself.
             # Match provider/cwd/codec exactly; never adopt another engine's or
@@ -517,7 +548,7 @@ class UnifiedConnector:
                 if checkpoint is None or candidate['through_seq'] > checkpoint['through_seq']:
                     checkpoint=candidate
                 break
-        if checkpoint is None and not skip_native:
+        if checkpoint is None and not skip_native and not pilot_text:
             from .migrated_context import migrated_context
             checkpoint=verified_checkpoint(migrated_context(self,service,state,options))
             native=(checkpoint or {}).get('payload',{}).get('native')
@@ -529,7 +560,7 @@ class UnifiedConnector:
         # Codex-family can consume a certified public working checkpoint. Prefer
         # it only when it advances beyond the target's own native cache; equal
         # coverage keeps the richer native state.
-        if self.engine == 'codex':
+        if self.engine == 'codex' and not pilot_text:
             portable=self._portable_context(state, persist=not read_only)
             if portable is not None and (checkpoint is None
                     or portable['through_seq']>checkpoint['through_seq']):
@@ -575,7 +606,7 @@ class UnifiedConnector:
         # engine has not produced its own native checkpoint yet. Their encoded
         # cost is still measured below before native dispatch.
         policy=dict(window=limit,current=current,has_history=bool(state['rounds']),
-            has_checkpoint=(checkpoint is not None or (through < len(rows) and limit > 0)
+            has_checkpoint=(checkpoint is not None or (through < len(rows) and (limit > 0 or pilot_text))
                             or not options.get('_context_admission')),
             required=bool(options.get('_require_context_budget')),
             learned=learned_budget,
@@ -590,7 +621,7 @@ class UnifiedConnector:
                 view=projector.snapshot(self.binding['conversation_id'])
             batch=view.project(self.binding['conversation_id'],start,end_offset=end,cancelled=cancelled)
             projected_rounds+=len(batch)
-            return batch
+            return _text_only_history(batch) if pilot_text else batch
         if not plan.reason:
             if self.engine == 'codex':
                 from .codex_working_context import budget_items
@@ -617,6 +648,8 @@ class UnifiedConnector:
                         break
             del history_items
         mixed_overflow=False
+        if plan.reason and pilot_text:
+            raise Conflict('当前试点无法完整传递已授权的文本历史，请新建空白会话')
         if plan.reason:
             rows=state['rounds']
             if not rows:

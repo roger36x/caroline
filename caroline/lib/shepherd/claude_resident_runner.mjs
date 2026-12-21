@@ -288,7 +288,7 @@ await unifiedBootstrap(store,key,bootstrap,sdk,stableParentEnv);
 store.seal();
 bashEnvPath=`${bootstrap.dbPath}.bash-env-${randomUUID()}`;
 await writeFile(bashEnvPath,claudeBashEnvBody,{encoding:'utf8',mode:0o600,flag:'wx'});
-const runtimeEnv={...stableParentEnv(),...(bootstrap.env || {}),...claudeTurnEnv,
+const runtimeEnv={...stableParentEnv(),...claudeTurnEnv,
   CLAUDE_CODE_RETRY_WATCHDOG:'1',CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR:'1',
   BASH_ENV:bashEnvPath,CLAUDE_ENV_FILE:bashEnvPath};
 const extraArgs=claudeExtraArgs(bootstrap.thinkingDisplay,bootstrap.autocompact);

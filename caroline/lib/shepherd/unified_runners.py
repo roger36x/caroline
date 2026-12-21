@@ -17,7 +17,7 @@ import cli_path
 from .store import Conflict, InvalidState
 from .coordinator import digest
 from .context_budget import IMAGE_TOKEN_RESERVE, estimate_context_tokens
-from .runners import ReceiptRunner, clean_claude_parent_env, CodexFamilyRunner
+from .runners import ReceiptRunner, claude_process_env, CodexFamilyRunner
 from .runner_process import NativeProcess
 from .execution_budget import runner_timeouts
 from .source_receipts import SourceReceipts
@@ -36,6 +36,11 @@ def _resident_codex_home(connector):
 def _resident_claude_home(connector):
     return (Path(connector.store_root) / 'resident' / 'claude' /
             connector.binding['binding_id'] / 'home')
+
+
+def _resident_pi_managed_dir(connector, provider):
+    return (Path(connector.store_root) / 'resident' / 'pi-managed' /
+            connector.binding['binding_id'] / provider / 'agent')
 
 
 def _claude_project_resources_digest(cwd):
@@ -72,7 +77,7 @@ def _refresh_claude_subscription(env, binary):
     if env.get('DESK_SHEPHERD_CLAUDE_BINARY'):return 'skipped'
     try:
         import claude_auth
-        return claude_auth.ensure_fresh_subscription(binary,env={**os.environ,**env})
+        return claude_auth.ensure_fresh_subscription(binary,env=claude_process_env(env))
     except Exception:
         return 'failed'
 
@@ -129,23 +134,57 @@ class UnifiedRunner(ReceiptRunner):
     def __init__(self, connector, *, on_event=None, on_process=None, on_stall=None,
                  on_review=None, on_runtime=None, options=None, system_text='', env=None, timeout=900, command=None,
                  user_frame=None, on_permission=None, on_approval=None,
-                 runtime_roots=None, image_paths=None):
+                 runtime_roots=None, image_paths=None, codex_dispatch=None, managed_dispatch=None):
         self.connector=connector; self.binding=connector.binding
         self._project_event=on_event; self.on_event=self._observe_event
         self.on_process=on_process; self.on_stall=on_stall
         self.on_review=on_review; self.on_runtime=on_runtime
         self.options=dict(options or {})
+        if codex_dispatch is not None and managed_dispatch is not None:
+            raise InvalidState('受管分发参数冲突')
+        dispatch_obj = managed_dispatch if managed_dispatch is not None else codex_dispatch
+        self.managed_dispatch = dispatch_obj
+        self.codex_dispatch = None
+        self.pi_dispatch = None
+        if dispatch_obj is not None:
+            from model_services import CodexDispatch, PiDispatch
+            if isinstance(dispatch_obj, CodexDispatch):
+                if env is not None:
+                    raise InvalidState('受管回合不接受调用方环境')
+                dispatch_obj.verify(self.binding)
+                if self.options.get('model') not in (None, '', dispatch_obj.model):
+                    raise Conflict('所选模型与受管连接不匹配')
+                self.codex_dispatch = dispatch_obj
+                self.options.update(model=dispatch_obj.model, provider=dispatch_obj.provider)
+                if not dispatch_obj.allow_tools:
+                    self.options['sandbox'] = 'read-only'
+                env = {}  # obtain the isolated host environment only at dispatch
+            elif isinstance(dispatch_obj, PiDispatch):
+                if env is not None or command is not None:
+                    raise InvalidState('受管 Pi 回合不接受调用方环境或自定义命令')
+                dispatch_obj.verify(self.binding)
+                if self.options.get('model') not in (None, '', dispatch_obj.model, dispatch_obj.model_ref):
+                    raise Conflict('所选模型与受管连接不匹配')
+                self.pi_dispatch = dispatch_obj
+                self.options.update(model=dispatch_obj.model_ref, provider=dispatch_obj.provider)
+                env = {}  # obtain the isolated host environment only at dispatch
+            else:
+                raise InvalidState('无效的受管分发对象')
+
         self.static_system_text=str(system_text or '')
         from .history_prompt import history_prompt
         from prompt_locale import detect
         self.locale=detect(system_text)
         self.history_hint=history_prompt(connector, self.locale)
         self.system_text='\n\n'.join(x for x in (system_text,self.history_hint) if x)
+        if env is None:
+            from credstore import secrets_env
+            env = secrets_env(os.environ, engine=connector.engine)
         if connector.engine == 'pi':
             from pi_extensions import without_legacy_web_secrets
-            self.env=without_legacy_web_secrets(env or os.environ)
+            self.env=without_legacy_web_secrets(env)
         else:
-            self.env=dict(env or os.environ)
+            self.env=dict(env)
         self.timeout=timeout
         self.command=command; self.user_frame=user_frame
         def guarded(callback):
@@ -265,7 +304,7 @@ class UnifiedRunner(ReceiptRunner):
 
     def prepare_context_retry(self):
         # The Harness calls this only after the failed source is verified/committed.
-        allowed=self.context_retryable and not self.cancelled.is_set() and self.operation!='compact'
+        allowed=self.managed_dispatch is None and self.context_retryable and not self.cancelled.is_set() and self.operation!='compact'
         self._context_retry_pending=allowed
         return allowed
 
@@ -286,6 +325,10 @@ class UnifiedRunner(ReceiptRunner):
             on_native_locator=None, attempt_id='', **_kwargs):
         if not isinstance(prompt,str) or not callable(on_dispatched):
             raise InvalidState('Unified runner requires text and durable dispatch fence')
+        if self.managed_dispatch is not None:
+            self.managed_dispatch.verify(self.binding)
+            if prompt == '/compact':
+                raise Conflict('模拟连接不支持手动压缩')
         self._timed('runner.verify', self.connector.verify)
         self._timed('runner.prepare_input', self.prepare_input)
         from .context_admission import RejectionTracker, FALLBACK_HISTORY_TOKENS
@@ -316,7 +359,9 @@ class UnifiedRunner(ReceiptRunner):
                 (len(self.image_paths or []) * IMAGE_TOKEN_RESERVE
                  if self.connector.engine == 'codex' else
                  self.options.get('_freehand_overhead', 0) if self.connector.engine == 'freehand' else 0)}
-        key, checkpoint, rounds=self._timed('runner.context', self.connector.context, context_options)
+        # Keep host capabilities out of the serializable context options.
+        pilot = {'pilot_dispatch': self.managed_dispatch} if self.managed_dispatch is not None else {}
+        key, checkpoint, rounds=self._timed('runner.context', self.connector.context, context_options, **pilot)
         native=(checkpoint or {}).get('payload',{}).get('native')
         degraded=(native.get('degraded_context')
                   if isinstance(native,dict) and isinstance(native.get('degraded_context'),dict)
@@ -652,8 +697,7 @@ class UnifiedRunner(ReceiptRunner):
         grounding=('' if self.options.get('_context_carrier') == 'system'
                    else str(self.options.get('_grounding') or ''))
         grounding_uuid=str(uuid.uuid4()) if grounding else ''
-        native_env=clean_claude_parent_env(os.environ)
-        runtime_env=clean_claude_parent_env(self.env)
+        runtime_env=claude_process_env(self.env)
         system_prompt=static_system_prompt(self.system_text)
         permission_mode=self.options.get('mode') or ('default' if self.on_permission else 'dontAsk')
         home=_resident_claude_home(self.connector)
@@ -709,8 +753,8 @@ class UnifiedRunner(ReceiptRunner):
                 'model':self.options.get('model',''),'effort':self.options.get('effort',''),
                 'thinkingDisplay':self.options.get('thinking_display','summarized'),
                 'autocompact':self.options.get('autocompact',''),
-                'env':runtime_env}
-            child_env={**native_env,'TMPDIR':str(temp)}
+            }
+            child_env={**runtime_env,'TMPDIR':str(temp)}
             command=[shutil.which('node'),bridge_path('claude_resident_runner.mjs'),
                      self._payload(bootstrap)]
             self.execution.spawning()
@@ -836,8 +880,8 @@ class UnifiedRunner(ReceiptRunner):
             'permissionMode':self.options.get('mode') or ('default' if self.on_permission else 'dontAsk'),
             'interactivePermissions':bool(self.on_permission),'model':self.options.get('model',''),
             'effort':self.options.get('effort',''),
-            'autocompact':self.options.get('autocompact',''),'env':clean_claude_parent_env(self.env)}
-        native_env=clean_claude_parent_env(os.environ)
+            'autocompact':self.options.get('autocompact','')}
+        native_env=claude_process_env(self.env)
         native_env['TMPDIR']=str(self.directory)
         # Interrupt the one-shot summary, not its journal. NativeProcess still
         # kills a stuck bridge after three seconds; no receipt means no commit.
@@ -913,7 +957,13 @@ class UnifiedRunner(ReceiptRunner):
             append_system_prompt_if_missing, enforce_prompt_isolation,
             without_legacy_web_secrets,
         )
-        runtime_env=without_legacy_web_secrets(self.env)
+        managed_agent_dir = None
+        if self.pi_dispatch is not None:
+            self.pi_dispatch.verify(self.binding)
+            managed_agent_dir = _resident_pi_managed_dir(self.connector, self.pi_dispatch.provider)
+            runtime_env = self.pi_dispatch.environment(managed_agent_dir)
+        else:
+            runtime_env=without_legacy_web_secrets(self.env)
         sdk=self._timed('pi.sdk_discovery', pi_sdk_root)
         available=self._timed('pi.sdk_probe', PiConnector.availability, sdk_root=sdk)
         if not available['available']:
@@ -926,24 +976,41 @@ class UnifiedRunner(ReceiptRunner):
         payload={'id':self.connector.native_session_id,'messages':messages,'compact':prompt=='/compact',
                  'entries':None if fallback else checkpoint['payload']['native'] if checkpoint else None}
         if fallback:payload['fallbackReceipt']=fallback
-        args=enforce_prompt_isolation(
-            list(self.command[1:]) if self.command else ['--mode','rpc','--offline','--no-extensions'])
-        if self.command:
-            args=append_system_prompt_if_missing(args,self.static_system_text)
-            args=append_system_prompt_if_missing(args,self.history_hint)
-        if not self.command:
-            from pi_extensions import provider_extension_args, web_extension_args
-            args+=provider_extension_args()
-            args+=web_extension_args(runtime_env)
-            base=Path(__file__).parents[1]/'engine_adapters'
-            for name in ('pi_gate.ts','pi_harness_loop.ts','pi_autocompact.ts'):
-                args+=['--extension',str(base/name)]
-            if self.options.get('model'):args+=['--model',self.options['model']]
-            if self.options.get('effort'):args+=['--thinking',self.options['effort']]
-            if self.system_text:args+=['--append-system-prompt',self.system_text]
+        if self.pi_dispatch is not None:
+            args = ['--mode', 'rpc', '--offline', '--no-extensions', '--no-skills',
+                    '--no-context-files',
+                    '--provider', self.pi_dispatch.provider,
+                    '--model', self.pi_dispatch.model_ref]
+            if not self.pi_dispatch.allow_tools:
+                args.append('--no-tools')
+            if self.system_text:
+                args += ['--append-system-prompt', self.system_text]
+        else:
+            args=enforce_prompt_isolation(
+                list(self.command[1:]) if self.command else ['--mode','rpc','--offline','--no-extensions'])
+            if self.command:
+                args=append_system_prompt_if_missing(args,self.static_system_text)
+                args=append_system_prompt_if_missing(args,self.history_hint)
+            if not self.command:
+                from pi_extensions import provider_extension_args, web_extension_args
+                args+=provider_extension_args()
+                args+=web_extension_args(runtime_env)
+                base=Path(__file__).parents[1]/'engine_adapters'
+                for name in ('pi_gate.ts','pi_harness_loop.ts','pi_autocompact.ts'):
+                    args+=['--extension',str(base/name)]
+                if self.options.get('model'):args+=['--model',self.options['model']]
+                if self.options.get('effort'):args+=['--thinking',self.options['effort']]
+                if self.system_text:args+=['--append-system-prompt',self.system_text]
+        def prepare_managed_dir():
+            if self.pi_dispatch is not None:
+                self.pi_dispatch.verify(self.binding)
+                _clear_private_tree(managed_agent_dir, self.connector.store_root)
+                managed_agent_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
+                self.pi_dispatch.configure(managed_agent_dir)
         def native_command():
             # Encoding above still validates every projected round, even on a
             # resident hit. Only cold hosts consume the serialized bootstrap.
+            prepare_managed_dir()
             return [shutil.which('node'),str(Path(__file__).with_name('pi_memory_rpc.mjs')),
                     sdk,self._timed('pi.bootstrap_write', self._payload, payload),*args]
         resident=False
@@ -953,7 +1020,9 @@ class UnifiedRunner(ReceiptRunner):
             if enabled() and hasattr(self,'execution') and hasattr(self,'expected_offset'):
                 budget=runner_timeouts(self.options,idle_timeout=self.timeout)
                 host_key=digest({'sdk':sdk,'args':args,'cwd':self.connector.native_cwd,
-                                 'permission':runtime_env.get('CAROLINE_PI_PERMISSION_MODE','')})
+                                 'permission':runtime_env.get('CAROLINE_PI_PERMISSION_MODE',''),
+                                 'managed_provider':self.pi_dispatch.provider if self.pi_dispatch else '',
+                                 'managed_dir':str(managed_agent_dir) if managed_agent_dir else ''})
                 def create():
                     command=native_command()
                     self.execution.spawning()
@@ -1091,13 +1160,24 @@ class UnifiedRunner(ReceiptRunner):
             # Never let the next host erase it, even after the old host was killed.
             clean_home(preserve_existing=True)
             CodexFamilyConnector._make_private(str(home),self.connector.store_root)
-            CodexFamilyConnector._seed_private_config(self.connector.engine,str(home))
+            if self.codex_dispatch is not None:
+                self.codex_dispatch.configure(home)
+            else:
+                CodexFamilyConnector._seed_private_config(self.connector.engine,str(home))
         CodexFamilyConnector._make_private(
             str(Path(self.connector.store_root)/'adapter'/self.connector.engine),
             self.connector.store_root)
-        env={**self.env,
-             'CODEX_HOME':str(home)}
-        self.controller=CodexFamilyRunner(self.connector,options=self.options)
+        opts = self.options
+        if self.codex_dispatch is not None:
+            self.codex_dispatch.verify(self.binding)
+            env = self.codex_dispatch.environment(home)
+            # Internal capability only; not part of the serializable session options.
+            opts = {**opts, '_codex_dispatch': self.codex_dispatch}
+            if not self.codex_dispatch.allow_tools:
+                opts['_no_tools'] = True
+        else:
+            env = {**self.env, 'CODEX_HOME': str(home)}
+        self.controller=CodexFamilyRunner(self.connector,options=self.options,env=env)
         if self.cancelled.is_set():self.controller.cancel()
         ids={};terminal={};resident_connection=[None];raw_output=[]
         context_rebuilt = False
@@ -1213,7 +1293,7 @@ class UnifiedRunner(ReceiptRunner):
         run_system=(self.system_text if manual_compact else
             '\n\n'.join(x for x in (self.static_system_text,self.history_hint) if x))
         try:
-            returned=run_turn(self.connector.native_cwd,env,None,prompt,self.options,
+            returned=run_turn(self.connector.native_cwd,env,None,prompt,opts,
                 system_text=run_system,runtime_roots=self.runtime_roots,
                 on_notification=event,timeout=self.timeout,
                 hard_timeout=runner_timeouts(self.options,idle_timeout=self.timeout)['hard_timeout'],

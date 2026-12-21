@@ -1,11 +1,8 @@
-"""设置面板后端:各引擎登录态探测 + 读写凭证 / 网关配置。
-
-组合 credstore 的文件 I/O 暴露给设置面板;依赖 credstore,单向向下。
-"""
+"""工作台设置：只返回引擎认证状态，凭证与网关不经此接口读写。"""
 import os, json, re, shutil, subprocess, time, threading
 
 import claude_auth
-from credstore import _secrets_read, _secrets_write, _mask_key, secrets_env
+from credstore import _secrets_read, _mask_key, secrets_env
 from workbench import _wb_state_patch, _wb_state_read
 from pi_extensions import (
     prompt_isolation_args, provider_extension_args, without_legacy_web_secrets,
@@ -135,11 +132,7 @@ def invalidate_auth_probe_caches():
 
 
 def _pi_env():
-    try:
-        env = secrets_env(os.environ)
-    except Exception:
-        env = dict(os.environ)
-    return without_legacy_web_secrets(env)
+    return without_legacy_web_secrets(secrets_env(os.environ, engine='pi'))
 
 
 def _pi_binary(env):
@@ -439,13 +432,18 @@ UI_THEME_DEFAULT = "cyan"
 
 
 def _gateway_section(login_probe, key_name, base_name):
-    """claude/codex 共形设置段:登录态 + API key 状态 + 网关 baseURL(key 经 SECRETS 注入 env)。"""
-    sec = _secrets_read()
-    k = sec.get(key_name, "")
+    """claude/codex 共形设置段:仅返回登录态和配置状态。"""
+    from credstore import native_config, split_native_source
+    engine = 'claude' if key_name == 'ANTHROPIC_API_KEY' else 'codex'
+    stored = _secrets_read()
+    sec = native_config(engine, stored, os.environ)
+    k = sec.get(key_name) or sec.get('ANTHROPIC_AUTH_TOKEN', '')
     login_state = login_probe[1]()
     out = {login_probe[0]: login_state is True,
-           "api_key_set": bool(k), "api_key": k, "api_key_mask": _mask_key(k),
-           "base_url": sec.get(base_name, "")}
+           "api_key_set": bool(k), "api_key_mask": _mask_key(k),
+           "base_url_set": bool(sec.get(base_name))}
+    if split_native_source(engine, stored):
+        out["source_conflict"] = True
     if login_state is None:
         out["unknown"] = True
     return out
@@ -490,6 +488,15 @@ def _settings_get():
 
 
 def _settings_apply(body):
+    # Validate the entire patch before any UI write or terminal launch. Even a
+    # local HTTP request cannot authorize secret updates or a new destination.
+    if not isinstance(body, dict) or ("ui" in body and not isinstance(body["ui"], dict)):
+        return {"ok": False, "error": "bad body"}
+    if (body.keys() - {"ui", "login"} or body.get("ui", {}).keys() - {"theme", "log_overlay"}):
+        raise PermissionError("credential and gateway changes are unavailable here")
+    if ("login" in body and body["login"] not in ("claude", "codex", "antigravity")) or (
+            "theme" in body.get("ui", {}) and not isinstance(body["ui"]["theme"], str)):
+        return {"ok": False, "error": "bad body"}
     # UI 外观:预设主题色 / 日志悬浮窗开关 → workbench state,立即供前端下次启动/设置页读取。
     if isinstance(body.get("ui"), dict):
         theme = body["ui"].get("theme")
@@ -500,26 +507,6 @@ def _settings_apply(body):
             up["log_overlay"] = bool(body["ui"]["log_overlay"])
         if up:
             _wb_state_patch({"ui": up})
-    # claude:key 与网关 → SECRETS(适配器每回合注入 env,即时生效)
-    if isinstance(body.get("claude"), dict):
-        c = body["claude"]
-        up = {}
-        if "api_key" in c:
-            up["ANTHROPIC_API_KEY"] = c["api_key"] or None
-        if "base_url" in c:
-            up["ANTHROPIC_BASE_URL"] = c["base_url"] or None
-        if up:
-            _secrets_write(up)
-    # codex:OPENAI_API_KEY / 网关 → SECRETS(同 claude,env 注入,下回合生效)
-    if isinstance(body.get("codex"), dict):
-        c = body["codex"]
-        up = {}
-        if "api_key" in c:
-            up["OPENAI_API_KEY"] = c["api_key"] or None
-        if "base_url" in c:
-            up["OPENAI_BASE_URL"] = c["base_url"] or None
-        if up:
-            _secrets_write(up)
     # Antigravity OAuth stays in its official CLI and dedicated native profile.
     if body.get('login') == 'antigravity':
         from deskcfg import DATA_HOME

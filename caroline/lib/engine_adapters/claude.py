@@ -278,13 +278,12 @@ class ClaudeAdapter(ClaudeTranscriptMixin, CliAdapter):
             if "v" in _cache and now - _cache.get("at", 0) < self._ENV_TTL:
                 hit = _cache["v"]
                 return copy.deepcopy(hit) if hit else None
-            ok = bool(os.environ.get("ANTHROPIC_API_KEY", "").strip())
-            if not ok:
-                try:
-                    from credstore import _secrets_read
-                    ok = bool(str(_secrets_read().get("ANTHROPIC_API_KEY", "")).strip())
-                except Exception:
-                    pass
+            try:
+                from credstore import secrets_env
+                native = secrets_env(os.environ, engine='claude')
+                ok = bool(native.get('ANTHROPIC_API_KEY') or native.get('ANTHROPIC_AUTH_TOKEN'))
+            except (OSError, ValueError):
+                return None  # Unreadable configuration is not evidence of logout.
             if not ok:
                 state = claude_auth.subscription_status()
                 ok = state is not False
@@ -373,7 +372,8 @@ class ClaudeAdapter(ClaudeTranscriptMixin, CliAdapter):
         if not got:
             return {"error": err}
         esid, umid = got
-        env = dict(os.environ)
+        from credstore import secrets_env
+        env = secrets_env(os.environ, engine=self.name)
         env.update(self.spawn_env({}))
         try:
             proc, fresh = self._rw_get(sid, esid, env)

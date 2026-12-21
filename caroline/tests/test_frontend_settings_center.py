@@ -186,9 +186,16 @@ class 文案与层级(unittest.TestCase):
     def test_引擎页主层只显示概览列表(self):
         finish = re.search(r"function _finishSettingsCenter\(host, settings\)[\s\S]+?\n}", JS).group(0)
         self.assertNotIn("<em>", finish)
-        self.assertIn("可用引擎", finish)
+        self.assertIn('_smInventory(host, entries)', finish)
+        self.assertNotIn('login', finish.lower())
         self.assertIn(".sm-engine-config > .sm-title, .sm-engine-config > .sm-hint { display: none; }", CSS)
-        self.assertIn("订阅登录或 API key，二选一。", JS)
+        self.assertIn('_smConnections(gEngine, s);', JS)
+        self.assertNotIn('id: "model-services"', JS)
+        self.assertIn("_routeSettingsSection(sub, 'subscriptions')", JS)
+        self.assertIn("_routeSettingsSection(services, 'api-services')", JS)
+        self.assertLess(JS.index('id: "engines"'), JS.index('id: "subscriptions"'))
+        self.assertLess(JS.index('id: "subscriptions"'), JS.index('id: "api-services"'))
+        self.assertNotIn('订阅登录或 API key，二选一。', JS)
 
     def test_引擎列表按品牌画布留白校准图标(self):
         self.assertIn(".settings-center-live .sm-engine-entry-brand .brand-pi", CSS)

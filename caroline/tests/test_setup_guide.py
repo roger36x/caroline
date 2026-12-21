@@ -97,6 +97,12 @@ class 各家登录字段不同名(unittest.TestCase):
         got = self._engines_real({"claude": {"subscription": True, "api_key_set": False}})
         self.assertTrue(next(e["logged_in"] for e in got if e["key"] == "claude"))
 
+    def test_split_configuration_never_counts_as_ready(self):
+        got = self._engines_real({"codex": {"logged_in": True, "api_key_set": True, "source_conflict": True}})
+        row = next(e for e in got if e["key"] == "codex")
+        self.assertFalse(row['logged_in'])
+        self.assertTrue(row['unknown'] and row['source_conflict'])
+
     def test_其余三家的_logged_in_照旧(self):
         got = self._engines_real({"codex": {"logged_in": True}, "pi": {"logged_in": True}})
         self.assertTrue(next(e["logged_in"] for e in got if e["key"] == "codex"))

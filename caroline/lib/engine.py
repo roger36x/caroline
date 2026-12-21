@@ -178,12 +178,12 @@ def refresh_auth_notices(engine_name, provider=''):
     if engine_name == 'claude' and provider == 'claude':
         import claude_auth
         # A subscription probe says nothing about an API-key/gateway failure.
-        env = settings.secrets_env(os.environ)
+        env = settings.secrets_env(os.environ, engine=engine_name)
         ready = None if env.get('ANTHROPIC_API_KEY') or env.get('ANTHROPIC_AUTH_TOKEN') else claude_auth.subscription_status()
     elif engine_name == 'codex' and provider == 'codex':
         try:
             proc = subprocess.run(['codex', 'login', 'status'], capture_output=True,
-                                  text=True, timeout=8, env=settings.secrets_env(os.environ))
+                                  text=True, timeout=8, env=settings.secrets_env(os.environ, engine=engine_name))
             ready = proc.returncode == 0
         except Exception:
             pass

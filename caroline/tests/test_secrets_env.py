@@ -20,7 +20,7 @@ class 凭证环境边界(unittest.TestCase):
                 f.write("OPENAI_API_KEY=secret\n")
             base = {"PATH": "/managed/node:/usr/bin", "HOME": "/real-home"}
             with mock.patch.object(credstore, "SECRETS_PATH", path):
-                got = credstore.secrets_env(base)
+                got = credstore.secrets_env(base, engine="codex")
         self.assertEqual(got["PATH"], "/managed/node:/usr/bin")
         self.assertEqual(got["HOME"], "/real-home")
         self.assertEqual(got["OPENAI_API_KEY"], "secret")
@@ -35,7 +35,7 @@ class 凭证环境边界(unittest.TestCase):
             base = {"CAROLINE_RUNTIME_PATH": "/managed/node",
                     "CAROLINE_SESSION_ID": "right"}
             with mock.patch.object(credstore, "SECRETS_PATH", path):
-                got = credstore.secrets_env(base)
+                got = credstore.secrets_env(base, engine="claude")
         self.assertEqual(got["CAROLINE_RUNTIME_PATH"], "/managed/node")
         self.assertEqual(got["CAROLINE_SESSION_ID"], "right")
         self.assertEqual(got["ANTHROPIC_BASE_URL"], "https://example.test")
@@ -52,9 +52,9 @@ class 凭证环境边界(unittest.TestCase):
                 f.write("OPENAI_BASE_URL=https://example.test/v1\n")
             base = {"PYTHONPATH": "/managed/python", "CAROLINE_UNKNOWN": "right"}
             with mock.patch.object(credstore, "SECRETS_PATH", path):
-                got = credstore.secrets_env(base)
+                got = credstore.secrets_env(base, engine="codex")
         self.assertEqual(got["PYTHONPATH"], "/managed/python")
-        self.assertEqual(got["CAROLINE_UNKNOWN"], "right")
+        self.assertNotIn("CAROLINE_UNKNOWN", got)
         self.assertNotIn("VIRTUAL_ENV", got)
         self.assertNotIn("LD_PRELOAD", got)
         self.assertNotIn("DYLD_INSERT_LIBRARIES", got)

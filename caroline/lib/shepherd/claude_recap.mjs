@@ -10,12 +10,12 @@ const store = new ShepherdClaudeStore(p.dbPath, p.sessionId);
 const key = {projectKey:'shepherd', sessionId:p.sessionId};
 if (!(await store.load(key)).length) throw new Error('Recap source is empty');
 // The message reaches the model; follow the Conversation language Caroline put in env.
-const denied = p.env?.CAROLINE_PROMPT_LOCALE === 'en'
+const denied = process.env.CAROLINE_PROMPT_LOCALE === 'en'
   ? 'Tools are disabled in the isolated recap thread' : 'recap 隔离支线禁止调用工具';
 let ok = false, attempted = false, text = '';
 for await (const message of sdk.query({prompt:p.prompt, options:{
   cwd:p.cwd, resume:p.sessionId, sessionStore:claudeResumeStore(store), sessionStoreFlush:'eager',
-  pathToClaudeCodeExecutable:p.claudeBinary, env:p.env,
+  pathToClaudeCodeExecutable:p.claudeBinary, env:{...process.env},
   model:p.model || undefined, effort:p.effort || undefined,
   systemPrompt:p.systemPrompt || undefined, maxTurns:1,
   tools:[], mcpServers:{}, settingSources:[], permissionMode:'dontAsk',

@@ -183,7 +183,9 @@ def owns(p, method):
                  "/workbench/browser", "/workbench/intranet-status", "/workbench/claude-theme",
                  "/workbench/logs", "/workbench/runtime", "/workbench/restart",
                  "/workbench/shepherd-unified", "/workbench/network-proxy", "/workbench/network-proxy/test",
-                 "/workbench/tailscale", "/workbench/lan")
+                 "/workbench/tailscale", "/workbench/lan",
+                 "/workbench/model-services/catalog", "/workbench/model-services/connections",
+                 "/workbench/model-services/verify")
 
 
 def handle(h, p, q, method):
@@ -316,6 +318,9 @@ def handle(h, p, q, method):
             body = json.loads(h.rfile.read(length) or b"{}")
         except Exception:
             return h._send_json({"error": "bad body"}, 400)
+        from model_services import has_route_fields, has_routed_defaults
+        if not isinstance(body, dict) or has_route_fields(body) or has_routed_defaults(body.get('opts')):
+            return h._send_json({'error': 'invalid engine defaults'}, 400)
         name = body.get("engine")
         if name is not None and name not in ENGINES:
             return h._send_json({"error": "bad engine"}, 400)
@@ -378,11 +383,111 @@ def handle(h, p, q, method):
             body = json.loads(h.rfile.read(length) or b"{}")
         except Exception:
             return h._send_json({"error": "bad body"}, 400)
-        if isinstance(body, dict) and body.get('login') == 'antigravity':
-            if not getattr(h, '_lan_local_request', lambda: False)():
-                return h._send_json({'ok': False, 'error': '请在 Caroline 本机打开 Google 登录'}, 403)
-        res = _settings_apply(body)
-        return h._send_json(res)
+        if isinstance(body, dict) and 'login' in body:
+            if (not getattr(h, '_lan_local_request', lambda: False)()
+                    or h.headers.get('Sec-Fetch-Site') == 'cross-site'):
+                return h._send_json({'ok': False, 'error': '请在 Caroline 本机打开登录'}, 403)
+        try:
+            res = _settings_apply(body)
+        except PermissionError:
+            return h._send_json({'ok': False, 'error': '此接口不允许修改密钥或网关'}, 403)
+        return h._send_json(res, 200 if res.get('ok') else 400)
+    if p == "/workbench/model-services/catalog":
+        if method != "GET":
+            return h._send_json({"error": "managed model catalog is read-only"}, 405)
+        from deskcfg import DATA_HOME
+        from model_registry import default_registry
+        remote = not getattr(h, "_lan_local_request", lambda: False)()
+        params = q if isinstance(q, dict) else urllib.parse.parse_qs(q or "")
+        engine_filter = (params.get("engine") or [""])[0].strip() or None
+        reg = default_registry(DATA_HOME)
+        return h._send_json({
+            "routes": reg.public_catalog(engine=engine_filter, remote=remote),
+            "providers": reg.public_provider_summary(remote=remote),
+            "remote": remote,
+        })
+    if p in ("/workbench/model-services/connections", "/workbench/model-services/verify"):
+        if (not getattr(h, "_lan_local_request", lambda: False)()
+                or h.headers.get("Sec-Fetch-Site") == "cross-site"):
+            return h._send_json({"error": "受管模型服务配置仅限本机操作"}, 403)
+        if method != "GET" and h.headers.get("X-Caroline-Settings") != "1":
+            return h._send_json({"error": "缺少本机设置请求标记"}, 403)
+        from deskcfg import DATA_HOME
+        from model_registry import SERVICE_TEMPLATES, RegistryError, default_registry
+        reg = default_registry(DATA_HOME)
+        if p == "/workbench/model-services/connections" and method == "GET":
+            params = q if isinstance(q, dict) else urllib.parse.parse_qs(q or "")
+            sid_filter = (params.get("service_id") or [""])[0].strip() or None
+            return h._send_json({
+                "templates": SERVICE_TEMPLATES,
+                "connections": reg.list_connections(service_id=sid_filter),
+            })
+        length = int(h.headers.get("Content-Length", 0))
+        try:
+            body = json.loads(h.rfile.read(length) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError("object required")
+        except Exception:
+            return h._send_json({"error": "bad body"}, 400)
+        try:
+            if p == "/workbench/model-services/verify":
+                if method != "POST":
+                    return h._send_json({"error": "method not allowed"}, 405)
+                cid = str(body.get("connection_id") or "").strip()
+                if not cid:
+                    return h._send_json({"error": "缺少 connection_id"}, 400)
+                return h._send_json(reg.verify_connection(cid))
+            if method == "POST":
+                created = reg.create_connection(
+                    alias=body.get("alias"),
+                    service_id=body.get("service_id"),
+                    engines=body.get("engines"),
+                    protocol=body.get("protocol"),
+                    models=body.get("models"),
+                    base_url=body.get("base_url"),
+                    billing=body.get("billing") or "api",
+                    secret=body.get("secret"),
+                    remote_allowed=bool(body.get("remote_allowed", False)),
+                    allow_loopback_http=bool(body.get("allow_loopback_http", False)),
+                    allow_private_network=bool(body.get("allow_private_network", False)),
+                    operation_id=body.get("operation_id"),
+                )
+                return h._send_json(created, 201)
+            if method in ("PATCH", "PUT"):
+                cid = str(body.get("connection_id") or "").strip()
+                expected_rev = body.get("expected_revision")
+                if not cid or type(expected_rev) is not int:
+                    return h._send_json({"error": "缺少 connection_id 或 expected_revision"}, 400)
+                updated = reg.update_connection(
+                    cid,
+                    expected_revision=expected_rev,
+                    alias=body.get("alias") if "alias" in body else None,
+                    status=body.get("status") if "status" in body else None,
+                    remote_allowed=body.get("remote_allowed") if "remote_allowed" in body else None,
+                    secret=body.get("secret") if "secret" in body else None,
+                    base_url=body.get("base_url") if "base_url" in body else None,
+                    engines=body.get("engines") if "engines" in body else None,
+                    protocol=body.get("protocol") if "protocol" in body else None,
+                    models=body.get("models") if "models" in body else None,
+                    allow_loopback_http=bool(body.get("allow_loopback_http", False)),
+                    allow_private_network=bool(body.get("allow_private_network", False)),
+                    operation_id=body.get("operation_id"),
+                )
+                return h._send_json(updated)
+            if method == "DELETE":
+                cid = str(body.get("connection_id") or "").strip()
+                expected_rev = body.get("expected_revision")
+                if not cid or type(expected_rev) is not int:
+                    return h._send_json({"error": "缺少 connection_id 或 expected_revision"}, 400)
+                removed = reg.set_status(
+                    cid, "removed",
+                    expected_revision=expected_rev,
+                    operation_id=body.get("operation_id"),
+                )
+                return h._send_json(removed)
+            return h._send_json({"error": "method not allowed"}, 405)
+        except RegistryError as exc:
+            return h._send_json({"error": str(exc), "code": exc.code}, exc.http_status)
     if p == "/workbench/browser":
         # 外部 Chrome 的 Playwright MCP 兼容入口。默认设置页已改用 Caroline App Control；
         # 这里暂时保留，避免覆盖已有用户手工启用的全局引擎配置。

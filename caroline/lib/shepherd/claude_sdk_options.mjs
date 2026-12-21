@@ -20,7 +20,7 @@ CLAUDE_CODE_HOST_*|CLAUDE_CODE_MESSAGING_*|CLAUDE_CODE_RELAUNCH_*|\\
 CLAUDE_CODE_SDK_*|CLAUDE_CODE_SESSION_*|CLAUDE_CODE_OAUTH_TOKEN) unset "$__desk_name" ;;
   esac
 done
-unset __desk_name BASH_ENV CLAUDE_ENV_FILE
+unset __desk_name BASH_ENV CLAUDE_ENV_FILE ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL
 `;
 export const claudeDisallowedTools = ['Agent', 'Task', 'Monitor'];
 export const CLAUDE_PROTECTED_PATH_MESSAGE =
