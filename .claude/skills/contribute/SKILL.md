@@ -21,7 +21,7 @@ description: 把本机验证过的 Caroline 应用或技能整理进产品源码
 4. 做最小迁移：保留应用的 `id`、`uid` 与页面接口；依赖须锁定版本并提供可复现的构建入口。源码仓里已有同 `id` 官方应用时，按 `uid` 就地更新，不再新建并列条目。
 5. 排查凭证、本机个人路径、具名个人评价、组织评价和合规敏感内容。一旦命中凭证或敏感信息立即停止，不得跳过。
 6. 按改动范围运行验证：
-   - 应用：运行 `python3 scripts/check_frontend.py`，对改动的 JS 执行 `node --check`；涉及 Excalidraw 或 Monaco 时运行 `bash scripts/dev/build-builtin-apps.sh`。
+   - 应用：运行 `python3 scripts/check_frontend.py`，对改动的 JS 执行 `node --check`；涉及 Excalidraw、Monaco 或阅读器时运行 `bash scripts/dev/build-builtin-apps.sh`。
    - 技能：确认 `SKILL.md` 与 `SKILL.en.md` 均含有效 frontmatter，运行相关测试（如 `test_grounding_wording.py`、`test_prompt_locale.py` 及脚本自身的无副作用测试）。
 7. 输出修改文件清单、测试结果和仍需人工复核的风险。不要自动 commit、push、发布、同步运行目录或重启 Caroline。
 

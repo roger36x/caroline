@@ -8,16 +8,21 @@ The Apps page manages tools you can open repeatedly. "All / Official / Local" on
 | --- | --- |
 | Memo | Keep work notes |
 | Excalidraw | Draw diagrams |
+| Reader | Read local ebooks and PDF documents |
 | Terminal | Run commands and interactive operations |
 | Browser | Open web pages |
 | Monaco IDE | Edit files |
 | File browser | Read-only file preview |
 | TaskNote | Organize plain-text tasks |
 
-These 7 items come from the current official list; whether a tool is usable still depends on local dependencies, permissions, and the current version.
+These 8 items come from the current official list; whether a tool is usable still depends on local dependencies, permissions, and the current version.
 
 TaskNote keeps the app identifier and task data of the former TaskPaper; its current icon is a warm white paper background with three small red check marks.
 Timeline has been removed from the official app list; this does not delete Feishu event data or stop the sync service among the system arrangements.
+
+## Reader
+
+Reader imports and renders local EPUB, PDF, MOBI, AZW3, and TXT files with a local bookshelf, table-of-contents navigation, paged or scrolling views, and light, dark, or sepia themes. Books and reading progress stay on this machine and are not uploaded externally.
 
 ## File browser
 

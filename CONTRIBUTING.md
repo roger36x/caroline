@@ -7,7 +7,7 @@ Caroline is an early preview. Read [AGENTS.md](AGENTS.md) and [docs/development.
 ```sh
 bash caroline/bin/caroline deps
 python3 -m pip install -r scripts/dev/python-test-requirements.txt # in a Python 3.12 virtualenv
-bash scripts/dev/build-builtin-apps.sh      # once, fetches Excalidraw/Monaco from npm
+bash scripts/dev/build-builtin-apps.sh      # once, builds Excalidraw/Monaco/Reader from npm
 bash scripts/dev/refactor-gate.sh quick
 python3 scripts/dev/run-tests.py            # full offline suite, one file per process
 python3 scripts/check_public_tree.py

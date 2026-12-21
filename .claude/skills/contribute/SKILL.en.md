@@ -21,7 +21,7 @@ Move a reusable local app or skill into the `caroline` source repository so it s
 4. Keep the migration minimal: preserve the app's `id`, `uid`, and page contract; pin dependencies and keep builds reproducible. If an official app with the same `id` already exists, update it in place by `uid` rather than adding a duplicate.
 5. Scan for credentials, personal absolute paths, judgments about named individuals or organizations, and compliance-sensitive content. Stop immediately on any hit; do not bypass the check.
 6. Run matching checks:
-   - App: run `python3 scripts/check_frontend.py` and `node --check` on edited JS; run `bash scripts/dev/build-builtin-apps.sh` when touching Excalidraw or Monaco.
+   - App: run `python3 scripts/check_frontend.py` and `node --check` on edited JS; run `bash scripts/dev/build-builtin-apps.sh` when touching Excalidraw, Monaco, or Reader.
    - Skill: verify valid frontmatter in both `SKILL.md` and `SKILL.en.md`, and run relevant tests (`test_grounding_wording.py`, `test_prompt_locale.py`, and any side-effect-free script tests).
 7. Report the changed files, verification results, and items needing human review. Do not automatically commit, push, release, sync the runtime directory, or restart Caroline.
 

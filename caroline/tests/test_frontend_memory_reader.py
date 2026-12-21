@@ -58,7 +58,8 @@ async function api(path) {
         script += re.search(r"function _stripFm\(t\) \{[^\n]+", source).group()
         for name in ("wfCloseTaskSheet", "_wfSheetFit", "openFloatSheet"):
             script += function("app-panel-task-memo.js", name)
-        for name in ("projectMemoryBodyHtml", "projectMemoryReaderHtml", "projectMemoryReaderNav", "openWorkflowMemory"):
+        for name in ("projectMemoryBodyHtml", "projectMemoryMetaText", "projectMemoryNotesHtml",
+                     "projectMemoryReaderHtml", "projectMemoryReaderNav", "openWorkflowMemory"):
             script += function("app-settings-memory.js", name)
         page.add_script_tag(content=BROWSER_SCRIPT + '\n' + script)
         yield page
@@ -111,6 +112,74 @@ def test_reader_layout_with_full_body_and_no_summary(page, theme, width, height)
 
 @pytest.mark.desktop
 @pytest.mark.skipif(sys.platform != 'darwin', reason='原生 WebKit 仅限 macOS')
+@pytest.mark.parametrize('theme,width', [('dark', 1200), ('light', 390)])
+def test_native_reader_shows_freshness_and_item_states_and_records_reopen(native_webkit, theme, width):
+    """页头时效、正文前的事项标注和带标记的正文都取自接口的 live；点「重开」只发一次请求并按返回重绘。"""
+    markdown = (ROOT / 'frontend/vendor/markdown-it.min.js').read_text(encoding='utf-8')
+    memory = (ROOT / 'frontend/app-settings-memory.js').read_text(encoding='utf-8')
+    panel = (ROOT / 'frontend/app-panel-task-memo.js').read_text(encoding='utf-8')
+    strip = next(line for line in memory.splitlines() if line.startswith('function _stripFm('))
+    xmark = next(line for line in panel.splitlines() if line.startswith('const _WF_XMARK ='))
+    production = ''.join(function(file, name) for file, names in [
+        ('app-core.js', ['escapeHtml']),
+        ('app-panel-task-memo.js', ['wfCloseTaskSheet', '_wfSheetFit', 'openFloatSheet']),
+        ('app-settings-memory.js', ['projectMemoryBodyHtml', 'projectMemoryMetaText', 'projectMemoryNotesHtml',
+                                   'projectMemoryReaderHtml', 'projectMemoryReaderNav', 'openWorkflowMemory']),
+    ] for name in names)
+    script = markdown + '\n' + strip + '\n' + xmark + '\n' + production + r'''
+const md=window.markdownit({html:false});
+let _wfSheet=null,_wfImgSel=null,pActive=null;
+const posts=[];
+const live=(closed)=>({
+ freshness:{state:'pending',unread:12,processing:'idle',reason:'',
+            generated:'2026-12-21T17:05:40+08:00',covered_ts:'2026-12-21T16:55:05+08:00'},
+ claims_state:'ok',
+ claims:{body:'## 项目概况\n\n背景。\n\n## 待你处理\n\n- '+(closed?'〔已办结：第 445 轮记录〕 ':'')+'**批准重启**：是否重启后端。',
+  changes:closed?[{id:'m_ab12',title:'批准重启',state:'closed',basis:'第 445 轮记录'}]:[],
+  overflow:[{id:'m_cd34',title:'验收<审批卡>',state:'open',basis:''}],recent:[],counts:{}}});
+async function api(path,opts){
+ if(path.startsWith('/workbench/project-memory?'))
+  return {items:[{id:'project-memory-demo',path:'demo.md',updated:'2026-12-21',live:live(true)}]};
+ if(path==='/workbench/project-memory/claim'){posts.push(JSON.parse(opts.body));return {ok:true,live:live(false)};}
+ return '## 项目概况\n\n文件原文。';
+}
+const assert=(ok,label)=>{if(!ok)throw Error(label);};
+const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+async function run(){
+ const main=document.querySelector('#main'),chat=document.querySelector('#chat');
+ main.style.cssText='position:absolute;inset:0;display:flex';chat.style.width='100%';
+ pActive={el:chat};
+ await openWorkflowMemory({id:'demo',name:'示例项目'});await frame();
+ const sheet=document.querySelector('.wf-memory-sheet'),body=sheet.querySelector('.wf-sheet-body');
+ const text=sel=>sheet.querySelector(sel).textContent;
+ assert(text('.wf-memory-meta')==='更新于 12-21 17:05 · 新增 12 条待整理','freshness in header: '+text('.wf-memory-meta'));
+ let rows=sheet.querySelectorAll('.wf-memory-notes li');
+ assert(rows.length===2,'two noted items');
+ assert(rows[0].textContent.includes('已办结')&&rows[0].textContent.includes('第 445 轮记录'),'settled row with basis');
+ assert(rows[1].querySelector('b').textContent==='验收<审批卡>','title is escaped, not parsed');
+ assert(rows[1].querySelector('button').textContent==='确认办结','open item can be confirmed');
+ assert(text('.wf-memory-body').includes('〔已办结：第 445 轮记录〕'),'marked body from the backend');
+ assert(!text('.wf-memory-body').includes('文件原文'),'raw file is not shown when a marked body exists');
+ assert(sheet.querySelectorAll('.wf-memory-chapters').length===1,'one navigation');
+ assert(sheet.querySelectorAll('.wf-memory-chapters button').length===2,'chapters follow the marked body');
+ const notes=sheet.querySelector('.wf-memory-notes'),button=rows[0].querySelector('button[data-action=reopen]');
+ assert(getComputedStyle(notes).backgroundColor==='rgba(0, 0, 0, 0)','notes carry no card background');
+ assert(button.getBoundingClientRect().right<=notes.getBoundingClientRect().right+1,'action stays inside the paper');
+ assert(body.scrollWidth<=body.clientWidth+1,'no horizontal overflow');
+ button.click();button.click();
+ for(let i=0;i<20&&sheet.querySelectorAll('.wf-memory-notes li').length!==1;i++)await frame();
+ assert(JSON.stringify(posts)===JSON.stringify([{domain:'demo',id:'m_ab12',action:'reopen'}]),'one request: '+JSON.stringify(posts));
+ rows=sheet.querySelectorAll('.wf-memory-notes li');
+ assert(rows.length===1&&!text('.wf-memory-body').includes('已办结'),'repainted from the response');
+ assert(sheet.querySelectorAll('.wf-memory-chapters').length===1,'navigation is not duplicated');
+}
+'''
+    native_webkit('<main id="main"><div id="chat" style="height:100%"></div></main>', script,
+                  width=width, height=844, theme=theme)
+
+
+@pytest.mark.desktop
+@pytest.mark.skipif(sys.platform != 'darwin', reason='原生 WebKit 仅限 macOS')
 @pytest.mark.parametrize('theme,width,height,split', [
     ('dark', 1440, 900, False), ('dark', 1200, 900, True), ('light', 1200, 900, True),
     ('dark', 390, 844, False), ('light', 320, 640, False),
@@ -124,8 +193,8 @@ def test_native_reader_fullscreen_chapters_and_resize(native_webkit, theme, widt
     production = ''.join(function(file, name) for file, names in [
         ('app-core.js', ['escapeHtml']),
         ('app-panel-task-memo.js', ['wfCloseTaskSheet', '_wfSheetFit', 'openFloatSheet']),
-        ('app-settings-memory.js', ['projectMemoryBodyHtml', 'projectMemoryReaderHtml',
-                                   'projectMemoryReaderNav', 'openWorkflowMemory']),
+        ('app-settings-memory.js', ['projectMemoryBodyHtml', 'projectMemoryMetaText', 'projectMemoryNotesHtml',
+                                   'projectMemoryReaderHtml', 'projectMemoryReaderNav', 'openWorkflowMemory']),
     ] for name in names)
     script = markdown + '\n' + strip + '\n' + xmark + '\n' + production + '\nconst split=' + json.dumps(split) + ';\n' + r'''
 const md=window.markdownit({html:false});
