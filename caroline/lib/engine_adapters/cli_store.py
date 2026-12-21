@@ -529,6 +529,7 @@ class SessionStoreMixin:
                 team_text = self._team_segment(sid)
                 if team_text:
                     g["scene"] = "\n\n---\n\n".join(x for x in (g.get("scene"), team_text) if x)
+                    g["segments"] = list(g.get("segments") or []) + [("team", team_text)]
             if (g.get("constant") or "").strip():
                 # 注入成功即刷新标记:合成 AGENTS.md 那条老路据它自动退休(domains._legacy_agents_md_off)。
                 # 不设人工开关——注入自己证明自己可用;坏掉时标记过期,老路自动恢复。

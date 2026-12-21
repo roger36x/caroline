@@ -234,3 +234,88 @@ def test_unified_native_refresh_preserves_user_and_source_boundaries(cls, tmp_pa
     finally:
         if binding_id: drop(binding_id)
         app._drop_all_sessions(); fixture.close()
+
+
+@pytest.mark.native
+def test_unified_claude_keeps_its_system_prompt_while_project_memory_changes(tmp_path):
+    """Real Claude Code against a loopback provider: the cache prefix must not move."""
+    import context_freeze
+    from shepherd import Service, ExecutionHarness
+    from shepherd.unified_runners import UnifiedRunner
+    from shepherd.resident_process import drop
+    if not shutil.which('claude'): pytest.skip('engine missing')
+    fixture = AnthropicFixture()
+    env = isolated_env(tmp_path)
+    env.update(CLAUDE_CONFIG_DIR=str(tmp_path / 'claude'), ANTHROPIC_BASE_URL=fixture.url,
+               ANTHROPIC_API_KEY='synthetic-test-only', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1',
+               DESK_SHEPHERD_CLAUDE_BINARY=shutil.which('claude'),
+               DESK_SHEPHERD_CLAUDE_SDK_ROOT=os.environ.get('DESK_SHEPHERD_CLAUDE_SDK_ROOT') or
+               str(Path.home() / '.local/share/caroline/runtime/claude-agent-sdk/node_modules/@anthropic-ai/claude-agent-sdk'))
+    worker = ClaudeAdapter(str(tmp_path / 'data'), str(ROOT), EventBus())
+    # The adapter always supplies a window; without one every later turn takes the bounded
+    # fallback, which replaces the host and would hide what this test is about.
+    base = {'model': 'fixture', 'mode': 'dontAsk', '_context_carrier': 'system', '_grounding': 'FIXTURE_RULES',
+            '_context_window': 200000}
+    def state(covered, unread):
+        return {'id': 'project-memory-fixture', 'ws': 'fixture', 'en': False, 'covered_ts': covered,
+                'unread': unread, 'line': f'覆盖到 {covered}', 'failed': False, 'marks': [], 'overflow': []}
+    turns = [  # body, repos, memory state, task review
+        ('MEMORY_V1', 'REPOS_V1', state('T1', 0), 'REVIEW_T1'),
+        ('MEMORY_V2', 'REPOS_V1', state('T2', 1), ''),
+        ('MEMORY_V2', 'REPOS_V1', state('T2', 6), ''),
+        ('MEMORY_V3', 'REPOS_V2', state('T3', 0), ''),
+    ]
+    binding_id = ''
+    seen = []
+    try:
+        service = Service(tmp_path / 'state', storage='unified')
+        service.create('freeze-fixture', 'claude', str(tmp_path))
+        for body, repos, memory, review in turns:
+            active = service.active('freeze-fixture'); lease = active['lease']
+            connector = service.connector(active['binding'])
+            binding_id = active['binding']['binding_id']
+            options = {**base, '_task_review': review}
+            plan = context_freeze.plan(
+                lambda scene: worker._turn_system_prompt({**options, '_application_context': scene,
+                                                          '_task_review': ''}),
+                [('memory', body), ('repos', repos)], memory)
+            options['_context_freeze'] = plan['freeze']
+            runtime = []
+            runner = UnifiedRunner(connector, options=options, env=env, timeout=30,
+                                   system_text=plan['system'], on_runtime=runtime.append)
+            start = len(fixture.requests)
+            result = ExecutionHarness(service.coordinator, connector, runner).run('freeze-fixture',
+                lease_id=lease['lease_id'], generation=lease['generation'], prompt='USER_RAW_TEXT')
+            assert result['terminal_state'] == 'completed'
+            turn = [request for request in fixture.requests[start:]
+                    if 'FIXTURE_RULES' in json.dumps(request.get('system'))
+                    and 'USER_RAW_TEXT' in json.dumps(request.get('messages'))]
+            assert turn
+            ours = [block['text'] for block in turn[-1]['system'] if 'FIXTURE_RULES' in block.get('text', '')]
+            users = [row for row in turn[-1]['messages'] if row.get('role') == 'user']
+            public = json.dumps(connector.resolve_source(result['source'])['public'], ensure_ascii=False)
+            assert 'context_update' not in public and 'REVIEW_T1' not in public and 'MEMORY_V' not in public
+            seen.append({'system': ours, 'last_user': json.dumps(users[-1], ensure_ascii=False),
+                         'users': json.dumps(users, ensure_ascii=False), 'runtime': runtime[-1]})
+    finally:
+        if binding_id: drop(binding_id)
+        fixture.close()
+    first, rewritten, unread_only, restructured = seen
+    assert 'MEMORY_V1' in first['system'][0] and 'REVIEW_T1' not in first['system'][0]
+    assert 'REVIEW_T1' in first['last_user'] and 'context_update' not in first['last_user']
+    assert first['runtime']['resident_reused'] is False and first['runtime']['context_freeze'] == 'fresh'
+    # Memory was rewritten: same host, byte-identical system prompt, one notice beside the user text.
+    assert rewritten['system'] == first['system']
+    assert rewritten['runtime']['resident_reused'] is True and rewritten['runtime']['context_freeze'] == 'reused'
+    assert 'context_update' in rewritten['last_user'] and 'T2' in rewritten['last_user']
+    assert 'MEMORY_V2' not in rewritten['last_user'] and 'REVIEW_T1' not in rewritten['last_user']
+    # Earlier turns are never edited: the first turn's review reminder is still in history.
+    assert 'REVIEW_T1' in rewritten['users']
+    # Only the unread count moved: nothing is sent and the prefix still holds.
+    assert unread_only['system'] == first['system'] and unread_only['runtime']['resident_reused'] is True
+    assert 'context_update' not in unread_only['last_user']
+    assert unread_only['runtime']['turn_context_chars'] == 0
+    # Linked repositories changed: the host is rebuilt and takes a fresh snapshot.
+    assert restructured['runtime']['resident_reused'] is False
+    assert restructured['runtime']['context_freeze'] == 'fresh'
+    assert 'MEMORY_V3' in restructured['system'][0] and 'REPOS_V2' in restructured['system'][0]

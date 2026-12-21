@@ -363,5 +363,10 @@ def test_six_declared_targets_do_not_use_user_prefix_for_desk_context():
         deliveries = delivery_plan(compiled, target)['deliveries']
         for row in deliveries:
             if row['segment'] in ('caroline.grounding', 'caroline.scene', 'caroline.task-review'):
-                assert row['carrier'] not in ('user_prefix', 'user_hidden_context')
+                assert row['carrier'] != 'user_prefix'
+                # Rules and project context never ride beside the user text. A one-shot
+                # task reminder may, only as Claude Shepherd's identity-checked hidden
+                # block: in the system snapshot it would rewrite the cache prefix twice.
+                hidden_ok = (row['segment'], target) == ('caroline.task-review', 'claude-shepherd')
+                assert (row['carrier'] == 'user_hidden_context') is hidden_ok
         assert not any(row['segment'] == 'caroline.session-name' for row in deliveries)

@@ -55,7 +55,7 @@ overrides:
     refresh:
       system: binding
       turn: true
-    notes: unified-v1 将规则及低信任项目数据放入当前系统快照，变化时换代；旧 private Binding 保留带身份校验的隐藏块，不改写历史快照。
+    notes: unified-v1 将规则及低信任项目数据放入系统快照，快照随常驻进程存续，规则或关联目录变化时换代；项目记忆变化、一次性任务提醒和当轮资料走带身份校验的隐藏块，不改写系统快照和历史。旧 private Binding 同样使用隐藏块。
 
   codex-shepherd:
     carriers:

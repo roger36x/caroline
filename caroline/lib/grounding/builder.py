@@ -74,11 +74,15 @@ def constant(workspace, domain, engine="", locale="zh"):
     return "\n\n---\n\n".join(segs)
 
 
-def scene(workspace, domain, locale="zh"):
-    """Project context; adapters refresh it outside the user frame.
+SCENE_JOIN = "\n\n---\n\n"
 
-    Keep the full project model and repository safety excerpts, but read task state
-    on demand. A change rotates the native host, never rewrites historical turns.
+
+def scene_segments(workspace, domain, locale="zh"):
+    """Project context as ordered ``(kind, text)`` segments.
+
+    ``memory`` follows the event log and is rewritten often; the other kinds change
+    only when the user edits the assistant. Hosts that freeze their system prompt
+    use the kind to tell a refresh-worthy change from routine churn.
     """
     import prompt_locale
     d = _domains()
@@ -89,17 +93,41 @@ def scene(workspace, domain, locale="zh"):
             wf_dir = d._ensure_domain_dir(domain)
         except Exception:
             wf_dir = os.path.join(workspace, "domains", ws)
-        for fn in (lambda: _localized(d._grounding_index, ws, "scene", locale=locale),
-                   lambda: _localized(d._context_segment, ws, locale=locale),
-                   lambda: _repos_with_conventions(d, ws, wf_dir, workspace, locale)):
+        for kind, fn in (("memory", lambda: _localized(d._grounding_index, ws, "scene", locale=locale)),
+                         ("context", lambda: _localized(d._context_segment, ws, locale=locale)),
+                         ("repos", lambda: _repos_with_conventions(d, ws, wf_dir, workspace, locale))):
             try:
                 s = fn()
             except Exception:
                 s = ""
             if s:
-                segs.append(s)
-        segs.append(prompt_locale.text(TASK_ENTRY, locale))
-    return "\n\n---\n\n".join(segs)
+                segs.append((kind, s))
+        segs.append(("task_entry", prompt_locale.text(TASK_ENTRY, locale)))
+    return segs
+
+
+def scene(workspace, domain, locale="zh"):
+    """Project context; adapters refresh it outside the user frame.
+
+    Keep the full project model and repository safety excerpts, but read task state
+    on demand. A change rotates the native host, never rewrites historical turns.
+    """
+    return SCENE_JOIN.join(text for _kind, text in scene_segments(workspace, domain, locale))
+
+
+def memory_state(domain):
+    """Volatile project-memory state for change notices; None when unavailable."""
+    ws = (domain or "").split(":")[0]
+    if not ws:
+        return None
+    try:
+        d = _domains()
+        from memory_engine import project_memory
+        import memory_host
+        return project_memory.context_state(os.path.join(d.REPO_ROOT, ".memory"), ws,
+                                            events=memory_host.events_of, tasks=memory_host.tasks_of)
+    except Exception:
+        return None
 
 
 TASK_ENTRY = ('### 任务查询\n\n'
@@ -165,5 +193,8 @@ def _repos_with_conventions(d, ws, wf_dir, workspace="", locale="zh"):
 
 def build(workspace, domain, first_turn=True, engine="", locale="zh"):
     """返回系统约定与当前上下文；内部键名为兼容既有适配器保持不变。"""
+    segments = scene_segments(workspace, domain, locale) if first_turn else []
     return {"constant": constant(workspace, domain, engine, locale),
-            "scene": scene(workspace, domain, locale) if first_turn else ""}
+            "scene": SCENE_JOIN.join(text for _kind, text in segments),
+            "segments": segments,
+            "memory_state": memory_state(domain) if first_turn else None}

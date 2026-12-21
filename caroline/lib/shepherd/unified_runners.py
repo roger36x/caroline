@@ -196,6 +196,9 @@ class UnifiedRunner(ReceiptRunner):
         self.locale=detect(system_text)
         self.history_hint=history_prompt(connector, self.locale)
         self.system_text='\n\n'.join(x for x in (system_text,self.history_hint) if x)
+        # Per-turn Caroline context for a host whose system prompt is a frozen snapshot.
+        self.turn_context=''
+        self._freeze_mode='off'; self._freeze_fresh=None; self._freeze_key=None; self._freeze_pending=None
         if env is None:
             from credstore import secrets_env
             env = secrets_env(os.environ, engine=connector.engine)
@@ -235,6 +238,53 @@ class UnifiedRunner(ReceiptRunner):
         if self.connector.engine == 'claude':
             self._prepare_claude_input()
 
+    def _set_system(self, static_text):
+        self.static_system_text=str(static_text or '')
+        self.system_text='\n\n'.join(x for x in (self.static_system_text,self.history_hint) if x)
+
+    def _turn_grounding(self, prompt=''):
+        """Text placed beside the user message; its identity is archived before dispatch."""
+        if self.options.get('_context_carrier') == 'system':
+            return '' if prompt == '/compact' else self.turn_context
+        return str(self.options.get('_grounding') or '')
+
+    def _fresh_context(self):
+        """This turn starts (or rebuilds) a host: use the snapshot composed for it."""
+        from context_delivery import turn_context
+        self._set_system(self._freeze_fresh)
+        self._freeze_mode='fresh'; self._freeze_key=None; self._freeze_pending=None
+        self.turn_context=turn_context(self.options)
+
+    def _apply_context_freeze(self, prompt, expected_offset):
+        """Keep the live host's system-prompt snapshot and report later changes per turn.
+
+        The system prompt heads the provider's cache prefix. Rebinding the live project
+        memory there every turn discarded the cached conversation whenever the event
+        log moved, which is after almost every turn.
+        """
+        freeze=self.options.get('_context_freeze')
+        if self._freeze_fresh is not None:
+            self._set_system(self._freeze_fresh)
+        self.turn_context=''; self._freeze_mode='off'; self._freeze_key=None; self._freeze_pending=None
+        if (self.connector.engine != 'claude' or not isinstance(freeze,dict)
+                or self.options.get('_context_carrier') != 'system' or prompt == '/compact'):
+            return
+        if self._freeze_fresh is None:
+            self._freeze_fresh=self.static_system_text
+        self._fresh_context()
+        from .resident_process import enabled, frozen_context
+        if self.managed_dispatch is not None or not enabled():
+            return
+        frozen=frozen_context(self.binding['binding_id'],expected_offset-1)
+        if not frozen or frozen.get('stable') != freeze.get('stable') or not frozen.get('system'):
+            return
+        from context_delivery import turn_context
+        from context_freeze import update_text
+        update,state=update_text(frozen.get('delivered'),freeze)
+        self._set_system(frozen['system'])
+        self._freeze_mode='reused'; self._freeze_key=frozen['key']; self._freeze_pending=state
+        self.turn_context=turn_context(self.options,update)
+
     def _prepare_claude_input(self):
         from .image_transport import ClaudeImageTransport
         if not hasattr(self, 'image_transport'):
@@ -242,14 +292,14 @@ class UnifiedRunner(ReceiptRunner):
                 self.connector.binding['conversation_id'])
         self.user_frame = self.image_transport.frame(self.user_frame)
         self.image_transport.validate_request([], self.user_frame,
-            system=self.system_text, grounding=self.options.get('_grounding', ''))
+            system=self.system_text, grounding=self._turn_grounding())
 
     def _claude_execution_entries(self, entries, prompt):
         self._prepare_claude_input()
         # Over budget, older history images are compressed or omitted in this
         # disposable view only; current-turn images and the archive are unchanged.
         return self.image_transport.fit_entries(entries, self.user_frame, prompt=prompt,
-            system=self.system_text, grounding=self.options.get('_grounding', ''))
+            system=self.system_text, grounding=self._turn_grounding())
 
     def _observe_event(self, event, *args):
         if self._context_dispatched:
@@ -349,6 +399,7 @@ class UnifiedRunner(ReceiptRunner):
             if prompt == '/compact' and self.connector.engine != 'freehand':
                 raise Conflict('受管连接不支持手动压缩')
         self._timed('runner.verify', self.connector.verify)
+        self._apply_context_freeze(prompt, expected_offset)
         self._timed('runner.prepare_input', self.prepare_input)
         from .context_admission import RejectionTracker, FALLBACK_HISTORY_TOKENS
         self.context_tracker=RejectionTracker(self.connector.engine)
@@ -373,8 +424,7 @@ class UnifiedRunner(ReceiptRunner):
             '_require_context_budget':window>0,
             '_current_tokens':estimate_context_tokens({'system':self.system_text,
                 'input':self.user_frame if self.user_frame is not None else prompt,
-                'grounding':('' if self.options.get('_context_carrier') == 'system'
-                             else self.options.get('_grounding',''))}) +
+                'grounding':self._turn_grounding()}) +
                 (len(self.image_paths or []) * IMAGE_TOKEN_RESERVE
                  if self.connector.engine == 'codex' else
                  self.options.get('_freehand_overhead', 0) if self.connector.engine == 'freehand' else 0)}
@@ -402,7 +452,7 @@ class UnifiedRunner(ReceiptRunner):
                 raise InvalidState('Unified Claude dispatch requires native anchor')
             grounding_runtime=None
             if native_anchor is not None and native_anchor.get('grounding_uuid'):
-                grounding=str(self.options.get('_grounding') or '')
+                grounding=self._turn_grounding()
                 marker=(f'<system-reminder data-caroline-grounding="{native_anchor["grounding_uuid"]}">\n'
                         +grounding+'\n</system-reminder>')
                 grounding_runtime={'type':'runtime',
@@ -730,14 +780,10 @@ class UnifiedRunner(ReceiptRunner):
         available=ClaudeConnector.availability(sdk_root=sdk,claude_binary=binary)
         if not available.get('available'):raise Conflict(available['message'])
         _refresh_claude_subscription(self.env,binary)
-        grounding=('' if self.options.get('_context_carrier') == 'system'
-                   else str(self.options.get('_grounding') or ''))
-        grounding_uuid=str(uuid.uuid4()) if grounding else ''
         runtime_env=claude_process_env(self.env)
-        system_prompt=static_system_prompt(self.system_text)
         permission_mode=self.options.get('mode') or ('default' if self.on_permission else 'dontAsk')
         home=_resident_claude_home(self.connector)
-        host_key=digest({'context':self._resident_context_key,'sdk':sdk,'binary':binary,
+        host_identity=lambda system_prompt:digest({'context':self._resident_context_key,'sdk':sdk,'binary':binary,
             'cwd':self.connector.native_cwd,'system_prompt':system_prompt,
             'permission_mode':permission_mode,'interactive_permissions':bool(self.on_permission),
             'model':self.options.get('model',''),'effort':self.options.get('effort',''),
@@ -750,6 +796,16 @@ class UnifiedRunner(ReceiptRunner):
             'allowed_paths':digest(sorted(str(path) for path in
                 (getattr(self,'runtime_roots',None) or []))),
             'image_transport':self.image_transport.receipt()['policy']})
+        system_prompt=static_system_prompt(self.system_text)
+        host_key=host_identity(system_prompt)
+        if self._freeze_mode == 'reused' and self._freeze_key != host_key:
+            # Something else changed, so the host is rebuilt this turn. A rebuild is
+            # the moment its project context may refresh: do not carry the old snapshot.
+            self._fresh_context()
+            system_prompt=static_system_prompt(self.system_text)
+            host_key=host_identity(system_prompt)
+        grounding=self._turn_grounding(prompt)
+        grounding_uuid=str(uuid.uuid4()) if grounding else ''
         budget=runner_timeouts(self.options,idle_timeout=self.timeout)
 
         def native_entries():
@@ -815,9 +871,21 @@ class UnifiedRunner(ReceiptRunner):
         process.begin_claude_startup()
         if self.cancelled.is_set():
             process.cancel();raise Conflict('Unified turn cancelled before dispatch')
+        if self.on_runtime:
+            self.on_runtime({'resident_reused':not created,'context_freeze':self._freeze_mode,
+                'system_hash':digest(self.system_text)[:16],'turn_context_chars':len(grounding)})
         process.send({'type':'turn','payload':{'prompt':prompt,'userFrame':self.user_frame,
             'dispatchId':self._claude_dispatch_id,
             'groundingText':grounding,'groundingUuid':grounding_uuid}})
+        if self._freeze_mode != 'off':
+            # The snapshot lives and dies with this host. `delivered` is what the model
+            # has now been told; the next notice reports only changes after it.
+            from .resident_process import freeze as bind_snapshot
+            record=self.options['_context_freeze']
+            bind_snapshot(self.binding['binding_id'],process,{
+                'system':self.static_system_text,'stable':record.get('stable'),
+                'delivered':(self._freeze_pending if self._freeze_mode == 'reused'
+                             else record.get('state'))})
         terminal=None;native_anchor=None;captured_payloads=[]
         try:
             for row in process.events():
@@ -905,8 +973,7 @@ class UnifiedRunner(ReceiptRunner):
                 entry['parentUuid']=parent
             parent=entry.get('uuid',parent)
         entries = self._claude_execution_entries(entries, prompt)
-        grounding=('' if prompt=='/compact' or self.options.get('_context_carrier') == 'system'
-                   else str(self.options.get('_grounding') or ''))
+        grounding=('' if prompt=='/compact' else self._turn_grounding(prompt))
         grounding_uuid=str(uuid.uuid4()) if grounding else ''
         payload={'unified':True,'bridgeProtocolVersion':3,'entries':entries,
             'dispatchId':self._claude_dispatch_id,

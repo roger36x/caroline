@@ -79,6 +79,7 @@ async function* userInput() {
 let activeQuery = null;
 let queryPump = null;
 let turn = null;
+let settledCommand = '';
 let closing = false;
 let bashEnvPath = '';
 let commandHandler = null;
@@ -200,6 +201,7 @@ async function settle(current) {
     groundingUuid:current.payload.groundingUuid || '',nativeRevision:store.revision(),
     transitionRevision:claudeStoreTransitionRevision(
       current.beforeRevision,store.payloadSlice(current.beforeSize))});
+  settledCommand=current.payload.groundingUuid || '';
   turn=null;
 }
 
@@ -210,7 +212,13 @@ async function receiveNative(message) {
   const current=turn;
   if (!current) {
     if (message.type==='system' && ['init','status'].includes(message.subtype)) return;
-    throw new Error('Claude resident emitted output outside an active turn');
+    // A user frame submitted with a uuid (per-turn Caroline context) is acknowledged by a
+    // contentless lifecycle notice that can trail the result. Only the frame this host
+    // just settled is accepted; anything else between turns is still fatal.
+    if (message.type==='command_lifecycle' && settledCommand
+        && message.command_uuid===settledCommand) return;
+    throw new Error('Claude resident emitted output outside an active turn: '
+      +JSON.stringify({type:message.type,subtype:message.subtype}));
   }
   if (isClaudeTaskNotificationResult(message,bootstrap.sessionId,current.terminalUuid)) return;
   current.diagnostics.native(message);

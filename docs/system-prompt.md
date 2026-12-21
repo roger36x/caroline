@@ -18,7 +18,7 @@ Caroline 的系统提示不是单一文本文件，而是按执行引擎、运�
 
 `grounding/builder.py:constant` 按”工作环境 → 红线 → 判断原则 → 工作流原则 → 资料导航”装配稳定正文，系统提示不枚举技能，只提供按需查找和读取入口。`scene` 装配项目导航，不再附加任务与备忘全文。`context_delivery.py` 将规则与低信任项目数据分层装配，用户帧始终保留原话。具体载体与兼容边界见[上下文投递](context-delivery.md)。稳定正文不得包含任务数量、最近记忆 ID 等易变值，否则会破坏常驻进程的提示指纹。
 
-“每轮计算”只表示 Caroline 会重新生成候选正文，不表示已有引擎进程会重新接收。Claude 与 Pi 的 system prompt 绑定在进程启动时，当前正文指纹参与常驻身份，规则或应用上下文变化会在下一回合触发换代。Shepherd unified-v1 同样通过当前系统快照指纹换代，工作检查点不因正文变化而丢弃。旧 private Claude Binding 的静态快照保持原样，当前上下文继续走有身份校验的隐藏块。
+“每轮计算”只表示 Caroline 会重新生成候选正文，不表示已有引擎进程会重新接收。Claude 与 Pi 的 system prompt 绑定在进程启动时，当前正文指纹参与常驻身份，规则或应用上下文变化会在下一回合触发换代。Shepherd unified-v1 同样通过当前系统快照指纹换代，工作检查点不因正文变化而丢弃。其中 Claude 的常驻进程把项目上下文冻结为建进程时的快照，项目记忆的变化不换代，改随当轮消息送达，见 [context-delivery.md](context-delivery.md)。旧 private Claude Binding 的静态快照保持原样，当前上下文继续走有身份校验的隐藏块。
 
 Caroline 管理的 Pi 推理、Shepherd、recap、控制进程、模型探测和 Bot 均使用 `--no-skills --no-context-files`，以免再次注入技能清单和 `AGENTS.md`。需要技能时按公共正文中的入口查找并读取。普通会话和 Shepherd 缺少完整 grounding 时必须停止启动，不能退化为无合规与授权规则的回合。手动压缩也必须携带当前系统正文。Pi 工具的限制由工具自身提供，不再追加重复说明。原生 Pi 文档段也压缩为按需读取入口。其他目标以 `prompts/capabilities.yaml` 和实际适配器为准。修改 Prompt 后必须按目标执行方式验证新进程或新绑定，不能只检查静态组装结果。
 

@@ -1583,6 +1583,24 @@ def notes_lines(view, en=False, limit=claims.OVERFLOW_SHOWN):
     return lines
 
 
+def context_state(mem_root, ws, events=None, tasks=None):
+    """正文之外会随流水变化的那部分状态，供系统提示冻结后的变化摘要比较。
+
+    只含时效、事项编号与状态，不含正文和流水内容；没有底图时返回 None。
+    """
+    view = read_view(mem_root, ws, events=events, tasks=tasks)
+    if view is None:
+        return None
+    fresh, data = view["freshness"], view["claims"] or {}
+    return {"id": view["id"], "ws": str(ws or "").split(":")[0], "en": bool(view["en"]),
+            "line": freshness_line(view, view["en"]),
+            "covered_ts": fresh["covered_ts"] or "", "unread": fresh["unread"],
+            "failed": fresh["processing"] == "failed",
+            "marks": [{"id": row["id"], "state": row["state"], "title": row["title"]}
+                      for row in data.get("changes") or ()],
+            "overflow": [{"id": row["id"], "title": row["title"]} for row in data.get("overflow") or ()]}
+
+
 def project_context(mem_root, ws, events=None, tasks=None):
     """供应本工作流项目模型的完整正文，并叠加程序算出的时效和事项状态。
 

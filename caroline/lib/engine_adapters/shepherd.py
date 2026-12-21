@@ -2116,6 +2116,34 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
             opts['_context_carrier'] = 'system'
             # Bounded history may cite recorded outcomes of rounds it cannot carry.
             opts['_journal_home'] = self._journal_home()
+            if binding['engine'] == 'claude':
+                # Project memory is rewritten after almost every turn. Bound live to the
+                # system carrier it rotated the host and discarded the provider's cached
+                # conversation each time. The host keeps the snapshot it starts with;
+                # later changes and per-turn material travel beside the user message.
+                import context_freeze, prompt_locale
+                if context_freeze.enabled():
+                    try:
+                        plan = context_freeze.plan(
+                            lambda scene: worker._turn_system_prompt({
+                                **opts, '_application_context': scene,
+                                '_task_review': '', '_reference_context': ''}),
+                            opts.get('_scene_segments'), opts.get('_memory_state'),
+                            en=prompt_locale.of(opts) == 'en')
+                    except Exception as exc:
+                        # Visible, not silent: the turn proceeds on the live system
+                        # carrier and this row says the cache prefix was not frozen.
+                        plan = None
+                        self._trace(ctx['sid'], {'ev': 'context_freeze.error',
+                                                 'error': type(exc).__name__})
+                    if plan:
+                        system = plan['system']
+                        opts['_context_freeze'] = plan['freeze']
+                    elif opts.get('_application_context'):
+                        # A caller that supplies project context without typed segments
+                        # still gets the live carrier; record that it cannot be frozen.
+                        self._trace(ctx['sid'], {'ev': 'context_freeze.skipped',
+                                                 'reason': 'untyped_project_context'})
         elif binding['engine'] == 'claude':
             # Legacy private stores have immutable prompt snapshots. Preserve
             # their audited hidden-context receipt until explicitly migrated.
@@ -2266,6 +2294,14 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
             if binding['engine'] == 'pi':
                 runner.on_runtime = lambda payload: ctx.update(
                     _usage_resident_reused=bool((payload or {}).get('resident_reused')))
+            elif binding['engine'] == 'claude':
+                def claude_host(payload):
+                    # The runner may have swapped in the host's frozen system prompt.
+                    ctx.update(_usage_system_hash=runner.system_prompt_hash()[:16],
+                               _usage_system_value=runner.system_text,
+                               _usage_resident_reused=bool((payload or {}).get('resident_reused')))
+                    self._trace(ctx['sid'], {'ev': 'claude.host', **(payload or {})})
+                runner.on_runtime = claude_host
             runner.on_native_context_drop = lambda: self._archive_native_children(
                 ctx['sid'], binding['binding_id'])
             def context_retry():

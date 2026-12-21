@@ -621,6 +621,10 @@ class TurnRunnerMixin:
             attached_context = ""
         opts = {**(opts or {}), "_grounding": _g.get("constant") or "",
                 "_application_context": _g.get("scene") or "",
+                # Typed segments let a resident host freeze its system prompt and
+                # report later project-memory changes beside the user message.
+                "_scene_segments": [list(item) for item in _g.get("segments") or ()],
+                "_memory_state": _g.get("memory_state"),
                 "_task_review": task_hint,
                 "_reference_context": '' if native_command else '\n\n'.join(
                     value for value in (attached_context, reference_index) if value)}

@@ -81,9 +81,9 @@ segments:
     delivery:
       default: {carrier: system_append, cadence: turn, status: current}
       overrides:
-        claude-shepherd: {carrier: system_snapshot}
+        claude-shepherd: {carrier: system_snapshot, cadence: binding}
         codex: {carrier: developer_instructions}
-    notes: 项目摘要、资料入口和仓库约定是低信任应用数据；每轮重算，不包含任务清单。名称仅走原生控制通道，不进入 Prompt。
+    notes: 项目摘要、资料入口和仓库约定是低信任应用数据；每轮重算，不包含任务清单。名称仅走原生控制通道，不进入 Prompt。claude-shepherd 的常驻进程保留建进程时的快照，使系统提示在其存活期内逐字节不变；项目记忆之后的变化以带身份校验的隐藏块随当轮消息送达，关联目录或规则变化时换代并取新快照。
 
   caroline.task-review:
     version: 3
@@ -101,9 +101,9 @@ segments:
     delivery:
       default: {carrier: system_append, cadence: on_change, status: current}
       overrides:
-        claude-shepherd: {carrier: system_snapshot}
+        claude-shepherd: {carrier: user_hidden_context}
         codex: {carrier: developer_instructions}
-    notes: 只含启用契约且已核对的关联任务缺项，每个证据状态提醒一次，最多三项；不注入证据正文。
+    notes: 只含启用契约且已核对的关联任务缺项，每个证据状态提醒一次，最多三项；不注入证据正文。claude-shepherd 改走带身份校验的隐藏块：一次性提醒放进系统快照会在出现和消失时各改写一次缓存前缀；隐藏块仍以资料框定，并在公开历史中剥离。
 
   claude.memory-boundary:
     version: 4

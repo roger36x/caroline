@@ -349,6 +349,8 @@ class _Entry:
         self.process = process; self.key = key; self.through_seq = through_seq
         self.busy = True; self.retiring = False; self.close_lock = threading.Lock()
         self.at = time.time()
+        # System-prompt snapshot this host was created with (see context_freeze).
+        self.frozen = None
 
 
 _HOSTS = {}
@@ -486,6 +488,30 @@ def acquire(binding_id, key, through_seq, create, *, timing=None):
             return process, True
     process.close()
     raise Conflict('Shepherd 常驻原生进程准入发生并发冲突')
+
+
+def frozen_context(binding_id, through_seq):
+    """Snapshot of an idle live host that already covers *through_seq*, else None.
+
+    A host about to be replaced must not lend its snapshot to the replacement:
+    a rebuild is the moment the project context is allowed to refresh.
+    """
+    with _LOCK:
+        entry = _HOSTS.get(binding_id)
+        if (entry is None or entry.retiring or entry.busy or entry.frozen is None
+                or entry.through_seq != through_seq or entry.process.proc.poll() is not None):
+            return None
+        return {**entry.frozen, 'key': entry.key}
+
+
+def freeze(binding_id, process, frozen):
+    """Bind a snapshot to the host that was created with it."""
+    with _LOCK:
+        entry = _HOSTS.get(binding_id)
+        if entry is None or entry.process is not process:
+            return False
+        entry.frozen = dict(frozen)
+        return True
 
 
 def release(binding_id, process, through_seq):
