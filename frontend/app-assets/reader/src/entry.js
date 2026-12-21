@@ -59,7 +59,7 @@ const THEMES = {
 };
 
 const FONT_FAMILIES = {
-  serif: '"Iowan Old Style", "New York", Georgia, "Source Han Serif CN VF", "Songti SC", "STSong", "Noto Serif CJK SC", serif',
+  serif: '"Iowan Old Style", "New York", Georgia, "Noto Serif SC Variable", "Songti SC", "STSong", "Noto Serif CJK SC", serif',
   sans: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif',
   kai: 'Georgia, "LXGW WenKai", "Kaiti SC", "STKaiti", "Songti SC", serif',
 };
@@ -363,7 +363,7 @@ class CarolineReader {
     const style = doc.createElementNS("http://www.w3.org/1999/xhtml", "style");
     style.textContent = this.fontCss;
     doc.fonts?.addEventListener("loadingerror", (event) => {
-      if (event.fontfaces.some((face) => /Source Han Serif CN VF|LXGW WenKai/.test(face.family))) {
+      if (event.fontfaces.some((face) => /Noto Serif SC Variable|LXGW WenKai/.test(face.family))) {
         this.toast("阅读器字体分片加载失败，请检查连接后重新打开书籍");
       }
     });

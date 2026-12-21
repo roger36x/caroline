@@ -4,8 +4,8 @@
   "version": "1.0.0",
   "type": "module",
   "dependencies": {
-    "@chinese-fonts/syst": "3.0.0",
     "@excalidraw/excalidraw": "0.18.1",
+    "@fontsource-variable/noto-serif-sc": "5.3.1",
     "foliate-js": "1.0.1",
     "lxgw-wenkai-webfont": "1.7.0",
     "monaco-editor": "0.52.2",

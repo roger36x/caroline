@@ -11,7 +11,7 @@ command -v npm >/dev/null 2>&1 || { echo "缺少 npm，无法构建内置 App" >
 
 if [ ! -d "$APP_ROOT/node_modules/@excalidraw/excalidraw" ] || \
    [ ! -d "$APP_ROOT/node_modules/monaco-editor" ] || \
-   [ ! -d "$APP_ROOT/node_modules/@chinese-fonts/syst" ] || \
+   [ ! -d "$APP_ROOT/node_modules/@fontsource-variable/noto-serif-sc" ] || \
    [ ! -d "$APP_ROOT/node_modules/lxgw-wenkai-webfont" ] || \
    [ ! -d "$APP_ROOT/node_modules/foliate-js" ] || \
    [ ! -d "$APP_ROOT/node_modules/pdfjs-dist" ] || \

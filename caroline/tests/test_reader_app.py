@@ -94,7 +94,7 @@ class ReaderAppContract(unittest.TestCase):
             self.assertIn("reader/vendor/app.bundle.js", body)
             self.assertIn("reader/vendor/pdf.worker.min.mjs", body)
             self.assertIn("reader/vendor/fonts/reader.css", body)
-            for pkg in ("@chinese-fonts/syst", "lxgw-wenkai-webfont"):
+            for pkg in ("@fontsource-variable/noto-serif-sc", "lxgw-wenkai-webfont"):
                 self.assertIn(pkg, body)
 
     def test_reader_chinese_fonts_are_local_complete_and_split_by_character(self):
@@ -103,7 +103,7 @@ class ReaderAppContract(unittest.TestCase):
         faces = re.findall(r"@font-face\s*\{([^}]+)\}", css)
         self.assertEqual(len(faces), css.count("url("))
         self.assertNotIn("local(", css)
-        counts = {"Source Han Serif CN VF": 0, "LXGW WenKai": 0}
+        counts = {"Noto Serif SC Variable": 0, "LXGW WenKai": 0}
         missing = {name: set(map(ord, "永天地阅读宋楷体")) for name in counts}
         for face in faces:
             name = re.search(r"""font-family:\s*['"]([^'"]+)""", face)[1]
@@ -118,7 +118,7 @@ class ReaderAppContract(unittest.TestCase):
         for name, count in counts.items():
             self.assertGreater(count, 1, name)
             self.assertFalse(missing[name], name)
-        for author in ("adobe", "lxgw"):
+        for author in ("google", "lxgw"):
             self.assertIn("SIL OPEN FONT LICENSE", (root / f"OFL-{author}.txt").read_text(encoding="utf-8"))
 
     def test_assets_wb_view_serves_raw_books_and_wraps_preview_in_reader(self):
