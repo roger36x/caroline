@@ -26,12 +26,28 @@
       "reason": "RFC1918 allowlist ranges and a generic private IPv4 UI example; no deployment endpoints or credentials."
     },
     {
+      "path": "caroline/lib/model_services.py",
+      "findings_sha256": "305b95980c876d3ea89b6ca6345a712c664214c882fd0f2c4cb5d5d646c46043",
+      "rules": [
+        "credential-assignment-review"
+      ],
+      "reason": "Environment-variable reference '$CAROLINE_MODEL_ACCESS' written into a generated provider config; no credential value."
+    },
+    {
       "path": "caroline/lib/remote_auth.py",
       "findings_sha256": "97828a78a0aadb9ac03d0ad649118accfe21b46ba2427f70eb676a5c9b2d179c",
       "rules": [
         "private-ip-review"
       ],
       "reason": "Standard RFC1918 network ranges constrain allowed listeners, not deployment endpoints."
+    },
+    {
+      "path": "caroline/lib/shepherd/enterprise_bridge.mjs",
+      "findings_sha256": "b3c05be973856f82e6eff8ff9fdd690f230c1d238a584fda3df7db55f5874594",
+      "rules": [
+        "credential-assignment-review"
+      ],
+      "reason": "HTTP header-name mapping ('api-key' to 'authorization'); no credential value."
     },
     {
       "path": "caroline/lib/web_tools/core.mjs",
@@ -107,6 +123,14 @@
         "private-ip-review"
       ],
       "reason": "Explicit synthetic private URL and phone-test-fixture marker; page fetch mocked, no LAN request."
+    },
+    {
+      "path": "caroline/tests/test_frontend_settings_auth_state.py",
+      "findings_sha256": "3de93c35d872ce499e1d779c65e2a47ce1a599ae74ba65010035b033223259c8",
+      "rules": [
+        "credential-assignment-review"
+      ],
+      "reason": "Synthetic 'hidden-value' fixture asserting the settings page never renders stored keys."
     },
     {
       "path": "caroline/tests/test_http_proxy.py",
@@ -191,6 +215,39 @@
       "reason": "Synthetic HOME fixture used only to test launcher PATH ordering; no real user's home path or personal data."
     },
     {
+      "path": "caroline/tests/test_model_compatibility.py",
+      "findings_sha256": "25dfc99c4c1899086c98a349ef3ee2e9d89ebd373a9c3915fcaf91ee7ef72a0c",
+      "rules": [
+        "credential-assignment-review"
+      ],
+      "reason": "Synthetic fixtures: an environment-variable name and a shell-command marker that must never execute."
+    },
+    {
+      "path": "caroline/tests/test_model_credential_boundaries.py",
+      "findings_sha256": "0fc6a4ab2513e5b55ba54915253dfe39d26d83d3802311023f36070cf54a369d",
+      "rules": [
+        "credential-assignment-review"
+      ],
+      "reason": "Masking-bullet placeholder and a log-prefix literal used to assert keys are never serialized."
+    },
+    {
+      "path": "caroline/tests/test_model_migration.py",
+      "findings_sha256": "4459d5a73a1fe979ce6dbe957eb8f1ab97c5c86e0488852a05c17ea6199fa3d8",
+      "rules": [
+        "private-ip-review"
+      ],
+      "reason": "Generic RFC1918 address fixture for rejecting private endpoints during migration."
+    },
+    {
+      "path": "caroline/tests/test_model_registry_and_selection.py",
+      "findings_sha256": "a50085bf06160cf0bad909743eab3586176c18acc26330095ae8f95648311bc5",
+      "rules": [
+        "private-ip-review",
+        "url-userinfo"
+      ],
+      "reason": "Generic RFC1918 address and 'user:pass' URL fixtures for endpoint validation rejection tests."
+    },
+    {
       "path": "caroline/tests/test_remote_auth.py",
       "findings_sha256": "35568f5431ddac6da58628f3d3eb0e1bda68f48e39b62c7711fb27a38c753c8f",
       "rules": [
@@ -205,6 +262,14 @@
         "private-ip-review"
       ],
       "reason": "Simple synthetic private peer on fake Handler/SimpleNamespace verifies remote rejection, no network request."
+    },
+    {
+      "path": "caroline/tests/test_shepherd_freehand.py",
+      "findings_sha256": "d528717026e46ac4c5e3c4b117272ab7e1945ff9ccfc1171cc934ee7a9bbe9f3",
+      "rules": [
+        "credential-assignment-review"
+      ],
+      "reason": "Synthetic 'loopback-only' key for the local mock model server."
     },
     {
       "path": "caroline/tests/test_shepherd_unified_storage.py",
