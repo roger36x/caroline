@@ -36,7 +36,7 @@ class 气泡底色收成一个token(unittest.TestCase):
         self.assertIn("background: var(--bubble-bg)", r)
         self.assertIn("--user-bubble: #1b2531", CSS)
         self.assertIn("--user-bubble: color(display-p3 0.113725 0.145098 0.188235)", CSS)
-        self.assertIn("--user-bubble: var(--ink-23)", CSS)
+        self.assertIn("--user-bubble: #e4effb", CSS)
 
     def test_变体只改token不直接写background(self):
         """直接写 background 的话遮罩不知情,又会收成常规灰——这正是这次的 bug。"""

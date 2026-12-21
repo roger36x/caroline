@@ -28,14 +28,15 @@ def test_light_theme_role_inks_are_scoped():
         'html[data-theme="light"] .hs-page .hs-proc-body .hs-think-body { color: var(--ink-70); }',
         'html[data-theme="light"] .hs-page .hs-status { color: var(--ink-60); }',
         'html[data-theme="light"] .hs-page .hs-status.st-done,\nhtml[data-theme="light"] .hs-page .hs-status.st-error { color: var(--ink-50); }',
-        # 气泡底色不再单列一条浅色规则:基础规则走 --user-bubble，浅色主题把它映射到
-        # --ink-23。主题前缀覆盖会抬高权重并挡掉跨会话气泡变体，不能重新加回。
         'html[data-theme="light"] .hs-page .hs-tk { background: var(--ink-30); }',
         'html[data-theme="light"] .hs-page .hs-tk.on { background: var(--ink-60); }',
     )
     for rule in expected:
         assert rule in CSS
-    # 气泡:基础规则走角色变量；浅色主题再映射到 ink-23，深色可独立微调。
+
+
+def test_user_bubble_colors_by_theme_and_gamut():
+    # 只覆盖主题变量，避免直接设置气泡背景而压过跨会话变体。
     base = CSS[CSS.index(".hs-page .hs-bubble {"):]
     base = base[:base.index("}")]
     assert "--bubble-bg: var(--user-bubble)" in base
@@ -43,6 +44,9 @@ def test_light_theme_role_inks_are_scoped():
     assert "--user-bubble: #1b2531;" in dark
     assert "--user-bubble: color(display-p3 0.113725 0.145098 0.188235);" in dark
     light = CSS[CSS.index('html[data-theme="light"] {'):]
-    light = light[:light.index("\n}")]
+    light, overrides = light.split("\n}", 1)
     assert "--ink-23: #f4f4f4;" in light
-    assert "--user-bubble: var(--ink-23);" in light
+    assert "--user-bubble: #e4effb;" in light
+    p3 = overrides.split("@media (color-gamut: p3) {", 1)[1].split("\n}", 1)[0]
+    assert "@supports (color: color(display-p3 0 0 0))" in p3
+    assert 'html[data-theme="light"] { --user-bubble: color(display-p3 0.901961 0.937255 0.980392); }' in p3

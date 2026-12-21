@@ -306,7 +306,7 @@ html.os-windows body { font-weight: var(--windows-ui-weight); letter-spacing: 0;
    覆盖整套接入点——中性色阶、叠加层、浮层基色、文字与边框。
 
    取自 Codex/ChatGPT 浅色界面的那一套灰:正文区纯白 #ffffff,外壳(侧栏、页头)
-   #f9f9f9,悬停与选中 #ececec,用户气泡 #f4f4f4,正文 #0d0d0d,次级 #5d5d5d。
+   #f9f9f9,悬停与选中 #ececec,用户气泡 #e4effb（Display P3 #e6effa）,正文 #0d0d0d,次级 #5d5d5d。
 
    要点在层次的方向。深色下「内容比外壳更沉」(--ink-10 比 --background-base 还暗),
    照亮度取反会得到「内容比外壳更灰」,而浅色界面的通例正相反:内容是白纸,外壳才是灰。
@@ -350,7 +350,7 @@ html[data-theme="light"] {
      背景端(--ink-23 及以下)不取反,按各自在深色里承担的角色直接给 Codex 的灰:
        ink-10 正文底 → #ffffff      ink-12 卡片 → #f9f9f9
        ink-15 浮层   → #ffffff      ink-16/18 悬停与分隔 → #f2f2f2 / #ececec
-       ink-23 用户气泡 → #f4f4f4    ink-7/9 更沉的底 → #f7f7f7 / #fafafa
+       ink-23 浅灰底 → #f4f4f4    ink-7/9 更沉的底 → #f7f7f7 / #fafafa
      这一段不再单调:深色下它是一条从暗到亮的连续灰阶,浅色下承担的是几种不同的面,
      强行保持单调只会让某一面落错位置。 */
   --ink-100: #0d0d0d;
@@ -387,7 +387,7 @@ html[data-theme="light"] {
   --ink-30: #b1b1b1;
   --ink-29: #b9b9b9;
   --ink-23: #f4f4f4;
-  --user-bubble: var(--ink-23);
+  --user-bubble: #e4effb;
   /* 浅色主题同样跟随脚本块，不另造一套气泡颜色。 */
   --code-block-bg: #f9f9f9;
   --code-block-text: #24292f;
@@ -466,6 +466,11 @@ html[data-theme="light"] {
   --shade-50: rgba(0,0,0,.17);
   --shade-55: rgba(0,0,0,.19);
   --shade-60: rgba(0,0,0,.22);
+}
+@media (color-gamut: p3) {
+  @supports (color: color(display-p3 0 0 0)) {
+    html[data-theme="light"] { --user-bubble: color(display-p3 0.901961 0.937255 0.980392); }
+  }
 }
 /* 浅色下浮层要压住身后的深色 vibrancy:各站点自带的 α(.55~.96)在这里一律顶到不透明。
    原生窗口 appearance 跟着主题走之后,这一段就可以去掉。 */
