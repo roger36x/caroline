@@ -160,7 +160,8 @@ function _tpTrendLegend(rows) {
 // 20 次零尖峰、中位 242ms,新建连接 20 次里一半超 600ms、最慢 1540ms),而服务端这头一个
 // 只要 1~3 毫秒。所以既不是「并行还是串行」的问题,也不是「去重与否」——是请求数本身。
 async function tpTaskRows() {
-  const ds = sideProjects();
+  // 助理带 kind:"assistant"；旧的 sideProjects() 只认无 kind 的工作流，会筛成空表。
+  const ds = assistantList();
   const bundle = await fetchTasksBundle(ds.map((d) => d.id));
   const rows = [];
   for (const d of ds) {

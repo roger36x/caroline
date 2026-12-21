@@ -45,6 +45,12 @@ class SharedSource(unittest.TestCase):
         self.assertIn("tpTaskRows()", seg)
         self.assertIn("tpStatsHtml(byOpen, _tpAgg(rows))", seg)
 
+    def test_按助理取数(self):
+        # 助理都带 kind:"assistant"；sideProjects() 只认无 kind 的旧工作流，会让统计显示「还没有助理」。
+        seg = fn(PANEL, "tpTaskRows")
+        self.assertIn("const ds = assistantList();", seg)
+        self.assertNotIn("= sideProjects()", seg)
+
     def test_柱状图的悬停也接上(self):
         self.assertIn("_tpWireTrend(box, byOpen)", fn(SETTINGS, "renderTaskStatsSection"))
 
