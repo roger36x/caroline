@@ -406,40 +406,373 @@ function _toast(msg) {
 
 // 手机端软键盘:键盘弹出压缩的是可视视口,布局视口不动,于是输入行被键盘盖住、xterm 的行数也不对。
 // 跟着 visualViewport 定高,并给活动 pane 补一次 fit 与尺寸上报;顺带把被 iOS 顶上去的页面拉回原位。
+// iPhone 折叠屏在合上/展开、旋转或退到后台再回来时，visualViewport 可能短暂上报 0/异常高度
+// 或停留于切换前尺寸，随后又不补发 resize；异常高度绝不写入 --vvh，常规全屏态交回 CSS 100%，
+// 并在恢复前台与几何变化后多拍复算，保留键盘避让与草稿，避免主区塌成 0 高度或停在旧尺寸。
 (function mobileViewportFit() {
   const vv = window.visualViewport;
   if (!vv) return;
+  const MIN_VALID_W = 120;
+  const MIN_VALID_H = 120;
+  const normalHByWidth = new Map();
   let timer = null;
+  let settleRaf = 0;
+  let settleTimers = [];
+  let nudgeRestoreTimer = 0;
+  let nudgeVerifyTimer = 0;
+  let nudgeCooldownTimer = 0;
+  let resumeCheckTimers = [];
+  let resumeRetryCount = 0;
+  let baseVpContent = "";
+  let nudgeActive = false;
+  let lockedAppWidth = false;
+  let wasHidden = false;
+  let wasBlurred = false;
   let lastW = 0;
   let maxH = 0;
-  const apply = () => {
+  let lastGeo = "";
+  let dispatchingResize = false;
+
+  const isStandalone = () => {
+    if (typeof a2hsStandalone === "function") return a2hsStandalone();
+    try {
+      return window.navigator.standalone === true
+        || !!window.matchMedia?.("(display-mode: standalone)").matches;
+    } catch { return false; }
+  };
+
+  const isSoftKeyboardOpen = () => {
     const root = document.documentElement;
-    if (!isMobileView()) {
-      root.style.removeProperty("--vvh");
-      root.classList.remove("kb-open");
-      lastW = 0; maxH = 0;
-      return;
+    if (root.classList.contains("kb-open")) return true;
+    const innerH = Math.round(Number(window.innerHeight) || 0);
+    const layoutH = Math.round(root.clientHeight || innerH || 0);
+    const rawH = Number(vv.height);
+    if (Number.isFinite(rawH) && rawH >= MIN_VALID_H && Math.max(innerH, layoutH) - rawH > 120) {
+      return true;
     }
-    const w = Math.round(vv.width || window.innerWidth);
-    const h = Math.round(vv.height);
-    if (w !== lastW) { lastW = w; maxH = 0; }
-    maxH = Math.max(maxH, h, Math.round(window.innerHeight));
-    root.style.setProperty("--vvh", h + "px");
-    // 软键盘弹出时可视视口高度会比常规高度骤降 >120px；同时兼容 iOS Safari 与主屏 PWA。
-    root.classList.toggle("kb-open", maxH - h > 120);
-    if (window.scrollY) window.scrollTo(0, 0);
+    return false;
+  };
+
+  const blurGhostEditable = () => {
+    try {
+      const el = document.activeElement;
+      if (!el || typeof el.blur !== "function") return;
+      const tag = String(el.tagName || "").toUpperCase();
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable) {
+        el.blur();
+      }
+    } catch {}
+  };
+
+  const setAppWidthLock = (px) => {
+    try {
+      const appEl = typeof document.getElementById === "function" ? document.getElementById("app") : null;
+      if (!appEl || !appEl.style) return;
+      if (px > 0) {
+        appEl.style.width = `${px}px`;
+        lockedAppWidth = true;
+      } else if (lockedAppWidth) {
+        appEl.style.removeProperty("width");
+        lockedAppWidth = false;
+      }
+    } catch {}
+  };
+
+  const getViewportMeta = () => {
+    try {
+      return typeof document.querySelector === "function"
+        ? document.querySelector('meta[name="viewport"]')
+        : null;
+    } catch { return null; }
+  };
+
+  const expectedHeightFor = (w) => {
+    let best = 0;
+    for (const [kw, kh] of normalHByWidth.entries()) {
+      if (Math.abs(kw - w) <= 4 && kh > best) best = kh;
+    }
+    return best;
+  };
+
+  const recordNormalHeight = (w, h) => {
+    if (w < MIN_VALID_W || h < MIN_VALID_H) return;
+    const prev = normalHByWidth.get(w) || 0;
+    if (h > prev) normalHByWidth.set(w, h);
+    if (normalHByWidth.size > 12) {
+      const oldest = normalHByWidth.keys().next().value;
+      if (oldest !== undefined) normalHByWidth.delete(oldest);
+    }
+  };
+
+  const hasAbnormalResumeShrink = () => {
+    const root = document.documentElement;
+    if (document.hidden || !isStandalone() || !isMobileView() || nudgeActive) return false;
+    if (isSoftKeyboardOpen()) return false;
+    if (Number.isFinite(Number(vv.scale)) && Number(vv.scale) > 1.05) return false;
+    const w = Math.round(Number(window.innerWidth) || root.clientWidth || Number(vv.width) || 0);
+    const curH = Math.round(Number(window.innerHeight) || root.clientHeight || 0);
+    if (w < MIN_VALID_W || curH < MIN_VALID_H) return false;
+    const expectedH = expectedHeightFor(w);
+    if (!expectedH) return false;
+    const drop = expectedH - curH;
+    return drop > 20 && drop <= 160;
+  };
+
+  const clearResumeChecks = () => {
+    while (resumeCheckTimers.length) clearTimeout(resumeCheckTimers.pop());
+  };
+
+  const clearNudge = (restoreMeta) => {
+    if (nudgeRestoreTimer) { clearTimeout(nudgeRestoreTimer); nudgeRestoreTimer = 0; }
+    if (nudgeVerifyTimer) { clearTimeout(nudgeVerifyTimer); nudgeVerifyTimer = 0; }
+    clearResumeChecks();
+    nudgeActive = false;
+    setAppWidthLock(0);
+    if (restoreMeta && baseVpContent) {
+      const vpMeta = getViewportMeta();
+      if (vpMeta && vpMeta.getAttribute("content") !== baseVpContent) {
+        vpMeta.setAttribute("content", baseVpContent);
+      }
+    }
+  };
+
+  const nudgeStandaloneViewport = (force) => {
+    if (!hasAbnormalResumeShrink()) return false;
+    if (!force && nudgeCooldownTimer) return false;
+    if (resumeRetryCount >= 3) return false;
+    resumeRetryCount++;
+    if (nudgeCooldownTimer) clearTimeout(nudgeCooldownTimer);
+    nudgeCooldownTimer = setTimeout(() => { nudgeCooldownTimer = 0; }, 350);
+    const root = document.documentElement;
+    const vpMeta = getViewportMeta();
+    if (!vpMeta || typeof vpMeta.getAttribute !== "function" || typeof vpMeta.setAttribute !== "function") {
+      try { window.scrollTo(0, 0); } catch {}
+      return true;
+    }
+    if (nudgeRestoreTimer) { clearTimeout(nudgeRestoreTimer); nudgeRestoreTimer = 0; }
+    if (nudgeVerifyTimer) { clearTimeout(nudgeVerifyTimer); nudgeVerifyTimer = 0; }
+    if (!baseVpContent) {
+      baseVpContent = vpMeta.getAttribute("content") || "width=device-width, initial-scale=1";
+    }
+    const altVpContent = /viewport-fit\s*=\s*cover/i.test(baseVpContent)
+      ? baseVpContent.replace(/viewport-fit\s*=\s*cover/i, "viewport-fit=auto")
+      : `${baseVpContent}, viewport-fit=cover`;
+    // 此时已确认未弹软键盘；先清除输入框幽灵焦点并锁定 #app 宽度，
+    // 防止 iOS 在 viewport 重算时自动拉起软键盘或出现 867↔951 横向晃动。
+    blurGhostEditable();
+    const lockW = Math.round(Number(window.innerWidth) || root.clientWidth || 0);
+    if (lockW >= MIN_VALID_W) setAppWidthLock(lockW);
+    nudgeActive = true;
+    vpMeta.setAttribute("content", altVpContent);
+    void root.offsetHeight;
+    // 不依赖 rAF：刚从后台恢复或会话分批载入期间，WKWebView 可能冻结/合并动画帧导致切换失效。
+    nudgeRestoreTimer = setTimeout(() => {
+      nudgeRestoreTimer = 0;
+      nudgeActive = false;
+      if (vpMeta.getAttribute("content") !== baseVpContent) {
+        vpMeta.setAttribute("content", baseVpContent);
+      }
+      setAppWidthLock(0);
+      if (document.hidden) return;
+      void root.offsetHeight;
+      if (window.scrollX || window.scrollY
+          || Math.abs(Number(vv.offsetTop) || 0) > 1
+          || Math.abs(Number(vv.offsetLeft) || 0) > 1) {
+        try { window.scrollTo(0, 0); } catch {}
+      }
+      apply({ reset: true, notify: true, fromSettle: true });
+      nudgeVerifyTimer = setTimeout(() => {
+        nudgeVerifyTimer = 0;
+        if (!document.hidden && hasAbnormalResumeShrink()) {
+          nudgeStandaloneViewport(true);
+        }
+      }, 180);
+    }, 36);
+    return true;
+  };
+
+  const scheduleResumeNudgeCheck = () => {
+    if (document.hidden || !isStandalone() || !isMobileView()) return;
+    resumeRetryCount = 0;
+    clearResumeChecks();
+    if (nudgeStandaloneViewport(false)) return;
+    for (const delay of [120, 420]) {
+      resumeCheckTimers.push(setTimeout(() => {
+        if (!document.hidden) nudgeStandaloneViewport(false);
+      }, delay));
+    }
+  };
+
+  window._cdViewportHeal = () => {
+    if (document.hidden || !isStandalone() || !isMobileView()) return;
+    resumeRetryCount = 0;
+    nudgeStandaloneViewport(true);
+  };
+
+  const clearSettle = () => {
+    if (settleRaf && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(settleRaf);
+    }
+    settleRaf = 0;
+    while (settleTimers.length) clearTimeout(settleTimers.pop());
+  };
+
+  const resetViewportVars = (root, clearGeo) => {
+    root.style.removeProperty("--vvh");
+    root.classList.remove("kb-open");
+    lastW = 0;
+    maxH = 0;
+    if (clearGeo) lastGeo = "";
+  };
+
+  const notifyResizeIfChanged = (geo, allowNotify) => {
+    const changed = geo !== lastGeo;
+    if (geo) lastGeo = geo;
+    if (!allowNotify || !changed || dispatchingResize) return;
+    dispatchingResize = true;
+    try { window.dispatchEvent(new Event("resize")); } catch {}
+    finally { dispatchingResize = false; }
+  };
+
+  const scheduleTermFit = () => {
     clearTimeout(timer);
     timer = setTimeout(() => {   // 防抖:键盘动画期间会连发十几次 resize
+      if (typeof _termPanes === "undefined" || typeof activeTermId === "undefined") return;
       const pane = _termPanes[activeTermId];
       if (!pane) return;
       _paneFit(pane);
       if (pane.sendResize) pane.sendResize();
     }, 140);
   };
-  vv.addEventListener("resize", apply);
-  vv.addEventListener("scroll", apply);
-  window.addEventListener("orientationchange", () => setTimeout(apply, 300));
-  apply();
+
+  const scheduleSettle = (reset) => {
+    if (document.hidden) return;
+    clearSettle();
+    const pass = () => apply({ reset, notify: true, fromSettle: true });
+    pass();
+    if (typeof requestAnimationFrame === "function") {
+      settleRaf = requestAnimationFrame(() => {
+        settleRaf = 0;
+        pass();
+      });
+    }
+    settleTimers.push(setTimeout(pass, 120), setTimeout(pass, 320));
+  };
+
+  const apply = (opts) => {
+    const reset = !!(opts && opts.reset);
+    const notify = !!(opts && opts.notify);
+    const fromSettle = !!(opts && opts.fromSettle);
+    const root = document.documentElement;
+    if (document.hidden) {
+      clearSettle();
+      resetViewportVars(root, true);
+      return;
+    }
+    if (!isMobileView()) {
+      clearSettle();
+      resetViewportVars(root, false);
+      const geo = `d:${Math.round(window.innerWidth || 0)}x${Math.round(window.innerHeight || 0)}`;
+      notifyResizeIfChanged(geo, notify);
+      return;
+    }
+    const zoomed = Number.isFinite(Number(vv.scale)) && Number(vv.scale) > 1.05;
+    if (zoomed) return;
+    const rawW = Number(vv.width);
+    const rawH = Number(vv.height);
+    const innerW = Math.round(Number(window.innerWidth) || 0);
+    const innerH = Math.round(Number(window.innerHeight) || 0);
+    const layoutH = Math.round(root.clientHeight || innerH || 0);
+    const w = Math.round(Number.isFinite(rawW) && rawW > 0 ? rawW : innerW);
+    const h = Math.round(rawH);
+    if (!Number.isFinite(rawH) || w < MIN_VALID_W || h < MIN_VALID_H) {
+      resetViewportVars(root, true);
+      if (!fromSettle) scheduleSettle(true);
+      return;
+    }
+    const staleOversized = layoutH >= MIN_VALID_H && h > layoutH + 16;
+    const effH = staleOversized ? layoutH : h;
+    if (w !== lastW) { lastW = w; maxH = 0; }
+    if (staleOversized) {
+      maxH = effH;
+    } else if (reset && effH >= Math.max(innerH, layoutH) - 2) {
+      maxH = Math.max(effH, innerH, layoutH);
+    } else {
+      maxH = Math.max(maxH, effH, innerH);
+    }
+    const kbOpen = maxH - effH > 120;
+    if (isStandalone() && !nudgeActive && !kbOpen && !isSoftKeyboardOpen() && !staleOversized) {
+      recordNormalHeight(w, Math.round(Math.max(innerH, layoutH, effH)));
+    }
+    const useCssFull = staleOversized
+      || (isStandalone() && !kbOpen)
+      || (layoutH >= MIN_VALID_H && effH >= layoutH - 2 && !kbOpen);
+    if (useCssFull) {
+      root.style.removeProperty("--vvh");
+    } else {
+      root.style.setProperty("--vvh", effH + "px");
+    }
+    // 软键盘弹出时可视视口高度会比常规高度骤降 >120px；同时兼容 iOS Safari 与主屏 PWA。
+    root.classList.toggle("kb-open", maxH - h > 120);
+    if (window.scrollX || window.scrollY
+        || Math.abs(Number(vv.offsetTop) || 0) > 1
+        || Math.abs(Number(vv.offsetLeft) || 0) > 1) {
+      window.scrollTo(0, 0);
+    }
+    const geo = `m:${w}x${effH}:${useCssFull ? "full" : effH}:${kbOpen ? 1 : 0}`;
+    notifyResizeIfChanged(geo, notify);
+    scheduleTermFit();
+  };
+
+  vv.addEventListener("resize", () => apply({ reset: false, notify: true }));
+  vv.addEventListener("scroll", () => apply({ reset: false, notify: false }));
+  window.addEventListener("resize", () => {
+    if (dispatchingResize) return;
+    apply({ reset: false, notify: false });
+  });
+  window.addEventListener("orientationchange", () => scheduleSettle(true));
+  window.addEventListener("blur", () => { wasBlurred = true; });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      wasHidden = true;
+      if (nudgeCooldownTimer) { clearTimeout(nudgeCooldownTimer); nudgeCooldownTimer = 0; }
+      clearNudge(true);
+      clearSettle();
+      resetViewportVars(document.documentElement, true);
+      return;
+    }
+    const returning = wasHidden || wasBlurred;
+    wasHidden = false;
+    wasBlurred = false;
+    if (returning) scheduleResumeNudgeCheck();
+    scheduleSettle(true);
+  });
+  window.addEventListener("pageshow", (e) => {
+    if (e && e.persisted) {
+      wasHidden = false;
+      wasBlurred = false;
+      scheduleResumeNudgeCheck();
+    }
+    scheduleSettle(true);
+  });
+  window.addEventListener("focus", () => {
+    if (document.hidden) return;
+    if (wasHidden || wasBlurred) {
+      wasHidden = false;
+      wasBlurred = false;
+      scheduleResumeNudgeCheck();
+    }
+    scheduleSettle(false);
+  });
+  try {
+    const mq = typeof MOBILE_MQ === "string" && window.matchMedia ? window.matchMedia(MOBILE_MQ) : null;
+    if (mq) {
+      const onMediaChange = () => scheduleSettle(true);
+      if (typeof mq.addEventListener === "function") mq.addEventListener("change", onMediaChange);
+      else if (typeof mq.addListener === "function") mq.addListener(onMediaChange);
+    }
+  } catch {}
+  apply({ reset: true, notify: false });
 })();
 
 // 保活模型:每会话一个 pane(独立 xterm + WS),都挂在 #term-host 下,只有活动的 display:block。

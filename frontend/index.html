@@ -2,11 +2,12 @@
 <html lang="zh">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Caroline</title>
   <!-- 手机端从「添加到主屏幕」进入时以独立窗口运行:地址栏与底部工具栏一起消失,竖向空间多出约 15%。
        iOS 17 以下只认 apple-* 这组 meta,17 及以上和 Android 走 manifest,两套都留。
-       不加 viewport-fit=cover:让系统按安全区自动内缩,省掉一整套 env() 适配,代价只是底部 home 条那一条。 -->
+       开启 viewport-fit=cover 避免折叠屏主屏网页回前台时系统残留外部顶部内缩白边,
+       四边安全区统一由 style.css 按 env(safe-area-inset-*) 让位。 -->
   <link rel="manifest" href="/manifest.json" crossorigin="use-credentials" />
   <link rel="apple-touch-icon" href="/icon-180.png" sizes="180x180" />
   <meta name="apple-mobile-web-app-capable" content="yes" />

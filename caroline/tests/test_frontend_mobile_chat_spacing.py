@@ -59,7 +59,7 @@ def test_mobile_phone_typography_is_scoped_to_coarse_pointer_non_windows():
     assert 'overflow-wrap: normal; word-break: normal;' in CSS
     assert 'html:not(.os-windows) .md table { font-size: 14.5px; }' in phone
     assert 'html:not(.os-windows) .hs-page .hs-composer {' in phone
-    assert 'padding-bottom: calc(32px + env(safe-area-inset-bottom));' in phone
+    assert 'padding-bottom: max(32px, env(safe-area-inset-bottom));' in phone
     assert 'html.kb-open:not(.os-windows) .hs-page .hs-composer {' in phone
     assert 'padding-bottom: 8px;' in phone
     term_ui = (ROOT / 'frontend/app-assets-term-ui.js').read_text(encoding='utf-8')

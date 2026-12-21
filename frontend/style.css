@@ -4252,10 +4252,20 @@ body:has(#asset-body.wf-page) #conv-head { display: none; }   /* 工作流页头
   /* 底部让开 home 指示条与屏幕圆角:抽屉是 fixed 到 bottom:0 的,最后一行(引擎条)会压在
      那条横线上,左下角还会被圆角切掉一块。加安全区之外再多给 6px——圆角的弧比指示条更靠外,
      只按安全区留,行的左端仍会擦到弧上。 */
-  #panel { padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
+  #panel {
+    padding-top: env(safe-area-inset-top);
+    padding-left: env(safe-area-inset-left);
+    padding-bottom: calc(6px + env(safe-area-inset-bottom));
+  }
   .side-foot { padding-bottom: 4px; }
-  /* 高度跟随可视视口(软键盘弹出时它会变矮),由 app-assets.js 的 mobileViewportFit 写入 */
-  #app { height: var(--vvh, 100%); }
+  /* 高度跟随可视视口(软键盘弹出时它会变矮),由 app-assets.js 的 mobileViewportFit 写入；
+     左右按安全区内缩，避免 viewport-fit=cover 下展开态/横屏撞上侧边状态栏或刘海。 */
+  #app {
+    height: var(--vvh, 100%);
+    box-sizing: border-box;
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
   #top-nav { padding-left: 4px; }
   #main { width: 100%; min-width: 0; }
   /* 页面贴边:手机上左右留白是纯损失,内容自己的卡片已经把边界画出来。
@@ -4291,7 +4301,10 @@ body:has(#asset-body.wf-page) #conv-head { display: none; }   /* 工作流页头
      就被 16px 顶掉,页内大标题正压在固定的那三枚导航钮上(2026-08-24 任务页与工作流页
      手机实见)。头既然一定不显示,顶距就该一直是满的。 */
   /* 导航钮自己也躲开刘海:加到主屏后没有浏览器那条工具栏顶着,它就贴到状态栏上了 */
-  #top-nav { top: calc(8px + env(safe-area-inset-top)); }
+  #top-nav {
+    top: calc(8px + env(safe-area-inset-top));
+    left: calc(10px + env(safe-area-inset-left));
+  }
   /* 纵向节律:桌面的 64px 分节留白在手机上要滚很久才见到下一节 */
   /* 无空格长串(URL、token、base_token:xxx)在 390px 下会把整段撑出屏幕,右边直接看不见。
      这一条管整个回合(助手正文、过程区、各类行);用户气泡另有一条常驻的同款,不分屏宽
@@ -6592,7 +6605,8 @@ html.os-windows .brand { font-weight: 600; }
   html:not(.os-windows) .hs-page .hs-text.md h3 { font-size: 17.5px; }
   html:not(.os-windows) .hs-page .hs-text.md h4 { font-size: 16.5px; }
   html:not(.os-windows) .hs-page .hs-composer {
-    padding-bottom: calc(32px + env(safe-area-inset-bottom));
+    /* viewport-fit=cover 下系统会上报真实底部安全区（如 34px），改用 max() 避免与 32px 叠加成 66px。 */
+    padding-bottom: max(32px, env(safe-area-inset-bottom));
   }
   /* 软键盘弹出时底部 Home 条已被键盘遮住，收回 32px 与安全区留白，贴紧键盘上方。 */
   html.kb-open:not(.os-windows) .hs-page .hs-composer {

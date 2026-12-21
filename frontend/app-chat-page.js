@@ -543,6 +543,7 @@ function hsHistoryReveal(v) {
   try { hsSetStick(v, true); }  // 内含唯一一次最终 hsScrollCommit
   finally { v.historyRevealing = false; }
   hsHistoryLoading(v, false);
+  if (typeof window !== "undefined" && typeof window._cdViewportHeal === "function") window._cdViewportHeal();
 }
 
 function hsShown(v) {
@@ -1314,7 +1315,9 @@ async function openHtmlSession(sid, title, show = true, opts) {
   // 于是停在上次读到的地方(2026-08-20 用户实见:点开会话默认不在底部)。
   // 只在明确「打开这一页」时重置:刷新恢复走的是 show=false,不经过这里,位置照旧。
   if (show && v) {
-    setTimeout(() => v.inp && v.inp.focus(), 60);
+    // 移动端不自动 focus 输入框：iOS 上无用户手势的定时 focus 虽不立即弹键盘，
+    // 但会把焦点留在 contenteditable 上，切后台再回来或视口重算时会误弹软键盘。
+    if (!hsPhoneInput()) setTimeout(() => v.inp && v.inp.focus(), 60);
     if (!(opts && opts.anchor)) {
       hsSetStick(v, true);
       hsPin(v, 600);
@@ -1341,7 +1344,7 @@ function openDraftChat() {
   activeTermId = "";
   document.querySelectorAll(".term-item").forEach((x) => x.classList.remove("active"));
   const v = _hsViews.get(HS_DRAFT_SID);
-  setTimeout(() => { if (v && v.inp) v.inp.focus(); }, 60);
+  if (!hsPhoneInput()) setTimeout(() => { if (v && v.inp) v.inp.focus(); }, 60);
   return p;
 }
 
