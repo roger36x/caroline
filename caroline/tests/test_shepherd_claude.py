@@ -706,6 +706,69 @@ export function query({prompt,options}) {
             'message':{'role':'user','content':'redacted compact summary'}}
         connector._validate_source_entries([boundary, summary], production=True)
 
+    def test_native_compaction_accepts_real_353_attachment_shape(self):
+        # 2.1.353 在边界与摘要之间多写 compact_file_reference 和
+        # remote_session_change；顺序与字段取自真实记录，内容已替换。
+        sdk, claude = self.fake_runtime()
+        connector = ClaudeConnector(self.binding, 'nonce_claude',
+            store_root=self.root/'state', sdk_root=sdk, claude_binary=str(claude),
+            node_binary=shutil.which('node'), ownership=self.coordinator.ownership)
+        common = {'sessionId':self.sid, 'cwd':os.path.realpath(self.cwd),
+                  'version':'2.1.353'}
+        boundary = {**common, 'type':'system', 'subtype':'compact_boundary',
+            'uuid':'boundary-353', 'parentUuid':None, 'logicalParentUuid':'prior',
+            'content':'Conversation compacted', 'level':'info',
+            'compactMetadata':{'trigger':'auto','preTokens':100,'postTokens':20,
+                'cumulativeDroppedTokens':80,'durationMs':1,
+                'preservedSegment':{'headUuid':'head','anchorUuid':'summary-353',
+                                    'tailUuid':'tail'},
+                'preservedMessages':{'anchorUuid':'summary-353','uuids':['head','tail'],
+                                     'allUuids':['head','tail']}}}
+        file_reference = {'type':'compact_file_reference','filename':'/repo/a.py',
+                          'displayPath':'a.py','pathOnly':True}
+        remote_change = {'type':'remote_session_change','url':None,'commit':'c0ffee',
+                         'pr':'placeholder','sendUserFileHint':False,
+                         'managedCommit':False,'managedPr':False}
+        shapes = [file_reference, {**file_reference, 'filename':'/repo/b.py',
+                                   'displayPath':'b.py'},
+                  {'type':'instructions','files':[]},
+                  {'type':'session_context','context':{}},
+                  {'type':'date','date':'2026-12-21'}, remote_change]
+
+        def chain(attachment_shapes):
+            rows, parent = [], 'boundary-353'
+            for index, attachment in enumerate(attachment_shapes, 1):
+                uuid = f'attachment-353-{index}'
+                rows.append({**common, 'type':'attachment', 'uuid':uuid,
+                             'parentUuid':parent, 'attachment':attachment,
+                             'rendered':[], 'renderedRole':'user'})
+                parent = uuid
+            summary = {**common, 'type':'user', 'uuid':'summary-353', 'parentUuid':parent,
+                'isCompactSummary':True, 'isVisibleInTranscriptOnly':True,
+                'message':{'role':'user','content':'redacted compact summary'}}
+            return [boundary, *rows, summary]
+
+        entries = chain(shapes)
+        connector._validate_source_entries(entries, production=True)
+        self.assertEqual(claude_public(entries), [])
+        compatibility = connector.source_compatibility({'entries':entries})
+        self.assertIn({'engine':'claude','action':'ignored_internal_entry',
+                       'kind':'attachment/compact_file_reference','count':2}, compatibility)
+        self.assertIn({'engine':'claude','action':'ignored_internal_entry',
+                       'kind':'attachment/remote_session_change','count':1}, compatibility)
+
+        malformed = {
+            'file_reference_without_path': {'type':'compact_file_reference',
+                                            'filename':'/repo/a.py','pathOnly':True},
+            'file_reference_path_only_not_bool': {**file_reference, 'pathOnly':'yes'},
+            'remote_change_flag_not_bool': {**remote_change, 'managedPr':None},
+            'remote_change_commit_not_text': {**remote_change, 'commit':7},
+        }
+        for name, attachment in malformed.items():
+            with self.subTest(name=name), self.assertRaises(SourceVerificationError) as caught:
+                connector._validate_source_entries(chain([attachment]), production=True)
+            self.assertNotIsInstance(caught.exception, SourceShapeUnsupported)
+
     def test_exact_session_metadata_is_internal_but_malformed_local_command_fails_closed(self):
         sdk, claude = self.fake_runtime()
         connector = ClaudeConnector(self.binding, 'nonce_claude',

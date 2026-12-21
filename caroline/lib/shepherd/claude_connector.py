@@ -393,17 +393,41 @@ class ClaudeConnector:
                         and not isinstance(metadata.get(key), bool)
                         and metadata[key] >= 0 for key in required[1:]))
 
-    _COMPACT_ATTACHMENT_TYPES = frozenset({'instructions', 'session_context', 'date'})
+    # compact_file_reference 与 remote_session_change 自 Claude Code 2.1.353 起出现在
+    # 压缩边界与摘要之间；字段形态按该版本的真实记录核对。
+    _COMPACT_ATTACHMENT_TYPES = frozenset({
+        'instructions', 'session_context', 'date',
+        'compact_file_reference', 'remote_session_change'})
+
+    @staticmethod
+    def _compact_attachment_payload(kind, attachment):
+        def text(key):
+            return isinstance(attachment.get(key), str) and bool(attachment[key])
+
+        def optional_text(key):
+            return attachment.get(key) is None or isinstance(attachment.get(key), str)
+
+        if kind == 'instructions':
+            return isinstance(attachment.get('files'), list)
+        if kind == 'session_context':
+            return isinstance(attachment.get('context'), dict)
+        if kind == 'date':
+            return text('date')
+        if kind == 'compact_file_reference':
+            return (text('filename') and text('displayPath')
+                    and isinstance(attachment.get('pathOnly'), bool))
+        if kind == 'remote_session_change':
+            return (all(optional_text(key) for key in ('url', 'commit', 'pr'))
+                    and all(isinstance(attachment.get(key), bool)
+                            for key in ('sendUserFileHint', 'managedCommit', 'managedPr')))
+        return False
 
     @staticmethod
     def _compact_attachment(row, previous, boundary):
         attachment = row.get('attachment') if isinstance(row, dict) else None
         kind = attachment.get('type') if isinstance(attachment, dict) else None
-        payload_ok = (
-            isinstance(attachment.get('files'), list) if kind == 'instructions' else
-            isinstance(attachment.get('context'), dict) if kind == 'session_context' else
-            isinstance(attachment.get('date'), str) and bool(attachment['date'])
-            if kind == 'date' else False)
+        payload_ok = (isinstance(attachment, dict)
+                      and ClaudeConnector._compact_attachment_payload(kind, attachment))
         return (isinstance(previous, dict)
                 and ClaudeConnector._compact_boundary(boundary)
                 and row.get('type') == 'attachment'
