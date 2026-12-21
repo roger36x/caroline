@@ -18,6 +18,7 @@ REQUIRED = (
     "files/vendor/editor.worker.js", "files/vendor/json.worker.js", "files/vendor/css.worker.js",
     "files/vendor/html.worker.js", "files/vendor/ts.worker.js",
     "files/vendor/seti.woff",
+    "reader/vendor/fonts/reader.css",
     "reader/vendor/app.bundle.js", "reader/vendor/pdf.worker.min.mjs",
 )
 
@@ -30,7 +31,8 @@ def main(argv):
         return 1
     modules = os.path.join(APP_ROOT, "node_modules")
     if not all(os.path.isdir(os.path.join(modules, *p.split("/")))
-               for p in ("@excalidraw/excalidraw", "monaco-editor", "foliate-js", "pdfjs-dist", "esbuild")):
+               for p in ("@excalidraw/excalidraw", "monaco-editor", "foliate-js", "pdfjs-dist",
+                         "@chinese-fonts/syst", "lxgw-wenkai-webfont", "esbuild")):
         print("→ 安装内置 App 的锁定构建依赖")
         # 必须在包目录内运行 npm ci，原因见 build-builtin-apps.sh。
         if subprocess.run([npm, "ci", "--ignore-scripts"], cwd=APP_ROOT).returncode != 0:

@@ -197,6 +197,7 @@ def check_builtin_apps():
     required = [
         "pages/notepad.html", "pages/excalidraw.html", "pages/files.html",
         "pages/file-browser.html", "pages/taskpaper.html", "pages/reader.html",
+        "app-assets/reader/vendor/fonts/reader.css",
         "app-assets/reader/vendor/app.bundle.js", "app-assets/reader/vendor/pdf.worker.min.mjs",
         "app-assets/excalidraw/vendor/app.bundle.js",
         "app-assets/excalidraw/vendor/index.css",

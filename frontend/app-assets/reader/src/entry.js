@@ -59,9 +59,9 @@ const THEMES = {
 };
 
 const FONT_FAMILIES = {
-  serif: '"Iowan Old Style", "New York", Georgia, "Songti SC", "STSong", "Noto Serif CJK SC", serif',
+  serif: '"Iowan Old Style", "New York", Georgia, "Source Han Serif CN VF", "Songti SC", "STSong", "Noto Serif CJK SC", serif',
   sans: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif',
-  kai: 'Georgia, "Kaiti SC", "STKaiti", "Songti SC", serif',
+  kai: 'Georgia, "LXGW WenKai", "Kaiti SC", "STKaiti", "Songti SC", serif',
 };
 
 const WIDTH_MAP = { narrow: 580, medium: 680, wide: 790 };
@@ -339,6 +339,37 @@ class CarolineReader {
     this.boot();
   }
 
+  // 首次打开文本书才取字体索引；各章是独立的 blob: 文档，共享索引但不共享样式表。
+  async prepareFonts() {
+    if (this.fontCss) return;
+    const url = new URL("fonts/reader.css", import.meta.url);
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const css = await response.text();
+      if (!css.includes("@font-face")) throw new Error("字体索引无效");
+      if (this.fontCss) return;
+      this.fontCss = css.replace(/url\(['"]\.\/([\w-]+\.woff2)['"]\)/g,
+        (_, file) => `url("${new URL(file, url).href}")`);
+      this.attachFonts(document);
+    } catch (err) {
+      console.error("阅读器字体索引加载失败", err);
+      this.toast("内置字体加载失败，暂用系统字体");
+    }
+  }
+
+  attachFonts(doc) {
+    if (!this.fontCss) return;
+    const style = doc.createElementNS("http://www.w3.org/1999/xhtml", "style");
+    style.textContent = this.fontCss;
+    doc.fonts?.addEventListener("loadingerror", (event) => {
+      if (event.fontfaces.some((face) => /Source Han Serif CN VF|LXGW WenKai/.test(face.family))) {
+        this.toast("阅读器字体分片加载失败，请检查连接后重新打开书籍");
+      }
+    });
+    (doc.head || doc.documentElement).appendChild(style);
+  }
+
   themeObj() {
     return THEMES[this.prefs.theme] || THEMES.charcoal;
   }
@@ -535,7 +566,10 @@ class CarolineReader {
       this.syncControls();
       this.applyTheme();
     }));
-    $$("[data-font-pick]").forEach((b) => b.addEventListener("click", () => this.setPref("font", b.dataset.fontPick)));
+    $$("[data-font-pick]").forEach((b) => {
+      $(".glyph", b).style.fontFamily = FONT_FAMILIES[b.dataset.fontPick];
+      b.addEventListener("click", () => this.setPref("font", b.dataset.fontPick));
+    });
     $$("[data-width-pick]").forEach((b) => b.addEventListener("click", () => this.setPref("width", b.dataset.widthPick)));
     $$("[data-flow-pick]").forEach((b) => b.addEventListener("click", () => this.setPref("flow", b.dataset.flowPick)));
     $$("[data-pdf-dark]").forEach((b) => b.addEventListener("click", () => this.setPref("pdfDark", b.dataset.pdfDark === "1")));
@@ -924,6 +958,10 @@ class CarolineReader {
     writeFrameState({ id: book.id, location: book.location, fraction: book.fraction, chapter: book.chapter });
     const ext = (book.ext || extOf(file.name)).toLowerCase();
     try {
+      if (ext !== "pdf" && ext !== "cbz") {
+        await this.prepareFonts();
+        if (seq !== this.loadSeq) return;
+      }
       let engine;
       if (ext === "pdf") engine = await this.mountPdf(file, book, seq);
       else if (ext === "txt") engine = await this.mountTxt(file, book, seq);
@@ -1062,7 +1100,7 @@ class CarolineReader {
         body {
           background: ${t.bg} !important;
           color: ${t.fg} !important;
-          font-family: ${ff} !important;
+          --cr-reading-font: ${ff} !important;
           font-size: ${prefs.fontSize}px !important;
           line-height: ${prefs.lineHeight} !important;
           letter-spacing: 0.012em;
@@ -1152,9 +1190,25 @@ class CarolineReader {
       detail?.doc?.addEventListener("keydown", (e) => this.handleKeydown(e));
       const w = detail?.doc?.defaultView;
       if (w) this.bindFileDrop(w);
+      const doc = detail?.doc;
+      if (doc?.body && !view.isFixedLayout) {
+        this.attachFonts(doc);
+        // 仅改当前章节的显示副本。书内样式（甚至行内 !important）可以覆盖继承，
+        // 因此正文节点只绑定一次变量；切换字体时只需更新 body 上的变量。
+        const prose = "article, section, div, p, span, a, em, i, strong, b, font, blockquote, " +
+          "h1, h2, h3, h4, h5, h6, li, dd, dt, td, th, figcaption, caption, ruby, rt";
+        const preserve = 'pre, code, kbd, samp, svg, math, [role="img"], .icon';
+        doc.body.style.setProperty("font-family", "var(--cr-reading-font)", "important");
+        for (const el of doc.body.querySelectorAll(prose)) {
+          if (!el.closest(preserve)) el.style.setProperty("font-family", "var(--cr-reading-font)", "important");
+        }
+      }
       const t = this.themeObj();
       applyStyle(t, this.prefs);
-      if (detail?.doc) adaptDocumentSurfaces(detail.doc, t);
+      if (doc) {
+        if (!view.isFixedLayout && !doc.head) injectFallbackCss(doc, buildCss(t, this.prefs));
+        adaptDocumentSurfaces(doc, t);
+      }
     });
 
     view.addEventListener("relocate", ({ detail }) => {

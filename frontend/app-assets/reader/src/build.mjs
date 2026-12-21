@@ -23,6 +23,37 @@ await esbuild.build({
   logLevel: "warning",
 });
 
+// 保留上游的 unicode-range，只打包实际引用的 WOFF2（文楷仅常规体）。
+// 不用 local()，避免不同设备同名字体的字形和字重不一致。
+const fontSheets = [
+  ["@chinese-fonts/syst", "dist/SourceHanSerifCN/result.css", "adobe"],
+  ["lxgw-wenkai-webfont", "lxgwwenkai-regular.css", "lxgw"],
+];
+const fontDir = path.join(OUT, "fonts");
+fs.mkdirSync(fontDir, { recursive: true });
+const sheets = fontSheets.map(([pkg, sheet, author]) => {
+  const root = path.join(DEPS, pkg);
+  const src = path.join(root, sheet);
+  const css = fs.readFileSync(src, "utf8").replace(/local\("Source Han Serif CN VF"\),/g, "");
+  const files = [...css.matchAll(/url\(['"]\.\/((?:files\/)?[\w-]+\.woff2)['"]\)/g)];
+  if (!files.length || files.length !== css.match(/url\(/g)?.length ||
+      files.length !== css.match(/unicode-range:/g)?.length) {
+    throw new Error(`无效的分包字体样式: ${sheet}`);
+  }
+  for (const [, file] of files) {
+    const data = fs.readFileSync(path.join(path.dirname(src), file));
+    if (data.toString("ascii", 0, 4) !== "wOF2" || data.readUInt32BE(8) !== data.length) {
+      throw new Error(`损坏的字体分片: ${file}`);
+    }
+    fs.writeFileSync(path.join(fontDir, path.basename(file)), data);
+  }
+  const ofl = `OFL-${author}.txt`;
+  fs.copyFileSync(path.join(HERE, ofl), path.join(fontDir, ofl));
+  fs.copyFileSync(path.join(root, "LICENSE"), path.join(fontDir, `MIT-${path.basename(pkg)}.txt`));
+  return css.replaceAll("./files/", "./");
+});
+fs.writeFileSync(path.join(fontDir, "reader.css"), sheets.join("\n"));
+
 // PDF.js worker 与内置文本层样式按原文件名输出，离线同源加载。
 fs.copyFileSync(
   path.join(DEPS, "pdfjs-dist/build/pdf.worker.min.mjs"),

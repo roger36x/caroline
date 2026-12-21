@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -92,6 +93,33 @@ class ReaderAppContract(unittest.TestCase):
             body = read(rel)
             self.assertIn("reader/vendor/app.bundle.js", body)
             self.assertIn("reader/vendor/pdf.worker.min.mjs", body)
+            self.assertIn("reader/vendor/fonts/reader.css", body)
+            for pkg in ("@chinese-fonts/syst", "lxgw-wenkai-webfont"):
+                self.assertIn(pkg, body)
+
+    def test_reader_chinese_fonts_are_local_complete_and_split_by_character(self):
+        root = ROOT / "frontend/app-assets/reader/vendor/fonts"
+        css = (root / "reader.css").read_text(encoding="utf-8")
+        faces = re.findall(r"@font-face\s*\{([^}]+)\}", css)
+        self.assertEqual(len(faces), css.count("url("))
+        self.assertNotIn("local(", css)
+        counts = {"Source Han Serif CN VF": 0, "LXGW WenKai": 0}
+        missing = {name: set(map(ord, "永天地阅读宋楷体")) for name in counts}
+        for face in faces:
+            name = re.search(r"""font-family:\s*['"]([^'"]+)""", face)[1]
+            counts[name] += 1
+            file = re.search(r"""url\(['"]\./([\w-]+\.woff2)['"]\)""", face)[1]
+            with (root / file).open("rb") as stream:
+                self.assertEqual(stream.read(4), b"wOF2", file)
+            ranges = re.findall(r"U\+([0-9a-f]+)(?:-([0-9a-f]+))?", face, re.I)
+            self.assertTrue(ranges, file)
+            for start, end in ranges:
+                missing[name] -= {c for c in missing[name] if int(start, 16) <= c <= int(end or start, 16)}
+        for name, count in counts.items():
+            self.assertGreater(count, 1, name)
+            self.assertFalse(missing[name], name)
+        for author in ("adobe", "lxgw"):
+            self.assertIn("SIL OPEN FONT LICENSE", (root / f"OFL-{author}.txt").read_text(encoding="utf-8"))
 
     def test_assets_wb_view_serves_raw_books_and_wraps_preview_in_reader(self):
         import assets
