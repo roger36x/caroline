@@ -347,8 +347,16 @@ async function run() {
   if (!(delta > 0.5)) throw Error(`expected left-to-right shimmer on assistant name: x0=${x0}, x1=${x1}`);
 
   // Live view turning busy activates shimmer on selected child immediately; turning idle stops mainA immediately.
-  _hsViews.set('adp_c1', {busy: true});
-  _hsViews.set('adp_main_a', {busy: false});
+  // Hidden or cold views (stale after an SSE gap, or never loaded) must not override the list.
+  const hiddenEl = document.createElement('div'); hiddenEl.style.display = 'none';
+  document.body.appendChild(hiddenEl);
+  _hsViews.set('adp_main_a', {busy: false, historyReady: true, el: hiddenEl});
+  _hsViews.set('adp_c1', {busy: false, historyReady: false});
+  paintAssistantActivity();
+  if (!mainA.classList.contains('is-working')) throw Error('hidden stale view must not hide busy list row');
+  const liveEl = document.createElement('div'); document.body.appendChild(liveEl);
+  _hsViews.set('adp_c1', {busy: true, historyReady: true, el: liveEl});
+  _hsViews.set('adp_main_a', {busy: false, historyReady: true, el: liveEl});
   paintAssistantActivity();
   if (!child1.classList.contains('is-working')) throw Error('live busy child should shimmer immediately');
   if (mainA.classList.contains('is-working')) throw Error('live idle main assistant should stop shimmer immediately');

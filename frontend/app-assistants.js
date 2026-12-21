@@ -88,7 +88,13 @@ function assistantSessionWorking(sid) {
   if (typeof _hsViews !== "undefined") {
     const view = _hsViews.get(sid)
       || (row && (_hsViews.get(row.id) || (row.resume_id && _hsViews.get(row.resume_id))));
-    if (view) return !!view.busy || !!(row && row.agents);
+    // 只有可见且历史已载入的视图才比列表更新：它连着事件流，开始与结束都即时。
+    // 隐藏视图在事件流断线重连后不补状态（见 hsRecoverLiveViews），冷恢复的标签页
+    // 更是从未取过历史，busy 停在初值 false；这时仍以它为准，会把列表返回的
+    // busy:true 盖掉。手机切后台、换网络时事件流常断，表现为手机上助理不闪。
+    const live = view && view.historyReady && view.el
+      && view.el.isConnected && view.el.offsetParent !== null;
+    if (live) return !!view.busy || !!(row && row.agents);
   }
   if (!row) return false;
   const st = typeof termState === "function" ? termState(row) : (row.busy ? "working" : "");
