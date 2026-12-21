@@ -250,9 +250,10 @@ def test_symlink_home_and_cached_child_are_not_followed(facade, tmp_path):
     assert len(ad.subagents(SID)) == 1
 
 
-def test_claude_is_explicitly_disabled_and_pi_remains_public_scoped(facade):
+def test_claude_children_policy_and_pi_remains_public_scoped(facade):
     ad, state, _ = facade
     state['bindings']['claude'] = {'binding_id': 'claude', 'conversation_id': SID, 'engine': 'claude'}
+    # No archived foreground child yet: only the public Pi child is listed.
     assert ad.subagents(SID) == [{'id': 'pi-child', 'task': 'Pi evidence', 'started': 1, 'status': 'running'}]
     for name in ('claude_runner.mjs', 'claude_resident_runner.mjs'):
         source = (ROOT / 'caroline/lib/shepherd' / name).read_text(encoding='utf-8')
@@ -580,5 +581,7 @@ def test_complete_cleanup_callback_cannot_resurrect_purged_archive(facade, monke
 def re_disallowed(source):
     import re
     policy = (ROOT / 'caroline/lib/shepherd/claude_sdk_options.mjs').read_text(encoding='utf-8')
+    # Unified hosts allow foreground Agent/Task; post-turn work stays unavailable.
     return (re.search(r'disallowedTools:[^\n]*claudeDisallowedTools', source)
-            and re.search(r"claudeDisallowedTools = \['Agent', 'Task', 'Monitor'\]", policy))
+            and re.search(r"claudeDisallowedTools = \['Monitor', 'Workflow', 'ScheduleWakeup'\]", policy)
+            and re.search(r"claudeChildTools = \['Agent', 'Task'\]", policy))

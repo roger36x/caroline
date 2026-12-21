@@ -10,12 +10,34 @@ import collections
 import json
 import os
 import queue
+import re
 import subprocess
 import threading
 import time
 
 from .store import Conflict
 from .execution_budget import ExecutionDeadline
+
+_STDERR_NOISE = (
+    re.compile(r'^\(node:\d+\)\s+\[CLAUDE_SDK_CAN_USE_TOOL_SHADOWED\]\s+Warning:'),
+    re.compile(r'^\(Use `node --trace-warnings \.\.\.` to show where the warning was created\)$'),
+)
+_STACK_FRAME = re.compile(r'^(?:at\s+|Node\.js\s+v\d|\^+$)')
+
+
+def stderr_exit_detail(chunks, limit=300):
+    """Extract the actionable error headline from child stderr without startup warning noise."""
+    text = ''.join(chunks)[-4000:].strip()
+    if not text:
+        return ''
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    useful = [line for line in lines if not any(pat.search(line) for pat in _STDERR_NOISE)]
+    if not useful:
+        return lines[0][:limit]
+    for line in reversed(useful):
+        if not _STACK_FRAME.search(line):
+            return line[:limit]
+    return useful[-1][:limit]
 
 
 class ResidentProcess:
@@ -235,7 +257,7 @@ class ResidentProcess:
                     if self._timed_out:
                         raise Conflict(self._timed_out)
                 self._stderr.join(timeout=.1)
-                detail=''.join(self.errors)[-1000:].strip()
+                detail=stderr_exit_detail(self.errors)
                 suffix=f'（exit={self.proc.returncode}' + (f'；{detail}' if detail else '') + '）'
                 raise Conflict('Shepherd 常驻原生进程异常退出，未确认的回合保持封锁' + suffix)
             with self._state_lock:

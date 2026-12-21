@@ -26,4 +26,8 @@ Cancellation still needs confirmation; a main turn that has already started or a
 
 When the original session temporarily switches away from Pi, results are kept and checked for deliverability after switching back; they are never sent directly to another engine. After a restart, the original records and receipts are read, and historical subtasks are not restarted. Dependencies of a turn are bound to the original main call and do not inject a new user request automatically. Results whose delivery was proposed but whose consumption cannot be proven stay unconfirmed and do not fall back to a separate notification automatically. Query by the original `run_id`; dependencies not yet delivered can be awaited explicitly for recovery.
 
+## Claude subagents
+
+When a Shepherd session uses Claude, the main agent can start a subagent with the `Agent` tool. The subagent runs inside the current turn and hands its result back to the main agent before the turn continues; background workflows, scheduled wakeups and results delivered after the turn ends are not supported. The subagent's record is saved with the turn that started it and can be viewed in the session's subagent list; it is not mixed into the main conversation history. Interrupting the main turn also stops the subagent.
+
 For other ways of collaborating see [Sessions and collaboration](sessions.md); for troubleshooting see [Logs and fault reports](diagnostics.md).

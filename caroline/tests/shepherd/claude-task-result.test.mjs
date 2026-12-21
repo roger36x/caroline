@@ -16,5 +16,5 @@ assert.throws(()=>notification(result,'s','prior-assistant'),/verified no-op/);
 assert.equal({...{CLAUDE_CODE_DISABLE_BACKGROUND_TASKS:'0'},...claudeTurnEnv}
   .CLAUDE_CODE_DISABLE_BACKGROUND_TASKS,'1');
 assert.equal(claudeTurnEnv.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC,'1');
-assert.deepEqual(claudeDisallowedTools,['Agent','Task','Monitor']);
+assert.deepEqual(claudeDisallowedTools,['Monitor','Workflow','ScheduleWakeup']);
 console.log('Claude task notification result boundary OK');

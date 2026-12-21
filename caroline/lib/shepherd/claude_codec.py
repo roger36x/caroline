@@ -14,6 +14,8 @@ CODEC_VERSION = 'claude-2.1.268-v1'
 PROMPT_SNAPSHOT_POLICY = 'claude-static-v1'
 BASH_CWD_PROMPT = ('每次 Bash 调用都从当前项目目录开始，`cd` 只影响本次调用；'
                    '后续命令仍需使用同一位置时，请写绝对路径。')
+# Foreground Agent child transcripts; must match claude_memory_store.mjs.
+CLAUDE_CHILD_SUBPATH = re.compile(r'subagents/agent-[A-Za-z0-9_-]{1,128}')
 _UUID_NAMESPACE = uuid.UUID('c7f9df3c-bd70-4da5-b41d-825b113ac2a3')
 
 

@@ -22,7 +22,14 @@ CLAUDE_CODE_SDK_*|CLAUDE_CODE_SESSION_*|CLAUDE_CODE_OAUTH_TOKEN) unset "$__desk_
 done
 unset __desk_name BASH_ENV CLAUDE_ENV_FILE ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL
 `;
-export const claudeDisallowedTools = ['Agent', 'Task', 'Monitor'];
+// Foreground Agent/Task children finish inside the parent tool call and mirror
+// under `subagents/agent-<id>`; the unified store archives them with that turn.
+// Monitor, Workflow and ScheduleWakeup deliver work after the turn result and
+// have no durable owner, so they stay unavailable.
+export const claudeChildTools = ['Agent', 'Task'];
+export const claudeDisallowedTools = ['Monitor', 'Workflow', 'ScheduleWakeup'];
+// The legacy SQLite store keeps only the main transcript.
+export const claudeMainOnlyDisallowedTools = [...claudeChildTools, ...claudeDisallowedTools];
 export const CLAUDE_PROTECTED_PATH_MESSAGE =
   'This macOS protected directory is unavailable in this session. Continue without it, use workspace data, or explain why that specific file is required.';
 export const CLAUDE_BACKGROUND_BASH_MESSAGE =

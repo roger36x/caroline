@@ -43,9 +43,17 @@ Pi Provider 通知绑定原生会话生命周期，手动压缩使用相同通�
 
 ## Claude 脚本执行边界
 
-Shepherd 的 Claude 原生后台任务暂不开放：Bash 在当前回合内等待，`run_in_background` 和 Monitor 不可用。普通 Claude 直连适配器不受影响。不要用 shell 脱离进程绕过此边界，也不能承诺脚本完成后自动唤醒；跨回合后台任务需要独立的持久任务归属与通知准入，不能依赖可被回收的原生宿主。
+Shepherd 的 Claude 原生后台任务暂不开放：Bash 在当前回合内等待，`run_in_background`、Monitor、Workflow 和 ScheduleWakeup 不可用。普通 Claude 直连适配器不受影响。不要用 shell 脱离进程绕过此边界，也不能承诺脚本完成后自动唤醒；跨回合后台任务需要独立的持久任务归属与通知准入，不能依赖可被回收的原生宿主。
 
 冷启动可能收到旧后台任务的“未完成／已停止”通知。经验证的零回合通知 result 只保留通知来源记录，不作为当前用户请求的终态；仍须等待当前用户的原生结果。异常通知或缺少终态仍按 unknown 封锁，不自动重跑。已提交回合后的新增 SessionStore 写入会使内存缓存失效，不能静默纳入下一轮历史。
+
+## Claude 子代理
+
+统一存储的 Claude 宿主开放 `Agent`（旧名 `Task`）。`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` 让它只能同步运行：子代理在父工具调用内结束，结果作为该次工具返回进入主历史。Claude SDK 把子代理记录写到 `subagents/agent-<id>` 键下；`claude_memory_store.mjs` 将其单独保存，经 `archive_child` 帧确认落盘，宿主写为当前回合的 `claude_child_entry` 事件。子记录不进入主记录前缀、版本或终态回执，投影时剔除，因此不会成为父历史，也随回合一起回滚、分叉和彻底删除。
+
+子记录只能在回合进行中写入。回合结束后迟到的相同内容可忽略，新增写入使宿主失效；其他子路径（如后台 Workflow 的 `subagents/workflows/...`）直接拒绝。冷启动不回灌子记录：主历史由可移植回合重新编码，CLI 只在续接同一子代理时需要它们，而当前版本未提供续接入口。旧版 SQLite 存储仍禁用 `Agent` 与 `Task`。
+
+`/agents` 从归档读取子记录：列表按归档版本缓存，未变化时只查最大事件序号和回合签名；详情走带哈希校验的回合读取。所属回合仍在运行时显示运行中，否则按子代理末条回复判定完成、失败、中止或进程已退出。回归见 `tests/test_shepherd_claude_children.py`（真实 CLI 与本机假模型）和 `tests/shepherd/claude-memory-store.test.mjs`。
 
 ## 进展与连接分开
 

@@ -2,13 +2,15 @@
 
 Never put a private thread ID in the public session index, mutate a shared worker,
 search a user's ordinary CLI HOME, or start a connector while serving /agents.
-Pi already stores children under the public conversation. Claude's private
-SessionStore currently disables Agent/Task, so no Claude child is advertised.
+Pi already stores children under the public conversation. Foreground Claude
+Agent children are archived with their parent turn as ``claude_child_entry``
+events; this view reads them from that archive, never from a resident HOME.
 """
 import copy
 import json
 import os
 import re
+import tempfile
 import time
 from pathlib import Path
 
@@ -16,6 +18,7 @@ from durable_json import read, read_value, write
 
 _ID = re.compile(r'^[A-Za-z0-9_-]{1,160}$')
 _THREAD = re.compile(r'^[0-9a-fA-F-]{8,64}$')
+_CLAUDE_AGENT = re.compile(r'^[A-Za-z0-9_-]{1,128}$')
 
 
 def _bounded_messages(rows, limit_bytes):
@@ -308,10 +311,125 @@ class ShepherdSubagentsMixin:
         if saved is not None:
             write(path, saved)
 
+    def _claude_child_agents(self, sid):
+        """Fold archived foreground Claude child records into list metadata.
+
+        Cached by the archive version, so idle polling costs two small queries.
+        """
+        from shepherd.unified_archive import UnifiedArchive
+        from shepherd.claude_codec import CLAUDE_CHILD_SUBPATH
+        self._check_namespace(sid)
+        state = self.service.store.load_raw(sid)
+        if not state or state.get('tombstone') or not any(
+                (binding or {}).get('engine') == 'claude'
+                for binding in (state.get('bindings') or {}).values()):
+            return state, {}
+        cache = self.__dict__.setdefault('_claude_child_cache', {})
+        version, agents = cache.get(sid, (None, {}))
+        scan = UnifiedArchive(self.shepherd_root, sid).claude_child_scan(version)
+        if scan.get('unchanged'):
+            return state, agents
+        agents = {}
+        worker = self._worker('claude') if scan['events'] else None
+        for turn_id, payload in scan['events']:
+            try:
+                event = json.loads(payload)
+            except ValueError:
+                continue
+            turn = scan['turns'].get(turn_id)
+            value, subpath = event.get('value'), event.get('subpath')
+            if (turn is None or event.get('type') != 'claude_child_entry'
+                    or not isinstance(value, dict) or not isinstance(subpath, str)
+                    or not CLAUDE_CHILD_SUBPATH.fullmatch(subpath)):
+                continue
+            bid = str((turn['identity'] or {}).get('binding_id') or '')
+            if not _ID.fullmatch(bid):
+                continue
+            native = subpath[len('subagents/agent-'):]
+            agent = agents.setdefault((bid, native), {
+                'bid': bid, 'native': native, 'turn_id': turn_id,
+                'terminal': turn['terminal'], 'kind': '', 'task': '', 'prompt': '',
+                'tool_use_id': '', 'started': 0, 'updated': 0, 'last': '',
+                'stop': '', 'api_error': False, 'pending': set()})
+            if value.get('type') == 'agent_metadata':
+                agent['kind'] = str(value.get('agentType') or agent['kind'])
+                agent['task'] = str(value.get('description') or agent['task'])[:120]
+                agent['tool_use_id'] = str(value.get('toolUseId') or agent['tool_use_id'])
+            at = int(worker._iso_ms(value.get('timestamp')) or 0)
+            if at:
+                agent['started'] = min(agent['started'] or at, at)
+                agent['updated'] = max(agent['updated'], at)
+            blocks = (value.get('message') or {}).get('content')
+            blocks = blocks if isinstance(blocks, list) else []
+            if value.get('type') == 'user' and not agent['prompt']:
+                text = worker._plain(value).strip()
+                agent['prompt'] = (text.splitlines() or [''])[0][:60]
+            elif value.get('type') == 'assistant':
+                text = worker._plain(value)
+                if text:
+                    agent['last'] = text[:90]
+                agent['stop'] = str((value.get('message') or {}).get('stop_reason') or '')
+                agent['api_error'] = bool(value.get('isApiErrorMessage')
+                    or (value.get('message') or {}).get('model') == '<synthetic>')
+                agent['pending'].update(b['id'] for b in blocks if isinstance(b, dict)
+                                        and b.get('type') == 'tool_use' and b.get('id'))
+            if value.get('type') == 'user':
+                agent['pending'].difference_update(b.get('tool_use_id') for b in blocks
+                    if isinstance(b, dict) and b.get('type') == 'tool_result')
+        cache[sid] = (scan['version'], agents)
+        return state, agents
+
+    def _claude_child_rows(self, sid):
+        state, agents = self._claude_child_agents(sid)
+        active = (state or {}).get('active_turn_id') or ''
+        rows = []
+        for agent in agents.values():
+            finished = (not agent['pending'] and not agent['api_error']
+                        and agent['stop'] in ('end_turn', 'stop_sequence'))
+            row = {'id': self._child_id('claude', agent['bid'], agent['native']),
+                   'engine': 'claude', 'kind': agent['kind'],
+                   'task': agent['task'] or agent['prompt'],
+                   'tool_use_id': agent['tool_use_id'], 'last': agent['last'],
+                   'started': agent['started'], 'updated': agent['updated']}
+            if agent['terminal'] is None and agent['turn_id'] == active and not finished:
+                row['status'] = 'running'
+            else:
+                row.update(status='done', ended=agent['updated'], outcome=(
+                    'completed' if finished else 'failed' if agent['api_error']
+                    else 'stopped' if agent['terminal'] == 'interrupted_confirmed' else 'gone'))
+            rows.append(row)
+        return rows
+
+    def _claude_child_log(self, sid, bid, native, limit_bytes=None, limit=None):
+        """Hash-verified detail read of one archived foreground Claude child."""
+        from shepherd.unified_archive import UnifiedArchive
+        state, agents = self._claude_child_agents(sid)
+        agent = agents.get((bid, native))
+        binding = ((state or {}).get('bindings') or {}).get(bid)
+        if agent is None or not isinstance(binding, dict) or binding.get('engine') != 'claude':
+            return []
+        source = UnifiedArchive(self.shepherd_root, sid).read(binding, agent['turn_id'])['source']
+        subpath = 'subagents/agent-' + native
+        entries = [event['value'] for event in source['events']
+                   if event.get('type') == 'claude_child_entry' and event.get('subpath') == subpath]
+        if not entries:
+            return []
+        # Reuse the ordinary child transcript grouping on a private, disposable copy.
+        with tempfile.TemporaryDirectory(prefix='claude-child-') as directory:
+            path = os.path.join(directory, 'agent.jsonl')
+            with open(path, 'w', encoding='utf-8') as stream:
+                for entry in entries:
+                    stream.write(json.dumps(entry, ensure_ascii=False) + '\n')
+            rows = self._worker('claude')._group_transcript(path, sid, '', side=True) or []
+        if limit:
+            rows = rows[-limit:]
+        return _bounded_messages(rows, limit_bytes)
+
     def subagents(self, sid):
         if sid not in self.index:
             return []
         rows = {item['row']['id']: item['row'] for item in self._archived_children(sid)}
+        rows.update((row['id'], row) for row in self._claude_child_rows(sid))
         rows.update((row['id'], row) for row in self._worker('pi').subagents(sid))
         for bid, reader, esid, live in self._child_readers(sid):
             for row in reader._subagents_of(esid, live):
@@ -325,6 +443,11 @@ class ShepherdSubagentsMixin:
         if not aid.startswith('shepherd:'):
             return self._worker('pi').subagent_log(sid, aid, limit_bytes=limit_bytes, limit=limit)
         parts = aid.split(':')
+        if len(parts) == 4 and parts[1] == 'claude':
+            if not _ID.fullmatch(parts[2]) or not _CLAUDE_AGENT.fullmatch(parts[3]):
+                return []
+            return self._claude_child_log(sid, parts[2], parts[3],
+                                          limit_bytes=limit_bytes, limit=limit or 200)
         if len(parts) != 4 or not _THREAD.fullmatch(parts[3]):
             return []
         _, engine, bid, native_id = parts

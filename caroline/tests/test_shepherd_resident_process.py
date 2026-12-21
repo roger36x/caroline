@@ -224,5 +224,40 @@ class ResidentPoolCases(unittest.TestCase):
             resident.acquire('binding','key',0,lambda:_Host(301))
         resident.release('binding',host,1)
 
+    def test_stderr_exit_detail_surfaces_root_error_past_sdk_warning(self):
+        sample = [
+            "(node:80139) [CLAUDE_SDK_CAN_USE_TOOL_SHADOWED] Warning: canUseTool will not be invoked: "
+            "permissionMode 'bypassPermissions' auto-approves every tool call (except explicit deny rules) "
+            "before the callback is consulted. To gate every tool call, use a PreToolUse hook instead.\n"
+            "(Use `node --trace-warnings ...` to show where the warning was created)\n",
+            'Error: Claude SessionStore mirror failed: "memory SessionStore identity mismatch"\n'
+            '    at settle (file:///tmp/claude_resident_runner.mjs:176:29)\n'
+            '    at pumpQuery (file:///tmp/claude_resident_runner.mjs:242:40)\n',
+        ]
+        detail = resident.stderr_exit_detail(sample)
+        self.assertEqual(
+            detail,
+            'Error: Claude SessionStore mirror failed: "memory SessionStore identity mismatch"',
+        )
+        # Warning-only stderr still falls back rather than hiding everything.
+        warn_only = resident.stderr_exit_detail([sample[0]])
+        self.assertIn('CLAUDE_SDK_CAN_USE_TOOL_SHADOWED', warn_only)
+        # Real ResidentProcess exit keeps the root error within cli_turn's 200-char slice.
+        with tempfile.TemporaryDirectory() as root:
+            proc = resident.ResidentProcess(
+                [sys.executable, '-c',
+                 'import sys; sys.stderr.write(sys.argv[1]); sys.stderr.flush(); sys.exit(1)',
+                 ''.join(sample)],
+                cwd=root, env=os.environ.copy(), cancel_frame={'type':'cancel'},
+            )
+            try:
+                proc.begin(timeout=5, hard_timeout=10)
+                with self.assertRaises(Conflict) as caught:
+                    list(proc.events())
+                self.assertIn('Claude SessionStore mirror failed', str(caught.exception)[:200])
+                self.assertNotIn('CLAUDE_SDK_CAN_USE_TOOL_SHADOWED', str(caught.exception))
+            finally:
+                proc.close()
+
 
 if __name__=='__main__':unittest.main()

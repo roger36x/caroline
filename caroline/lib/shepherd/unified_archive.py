@@ -471,6 +471,34 @@ class UnifiedArchive:
                 # connection returns to the pool; rollback is write-free here.
                 connection.rollback()
 
+    # Encoded events use sorted keys, so foreground Claude child records start here.
+    _CLAUDE_CHILD_PREFIX = '{"subpath":"subagents/agent-'
+
+    def claude_child_scan(self, known=None):
+        """Display-only scan of foreground Claude child records.
+
+        ``known`` is the ``version`` of an earlier scan; an unchanged archive
+        returns no events. Abandoned attempts may reuse a turn ID, so any change
+        rescans instead of appending. Detail views use the hash-verified read.
+        """
+        if not self.path.exists():
+            return {'version': None, 'turns': {}, 'events': []}
+        with self.read_db() as db:
+            db.execute('BEGIN')
+            head = db.execute('SELECT COALESCE(MAX(seq),0) FROM events').fetchone()[0]
+            rows = db.execute('SELECT turn_id,identity,terminal,count,tail_hash FROM turns '
+                              'ORDER BY turn_id').fetchall()
+            version = hashlib.sha256(encoded([head, [[row['turn_id'], row['terminal'],
+                row['count'], row['tail_hash']] for row in rows]]).encode()).hexdigest()
+            if known == version:
+                return {'version': version, 'unchanged': True}
+            turns = {row['turn_id']: {'identity': json.loads(row['identity']),
+                                      'terminal': row['terminal']} for row in rows}
+            events = [(row['turn_id'], row['payload']) for row in db.execute(
+                'SELECT turn_id,payload FROM events WHERE seq<=? AND substr(payload,1,?)=? '
+                'ORDER BY seq', (head, len(self._CLAUDE_CHILD_PREFIX), self._CLAUDE_CHILD_PREFIX))]
+        return {'version': version, 'turns': turns, 'events': events}
+
     def read_many(self, binding, turn_ids):
         if not turn_ids: return []
         with self.read_db() as db:

@@ -12,6 +12,9 @@ function encode(entry) {
   return payload;
 }
 function decode(payload) { return JSON.parse(payload); }
+// Foreground Agent children mirror under `subagents/agent-<id>`. Other subpaths
+// (for example background Workflow children) have no turn owner and stay rejected.
+export const CLAUDE_CHILD_SUBPATH=/^subagents\/agent-[A-Za-z0-9_-]{1,128}$/;
 function mirrorEquivalent(oldPayload,newPayload) {
   if(oldPayload===newPayload)return true;
   if(typeof oldPayload!=='string' || typeof newPayload!=='string')return false;
@@ -58,7 +61,7 @@ export class ShepherdClaudeMemoryStore {
     this.sessionId=sessionId;this.pending=new Map();this.recording=false;this.sealed=false;
     this.predispatch=null;this.predispatchByUuid=null;
     this.ackTimeoutMs=Math.max(1,Number(ackTimeoutMs)||30000);this.poisoned=null;
-    this.payloads=[];this.byUuid=new Map();this._revision=null;
+    this.payloads=[];this.byUuid=new Map();this._revision=null;this.children=new Map();
     this.reset(entries || []);
     const poison=error=>{
       this.poisoned=error instanceof Error?error:new Error(String(error));
@@ -77,12 +80,16 @@ export class ShepherdClaudeMemoryStore {
     input.on('close', () => poison(new Error('archive host disconnected')));
     process.stdout.on?.('error', poison);
   }
-  check(key) {
-    if (key?.sessionId!==this.sessionId || key.subpath!==undefined)
+  check(key, {child=false}={}) {
+    if (key?.sessionId!==this.sessionId)
       throw new Error('memory SessionStore identity mismatch');
+    if (key.subpath===undefined) return;
+    if (!child || typeof key.subpath!=='string' || !CLAUDE_CHILD_SUBPATH.test(key.subpath))
+      throw new Error(`memory SessionStore subpath unsupported: ${String(key.subpath).slice(0,160)}`);
   }
   reset(entries=[]) {
-    this.payloads=[];this.byUuid=new Map();this._revision=null;
+    // Children belong to this host's live turns; they are archived, never reseeded.
+    this.payloads=[];this.byUuid=new Map();this._revision=null;this.children=new Map();
     for (const entry of entries) this._store(entry,false);
   }
   _store(entry, dedupe=true) {
@@ -138,17 +145,45 @@ export class ShepherdClaudeMemoryStore {
       throw new Error('Claude SessionStore pre-dispatch state invalid');
     this.sealed=false;this.predispatch=[];this.predispatchByUuid=new Map();
   }
-  async _archive(entries) {
+  async _archive(entries, subpath) {
     if(!entries.length)return;
     const id=randomUUID(),entryPayloads=entries.map(encode);
+    const frame=subpath===undefined ? {type:'archive',id,entries,entryPayloads}
+      : {type:'archive_child',id,subpath,entries,entryPayloads};
     await new Promise((resolve,reject)=>{
       const fail=error=>{this.pending.delete(id);this.poisoned=error;reject(error);};
       const timer=setTimeout(()=>fail(new Error('archive acknowledgement timeout')),this.ackTimeoutMs);
       this.pending.set(id,error=>{clearTimeout(timer);error?fail(error):resolve();});
-      try { process.stdout.write(JSON.stringify({type:'archive',id,entries,entryPayloads})+'\n'); }
+      try { process.stdout.write(JSON.stringify(frame)+'\n'); }
       catch(error) { clearTimeout(timer);fail(error); }
     });
   }
+  async _appendChild(subpath, entries) {
+    this.healthy();
+    let child=this.children.get(subpath);
+    const known=new Set(child?.payloads || []);
+    // A late mirror flush may repeat a child line after the turn result. Only
+    // already-held payloads are harmless; new child work outside a turn has no owner.
+    if(!this.recording) {
+      if(entries.every(entry=>known.has(encode(entry)) || (typeof entry?.uuid==='string'
+          && mirrorEquivalent(child?.byUuid.get(entry.uuid),encode(entry))))) return;
+      this.poison(new Error('Claude SessionStore child write outside an active turn'));
+      this.healthy();
+    }
+    if(!child){child={payloads:[],byUuid:new Map()};this.children.set(subpath,child);}
+    const added=[];
+    for(const entry of entries){
+      const payload=encode(entry),uuid=typeof entry?.uuid==='string'?entry.uuid:'';
+      if(uuid){
+        const old=child.byUuid.get(uuid);
+        if(old!==undefined){if(!mirrorEquivalent(old,payload))throw conflictError(uuid,old,payload);continue;}
+        child.byUuid.set(uuid,payload);
+      }
+      child.payloads.push(payload);added.push(decode(payload));
+    }
+    await this._archive(added,subpath);
+  }
+  childSubpaths() { return [...this.children.keys()]; }
   beginTurn() {
     this.healthy();
     if(this.predispatch===null) throw new Error('Claude SessionStore pre-dispatch state missing');
@@ -159,7 +194,9 @@ export class ShepherdClaudeMemoryStore {
     return this._archive(buffered);
   }
   async append(key, entries) {
-    this.check(key);this.healthy();
+    this.check(key,{child:true});
+    if(key.subpath!==undefined) return this._appendChild(key.subpath,entries);
+    this.healthy();
     // Bootstrap may populate the store before its first seal. After a durable
     // result, only byte-identical UUID duplicates are harmless. Reject before
     // mutating, even when a duplicate precedes a new entry in the same batch.
@@ -184,9 +221,14 @@ export class ShepherdClaudeMemoryStore {
     }
     if(this.recording)await this._archive(added);
   }
-  async load(key) {this.check(key);this.healthy();return this.slice(0);}
+  async load(key) {
+    this.check(key,{child:true});this.healthy();
+    if(key.subpath===undefined)return this.slice(0);
+    const child=this.children.get(key.subpath);
+    return child ? child.payloads.map(decode) : null;
+  }
   async listSessions() {return [{sessionId:this.sessionId,mtime:Date.now()}];}
-  async listSubkeys(key) {this.check(key);return [];}
+  async listSubkeys(key) {this.check(key);return this.childSubpaths();}
   revision() {
     if(this._revision!==null)return this._revision;
     // Preserve the old SHA256(JSON.stringify(entries)) identity without

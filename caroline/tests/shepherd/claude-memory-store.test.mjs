@@ -94,4 +94,44 @@ try {
   await begin;resumed.seal();
 } finally {process.stdout.write=write;}
 assert.equal(resumed.size(),4);
+// Foreground Agent children mirror under their own subpath. They are archived
+// with the active turn but never join the parent prefix or its revision.
+{
+  const childInput=new EventEmitter(),frames=[];
+  const parent=new ShepherdClaudeMemoryStore(entries,'session',childInput);
+  const before=parent.revision();
+  const childKey={...key,subpath:'subagents/agent-a55e7e6727762b7b2'};
+  const meta={type:'agent_metadata',agentType:'general-purpose',toolUseId:'toolu_1'};
+  const childUser={type:'user',uuid:'child-user',isSidechain:true,message:{role:'user',content:'go'}};
+  process.stdout.write=value=>{
+    const frame=JSON.parse(value);frames.push(frame);
+    queueMicrotask(()=>childInput.emit('line',JSON.stringify({type:'archive_ack',id:frame.id})));
+    return true;
+  };
+  try {
+    parent.recording=true;
+    await parent.append(childKey,[meta]);
+    await parent.append(childKey,[childUser,childUser]);
+    await assert.rejects(()=>parent.append(childKey,[{...childUser,message:{role:'user',content:'x'}}]),/UUID conflict/);
+    parent.recording=false;parent.sealed=true;
+    await parent.append(childKey,[meta,childUser]); // late identical mirror flush is harmless
+  } finally {process.stdout.write=write;}
+  assert.deepEqual(frames.map(frame=>[frame.type,frame.subpath,frame.entries.length]),
+    [['archive_child','subagents/agent-a55e7e6727762b7b2',1],
+     ['archive_child','subagents/agent-a55e7e6727762b7b2',1]]);
+  assert.equal(parent.size(),3);assert.equal(parent.revision(),before);
+  assert.deepEqual(await parent.listSubkeys(key),['subagents/agent-a55e7e6727762b7b2']);
+  assert.deepEqual((await parent.load(childKey)).map(row=>row.type),['agent_metadata','user']);
+  assert.equal(await parent.load({...key,subpath:'subagents/agent-unknown'}),null);
+  // New child work after the turn result has no owner.
+  await assert.rejects(()=>parent.append(childKey,[{type:'assistant',uuid:'late-child'}]),
+    /child write outside an active turn/);
+  // Background Workflow children (and any other subpath) stay unsupported.
+  for (const subpath of ['subagents/workflows/wf_1/agent-a1','subagents/agent-a/../x','',7]) {
+    const other=new ShepherdClaudeMemoryStore(entries,'session',new EventEmitter());other.recording=true;
+    await assert.rejects(()=>other.append({...key,subpath},[meta]),/subpath unsupported/);
+    await assert.rejects(()=>other.load({...key,subpath}),/subpath unsupported/);
+  }
+  await assert.rejects(()=>parent.append({...childKey,sessionId:'other'},[meta]),/identity mismatch/);
+}
 console.log(JSON.stringify({ok:true,size:store.size()}));
