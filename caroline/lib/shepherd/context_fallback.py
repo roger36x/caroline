@@ -344,7 +344,10 @@ def degraded_checkpoint(*, conversation_id, checkpoint, rounds, total_rounds,
     # them before any recent excerpt.
     sections = []
     if old:
-        sections.append('Earlier verified checkpoint summary:\n' + old)
+        written = (checkpoint or {}).get('through_seq')
+        sections.append('Earlier verified checkpoint summary' + (
+            f' (written through round {written}; later records override it)'
+            if type(written) is int and written > 0 else '') + ':\n' + old)
     if prefix_summary:
         sections.append(prefix_summary)
     if skipped and not full_tail:

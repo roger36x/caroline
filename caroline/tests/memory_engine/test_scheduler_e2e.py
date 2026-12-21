@@ -77,3 +77,67 @@ def test_retired_capture_cursor_is_inert(tmp_path, mem_root, monkeypatch):
     open(cursor, "w", encoding="utf-8").write(body)
     scheduler.tick(Host(repo_root=str(tmp_path), mem_root=mem_root))
     assert open(cursor, encoding="utf-8").read() == body
+
+
+class _Clock:
+    """假时钟：sleep 只推进时间；按时间表给出流水文件的写入时间。"""
+    def __init__(self, stamps):
+        self.now, self.stamps = 1000.0, stamps
+
+    def time(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def stamp(self):
+        return max([at for at in self.stamps if at <= self.now] or [0.0])
+
+
+def _wait(clock, wait=1800, seen=900.0, **host_fields):
+    host = Host(repo_root="/tmp/none", mem_root="/tmp/none/.memory", **host_fields)
+    start = clock.now
+    reason, stamp = scheduler.wait_for_next(host, wait, seen, sleep=clock.sleep, clock=clock.time)
+    return reason, stamp, clock.now - start
+
+
+def test_new_events_bring_the_next_run_forward_after_a_quiet_minute():
+    clock = _Clock([1100.0])
+    reason, stamp, waited = _wait(clock, events_stamp=lambda: clock.stamp())
+    assert reason == "events" and stamp == 1100.0
+    assert 100 + scheduler.EVENT_QUIET <= waited <= 100 + scheduler.EVENT_QUIET + scheduler.POLL
+
+
+def test_continuous_events_wait_no_longer_than_the_cap_and_idle_waits_the_full_interval(monkeypatch):
+    clock = _Clock([1010.0 + 30 * n for n in range(40)])
+    reason, _stamp, waited = _wait(clock, events_stamp=lambda: clock.stamp())
+    assert reason == "events" and waited <= scheduler.EVENT_MAX_WAIT + 2 * scheduler.POLL
+    # 没有新流水：等满固定间隔，不提前。
+    clock = _Clock([900.0])
+    assert _wait(clock, events_stamp=lambda: clock.stamp())[0::2] == ("interval", 1800)
+    # 读不到写入时间、未注入或已关闭：同样只按固定间隔。
+    clock = _Clock([])
+
+    def broken():
+        raise OSError("gone")
+    assert _wait(clock, events_stamp=broken)[0] == "interval"
+    clock = _Clock([1100.0])
+    assert _wait(clock)[0::2] == ("interval", 1800)
+    monkeypatch.setenv("MEMORY_ENGINE_EVENT_TRIGGER", "off")
+    clock = _Clock([1100.0])
+    assert _wait(clock, events_stamp=lambda: clock.stamp())[0] == "interval"
+
+
+def test_tick_seeds_items_of_an_existing_model_without_calling_the_engine(tmp_path, monkeypatch):
+    from memory_engine import claims, project_memory as pm
+    from memory_engine.frontmatter import write_note
+    monkeypatch.setenv("MEMORY_ENGINE_PROJECT_MEMORY", "off")
+    mem_root = _fixture(tmp_path)
+    body = "\n\n".join("## %s\n\n%s" % pair for pair in zip(pm.HEADINGS, (
+        "背景。", "### 待操作\n\n- **验收**：刷新页面。", "### 事项甲\n\n进行中。", "- 不直接推主干。")))
+    write_note(pm.model_path(mem_root, "incident"), {"id": pm.model_id("incident"), "role": "rollup"}, body)
+    scheduler.tick(Host(repo_root=str(tmp_path), mem_root=mem_root))
+    table = claims.fold(claims.read_ops(mem_root, "incident"))
+    assert sorted(c["kind"] for c in table.values()) == ["constraint", "progress", "todo"]
+    rep = open(os.path.join(mem_root, ".curator", "dream", "latest.md"), encoding="utf-8").read()
+    assert "首次登记事项：1 个工作区" in rep

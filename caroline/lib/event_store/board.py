@@ -1,6 +1,8 @@
 """多助理总表：读各助理底图的 frontmatter 汇总字段，每个助理一行。
 
 固定的格式提取，不调用模型，不落盘。只读 ``<助理>/notes/rollup-current.md``，不读 _sealed。
+是否追平、待办数量不采用底图里生成时写下的值：调用方经 ``live`` 提供读取时算出的视图
+（``memory_engine.project_memory.read_view``）；没有提供或算不出时，如实标为“无法核实”。
 frontmatter 只取本模块用到的单行标量字段，因此不依赖 YAML 解析库；兼容四节新格式与旧六节表格格式。
 """
 import os
@@ -136,7 +138,20 @@ def _int_field(fields, key, fallback):
     return int(raw) if raw.isdigit() else fallback
 
 
-def row_of(mem_root, workflow):
+def _live(row, view):
+    """用读取时算出的时效和事项状态覆盖底图里生成时写下的值。"""
+    fresh = (view or {}).get("freshness") or {}
+    state = fresh.get("state") or "unknown"
+    row.update(freshness=state, caught_up=state == "caught_up", processing=fresh.get("processing") or "idle",
+               backlog=int(fresh.get("unread") or 0) if state != "unknown" else row.get("backlog", 0))
+    counts = ((view or {}).get("claims") or {}).get("counts")
+    if counts and counts.get("tracked"):
+        row.update(decisions=counts["decisions"], actions=counts["actions"], doubt=counts["doubt"],
+                   overflow=counts["overflow"], counted="live")
+    return row
+
+
+def row_of(mem_root, workflow, live=None):
     path = os.path.join(mem_root, workflow, "notes", MODEL_FILE)
     out = {"workflow": workflow, "structure": "none"}
     try:
@@ -167,17 +182,24 @@ def row_of(mem_root, workflow):
         actions = _int_field(fields, FM_PENDING_ACTIONS, len(table_rows(sec["等你操作"])[1]))
         first_risk = _clean_risk(fields.get(FM_TOP_RISK, "")) or _first_risk(sec["风险与问题"])
     backlog = fields.get(FM_BACKLOG, "")
-    return dict(
+    view = None
+    if callable(live):
+        try:
+            view = live(workflow)
+        except Exception:
+            view = None
+    return _live(dict(
         out, structure="current", status=normalize_status(fields.get(FM_STATUS)),
         generated=fields.get(FM_GENERATED, ""), covered_event=fields.get(FM_COVERED_EVENT, ""),
         covered_ts=fields.get(FM_COVERED_TS, ""), covered_tasks=fields.get(FM_COVERED_TASKS, ""),
         caught_up=fields.get(FM_CAUGHT_UP, "").lower() == "true",
         backlog=int(backlog) if backlog.isdigit() else 0,
-        decisions=decisions, actions=actions, first_risk=first_risk)
+        decisions=decisions, actions=actions, first_risk=first_risk, counted="model"), view)
 
 
-def board(mem_root):
-    return [row_of(mem_root, name) for name in workflows(mem_root)]
+def board(mem_root, live=None):
+    """``live``：助理 id -> 读取时算出的视图；省略时时效一律标为无法核实。"""
+    return [row_of(mem_root, name, live) for name in workflows(mem_root)]
 
 
 def render(rows):
@@ -194,7 +216,12 @@ def render(rows):
             lines.append("%s | 底图无法读取或结构不符" % row["workflow"])
         else:
             covered = "%s，任务 %s 条" % (row.get("covered_ts") or "未记录", row.get("covered_tasks") or "?")
-            caught = "是" if row.get("caught_up") else "否，剩 %d 行" % row.get("backlog", 0)
+            caught = {"caught_up": "是", "pending": "否，新增 %d 行未整理" % row.get("backlog", 0)}.get(
+                row.get("freshness"), "无法核实")
+            if row.get("processing") == "failed":
+                caught += "（上次整理失败）"
+            if row.get("doubt"):
+                caught += "；%d 项存疑" % row["doubt"]
             lines.append(" | ".join([
                 row["workflow"], row.get("status") or "未填写", str(row["decisions"]),
                 str(row["actions"]), row.get("first_risk") or "无", row.get("generated") or "未记录",

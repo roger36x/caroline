@@ -26,15 +26,15 @@
 不得直接编辑 `.memory/` 的受管文件。memory skill 只提供 sealed 的新增和更新：
 
 ```bash
-python .claude/skills/memory/scripts/mem_add.py \
+python3 .claude/skills/memory/scripts/mem_add.py \
   --tier sealed --id <id> [--type user|feedback|project|reference] \
   [--source "出处"] [--gaps "仍缺什么"] \
   --summary "一句话" --body "正文"
 
-python .claude/skills/memory/scripts/mem_update.py \
+python3 .claude/skills/memory/scripts/mem_update.py \
   --id <id> [--summary ...] [--source ...] [--body ...|--body-stdin]
 
-python .claude/skills/memory/scripts/mem_lint.py
+python3 .claude/skills/memory/scripts/mem_lint.py
 ```
 
 写入前检查编号格式、正文非空、正文不含 emoji，并按摘要查重；命中已有条目时改用更新，确属新条目加 `--force`。需要立即把本轮要点记入流水时，用 journal skill 发出请求，不自行拟写正文。
@@ -46,9 +46,9 @@ python .claude/skills/memory/scripts/mem_lint.py
 统一使用 memory skill 的只读入口，不裸读受管文件：
 
 ```bash
-python .claude/skills/memory/scripts/mem_read.py show --id <id>
-python .claude/skills/memory/scripts/mem_read.py search <词> [更多词] [--tier notes|sealed]
-python .claude/skills/memory/scripts/mem_read.py list [--tier notes|sealed]
+python3 .claude/skills/memory/scripts/mem_read.py show --id <id>
+python3 .claude/skills/memory/scripts/mem_read.py search <词> [更多词] [--tier notes|sealed]
+python3 .claude/skills/memory/scripts/mem_read.py list [--tier notes|sealed]
 ```
 
 多个词须同时出现在同一条中；双引号内保持整句。原始依据用 `caroline-events query` 查流水，再按其中的引用回到会话原话。图谱、冲突、来源追踪和到期复审命令已退役。

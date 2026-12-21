@@ -25,6 +25,8 @@ class Host:
     # 流水提供者：ws -> 该工作流的全部流水行（event_store 的记录，含 entry、task、fix）。
     # 底图按游标分批读入其中未读过的行；未注入时底图只依据上一版与备忘。
     events: object = None
+    # 流水最近一次写入的时间（秒）：() -> float。调度器用它在有新记录时提前整理；未注入时只按固定间隔。
+    events_stamp: object = None
     # 任务账本当前状态：ws -> [{t, title, state, done, next, blocker, steps}]。
     tasks: object = None
     # 当前事实来源：ws -> {workspace_dir, repos, description}。生成项目模型时，代码、任务与

@@ -33,7 +33,7 @@ import cli_path
 
 from .frontmatter import read_note, write_note
 
-from . import event_input, layout
+from . import claims, event_input, layout
 
 
 MAX_WS = 2
@@ -224,7 +224,7 @@ def _previous(mem_root, ws):
         fm, body = read_note(model_path(mem_root, ws))
     except Exception:
         return out
-    out.update(exists=True, frontmatter=dict(fm or {}))
+    out.update(exists=True, frontmatter=dict(fm or {}), body=body)
     parts = _sections(body)
     names = tuple(name for name, _text in parts)
     if names == HEADINGS:
@@ -286,13 +286,74 @@ def candidates(host, state=None, force=False, workspaces=None):
         batch = waiting[:event_input.BATCH]
         # 失败预算绑定本次输入：材料或本批流水变了，就允许重新尝试。
         mark = batch[-1]["id"] if batch else cursor
+        tasks = _tasks_of(host, ws)
         out.append((ws, {
+            "ws": ws, "mem_root": host.mem_root,
+            "claims": _claims_snapshot(host.mem_root, ws, previous, all_rows, tasks),
             "fingerprint": hashlib.sha256(f"{material}\0{mark}".encode()).hexdigest()[:24],
             "memos": ms, "staging": _staging_path(host.mem_root, ws),
             "batch": batch, "backlog": len(waiting) - len(batch), "cursor": cursor,
             "event_lookup": event_input.build_lookup(all_rows, batch),
-            "tasks": _tasks_of(host, ws), "previous": previous}))
+            "tasks": tasks, "previous": previous}))
     return out
+
+
+def _claims_snapshot(mem_root, ws, previous, rows, tasks):
+    """本次改写开始时的事项及其状态；事项功能关闭时返回 None。
+
+    登记表读不到按输入错误处理：宁可这一轮不生成，也不在看不到旧事项的情况下发布新正文。
+    """
+    if not claims.enabled():
+        return None
+    body = previous.get("body") or "" if previous.get("current") else ""
+    ver = (previous.get("frontmatter") or {}).get("claims_ver")
+    try:
+        if body:
+            claims.seed(mem_root, ws, body)
+        table, located = claims.load(mem_root, ws, body, ver, rows=rows, tasks=tasks)
+        return {"table": table, "located": located, "body": body,
+                "ver": claims.next_ver(claims.read_ops(mem_root, ws)),
+                "base": ver if isinstance(ver, int) and not isinstance(ver, bool) else None}
+    except Exception as exc:
+        raise ValueError(f"{ws} 的事项登记表读取失败：{exc}") from exc
+
+
+def seed_claims(mem_root, workspaces=None):
+    """给还没有事项登记表的现行底图登记一次。返回新登记的工作区数量；任何失败都跳过该工作区。"""
+    if not claims.enabled():
+        return 0
+    count = 0
+    for ws in (workspaces if workspaces is not None else _workspace_names(mem_root)):
+        try:
+            previous = _previous(mem_root, ws)
+            if previous["current"] and claims.seed(mem_root, ws, previous.get("body") or ""):
+                count += 1
+        except Exception:
+            continue
+    return count
+
+
+def _claim_lines(item, en=False):
+    """给模型看的事项状态：已有办结依据的，以及不在正文里但仍未结的。"""
+    snap = item.get("claims") or {}
+    table = snap.get("table") or {}
+    tracked = [c for c in table.values() if c["kind"] in (claims.TODO, claims.CONSTRAINT)]
+    closed = [c for c in tracked if c["state"] == "closed" and c["in_body"]]
+    loose = [c for c in tracked if c["state"] in ("open", "doubt") and not c["in_body"]]
+    lines = []
+    if closed:
+        lines.append("- Items that now have settling evidence; remove them from the body:" if en
+                     else "- 已有办结依据的事项，应从正文移除：")
+        lines += ["  - <!--m:%s--> %s (%s)" % (c["id"], claims.title(c["text"]), claims.basis_text(c["basis"], en))
+                  if en else "  - <!--m:%s--> %s（%s）" % (c["id"], claims.title(c["text"]),
+                                                         claims.basis_text(c["basis"], en)) for c in closed]
+    if loose:
+        lines.append("- Open items an earlier rewrite removed without evidence. Put back those that still "
+                     "matter, keeping the anchor; the rest stay listed outside the body:" if en
+                     else "- 之前的整理移出了正文、但没有办结依据的未结事项。仍然重要的请带着锚点放回正文，"
+                          "其余会继续列在正文之外：")
+        lines += ["  - %s <!--m:%s-->" % (c["text"], c["id"]) for c in loose]
+    return lines
 
 
 def _ws_context(host, ws):
@@ -330,6 +391,7 @@ def _input_lines(item, en=False):
                      if en else f"  - 之后还有 {backlog} 行留待下一批读入，不要猜测其内容。")
     lines.append("- Task ledger, current state:" if en else "- 任务账本的当前状态：")
     lines += event_input.render_tasks(item.get("tasks"), en)
+    lines += _claim_lines(item, en)
     return lines
 
 
@@ -457,6 +519,25 @@ def _contract_lines_en(style, inline=False):
         "or fixed openings. Keep necessary commands, names and evidence boundaries; use no emoji.",
         "13. The style.md text below is the writing standard; old style in the materials does not "
         "replace it. The file output contract and the length limit still apply.",
+        "14. Item anchors: in the previous model, each bullet under Needs your input and Decisions and "
+        "constraints, and each level-3 heading under Progress and risks, ends with an anchor such as "
+        "<!--m:m_ab12-->. When you keep an item, carry its anchor unchanged at the end of the same line "
+        "(you may reword the text). When you merge several items into one, put all their ids in one "
+        "anchor, e.g. <!--m:m_ab12 m_cd34-->. For a new item write <!--m:new--> and optionally list the "
+        "row ids from this batch it rests on, e.g. <!--m:new ev_...-->; a kept item that gains new "
+        "evidence may list row ids after its id. When a pending item is the same matter as a task in the "
+        "task ledger, add task:<task id> to its anchor, e.g. <!--m:m_ab12 task:fc5e-->; the program then "
+        "marks the item settled once that task is done, so write it only when they truly are the same "
+        "matter. Never alter or invent ids. Anchors are removed before publishing and do not count toward "
+        "the length limit.",
+        "15. Removing items: remove the items listed above as having settling evidence. Any other pending "
+        "item or constraint may be removed only when this batch contains a task row that completes it, or "
+        "a decided or correction row that replaces it; list each as \"<item id> <row id>\" in a "
+        "frontmatter list named resolved (write [] when there are none). Without such a row, keep the "
+        "item; if you only infer it is settled, keep it and say so in its text. An item you drop without "
+        "evidence does not disappear: the program lists it as uncertain.",
+        "16. Do not write fast-changing runtime state (running version, whether a process is online, who "
+        "is running now); if it must be mentioned, give the time it was sampled.",
         "", "## Writing standard (style.md)", style,
     ]
 
@@ -517,6 +598,18 @@ def _contract_lines(host, inline=False, style_contract=None):
         "12. 每段或每个列表项只说明一件事，不写调度记录或固定开场白。"
         "保留必要的命令、名称和证据边界，不使用 emoji。",
         "13. 以下 style.md 正文是表达规范；材料中的旧文风不能替代它。文件输出契约与长度上限仍须遵守。",
+        "14. 事项锚点：上一版底图里，“待你处理”“已定方案与长期约束”的每个列表项、“当前进展与风险”的每个三级标题，"
+        "行末都带有形如 <!--m:m_ab12--> 的锚点。保留一个事项时，在同一行末尾原样带上它的锚点（文字可以改写）；"
+        "把几项合并成一项时，把它们的编号写进同一个锚点，如 <!--m:m_ab12 m_cd34-->；新增事项写 <!--m:new-->，"
+        "并可在其后列出所依据的本批流水行编号，如 <!--m:new ev_…-->；保留的事项有新依据时，也可在编号后加行编号。"
+        "待办与任务账本中的某个任务是同一件事时，在它的锚点里加 task:任务号，如 <!--m:m_ab12 task:fc5e-->；"
+        "任务完成后程序会据此把这一项标为已办结，所以只在确实是同一件事时才写。"
+        "不要改动或编造编号。锚点在发布前由程序去掉，不计入字数上限。",
+        "15. 移除事项：上面列出的“已有办结依据的事项”应从正文移除。其余待办和长期约束，只有当本批流水中有完成它的"
+        "任务变更行、或取代它的决定行或修正行时才能移除，并在 frontmatter 的 resolved 列表里逐条写"
+        "“事项编号 流水行编号”（没有则写 []）。没有这类记录就保留；只是推断它已解决时，保留并在文字里写明你的判断。"
+        "没有依据就移除的事项不会消失，程序会把它列为存疑。",
+        "16. 不写很快会变的运行状态（运行版本、进程是否在线、谁正在运行）；确需提到时写明采样时间。",
         "", "## 表达规范（style.md）", style,
     ]
 
@@ -532,6 +625,8 @@ def build_prompt(host, ws_items):
         context = _ws_context(host, ws)
         current = model_path(host.mem_root, ws)
         has_model = os.path.isfile(current)
+        if has_model:
+            current = _annotated_previous(host.mem_root, ws, item) or current
         if en:
             lines += [f"## Workspace {ws}",
                       "- Previous model (the starting point of this rewrite): "
@@ -550,6 +645,17 @@ def build_prompt(host, ws_items):
         lines += _input_lines(item, en=en)
         lines.append("")
     return "\n".join(lines + _contract_lines(host, style_contract=style_contract))
+
+
+def _annotated_previous(mem_root, ws, item):
+    """上一版底图的带锚点副本，供模型改写时沿用事项编号。没有可标注的事项时返回空串。"""
+    snap = item.get("claims") or {}
+    if not snap.get("body") or not any(claim_id for _item, claim_id in snap.get("located") or ()):
+        return ""
+    fm, _body = read_note(model_path(mem_root, ws))
+    path = _staging_path(mem_root, ws)[:-3] + ".previous.md"
+    write_note(path, fm, claims.annotate(snap["body"], snap["located"]))
+    return path
 
 
 def _read_material(mem_root, path, limit, keep_tail=False, en=False):
@@ -589,7 +695,8 @@ def build_inline_prompt(host, ws, item, coverage=None):
     open_mark, close_mark = ("<<<material start", "material end>>>") if en else ("<<<材料开始", "材料结束>>>")
     current = model_path(host.mem_root, ws)
     if os.path.isfile(current):
-        text = _read_material(host.mem_root, current, INLINE_FILE_LIMIT, en=en)
+        text = _read_material(host.mem_root, _annotated_previous(host.mem_root, ws, item) or current,
+                              INLINE_FILE_LIMIT, en=en)
         title = ("Previous model (the starting point of this rewrite)" if en
                  else "上一版底图（本次改写的起点）")
         lines += [f"### {title}", open_mark, text.strip(), close_mark, ""]
@@ -669,8 +776,15 @@ def _validate(path, ws, item=None):
     sections = _section_bodies(body)
     if sections is None:
         return False, "四节标题缺失、顺序错误或存在额外二级标题"
+    anchored, body = body, claims.strip_anchors(body)
     if len(body) > BODY_CHAR_LIMIT:
         return False, f"正文超过 {BODY_CHAR_LIMIT} 字符：{len(body)}；必须按决策价值重写，不能机械截断"
+    if fm.get("resolved") is not None and not isinstance(fm.get("resolved"), list):
+        return False, "resolved 须为列表"
+    snap = (item or {}).get("claims") or {}
+    known = [claim_id for _item, claim_id in snap.get("located") or () if claim_id]
+    if len(known) >= 3 and "<!--" not in anchored:
+        return False, f"上一版有 {len(known)} 个带锚点的事项，输出中一个锚点都没有；保留的事项须带上原锚点"
     marker = event_input.find_audit_marker(body)
     if marker:
         return False, f"正文中不应保留内联来源标记：{marker}；流水行编号只写在 frontmatter 的 adopted 列表中"
@@ -733,6 +847,25 @@ def _stamp(staging, target, item=None):
         named = {str(i) for i in claimed or () if str(i) in ids}
         # 采纳记录：模型申报的行编号，加上正文里实际引用到的行编号。
         item["adopted"] = sorted(named | set(event_input.cited(body, batch)))
+    resolved = fm.pop("resolved", None)
+    snap = item.get("claims") if item is not None else None
+    if snap is not None:
+        # 变更记录先于正文写入并带版本号；正文替换前中断时，这条记录不在版本链上，读取时忽略。
+        try:
+            op, kept = claims.plan(snap["table"], body, item.get("batch") or [], resolved=resolved or (),
+                                   ver=snap["ver"], base=snap["base"], cursor=fm.get("covered_event") or "",
+                                   task_ids={str(t.get("t") or "") for t in item.get("tasks") or ()})
+            claims.append_ops(item["mem_root"], item["ws"], [op])
+            fm["claims_ver"], item["claims_kept"] = snap["ver"], kept
+        except Exception as exc:
+            # 登记失败不丢正文：沿用上一版的事项版本，下一次改写再登记。
+            fm.pop("claims_ver", None)
+            if snap["base"] is not None:
+                fm["claims_ver"] = snap["base"]
+            item["claims_error"] = str(exc)[:ERR_KEEP]
+    elif old.get("claims_ver") is not None:
+        fm["claims_ver"] = old["claims_ver"]
+    body = claims.strip_anchors(body)
     write_note(staging, fm, body)
 
 
@@ -1278,23 +1411,195 @@ def rebuild_all(host, reset_legacy=False):
     return lines
 
 
-def project_context(mem_root, ws):
-    """仅供应本工作流项目模型的完整正文，不读流水、原始对话或 sealed。
+def freshness(mem_root, ws, fm, rows=None):
+    """这份底图现在落后多少。每次读取时计算，不采用生成时写下的 ``caught_up``。
 
-    旧模型的 capsule 忽略，不能作为正文缺失时的替代。保留原文，不机械截断，
-    字符上限由新成品生成校验保证；只读消费不改写旧模型。
+    ``rows`` 是本助理的全部流水行；为 None 表示读不到，这时状态是“无法核实”，不按零条处理。
+    返回 ``{state, unread, processing, error, generated, covered_ts}``，``state`` 取
+    ``caught_up``、``pending``、``unknown``。
+    """
+    out = {"state": "unknown", "unread": None, "processing": "idle", "error": None,
+           "generated": str(fm.get("generated") or ""), "covered_ts": str(fm.get("covered_ts") or "")}
+    cursor = str(fm.get("covered_event") or "")
+    state = load_state(state_path(mem_root))
+    if rows is not None and event_input.valid_cursor(cursor):
+        recents = ()
+        if _state_map(state, "event_cursors").get(ws) == cursor:
+            recents = _state_map(state, "event_recent").get(ws) or ()
+        try:
+            unread = len(event_input.pending(event_input.usable(rows, ws), cursor, recents))
+            out.update(unread=unread, state="pending" if unread else "caught_up")
+        except Exception:
+            pass
+    try:
+        with open(os.path.join(_state_dir(mem_root), "running"), encoding="utf-8") as f:
+            mark = f.read()
+        if ws in re.split(r"[,\s]", mark.partition("ws=")[2]):
+            out["processing"] = "running"
+    except OSError:
+        pass
+    failed = _state_map(state, "workspace_errors").get(ws)
+    last = state.get("last_error") if isinstance(state.get("last_error"), dict) else None
+    if not isinstance(failed, dict) and last and ws in (last.get("ws") or [ws]):
+        failed = last
+    if isinstance(failed, dict) and int(failed.get("ts") or 0) > int(_state_map(state, "last_run_ws").get(ws) or 0):
+        out["error"] = {"ts": int(failed.get("ts") or 0), "reason": str(failed.get("reason") or "")}
+        if out["processing"] == "idle":
+            out["processing"] = "failed"
+    return out
+
+
+def open_items(mem_root, ws, rows, tasks=None):
+    """回合记录时给模型看的未结事项：``[{id, kind, text}]``。事项功能关闭时为空。"""
+    if not claims.enabled():
+        return []
+    try:
+        fm, body = read_note(model_path(mem_root, ws))
+    except FileNotFoundError:
+        fm, body = {}, ""
+    table, _located = claims.load(mem_root, ws, body.strip(), fm.get("claims_ver"), rows=rows, tasks=tasks)
+    return claims.open_list(table, rows, ws, cursor=str(fm.get("covered_event") or ""))
+
+
+def entry_knowledge(mem_root, ws, rows, tasks=None):
+    """截断回退的流水摘要要用的两件事：哪些流水条目所支撑的事项已全部办结，哪些条目已被底图采纳。
+
+    返回 ``({流水行编号: 办结依据所在轮次}, 已采纳的行编号集合)``；没有底图时两者都为空。
+    一条流水支撑多个事项时，只有这些事项全部办结才算办结。
     """
     try:
         fm, body = read_note(model_path(mem_root, ws))
     except FileNotFoundError:
-        return ""
+        return {}, set()
+    adopted = set(_state_map(load_state(state_path(mem_root)), "adopted").get(ws) or ())
+    if not claims.enabled():
+        return {}, adopted
+    table, _located = claims.load(mem_root, ws, body.strip(), fm.get("claims_ver"), rows=rows, tasks=tasks)
+    by_source = {}
+    for claim in table.values():
+        if claim["kind"] == claims.TODO and claim["state"] != "gone":
+            for source in claim["sources"]:
+                by_source.setdefault(source, []).append(claim)
+    settled = {source: int((group[0]["basis"] or {}).get("round") or 0)
+               for source, group in by_source.items() if all(c["state"] == "closed" for c in group)}
+    return settled, adopted
+
+
+def _body_english(body):
+    return bool(re.search(r"(?m)^## Project context\s*$", body))
+
+
+def read_view(mem_root, ws, events=None, tasks=None, now=None):
+    """各读取方共用的一份判断：时效、事项状态和带标记的正文。没有底图时返回 None。
+
+    ``events``、``tasks`` 是按助理取数据的函数；缺失或读取失败时相应部分记为无法核实，
+    不把事项显示成已办结。本函数只读，不调用模型。
+    """
+    try:
+        fm, body = read_note(model_path(mem_root, ws))
+    except FileNotFoundError:
+        return None
     if not body.strip():
+        return None
+    rows = task_rows = None
+    if callable(events):
+        try:
+            rows = list(events(ws) or ())
+        except Exception:
+            rows = None
+    if callable(tasks):
+        try:
+            task_rows = list(tasks(ws) or ())
+        except Exception:
+            task_rows = None
+    out = {"id": model_id(ws), "fm": fm, "body": body.strip(), "en": _body_english(body),
+           "freshness": freshness(mem_root, ws, fm, rows), "claims": None, "claims_state": "off"}
+    if claims.enabled():
+        out["claims_state"] = "unknown"
+        if rows is not None:
+            try:
+                table, located = claims.load(mem_root, ws, body.strip(), fm.get("claims_ver"),
+                                             rows=rows, tasks=task_rows, now=now)
+                out["claims"] = claims.view(table, located, body.strip(), generated=fm.get("generated"),
+                                            en=out["en"], now=now)
+                # 任务账本读不到时，按任务核销的部分没有算进去。
+                out["claims_state"] = "ok" if task_rows is not None else "partial"
+            except Exception:
+                out["claims"] = None
+    return out
+
+
+def freshness_line(view, en=False):
+    """一句话说明底图的时效，各读取方显示同一句。"""
+    fm, fresh = view["fm"], view["freshness"]
+    if not fresh["covered_ts"]:
         return ""
+    if fresh["state"] == "caught_up":
+        line = (f"covers the event log through {fresh['covered_ts']}, caught up" if en
+                else f"覆盖到 {fresh['covered_ts']} 的流水，已追平")
+    elif fresh["state"] == "pending":
+        line = (f"covers the event log through {fresh['covered_ts']}; {fresh['unread']} later rows are not "
+                "in the text yet" if en
+                else f"覆盖到 {fresh['covered_ts']} 的流水，之后新增 {fresh['unread']} 条尚未整理进正文")
+    else:
+        line = (f"covers the event log through {fresh['covered_ts']}; whether later rows exist could not be "
+                "verified" if en
+                else f"覆盖到 {fresh['covered_ts']} 的流水，之后是否有新流水无法核实")
+    if fresh["processing"] == "running":
+        line += "; a rewrite is running" if en else "；正在整理"
+    elif fresh["processing"] == "failed":
+        reason = (fresh["error"] or {}).get("reason") or ""
+        line += (f"; the last rewrite failed ({reason}), the previous text is kept" if en
+                 else f"；上次整理失败（{reason}），正文沿用上一版")
+    return line
+
+
+def notes_lines(view, en=False, limit=claims.OVERFLOW_SHOWN):
+    """程序叠加在正文之前的说明：有多少事项状态已变，哪些未结事项不在正文里。"""
+    data = view.get("claims")
+    if view["claims_state"] == "unknown":
+        return ["Item states could not be verified this time; marks are omitted." if en
+                else "本次无法核实事项状态，正文未加标记。"]
+    if not data:
+        return []
+    counts, lines = data["counts"], []
+    if counts["closed"] or counts["doubt"]:
+        lines.append((f"Marked by the program from the event log and task ledger (the text has not been "
+                      f"rewritten yet): {counts['closed']} items settled, {counts['doubt']} uncertain. "
+                      "They are flagged in 〔〕 below; an item flagged settled is no longer pending." if en
+                      else f"程序依据流水和任务账本标注（正文尚未重写）：{counts['closed']} 项已有办结依据，"
+                           f"{counts['doubt']} 项存疑，下文用〔〕标出；标为已办结的事项不再是待办。"))
+    loose = data["overflow"]
+    if loose:
+        lines.append((f"{len(loose)} open items are not shown in the text:" if en
+                      else f"另有 {len(loose)} 项未结事项不在正文中："))
+        for row in loose[:limit]:
+            note = f"；存疑：{row['basis']}" if row["state"] == "doubt" and not en else (
+                f"; uncertain: {row['basis']}" if row["state"] == "doubt" else "")
+            lines.append(f"- {row['text']}（{row['id']}{note}）" if not en else f"- {row['text']} ({row['id']}{note})")
+        if len(loose) > limit:
+            lines.append((f"- {len(loose) - limit} more: `caroline-events claims --workflow <assistant>`" if en
+                          else f"- 其余 {len(loose) - limit} 项用 `caroline-events claims --workflow <助理>` 查看"))
+    return lines
+
+
+def project_context(mem_root, ws, events=None, tasks=None):
+    """供应本工作流项目模型的完整正文，并叠加程序算出的时效和事项状态。
+
+    ``events``、``tasks`` 是按助理取流水和任务账本的函数，只用来核对时效与事项状态，
+    流水内容不进入返回值；未提供时照实说明“无法核实”。旧模型的 capsule 忽略，不能作为
+    正文缺失时的替代。正文不机械截断，字符上限由生成校验保证；只读消费不改写旧模型。
+    """
+    view = read_view(mem_root, ws, events=events, tasks=tasks)
+    if view is None:
+        return ""
+    fm, en = view["fm"], view["en"]
     updated = str(fm.get("updated") or fm.get("created") or "未记录")
-    head = f"项目模型：`{model_id(ws)}`；更新时间：{updated}"
-    if fm.get("covered_ts"):
+    head = f"项目模型：`{view['id']}`；更新时间：{updated}"
+    line = freshness_line(view)
+    if line:
         # 生成时间晚不代表内容新；是否过时看覆盖到哪一行流水、之后还有没有未读入的行。
-        backlog = int(fm.get("backlog") or 0)
-        head += f"；覆盖到 {fm['covered_ts']} 的流水，" + (
-            "已追平" if fm.get("caught_up") is True else f"之后还有 {backlog} 行未读入")
-    return head + "\n\n" + body.strip()
+        head += "；" + line
+    notes = notes_lines(view, en)
+    body = view["claims"]["body"] if view["claims"] else view["body"]
+    return head + ("\n\n" + "\n".join(notes) if notes else "") + "\n\n" + body

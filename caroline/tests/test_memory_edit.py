@@ -136,6 +136,62 @@ with tempfile.TemporaryDirectory() as root:
         self.assertEqual(items[0]["updated"], "2026-07-20")
         json.dumps(items, ensure_ascii=False)  # API 返回体必须可直接 JSON 序列化
 
+    def test_project_memory_api_reports_live_state_and_records_user_confirmation(self):
+        import io
+        import deskcfg
+        import event_store
+        from memory import api
+        from memory_engine import claims
+        first = event_store.append(deskcfg.DATA_HOME, {"type": "entry", "workflow": "incident",
+                                                       "kind": "完成", "text": "第一件事"})
+        body = ("## 项目概况\n\n背景。\n\n## 待你处理\n\n### 待决定\n\n- **批准重启**：是否重启后端。\n\n"
+                "## 当前进展与风险\n\n### 事项甲\n\n进行中。\n\n## 已定方案与长期约束\n\n- 不直接推主干。\n")
+        self._write("incident/notes/rollup-current.md", (
+            "---\nid: project-memory-incident\nrole: rollup\nsummary: Incident\nupdated: 2026-12-21\n"
+            "generated: '2026-12-21T17:05:40+08:00'\ncovered_event: %s\ncovered_ts: '%s'\ncaught_up: true\n"
+            "backlog: 0\n---\n\n%s" % (first["id"], first["ts"], body)))
+        event_store.append(deskcfg.DATA_HOME, {"type": "entry", "workflow": "incident",
+                                               "kind": "发现", "text": "之后的新记录"})
+
+        class Handler:
+            def __init__(self, payload=None):
+                data = json.dumps(payload or {}).encode("utf-8")
+                self.headers, self.rfile, self.sent = {"Content-Length": str(len(data))}, io.BytesIO(data), None
+
+            def _send_json(self, value, status=200):
+                self.sent = (status, json.loads(json.dumps(value, ensure_ascii=False)))
+
+        def call(path, query="", method="GET", payload=None):
+            handler = Handler(payload)
+            api.handle(handler, path, query, method)
+            return handler.sent
+
+        status, result = call("/workbench/project-memory", "domain=incident")
+        live = result["items"][0]["live"]
+        # 文件里写着 caught_up: true，接口按读取时的流水重新计算。
+        self.assertEqual((status, live["freshness"]["state"], live["freshness"]["unread"]), (200, "pending", 1))
+        self.assertEqual(live["claims"]["counts"]["tracked"], 0)
+        self.assertEqual(claims.seed(self.root, "incident", body), 3)
+        table = claims.fold(claims.read_ops(self.root, "incident"))
+        target = next(c["id"] for c in table.values() if c["kind"] == "todo")
+        status, result = call("/workbench/project-memory/claim", method="POST",
+                              payload={"domain": "incident", "id": target, "action": "close"})
+        self.assertEqual(status, 200)
+        self.assertEqual(result["live"]["claims"]["recent"][0]["basis"], "用户确认")
+        self.assertIn("〔已办结：用户确认〕 **批准重启**", result["live"]["claims"]["body"])
+        status, result = call("/workbench/project-memory/claim", method="POST",
+                              payload={"domain": "incident", "id": target, "action": "reopen"})
+        self.assertEqual((status, result["live"]["claims"]["counts"]["decisions"]), (200, 1))
+        self.assertEqual(call("/workbench/project-memory/claim", method="POST",
+                              payload={"domain": "incident", "id": "m_none", "action": "close"})[0], 422)
+        self.assertEqual(call("/workbench/project-memory/claim", method="POST",
+                              payload={"domain": "incident", "id": target, "action": "delete"})[0], 422)
+        self.assertEqual(call("/workbench/project-memory/claim", method="POST",
+                              payload={"domain": "../x", "id": target, "action": "close"})[0], 400)
+        # 文件正文没有被接口改动。
+        with open(os.path.join(self.root, "incident/notes/rollup-current.md"), encoding="utf-8") as f:
+            self.assertNotIn("已办结", f.read())
+
     def test_project_page_does_not_fall_back_to_legacy_notes(self):
         self._write("incident/notes/old.md", NOTE.replace("memo-abc12345", "old"))
         self._write("incident/sot/charter.md", NOTE.replace("memo-abc12345", "charter"))

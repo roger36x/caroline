@@ -7,7 +7,13 @@
 可观测契约:tick 成功刷 last-run 清 last-error;失败写 last-error(带栈)
 且按 RETRY 短间隔重试;首轮延后 START_GRACE 避宿主启动期竞态;status() 一条命令查死活。
 
-env(MEMORY_ENGINE_* 优先,CAROLINE_* 兼容):DREAM=off 关;DREAM_INTERVAL 秒(默认 1800)。
+有新流水时提前整理:宿主注入 ``Host.events_stamp`` 后,调度线程在两轮之间每 POLL 秒看一次
+流水文件的写入时间(只看时间,不读内容)。写入停了 EVENT_QUIET 秒,或从第一条新记录算起已过
+EVENT_MAX_WAIT 秒,就提前跑一轮;没有新流水时不提前,也不调用模型。同一助理两次整理之间的
+最小间隔仍由 project_memory.MIN_GAP_S 保证。
+
+env(MEMORY_ENGINE_* 优先,CAROLINE_* 兼容):DREAM=off 关;DREAM_INTERVAL 秒(默认 1800);
+EVENT_TRIGGER=off 关闭提前整理,只按固定间隔。
 """
 import os
 import threading
@@ -19,6 +25,9 @@ from .project_memory import env_get
 
 START_GRACE = 90     # 首轮延后(秒):宿主启动期可能在做布局迁移/供给,即刻 tick 会竞态失败
 RETRY = 300          # tick 失败后的重试间隔(秒)
+POLL = 20            # 两轮之间查看流水写入时间的间隔(秒)
+EVENT_QUIET = 60     # 流水停止写入这么久后提前整理(秒)
+EVENT_MAX_WAIT = 300  # 流水持续写入时,从第一条新记录起最迟这么久整理一次(秒)
 
 
 def _dream_dir(mem_root):
@@ -34,6 +43,8 @@ def tick(host, verbose=False):
     last-run 中，供 ``agents_status`` 按原格式读取。
     """
     engine_line = project_memory.refresh(host)
+    # 还没有登记过事项的底图在这里登记一次,不必等下一次重写;只读正文,不调用模型。
+    seeded = project_memory.seed_claims(host.mem_root)
 
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     lines = [f"# dreaming 报告 {stamp}", "",
@@ -42,6 +53,8 @@ def tick(host, verbose=False):
              "## 自动采集(recap)",
              "- 回合收尾后由引擎适配器写入流水；记忆引擎按游标读入新增流水并整篇重写项目模型",
              f"- {engine_line}"]
+    if seeded:
+        lines.append(f"- 首次登记事项：{seeded} 个工作区")
     state = project_memory.load_state(project_memory.state_path(host.mem_root))
     lines += ["", "## 项目记忆"]
     try:
@@ -81,6 +94,43 @@ def record_error(host, exc):
         host.log("dreaming", f"tick 失败(无处落痕):{msg}")
 
 
+def event_trigger_enabled():
+    return env_get("EVENT_TRIGGER").lower() not in ("off", "0", "false")
+
+
+def wait_for_next(host, wait, seen, sleep=time.sleep, clock=time.time):
+    """等到下一轮。返回 ``(原因, 最新的流水写入时间)``,原因取 ``interval`` 或 ``events``。
+
+    ``seen`` 是上一轮开始前的流水写入时间。读取写入时间失败时不提前,只按固定间隔。
+    """
+    stamp_of = getattr(host, "events_stamp", None)
+    if not callable(stamp_of) or not event_trigger_enabled():
+        sleep(wait)
+        return "interval", seen
+    deadline, first = clock() + wait, None
+    while True:
+        now = clock()
+        if now >= deadline:
+            return "interval", seen
+        try:
+            stamp = float(stamp_of() or 0)
+        except Exception:
+            stamp = seen
+        if stamp > seen:
+            first = first if first is not None else now
+            if now - stamp >= EVENT_QUIET or now - first >= EVENT_MAX_WAIT:
+                return "events", stamp
+        sleep(min(POLL, max(1, deadline - now)))
+
+
+def _stamp(host):
+    stamp_of = getattr(host, "events_stamp", None)
+    try:
+        return float(stamp_of() or 0) if callable(stamp_of) else 0.0
+    except Exception:
+        return 0.0
+
+
 def interval():
     try:
         return max(300, int(env_get("DREAM_INTERVAL", "1800")))
@@ -100,6 +150,7 @@ def start_background(host, guard=None):
     def loop():
         time.sleep(START_GRACE)
         while True:
+            seen = _stamp(host)
             try:
                 if guard:
                     with guard() as admitted:
@@ -111,7 +162,10 @@ def start_background(host, guard=None):
             except Exception as e:
                 record_error(host, e)
                 wait = min(RETRY, interval())
-            time.sleep(wait)
+                # 失败后只按重试间隔再试,不因为同一批流水反复提前。
+                time.sleep(wait)
+                continue
+            wait_for_next(host, wait, seen)
     t = threading.Thread(target=loop, name="memory-dreaming", daemon=True)
     t.start()
     host.log("dreaming", f"调度器已启动(间隔 {interval()}s,首轮 {START_GRACE}s 后)")

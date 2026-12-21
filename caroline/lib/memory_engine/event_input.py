@@ -51,6 +51,10 @@ def usable(rows, workflow):
     return out
 
 
+def valid_cursor(cursor):
+    return bool(_ID.match(str(cursor or "")))
+
+
 def pending(rows, cursor, recent=()):
     """游标之后尚未读入的行。``recent`` 是游标附近已读过的行编号。"""
     if not cursor or not _ID.match(str(cursor)):
@@ -145,6 +149,9 @@ def render(batch, en=False, lookup=None):
                 word = KIND_EN.get(word, word) if en else word
             if row.get("excluded"):
                 body += " (excluded approach)" if en else "（已排除的做法）"
+            if isinstance(row.get("closes"), list) and row["closes"]:
+                targets = ", ".join(str(i) for i in row["closes"])
+                body += (" (points at %s as settled)" if en else "（指认已办结：%s）") % targets
             if row.get("replaces"):
                 rep = str(row["replaces"])
                 origin = _lookup_text(lookup, rep)

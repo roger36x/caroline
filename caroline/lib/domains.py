@@ -242,7 +242,9 @@ def _grounding_index(domain, mode="all", skip_ids=(), locale="zh"):
     if want_scene:
         try:
             from memory_engine import project_memory as _pm
-            project = _pm.project_context(mem_root, domain)
+            import memory_host as _mh
+            # 流水和任务账本只用来核对时效与事项状态，读不到时正文照常供应并注明无法核实。
+            project = _pm.project_context(mem_root, domain, events=_mh.events_of, tasks=_mh.tasks_of)
             mid = _pm.model_id(domain)
         except Exception:
             project = ""

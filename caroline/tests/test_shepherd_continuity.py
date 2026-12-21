@@ -286,6 +286,38 @@ def test_journal_selection_is_bounded_by_count_budget_and_round():
         '#7 决定 [loop] same decision 7', '#8 决定 [loop] same decision 8']
 
 
+def test_journal_marks_entries_settled_by_id_and_keeps_open_ones_first(monkeypatch):
+    from shepherd import journal_digest as journal
+    from shepherd import context_fallback
+    rows = [_entry(1, '受阻', 'push rejected', id='ev_block'),
+            _entry(2, '提出', 'delete the backup branch', id='ev_ask', topic='backup'),
+            _entry(3, '决定', 'keep the relay closed', id='ev_keep'),
+            _entry(4, '决定', 'ship on monday', id='ev_ship'),
+            _entry(5, '发现', 'push went through', id='ev_ok', closes=['ev_block']),
+            # A pointer that was itself corrected settles nothing.
+            _entry(6, '完成', 'wrong pointer', id='ev_bad', closes=['ev_ship']),
+            {'type':'fix', 'target':'ev_bad', 'text':'pointed at the wrong item'}]
+    text, count = journal.select(rows, 'admit', 8, 4000, settled={'ev_ask': 7}, adopted={'ev_keep'})
+    lines = text.split('\n')[1:]
+    assert count == 6
+    assert lines[0] == '#1 受阻 push rejected [closed: #5]'
+    assert lines[1] == '#2 提出 [backup] delete the backup branch [closed: #7]'
+    assert lines[3] == '#4 决定 ship on monday'
+    assert '[closed' in text.split('\n')[0]
+    # Under pressure: open standing entries, then open findings; absorbed and settled ones give way.
+    monkeypatch.setattr(journal, 'MAX_ENTRIES', 2)
+    kept = journal.select(rows, 'admit', 8, 4000, settled={'ev_ask': 7}, adopted={'ev_keep'})[0].split('\n')[1:]
+    assert kept == ['#4 决定 ship on monday', '#5 发现 push went through']
+    monkeypatch.setattr(journal, 'MAX_ENTRIES', 3)
+    kept = journal.select(rows, 'admit', 8, 4000, settled={'ev_ask': 7}, adopted={'ev_keep'})[0].split('\n')[1:]
+    assert kept[0] == '#3 决定 keep the relay closed'
+    # The section says how to weigh the sources that travel with it; the never-clipped
+    # prefix stays short so a small budget can still carry a fallback.
+    assert 'task ledger is the authority on task state' in text.split('\n')[0]
+    assert 'yields to all of them' in text.split('\n')[0]
+    assert 'ledger' not in context_fallback._PREFIX
+
+
 def test_journal_tokens_use_the_fallback_encoder_measure_for_cjk():
     from shepherd import journal_digest as journal
     from shepherd.coordinator import estimate_tokens

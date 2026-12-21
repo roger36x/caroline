@@ -711,6 +711,14 @@ async function hsSituationSyncMemory(v, force = false) {
         host.innerHTML = '<div class="hs-sit-muted"></div>';
         DeskI18n.bind(host.firstChild, 'sit.noMemoryOverview');
       }
+      // 概况落后于流水或整理失败时说明一句；已追平时不加，避免常驻一行。
+      const fresh = item.live && item.live.freshness;
+      if (fresh && fresh.covered_ts && (fresh.state !== 'caught_up' || fresh.processing === 'failed')) {
+        const note = document.createElement('div');
+        note.className = 'hs-sit-muted hs-sit-memory-fresh';
+        note.textContent = projectMemoryMetaText(item, item.live);
+        host.appendChild(note);
+      }
       host.scrollTop = 0;
     }
     v.situationMemoryAt = Date.now();

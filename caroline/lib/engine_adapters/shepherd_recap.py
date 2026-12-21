@@ -44,6 +44,8 @@ class ShepherdRecapMixin:
         return snap
 
     def _recap_context_ready(self, sid, snap):
+        if (self.index.get(sid) or {}).get('model_selections'):
+            return False
         expected = snap.get('_shepherd_source') or {}
         try:
             state = expected['state']

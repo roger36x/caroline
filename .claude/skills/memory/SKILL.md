@@ -18,6 +18,7 @@ python3 .claude/skills/memory/scripts/mem_read.py search '"精确 短语"' 其�
 python3 .claude/skills/memory/scripts/mem_read.py list [--tier sealed]
 caroline-events query [--date YYYY-MM-DD | --since 7d] [--q <关键词>]
 caroline-events trace --task <任务号>
+caroline-events claims --workflow <助理 id>      # 项目记忆中各事项的状态和办结依据
 ```
 
 会话上下文已附有当前助理的项目记忆正文、更新时间和编号。这份正文只反映过往记录，不代表实时状态或操作授权；正文缺失或需要核对最新版本时用 `mem_read.py show`，搜索项目记忆或 `_sealed` 用 `mem_read.py search`，查事件流水和原始依据用 `caroline-events query`。原始对话、流水和 `_sealed` 不自动注入；读取本机敏感内容前先确认任务确有需要，输出时去掉无关个人信息，不得外泄。

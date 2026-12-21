@@ -3,7 +3,8 @@ import json
 import os
 import sys
 import tempfile
-import time
+import queue
+import threading
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "lib"))
@@ -56,7 +57,9 @@ class RecapEntries(unittest.TestCase):
         return [row for row in event_store.scan(self.tmp.name) if row.get("type") == "entry"]
 
     def _run(self, seq, reply, want=None):
+        writers = queue.Queue()
         def generate(sid, run, snap):
+            writers.put(threading.current_thread())
             self.prompts.append(rc.recap_prompt(snap))
             return reply
         self.ad.recap_generate = generate
@@ -67,12 +70,13 @@ class RecapEntries(unittest.TestCase):
         self.ad._turn_seq[self.sid] = seq
         before = len(self.prompts)
         self.ad._recap_arm(self.sid, {"seq": seq, "source": self.ad.SRC_USER, "opts": {}})
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            if len(self.prompts) > before and (want is None or len(self._rows()) >= want):
-                break
-            time.sleep(0.05)
-        time.sleep(0.2)
+        # run.finished 早于用量和状态文件写入。等本轮定时线程退出后再读文件和清理临时目录。
+        writer = writers.get(timeout=10)
+        writer.join(timeout=10)
+        self.assertFalse(writer.is_alive(), 'recap 写入线程未按时退出')
+        self.assertGreater(len(self.prompts), before)
+        if want is not None:
+            self.assertGreaterEqual(len(self._rows()), want)
 
     def _journal(self):
         path = os.path.join(self.tmp.name, ".memory", "desk-iter", "journal", "journal.md")
@@ -150,6 +154,42 @@ class RecapEntries(unittest.TestCase):
         self.assertIn("定了流水结果词。", self._journal())
         with open(self.ad._recap_state_path(), encoding="utf-8") as handle:
             self.assertEqual(json.load(handle)["last_result"], "written")
+
+    def _memory_with_pending(self):
+        from memory_engine import claims, project_memory as pm
+        from memory_engine.frontmatter import write_note
+        mem = os.path.join(self.tmp.name, ".memory")
+        body = ("## 项目概况\n\n背景。\n\n## 待你处理\n\n### 待决定\n\n- **同步与重启**：是否现在同步。\n\n"
+                "## 当前进展与风险\n\n### 事项甲\n\n进行中。\n\n## 已定方案与长期约束\n\n- 不在默认分支提交。\n")
+        write_note(pm.model_path(mem, "desk-iter"), {
+            "id": pm.model_id("desk-iter"), "type": "project", "tier": "notes", "kind": "judgment",
+            "confidence": "reported", "role": "rollup", "status": "正常"}, body)
+        assert claims.seed(mem, "desk-iter", body) == 3
+        table, _ = claims.load(mem, "desk-iter", body, None, rows=[])
+        return next(c["id"] for c in table.values() if c["kind"] == "todo")
+
+    def test_指认只接受给出过的未结事项且须是有结果的记录(self):
+        target = self._memory_with_pending()
+        self._run(2, _reply([
+            {"kind": "决定", "topic": "sync", "text": "用户同意同步", "closes": [target, "m_zzzz"]},
+            {"kind": "提出", "topic": "sync", "text": "是否顺带重启", "closes": [target]},
+            {"kind": "完成", "topic": "sync", "text": "格式不对的指认", "closes": target}]), want=3)
+        rows = self._rows()
+        self.assertEqual([row.get("closes") for row in rows], [[target], None, None])
+        # 提示里给出了未结清单；长期约束不在可指认的范围内。
+        prompt = self.prompts[-1]
+        self.assertIn(rc.RECAP_OPEN_HEAD + '[{"id":"%s","kind":"待决定","text":"同步与重启"}]' % target, prompt)
+        self.assertNotIn("不在默认分支提交", prompt)
+        # 下一轮：已办结的事项不再出现在清单里；上一轮新提出、还没写进正文的问题进入清单。
+        self._run(3, _reply([]))
+        listed = json.loads(self.prompts[-1].split(rc.RECAP_OPEN_HEAD, 1)[1].split(rc.RECAP_TASKS_HEAD, 1)[0])
+        self.assertEqual(listed, [{"id": rows[1]["id"], "kind": "提出", "text": "是否顺带重启"}])
+
+    def test_没有未结事项时提示不带指认说明(self):
+        self._run(2, _reply([{"kind": "完成", "topic": "t", "text": "做完了", "closes": ["m_abcd"]}]), want=1)
+        self.assertNotIn(rc.RECAP_OPEN_HEAD, self.prompts[-1])
+        self.assertNotIn(rc.RECAP_CLOSES_PROMPT, self.prompts[-1])
+        self.assertNotIn("closes", self._rows()[0])
 
     def test_没有_entries_键时不写流水(self):
         self._run(2, 'LOG:只有日志。\nEVENT:{"task_changes":[],"memory_candidates":[]}')

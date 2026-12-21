@@ -39,6 +39,48 @@ function projectMemoryBodyHtml(text, overviewOnly = false) {
   return holder.innerHTML;
 }
 
+// 页头的时效：何时生成，之后还有多少流水没整理进正文。数值由后端在读取时算出，不取文件里生成时写下的标记。
+function projectMemoryMetaText(item, live) {
+  const fresh = live && live.freshness;
+  const time = fresh && fresh.generated ? fresh.generated.slice(5, 16).replace("T", " ") : (item && item.updated);
+  const parts = [time ? DeskI18n.tx("更新于 {time}", { time }) : ""];
+  if (fresh && fresh.covered_ts) {
+    if (fresh.state === "pending") parts.push(DeskI18n.tx("新增 {count} 条待整理", { count: fresh.unread }));
+    else if (fresh.state === "caught_up") parts.push(DeskI18n.tx("已追平"));
+    else parts.push(DeskI18n.tx("无法核实是否有新记录"));
+    if (fresh.processing === "running") parts.push(DeskI18n.tx("正在整理"));
+    else if (fresh.processing === "failed") parts.push(DeskI18n.tx("上次整理失败"));
+  }
+  return parts.filter(Boolean).join(" · ");
+}
+
+// 正文之前的程序标注：哪些事项已有办结依据或存疑，哪些未结事项不在正文里。用户可在这里重开或确认办结。
+function projectMemoryNotesHtml(live) {
+  if (live && live.claims_state === "unknown") {
+    return `<section class="wf-memory-notes"><p>${DeskI18n.txh("本次无法核实事项状态，正文未加标记。")}</p></section>`;
+  }
+  const data = live && live.claims;
+  if (!data) return "";
+  const words = { closed: "已办结", doubt: "存疑", open: "未结" };
+  const row = (r, actions) => `<li><span class="wf-memory-state" data-state="${escapeHtml(r.state)}">` +
+    `${DeskI18n.txh(words[r.state] || "未结")}</span><span class="wf-memory-item"><b>${escapeHtml(r.title)}</b>` +
+    (r.basis ? `<span class="wf-memory-basis">${escapeHtml(r.basis)}</span>` : "") + `</span>` +
+    actions.map(([action, label]) => `<button type="button" data-claim="${escapeHtml(r.id)}" ` +
+      `data-action="${action}">${DeskI18n.txh(label)}</button>`).join("") + `</li>`;
+  const act = (r) => r.state === "closed" ? [["reopen", "重开"]]
+    : r.state === "doubt" ? [["close", "确认办结"], ["reopen", "仍未结"]] : [["close", "确认办结"]];
+  const changed = new Set(data.changes.map((r) => r.id));
+  const groups = [
+    ["上版以来的变化", data.changes],
+    ["不在正文中的未结事项", data.overflow.filter((r) => !changed.has(r.id))],
+    ["最近办结", data.recent.filter((r) => !changed.has(r.id))],
+  ].filter(([, rows]) => rows.length);
+  if (!groups.length) return "";
+  return `<section class="wf-memory-notes" aria-label="${DeskI18n.txh("事项状态")}">` + groups.map(([title, rows]) =>
+    `<p class="wf-memory-notes-title">${DeskI18n.txh(title)}</p><ul>${rows.map((r) => row(r, act(r))).join("")}</ul>`
+  ).join("") + `</section>`;
+}
+
 function projectMemoryReaderHtml(p, item, text) {
   return `<div class="hs-text md wf-memory-body" aria-label="${DeskI18n.txh("项目详情")}">${projectMemoryBodyHtml(text)}</div>` +
     `<p class="wf-memory-source">${DeskI18n.txh("检索编号")} <code>${escapeHtml(item.id || "")}</code></p>`;
@@ -161,10 +203,30 @@ async function openWorkflowMemory(p) {
   catch { view.innerHTML = '<div class="pv-hint">' + DeskI18n.txh("读取项目模型正文失败。") + '</div>'; return; }
   if (!back.isConnected) return;
   const meta = sheet.querySelector(".wf-memory-meta");
-  if (meta) {
-    meta.textContent = item.updated ? DeskI18n.tx("更新于 {time}", { time: item.updated }) : "";
-    meta.hidden = !item.updated;
-  }
-  view.innerHTML = projectMemoryReaderHtml(p, item, txt);
-  projectMemoryReaderNav(sheet, body);
+  const paint = (live) => {
+    if (meta) {
+      meta.textContent = projectMemoryMetaText(item, live);
+      meta.hidden = !meta.textContent;
+    }
+    // 带标记的正文由后端给出；没有时显示文件原文。
+    const marked = live && live.claims && live.claims.body;
+    view.innerHTML = projectMemoryNotesHtml(live) + projectMemoryReaderHtml(p, item, marked || txt);
+    const old = sheet.querySelector(".wf-memory-chapters");
+    if (old) old.remove();
+    projectMemoryReaderNav(sheet, body);
+  };
+  paint(item.live || null);
+  view.addEventListener("click", async (ev) => {
+    const button = ev.target.closest("button[data-claim]");
+    if (!button || button.disabled) return;
+    button.disabled = true;
+    try {
+      const result = await api("/workbench/project-memory/claim", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ domain: p.id, id: button.dataset.claim, action: button.dataset.action }),
+      });
+      if (back.isConnected && result && result.live) paint(result.live);
+      else button.disabled = false;
+    } catch { button.disabled = false; }
+  });
 }

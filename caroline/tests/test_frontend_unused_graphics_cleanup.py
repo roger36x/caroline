@@ -99,7 +99,7 @@ def test_current_memory_reader_is_retained_without_old_edit_artwork():
     assert "mem-edit-btn" not in source
     assert "const pencil" not in source
     view = function(source, "openWorkflowMemory")
-    assert "projectMemoryReaderHtml(p, item, txt)" in view
+    assert "projectMemoryReaderHtml(p, item, marked || txt)" in view
     assert "/workbench/memory/edit" not in view
     assert "_loadContainerMemory" not in view
     # _splitFm 只服务已删除的记忆编辑卡片，2026-12-11 设置页清理时一并移除。

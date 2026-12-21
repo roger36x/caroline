@@ -261,7 +261,8 @@ def test_board_reads_v2_frontmatter_v2_fallback_and_v1_tables(tmp_path):
     assert delta["structure"] == "current" and delta["status"] == "正常"
     assert (delta["decisions"], delta["actions"]) == (2, 1)
     assert delta["first_risk"] == "会话首帧下跳 200px 尚未定位原因"
-    assert delta["caught_up"] is True and delta["backlog"] == 0
+    # 没有读取时的视图就无法核实是否追平：不照抄底图里生成时写下的 caught_up。
+    assert delta["caught_up"] is False and delta["freshness"] == "unknown"
     # 新四节格式缺少 frontmatter 汇总字段时，从分组列表回退提取。
     eps = rows["epsilon"]
     assert eps["structure"] == "current" and (eps["decisions"], eps["actions"]) == (1, 2)
@@ -278,7 +279,24 @@ def test_board_reads_v2_frontmatter_v2_fallback_and_v1_tables(tmp_path):
     text = board.render(list(rows.values()))
     assert "gamma | 无底图" in text and "beta | 旧结构 | 更新时间 2026-12-08" in text
     assert "delta | 正常 | 2 | 1 | 会话首帧下跳 200px 尚未定位原因" in text
-    assert "否，剩 12 行" in text and "不得外传" not in text
+    assert "无法核实" in text and "是否追平" in text and "不得外传" not in text
+    # 提供读取时的视图后，时效和待办数量以它为准。
+    views = {"delta": {"freshness": {"state": "pending", "unread": 12, "processing": "failed"},
+                       "claims": {"counts": {"decisions": 1, "actions": 0, "doubt": 2, "overflow": 1,
+                                             "tracked": 4}}},
+             "alpha": {"freshness": {"state": "caught_up", "unread": 0, "processing": "idle"}, "claims": None}}
+
+    def live(workflow):
+        if workflow == "epsilon":
+            raise OSError("unreadable")
+        return views.get(workflow)
+    rows = {row["workflow"]: row for row in board.board(mem, live=live)}
+    assert (rows["delta"]["decisions"], rows["delta"]["actions"], rows["delta"]["counted"]) == (1, 0, "live")
+    assert rows["delta"]["backlog"] == 12 and rows["delta"]["caught_up"] is False
+    assert rows["alpha"]["caught_up"] is True and rows["alpha"]["counted"] == "model"
+    assert rows["epsilon"]["freshness"] == "unknown"
+    text = board.render(list(rows.values()))
+    assert "否，新增 12 行未整理（上次整理失败）；2 项存疑" in text
 
 
 def test_board_cli(tmp_path):

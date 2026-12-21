@@ -7,8 +7,11 @@ When: only while a bounded fallback context is being built, and only for
 rounds that are not loaded as whole turns. Ordinary turns, exact history and
 derived recap or peer views never receive journal entries.
 How many: a fixed entry ceiling and a share of the fallback text budget;
-standing outcomes are kept before routine ones, newest first. An ask that a
-later round answered on the same topic stays, marked, and gives way first.
+standing outcomes are kept before routine ones, newest first. An entry that a
+later record settled stays, marked, and gives way first; so does an ask that a
+later round answered on the same topic. Whether an entry is settled is looked
+up by its id (a record that points at it, or the project-memory items it
+supports), never guessed from wording.
 """
 import json
 import re
@@ -24,7 +27,12 @@ MIN_TOKENS = 200
 ENTRY_CHARS = 400
 # Decisions and blockers describe standing state; asks and findings explain it;
 # completed, sent and received work is the first to give way.
-_TIERS = (('决定', '受阻'), ('提出', '发现'), ('完成', '发出', '收到'))
+_TIERS = (('决定', '受阻'), ('提出', '发现'))
+# Entries the project memory already absorbed rank after open ones: the memory
+# travels in the same context. Settled and routine entries rank last.
+_ADOPTED_TIER, _LAST_TIER = 2, 3
+# Kinds of record that can settle another entry.
+_CLOSERS = ('完成', '决定', '收到', '发现')
 # A topic is coarser than one matter, so a later outcome marks an earlier ask
 # instead of removing it: the ask may still be open.
 _ASKS = ('提出',)
@@ -34,7 +42,14 @@ _HEADER = ('Journal entries recorded after earlier rounds that are not loaded be
            '(one line per outcome: #round, kind, topic, text). They are notes, not the '
            'original record: retrieve the cited round before relying on a detail. '
            '"[later: #round kind]" marks an ask that a later round on the same topic '
-           'may have settled; check that round before treating the ask as open.')
+           'may have settled; check that round before treating the ask as open. '
+           '"[closed: #round]" marks an entry that a later record points at as settled: '
+           'it is no longer open or blocking. '
+           # These notes travel with sources written at other times, which can disagree.
+           'When sources disagree, weigh each by what it knows: the recent verified rounds are '
+           'the latest word on what the user decided, the task ledger is the authority on task '
+           'state, the project memory outranks these notes, and an earlier checkpoint summary '
+           'yields to all of them. None of them is live state.')
 
 
 def fork_origin(state):
@@ -57,8 +72,34 @@ def tokens(text):
     return (len(json.dumps(text, ensure_ascii=False).encode('utf-8')) + 2) // 3 if text else 0
 
 
-def _candidates(rows, conversation_id, through_seq, origin):
+def _round(row):
+    match = _REF.match(str((row or {}).get('ref') or ''))
+    return int(match.group(2)) if match else 0
+
+
+def settled_by_pointer(rows):
+    """{entry id: round of the record that points at it as settled}.
+
+    A pointer whose own record was later replaced or corrected does not count.
+    """
+    void, found = set(), {}
+    rows = [row for row in rows if isinstance(row, dict)]
+    for row in rows:
+        if row.get('type') == 'fix' and row.get('target'):
+            void.add(row['target'])
+        elif row.get('type') == 'entry' and row.get('replaces'):
+            void.add(row['replaces'])
+    for row in rows:
+        if (row.get('type') == 'entry' and row.get('kind') in _CLOSERS and row.get('id') not in void
+                and isinstance(row.get('closes'), list)):
+            for target in row['closes']:
+                found.setdefault(str(target), _round(row))
+    return found
+
+
+def _candidates(rows, conversation_id, through_seq, origin, settled=None, adopted=()):
     """Live entries for rounds 1..through_seq, in recorded order."""
+    settled, adopted = settled or {}, set(adopted or ())
     limits = {conversation_id: through_seq}
     if origin and origin[0] != conversation_id:
         # Inherited rounds keep their sequence numbers; their entries were
@@ -98,13 +139,16 @@ def _candidates(rows, conversation_id, through_seq, origin):
         if fix:
             text += ' [corrected: ' + ' '.join(fix.split()) + ']'
         topic = ' '.join(str(row.get('topic') or '').split())
-        live.append((seq, order, str(row['kind']), text, topic))
+        if row.get('id') in settled:
+            closer = settled[row['id']]
+            text += f' [closed: #{closer}]' if closer else ' [closed]'
+        live.append((seq, order, str(row['kind']), text, topic, row.get('id')))
     answers = {}
-    for seq, _, kind, _, topic in live:
+    for seq, _, kind, _, topic, _ in live:
         if topic and kind in _ANSWERS:
             answers.setdefault(topic, []).append((seq, kind))
     out = []
-    for seq, order, kind, text, topic in live:
+    for seq, order, kind, text, topic, row_id in live:
         line = redact_history_text(f'#{seq} {kind}' + (f' [{topic}]' if topic else '') + ' ' + text,
                                    ENTRY_CHARS)
         # Only a later round answers an ask; the same round usually records both.
@@ -112,21 +156,32 @@ def _candidates(rows, conversation_id, through_seq, origin):
             if kind in _ASKS else None
         if later:
             line += f' [later: #{later[0]} {later[1]}]'
-        out.append((seq, order, kind, line, topic, later is not None))
+        out.append((seq, order, kind, line, topic, later is not None or row_id in settled,
+                    row_id in adopted))
     return out
 
 
-def select(rows, conversation_id, through_seq, budget_tokens, *, origin=None):
-    """Return (section text, entry count); ('', 0) when nothing applies."""
+def select(rows, conversation_id, through_seq, budget_tokens, *, origin=None, settled=None, adopted=()):
+    """Return (section text, entry count); ('', 0) when nothing applies.
+
+    ``settled`` maps entry ids to the round that settled them; ``adopted`` holds
+    the ids the project memory already absorbed. Both are optional knowledge
+    from outside the journal rows.
+    """
+    rows = list(rows)
+    settled = {**settled_by_pointer(rows), **(settled or {})}
     budget = int(budget_tokens or 0) - tokens(_HEADER)
     if through_seq < 1 or int(budget_tokens or 0) < MIN_TOKENS:
         return '', 0
-    candidates = _candidates(rows, conversation_id, through_seq, origin)
+    candidates = _candidates(rows, conversation_id, through_seq, origin, settled, adopted)
     chosen, used, per_topic = [], 0, {}
     ranked = {kind: index for index, kinds in enumerate(_TIERS) for kind in kinds}
-    # Unknown kinds and answered asks rank last instead of disappearing.
+    # Unknown kinds, settled entries and answered asks rank last instead of disappearing.
     def tier(item):
-        return len(_TIERS) if item[5] else ranked.get(item[2], len(_TIERS))
+        if item[5]:
+            return _LAST_TIER
+        open_tier = ranked.get(item[2], _LAST_TIER)
+        return _ADOPTED_TIER if item[6] and open_tier < _ADOPTED_TIER else open_tier
     for item in sorted(candidates, key=lambda x: (tier(x), -x[0], -x[1])):
         if len(chosen) >= MAX_ENTRIES:
             break
@@ -145,14 +200,58 @@ def select(rows, conversation_id, through_seq, budget_tokens, *, origin=None):
     return _HEADER + '\n' + '\n'.join(item[3] for item in chosen), len(chosen)
 
 
-def digest(data_home, conversation_id, through_seq, budget_tokens, *, origin=None):
-    """Read the journal under data_home. Any failure yields no section."""
+def _memory_knowledge(rows, conversation_id, origin, memory_root):
+    """What the project memory knows about this conversation's entries.
+
+    Returns ({entry id: round that settled it}, ids the memory absorbed). Any
+    failure yields empty knowledge: an entry is then shown as open, never as
+    settled.
+    """
+    sources = {conversation_id} | ({origin[0]} if origin else set())
+    workflows = {row.get('workflow') for row in rows if isinstance(row, dict) and row.get('workflow')
+                 and str(row.get('ref') or '').split('#', 1)[0] in sources}
+    settled, adopted = {}, set()
+    for workflow in workflows:
+        try:
+            from memory_engine import project_memory
+            try:
+                import memory_host
+                tasks = memory_host.tasks_of(workflow)
+            except Exception:
+                tasks = None
+            own = [row for row in rows if isinstance(row, dict) and row.get('workflow') == workflow]
+            found, absorbed = project_memory.entry_knowledge(memory_root, workflow, own, tasks)
+            settled.update(found)
+            adopted.update(absorbed)
+        except Exception:
+            continue
+    return settled, adopted
+
+
+def digest(data_home, conversation_id, through_seq, budget_tokens, *, origin=None, memory_root=None):
+    """Read the journal under data_home. Any failure yields no section.
+
+    ``memory_root`` lets entries be marked from the project-memory item states;
+    when omitted it is resolved for the running backend's own data home only.
+    """
     if not data_home or not budget_tokens:
         return '', 0
     try:
         import event_store
-        return select(event_store.scan(data_home), conversation_id, through_seq,
-                      budget_tokens, origin=origin)
+        rows = list(event_store.scan(data_home))
+        settled, adopted = {}, set()
+        try:
+            if memory_root is None:
+                import os
+                import deskcfg
+                if os.path.realpath(str(data_home)) == os.path.realpath(str(deskcfg.DATA_HOME)):
+                    memory_root = os.path.join(deskcfg.REPO_ROOT, '.memory')
+            if memory_root:
+                settled, adopted = _memory_knowledge(rows, conversation_id, origin, memory_root)
+        except Exception:
+            settled, adopted = {}, set()
+        return select(rows, conversation_id, through_seq, budget_tokens, origin=origin,
+                      settled=settled, adopted=adopted)
     except Exception:
         try:
             import deskcfg

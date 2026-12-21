@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """流水查询：按日期、助理、事项、结果词或任务查看发生过什么，追溯任务变更，追加修正；
-board 汇总各助理底图的状态；legacy-writes 查看或切换 recap 对 journal.md 与候选池的双写。"""
+board 汇总各助理底图的状态；claims 查看一个助理项目记忆中的事项及其办结依据；legacy-writes 查看或切换 recap 对 journal.md 与候选池的双写。"""
 import argparse
 import datetime as dt
 import json
@@ -87,10 +87,66 @@ def _fix(args):
     return 0
 
 
+def _view(workflow):
+    """读取时算出的项目记忆视图：时效和事项状态。任务账本读不到时只按流水计算。"""
+    from memory_engine import project_memory
+    rows = [row for row in event_store.scan(DATA_HOME) if row.get("workflow") == workflow]
+    tasks = None
+    try:
+        root = os.environ.get("CAROLINE_REPO_ROOT") or os.path.dirname(MEMORY_ROOT)
+        sys.argv = [sys.argv[0], "cli", "0", "0", root]   # deskcfg 的进程形状契约
+        import memory_host
+        tasks = memory_host.tasks_of
+    except Exception:
+        tasks = None
+    return project_memory.read_view(MEMORY_ROOT, workflow, events=lambda _ws: rows, tasks=tasks)
+
+
 def _board(args):
     from event_store import board
-    rows = board.board(MEMORY_ROOT)
+    rows = board.board(MEMORY_ROOT, live=_view)
     print(json.dumps(rows, ensure_ascii=False, indent=1) if args.json else board.render(rows))
+    return 0
+
+
+def _claims(args):
+    """列出一个助理的项目记忆事项；--reopen、--close 记录用户对某一项的确认。"""
+    from memory_engine import claims
+    if not args.workflow:
+        raise SystemExit("claims 需要 --workflow <助理 id>")
+    for action, claim_id in (("reopen", args.reopen), ("close", args.close)):
+        if claim_id:
+            try:
+                claims.user_action(MEMORY_ROOT, args.workflow, claim_id, action)
+            except ValueError as error:
+                raise SystemExit(str(error))
+    view = _view(args.workflow)
+    if view is None:
+        raise SystemExit("这个助理没有项目记忆。")
+    data = view.get("claims")
+    if args.json:
+        print(json.dumps({"freshness": view["freshness"], "claims_state": view["claims_state"],
+                          "claims": {k: v for k, v in (data or {}).items() if k != "body"}},
+                         ensure_ascii=False, indent=1))
+        return 0
+    from memory_engine import project_memory
+    print(project_memory.freshness_line(view) or "这份项目记忆没有记录覆盖范围。")
+    if not data:
+        print("事项状态无法核实。" if view["claims_state"] == "unknown" else "事项标注已关闭。")
+        return 0
+    for name, rows in (("未结但不在正文中", data["overflow"]),
+                       ("已有办结依据或存疑", data["changes"]), ("最近办结", data["recent"])):
+        if rows:
+            print("\n%s：" % name)
+            for row in rows:
+                word = {"closed": "已办结", "doubt": "存疑", "open": "未结"}.get(row["state"], row["state"])
+                print("  %s %s %s%s" % (row["id"], word, row["title"], "　" + row["basis"] if row["basis"] else ""))
+    counts = data["counts"]
+    if not counts["tracked"]:
+        # 登记表为空不等于没有待办：这份底图的事项还没有登记过。
+        print("事项尚未登记，记忆调度器的下一轮会登记；在此之前请以正文为准。")
+        return 0
+    print("\n待决定 %d 项，待操作 %d 项；存疑 %d 项。" % (counts["decisions"], counts["actions"], counts["doubt"]))
     return 0
 
 
@@ -104,7 +160,7 @@ def _legacy_writes(args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("action", choices=("query", "trace", "fix", "board", "legacy-writes"))
+    ap.add_argument("action", choices=("query", "trace", "fix", "board", "claims", "legacy-writes"))
     ap.add_argument("--date", help="某一天，YYYY-MM-DD（本机时区）")
     ap.add_argument("--since", help="起始时间：ISO 时间、日期，或 7d、12h")
     ap.add_argument("--until", help="结束时间（不含）")
@@ -121,8 +177,10 @@ def main():
     ap.add_argument("--off", action="store_true",
                     help="legacy-writes：停止写 journal.md 和认知候选池（退出条件验证通过后执行）")
     ap.add_argument("--on", action="store_true", help="legacy-writes：恢复双写")
+    ap.add_argument("--reopen", help="claims：把一个已办结或存疑的事项记为仍未结（事项编号）")
+    ap.add_argument("--close", help="claims：确认一个事项已办结（事项编号）")
     args = ap.parse_args()
-    return {"query": _query, "trace": _trace, "fix": _fix, "board": _board,
+    return {"query": _query, "trace": _trace, "fix": _fix, "board": _board, "claims": _claims,
             "legacy-writes": _legacy_writes}[args.action](args)
 
 

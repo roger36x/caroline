@@ -13,10 +13,12 @@ Use these commands instead of opening files in `.memory/` directly:
 
 ```bash
 python3 .claude/skills/memory/scripts/mem_read.py show --id <id>
-python3 .claude/skills/memory/scripts/mem_read.py search <keywords>
+python3 .claude/skills/memory/scripts/mem_read.py search <keyword> [more-keywords]   # all terms must appear
+python3 .claude/skills/memory/scripts/mem_read.py search '"exact phrase"' other-term # single quotes preserve double quotes
 python3 .claude/skills/memory/scripts/mem_read.py list [--tier sealed]
 caroline-events query [--date YYYY-MM-DD | --since 7d] [--q <keywords>]
 caroline-events trace --task <task-id>
+caroline-events claims --workflow <assistant-id>      # item states in project memory and what settled them
 ```
 
 The session context already includes the current assistant's project memory, update time, and lookup id. It reflects past records only, not live state or authorization to act. Use `mem_read.py show` when it is missing or needs checking against the latest copy, `mem_read.py search` to search project memory or `_sealed`, and `caroline-events query` for event logs and original evidence. Original conversations, event logs, and `_sealed` entries are not injected automatically. Confirm the task actually needs local sensitive content before reading it, strip unrelated personal information from output, and never leak it.

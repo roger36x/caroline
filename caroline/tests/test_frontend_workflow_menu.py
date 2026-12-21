@@ -71,7 +71,7 @@ def test_workflow_menu_opens_read_only_memory_view():
     assert "/workbench/project-memory?domain=" in view and "/workbench/memory?name=" in view
     assert 'sheet.classList.add("wf-memory-sheet")' in view
     assert 'document.createElement("article")' in view
-    assert "projectMemoryReaderHtml(p, item, txt)" in view
+    assert "projectMemoryReaderHtml(p, item, marked || txt)" in view
     reader = memory[memory.index("function projectMemoryReaderHtml"):memory.index("async function openWorkflowMemory")]
     assert "项目详情" in reader and "检索编号" in reader
     assert "projectMemoryBodyHtml(text)" in reader

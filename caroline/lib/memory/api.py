@@ -1,14 +1,29 @@
 """记忆领域路由:记忆区树/读/就地编辑、项目关键记忆、备忘录存取(蒸馏喂给记忆引擎)。
 拆分自 ui_server._workbench;owns() 按路径认领,
 handle(h) 内 h 为 Handler 实例,行为与原 if 链一致。"""
-import os, json, urllib.parse
+import os, json, re, urllib.parse
 from deskcfg import REPO_ROOT
 from memory_store import _memory_tree, _memory_read, _memory_edit, _project_memory
 
 
+def _live(dom):
+    """读取时算出的时效与事项状态；算不出时返回 None，页面照旧显示正文。"""
+    try:
+        import memory_host
+        view = memory_host.project_view(dom)
+    except Exception:
+        view = None
+    if not view:
+        return None
+    fresh = view["freshness"]
+    return {"freshness": {key: fresh[key] for key in ("state", "unread", "processing", "generated", "covered_ts")}
+            | {"reason": (fresh.get("error") or {}).get("reason", "")},
+            "claims_state": view["claims_state"], "claims": view["claims"]}
+
+
 def owns(p, method):
     return p in ("/workbench/memory", "/workbench/memory/edit",
-                 "/workbench/project-memory", "/workbench/notepad")
+                 "/workbench/project-memory", "/workbench/project-memory/claim", "/workbench/notepad")
 
 
 def handle(h, p, q, method):
@@ -37,7 +52,25 @@ def handle(h, p, q, method):
         # 项目(容器)关键记忆:解析 frontmatter 的可读列表(summary/来源/汇总),供总览与 panel 展示
         params = urllib.parse.parse_qs(q)
         dom = (params.get("domain") or [""])[0]
-        return h._send_json({"items": _project_memory(dom)})
+        items = _project_memory(dom)
+        if items:
+            items[0]["live"] = _live(dom)
+        return h._send_json({"items": items})
+    if p == "/workbench/project-memory/claim" and method == "POST":
+        # 用户对一个事项的确认：重开或确认办结。只追加一条记录，不改正文和流水。
+        ln = int(h.headers.get("Content-Length", 0))
+        try: body = json.loads(h.rfile.read(ln) or b"{}")
+        except Exception: body = {}
+        dom, claim_id = str(body.get("domain") or ""), str(body.get("id") or "")
+        if not re.fullmatch(r"[\w:-]+", dom):
+            return h._send_json({"error": "invalid domain"}, 400)
+        try:
+            from memory_engine import claims
+            from memory_store import _memory_root
+            claims.user_action(_memory_root(), dom, claim_id, str(body.get("action") or ""))
+        except ValueError as exc:
+            return h._send_json({"error": str(exc)}, 422)
+        return h._send_json({"ok": True, "live": _live(dom)})
     if p == "/workbench/notepad" and method in ("GET", "POST"):
         # 备忘录应用持久化:GET 整份取,POST 整份存(domains/<域>/notepad.json)。
         # 原 localStorage 迁移由前端首载完成;agent 在会话 cwd 直接读写同一份文件。

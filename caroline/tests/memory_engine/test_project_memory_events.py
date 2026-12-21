@@ -96,7 +96,7 @@ def test_rebuild_writes_four_sections_summary_fields_and_adoption_record(tmp_pat
     assert state["adopted"][WS] == [rows[0]["id"], rows[1]["id"]]
     assert rows[1]["id"] not in written
     assert pm.candidates(host, workspaces=[WS]) == []
-    assert "覆盖到 %s 的流水，已追平" % rows[1]["ts"] in pm.project_context(mem_root, WS)
+    assert "覆盖到 %s 的流水，已追平" % rows[1]["ts"] in pm.project_context(mem_root, WS, events=host.events)
 
 
 def test_backlog_is_read_in_batches_without_skipping_rows(tmp_path, mem_root, monkeypatch):
@@ -123,7 +123,7 @@ def test_failed_second_batch_keeps_cursor_and_marks_not_caught_up(tmp_path, mem_
     assert fm["caught_up"] is False and fm["backlog"] == 50
     assert fm["covered_event"] == rows[199]["id"]
     assert state_of(mem_root)["event_cursors"][WS] == rows[199]["id"]
-    assert "之后还有 50 行未读入" in pm.project_context(mem_root, WS)
+    assert "之后新增 50 条尚未整理进正文" in pm.project_context(mem_root, WS, events=host.events)
     # 下一轮从第 201 行继续，不重读也不跳过。
     [(_ws, item)] = pm.candidates(host, workspaces=[WS])
     assert [row["id"] for row in item["batch"]] == [row["id"] for row in rows[200:]]
