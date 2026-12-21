@@ -172,14 +172,14 @@ function hsDraftWrite(v, strict = false) {
   const t = v.inp ? hsInpText(v.inp) : "";
   const a = hsDraftAtts(v.atts);
   const q = (v.queue || []).filter((x) => x.text || (x.atts || []).length || x.missingAttachments)
-                           .map((x) => ({ t: x.text || "", a: hsDraftAtts(x.atts), labRevision:x.labRevision,
+                           .map((x) => ({ t: x.text || "", a: hsDraftAtts(x.atts),
                              missing: !!x.missingAttachments || hsDraftAtts(x.atts).length < (x.atts || []).length }));
   // s = 此刻正在飞的那一句。原来发送前先清输入框、把「空」立刻写进这里,那句话在 POST
   // 落地之前就只活在内存里:请求失败或页面被关掉,草稿是空的、后端也没有,重开就没了
   // (2026-08-25 用户实见:显示处理中,过一会儿什么都不显示,退出重开消息不见了)。
   // 隧道断的时候尤其容易——POST 要等满 60 秒才报错,人不会等那么久。
   const sd = v.sending
-    ? { t: v.sending.text || "", a: hsDraftAtts(v.sending.atts), rid: v.sending.requestID || "", labRevision:v.sending.labRevision,
+    ? { t: v.sending.text || "", a: hsDraftAtts(v.sending.atts), rid: v.sending.requestID || "",
         autoRetry: v.sending.autoRetry !== false, missing: !!v.sending.missingAttachments || hsDraftAtts(v.sending.atts).length < (v.sending.atts || []).length }
     : null;
   try {
@@ -218,14 +218,14 @@ function hsDraftLoad(v) {
   // 在会话里跑着了,人再按一次就是第二遍。挂成待判,由 hsFollowTick 那一路问过后端
   // 再决定:到了就悄悄撤掉,没到才还给输入框。
   if (d.s && (d.s.t || (d.s.a || []).length || d.s.missing)) {
-    v.sending = { text: d.s.t || "", atts: d.s.a || [], requestID: d.s.rid || "", labRevision:d.s.labRevision, autoRetry: d.s.autoRetry !== false, missingAttachments: !!d.s.missing };
+    v.sending = { text: d.s.t || "", atts: d.s.a || [], requestID: d.s.rid || "", autoRetry: d.s.autoRetry !== false, missingAttachments: !!d.s.missing };
     v.pendingSend = { ...v.sending };
     hsQPaint(v);
   }
   // 旧格式的队列存的是一串正文字符串,新的是 {t, a}。两种都认,不然升一次版草稿全丢。
   if (Array.isArray(d.q) && d.q.length) {
     v.queue = d.q.map((x) => (typeof x === "string" ? { text: x, atts: [] }
-                                                    : { text: x.t || "", atts: x.a || [], ...(x.labRevision ? {labRevision:x.labRevision} : {}), missingAttachments: !!x.missing }));
+                                                    : { text: x.t || "", atts: x.a || [], missingAttachments: !!x.missing }));
     hsQPaint(v);
   }
   if ((v.queue || []).some((q) => q.missingAttachments)) hsQIssue(v, "edit", "附件未能完整保存，请编辑消息并重新添加");
@@ -343,7 +343,7 @@ async function hsRecoverServerQueue(v, opts = {}) {
     const transient = !error?.recoveryLocal && (status === 0 || status === 502 || status === 503 || status === 504);
     const failures = transient ? (v.queueRecoveryFailures || 0) + 1 : 0;
     v.queueRecoveryFailures = failures;
-    // 后台探测遇到瞬时 503/断连先静默短重试两次，避免远程并发抢占连接槽位误弹持久报错条；
+    // 后台探测遇到瞬时 503/断连先静默短重试两次，避免中继并发抢槽误弹持久报错条；
     // 用户主动发送、确定性错误或连续重试仍失败时立即展示原因，且全程不放行未发队列。
     if (background && transient && failures < 3) {
       const delay = 1500 * failures;
@@ -373,15 +373,106 @@ async function hsRecoverServerQueue(v, opts = {}) {
   } finally { v.queueRecovering = false; }
 }
 
+// 留言属于服务器，不写入草稿，也不能被队尾编辑/发送逻辑当作用户消息。
+function hsNoticeSync(v, data) {
+  if (!data) return;
+  if (!data.error && (data.revision < (v.noticeRevision || 0) || !Array.isArray(data.items))) return;
+  if (!data.error && data.revision === v.noticeRevision && !v.noticeError) return;
+  v.noticeError = data.error ? "read" : "";
+  if (!data.error) {
+    v.noticeRevision = data.revision;
+    v.notices = data.items;
+  }
+  hsQPaint(v);
+}
+
+function hsNoticePost(v, fields) {
+  return api(`/session/${encodeURIComponent(v.sid)}/notices`, {
+    method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(fields)
+  });
+}
+
+// 只报告有无用户待发，不上传本地内容。每个页面独立续期，关闭页面后自动过期。
+function hsNoticePriority(v, renew = false) {
+  if (!v.sid || v.ephemeral || v.discardedTemporary) return;
+  const pending = !!(v.queue?.length || v.qSending || Number.isInteger(v.queueEditIndex)
+    || v.pendingSend || v.queueRecovery || v.backendDraft);
+  if (!pending && !v.noticePending) return;
+  if (pending === v.noticePending && !renew) return;
+  v.noticePending = pending;
+  v.noticePage ||= Date.now().toString(36) + Math.random().toString(36).slice(2);
+  const seq = v.noticeSeq = (v.noticeSeq || 0) + 1;
+  hsNoticePost(v, {action: "priority", page: v.noticePage, seq, pending}).catch(() => {
+    if (v.noticeSeq !== seq) return;
+    v.noticePending = !pending;
+    console.warn("Could not update local queue priority");
+  });
+}
+
+async function hsNoticeAction(v, item, action) {
+  if (item.busy) return;
+  item.busy = true;
+  try {
+    hsNoticeSync(v, await hsNoticePost(v, {id: item.id, action}));
+  } catch (error) {
+    // 更新和撤回按旧 ID 比较，不自动重试。先重新读取实际状态。
+    try {
+      const fresh = await api(`/session/${encodeURIComponent(v.sid)}/notices`);
+      hsNoticeSync(v, fresh);
+      if (error.status === 409 || fresh.items.some(x => x.id === item.id)) v.noticeError = "changed";
+    } catch { v.noticeError = "read"; }
+    hsQPaint(v);
+  } finally { item.busy = false; }
+}
+
+function hsNoticeRows(v, box, addAction) {
+  const en = typeof DeskI18n !== "undefined" && DeskI18n.locale === "en";
+  const labels = en ? {pending:"Notice", confirm:"Needs confirmation", paused:"Paused", dispatching:"Delivering", unknown:"Delivery unknown"}
+    : {pending:"留言", confirm:"待确认", paused:"已暂停", dispatching:"投递中", unknown:"投递结果待核对"};
+  const group = document.createElement("div");
+  group.className = "hs-notices";
+  for (const item of v.notices || []) {
+    const row = document.createElement("div");
+    row.className = "hs-q";
+    const t = document.createElement("span");
+    t.className = "hs-q-t";
+    const name = item.head.replace(/^desktop · /, "").replace(/:$/, "");
+    t.textContent = `${labels[item.state]} · ${name}：${item.preview}`;
+    t.title = `${name} (${item.source})\n${item.preview}`;
+    row.appendChild(t);
+    if (["confirm", "paused"].includes(item.state)) {
+      addAction(row, en ? "Deliver" : "确认投递", () => hsNoticeAction(v, item, "confirm"));
+    }
+    if (!["dispatching", "unknown"].includes(item.state)) {
+      const x = document.createElement("button");
+      x.type = "button"; x.className = "hs-q-x"; x.textContent = "×";
+      x.dataset.tip = en ? "Withdraw notice" : "撤回留言";
+      x.setAttribute("aria-label", x.dataset.tip + " · " + name);
+      x.onclick = e => { e.stopPropagation(); hsNoticeAction(v, item, "withdraw"); };
+      row.appendChild(x);
+    }
+    group.appendChild(row);
+  }
+  if (v.noticeError) {
+    const error = document.createElement("div");
+    error.className = "hs-q-status";
+    error.textContent = v.noticeError === "read" ? (en ? "Unable to verify notices" : "无法核对留言状态")
+      : (en ? "Notice changed. Check before continuing." : "留言状态已变化，请核对后再操作");
+    group.appendChild(error);
+  }
+  box.appendChild(group);
+}
+
 // 排队:一回合在跑的时候接着输入,不必等。TUI 是这么做的,GUI 没理由更笨——
 // 想到什么就写下来,轮到它自然会发。清单摆在输入框上方,发出去之前都还能撤。
 function hsQPaint(v) {
+  if (typeof hsNoticePriority === "function") hsNoticePriority(v);
   const box = v.el.querySelector(".hs-queue");
   if (!box) return;
   const list = v.queue || [];
   const legacy = v.pendingSend && !v.pendingSend.requestID;
   // 发送与回执核对由过程状态承载；这里仅保留待发消息和旧版人工核对入口。
-  box.hidden = !list.length && !legacy && !Number.isInteger(v.queueEditIndex);
+  box.hidden = !list.length && !legacy && !Number.isInteger(v.queueEditIndex) && !v.notices?.length && !v.noticeError;
   box.innerHTML = "";
   const issue = v.queueIssue;
   const editing = Number.isInteger(v.queueEditIndex);
@@ -440,6 +531,7 @@ function hsQPaint(v) {
     }
     box.appendChild(status);
   }
+  if (v.notices?.length || v.noticeError) hsNoticeRows(v, box, addAction);
 }
 
 function hsLegacyDraft(v) {
@@ -638,10 +730,6 @@ async function hsQFlush(v) {
   if (v.recallResolving || (v.recallState && v.recallState.phase !== "done")) return;
   const list = (v.queue || []).filter((q) => (q.text || "") || (q.atts || []).length || q.missingAttachments);
   if (!list.length || v.qSending || v.busy || !v.turnReady) return;
-  if (String(v.sid || '').startsWith('adp_lab_') && (v.labChanging || !v.modelLab?.revision ||
-      list.some(q => q.labRevision !== v.modelLab.revision))) {
-    hsQIssue(v, 'edit', DeskI18n.t('lab.stale')); return;
-  }
   if (list.some((q) => q.missingAttachments)) {
     hsQIssue(v, "edit", "附件未能完整保存，请编辑消息并重新添加"); return;
   }
@@ -671,7 +759,7 @@ async function hsQFlush(v) {
   const atts = [];
   list.forEach((q) => atts.push(...(q.atts || [])));
   let ok = false, err = null;
-  try { ok = await hsDispatch(v, text, atts, list[0].labRevision); } catch (e) { err = e; }
+  try { ok = await hsDispatch(v, text, atts); } catch (e) { err = e; }
   if (!ok) {
     v.queue = list.concat(v.queue || []);   // 放回原位,人还能改、还能撤、下一拍再试
     if (!v.queueIssue) hsQIssue(v, "action", "消息未发送，请检查后重试");
@@ -682,6 +770,7 @@ async function hsQFlush(v) {
     if (err) { hsBusy(v, false); hsErrorNotice(v, "队列发送失败：" + (err.message || err), "delivery"); }
   }
   v.qSending = false;
+  if (typeof hsNoticePriority === "function") hsNoticePriority(v);
 }
 
 async function hsSend(v) {
@@ -693,15 +782,6 @@ async function hsSend(v) {
   // 露面即可输入，但 Shepherd/普通会话的判定来自异步 /config。先等它，避免把本应带
   // engine 的消息按普通会话发出，也避免斜杠命令在错误分支执行。
   if (v.configReady) await v.configReady;
-  if (String(v.sid || '').startsWith('adp_lab_')) {
-    if (v.labChanging || !v.modelLab?.revision || !globalThis.webkit?.messageHandlers?.modelLab) {
-      hsErrorNotice(v, DeskI18n.t('lab.offline'), 'delivery'); return;
-    }
-    const draft = hsInpText(v.inp).trim();
-    if (draft.startsWith('/') || v.atts?.length || new TextEncoder().encode(draft).length > 16384) {
-      hsErrorNotice(v, DeskI18n.t('lab.textOnly'), 'delivery'); return;
-    }
-  }
   if (v.queuePaused && v.shepherdMode === undefined) {
     hsEnvironment(v, { state: "warning", stage: "delivery",
       label: "会话配置尚未读取，暂停的队列和草稿已保留，请稍后发送" });
@@ -771,7 +851,7 @@ async function hsSend(v) {
   if (v.ephemeral && !(await hsMaterializeDraft(v))) return;
   v.inp.textContent = "";
   v.atts = []; hsAttPaint(v);
-  const queued = v.modelLab ? {text, atts, labRevision:v.modelLab.revision} : {text, atts};
+  const queued = { text, atts };
   if (Number.isInteger(v.queueEditIndex)) {
     (v.queue = v.queue || []).splice(Math.min(v.queueEditIndex, v.queue.length), 0, queued);
     v.queueEditIndex = null; v.queueRetries = 0; v.queueRetryAt = 0;
@@ -789,7 +869,7 @@ async function hsSend(v) {
   hsDraftSave(v, true);
   // 直接发的这一路把话留在了输入框之外,出错时至少要说一声:静默的 rejection 会让
   // 界面停在「处理中」,人以为在跑
-  hsDispatch(v, text, atts, queued.labRevision).then((ok) => {
+  hsDispatch(v, text, atts).then((ok) => {
     // hsDispatch 自己吞掉 POST 的异常并回 false(状态已经改成「发送失败」),所以这一句
     // 要看返回值,不能只挂 catch——只挂 catch 的话失败时什么都不做,话就没了。
     if (!ok) hsRestoreUnsent(v, text, atts);
@@ -801,13 +881,9 @@ async function hsSend(v) {
   });
 }
 
-async function hsDispatch(v, text, atts, labRevision) {
+async function hsDispatch(v, text, atts) {
   if (v.configReady) await v.configReady;   // 队列、重试等非 hsSend 调用方也守同一道配置闸
-  const localDemo = String(v.sid || '').startsWith('adp_lab_');
-  if (localDemo && (!labRevision || labRevision !== v.modelLab?.revision || v.labChanging ||
-      atts?.length || !globalThis.webkit?.messageHandlers?.modelLab?.postMessage)) {
-    hsQIssue(v, 'edit', DeskI18n.t('lab.stale')); return false;
-  }
+  if (v.selectionSaving) { hsQIssue(v, 'edit', DeskI18n.t('connections.waitTurn')); return false; }
   if (v.clearingTemporary || v.discardedTemporary) return false;
   if (v.recallResolving || (v.recallState && v.recallState.phase !== "done")) {
     hsRecallPanel(v); return false;
@@ -854,7 +930,7 @@ async function hsDispatch(v, text, atts, labRevision) {
   // 发成功,消息就从界面上蒸发了,而后端一无所知。
   // 先把这一句落进草稿再发。直发与队列出队两条路都经过这里,守在这一处就够。
   // 收不到回执时它是唯一的存根:页面被关掉、请求失败,重开都还找得回来。
-  v.sending = localDemo ? {text, atts, labRevision, autoRetry:false} : { text, atts };
+  v.sending = { text, atts };
   const attempt = {
     id: "prompt_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2),
     turn: t0, previousGeneration, generation: v.turnGeneration,
@@ -864,20 +940,11 @@ async function hsDispatch(v, text, atts, labRevision) {
   if (attempt) v.sending.requestID = attempt.id;
   hsDraftSave(v, true);
   try {
-    if (localDemo) {
-      const response = await globalThis.webkit.messageHandlers.modelLab.postMessage({
-        action:'send', sid:v.sid, revision:labRevision, request:attempt.id, text,
-      });
-      if (response?.conflict) {
-        void hsEngineSync(v);
-        throw Object.assign(new Error(DeskI18n.t('lab.conflict')), {code:'lab_conflict',status:409});
-      }
-      if (!response?.accepted) throw new Error(DeskI18n.t('lab.unknown'));
-    } else await api(`/session/${encodeURIComponent(v.sid)}/prompt_async`, {
+    await api(`/session/${encodeURIComponent(v.sid)}/prompt_async`, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ parts: [{ type: "text", text }, ...atts],
         client_request_id: attempt.id,
-        ...(v.shepherdMode ? { engine: v.engine } : {}) }), timeout: 60000 });
+        ...(v.shepherdMode ? { engine: v.engine, selection_revision: v.selectionRevision || 0 } : {}) }), timeout: 60000 });
     if (attempt && (attempt.rejected || attempt.recalled || v.promptDispatch !== attempt)) return true;
     v.queueRetries = 0; v.queueRetryAt = 0;
     v.pendingSend = { ...attempt.sending }; // All GUI engines verify durable acceptance across restart.
@@ -888,8 +955,8 @@ async function hsDispatch(v, text, atts, labRevision) {
   } catch (e) {
     if (attempt && (attempt.rejected || attempt.recalled || v.promptDispatch !== attempt)) return true;
     const inputRejected = e && ["invalid_image", "invalid_attachment", "turn_input_too_large", "prompt_body_too_large", "image_transport_too_large"].includes(e.code);
-    if (e && (e.code === "recall_pending" || e.code === "lab_conflict" || e.code === "exp_conflict"
-              || inputRejected || e.code === "delivery_uncertain"
+    if (e && (e.code === "recall_pending" || e.code === "exp_conflict"
+              || inputRejected || e.code === "model_selection_changed" || e.code === "delivery_uncertain"
               || e.code === "delivery_cleanup")) {
       // 服务端明确未接收，不再按文本与上一条同文消息比对，草稿由调用方恢复。
       v.turnGeneration = previousGeneration;
@@ -897,8 +964,11 @@ async function hsDispatch(v, text, atts, labRevision) {
       if (g) { v.goalPending = null; hsGoalSync(v); }
       v.sending = null; hsBusy(v, false); v.turnReady = true;
       const deliveryBlocked = e.code === "delivery_uncertain" || e.code === "delivery_cleanup";
-      if (e.code === 'lab_conflict') hsQIssue(v, 'edit', DeskI18n.t('lab.conflict'));
-      else if (e.code === "recall_pending") hsQIssue(v, "state", "等待撤回处理完成");
+      if (e.code === 'model_selection_changed') {
+        v.noDrain = true;
+        hsQIssue(v, 'action', e.detail || DeskI18n.t('connections.selectionFailed'));
+        hsEngineSync(v);
+      } else if (e.code === "recall_pending") hsQIssue(v, "state", "等待撤回处理完成");
       else if (deliveryBlocked) hsQIssue(v, "state", "正在核对上一轮执行结果");
       else hsQIssue(v, inputRejected ? "edit" : "action", inputRejected ? "输入无法发送，请编辑消息或减少附件" : "消息未发送，请检查会话状态");
       if (!v.qSending) hsDraftSave(v, true);
@@ -935,7 +1005,7 @@ async function hsDispatch(v, text, atts, labRevision) {
     // 请求失败 ≠ 没发出去。prompt_async 是先起回合、再回 204:204 在隧道里丢掉时
     // 回合已经在跑了。当成「没发出去」把话退回输入框,那条消息其实还留在会话里,
     // 人再按一次就发了两遍。问一句后端,别猜。
-    attempt.sending.autoRetry = !localDemo && (!e.status || [408, 429, 500, 502, 503, 504].includes(e.status));
+    attempt.sending.autoRetry = !e.status || [408, 429, 500, 502, 503, 504].includes(e.status);
     const evidence = {};
     const got = await hsSentOrNot(v, text, evidence);
     if (attempt.rejected || attempt.recalled || v.promptDispatch !== attempt) return true;

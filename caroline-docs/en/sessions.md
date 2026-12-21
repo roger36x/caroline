@@ -1,6 +1,6 @@
 # Sessions and collaboration
 
-Caroline supports Claude Code, Codex, Pi Coding, and Antigravity. The engine and the model together determine which capabilities a turn runs with.
+Caroline supports Claude Code, Codex, Pi Coding, and Antigravity, plus optional Freehand in Shepherd sessions. The engine and the model together determine which capabilities a turn runs with.
 
 ## Starting and continuing
 
@@ -20,7 +20,7 @@ Click a queued item or press the Up key to take the last item back for editing a
 
 ## Shepherd continuous sessions
 
-Shepherd in the engine menu is a session mode, not another model. Sessions created while it is on can switch among Claude, Codex, Pi, and Antigravity while keeping the same public session; the target engine first catches up on confirmed history and then starts working. Ordinary sessions are not converted.
+Shepherd in the engine menu is a session mode, not another model. Sessions created while it is on can switch among Claude, Codex, Pi, Antigravity, and Freehand while keeping the same public session; the target engine first catches up on confirmed history and then starts working. Ordinary sessions are not converted.
 
 A new Shepherd session defaults to the execution engine last chosen in Shepherd, along with that engine's most recently saved model, effort, and automatic compaction settings; when the creation entry point names an engine explicitly, that choice prevails. Existing sessions keep their own settings and do not change with other sessions. Business roles and authorizations are not inherited as global defaults.
 
@@ -53,6 +53,10 @@ When a tool asks for input or authorization, follow the prompt in the interface.
 ## Collaborating across sessions
 
 The Agent can see reachable sessions with `caroline-msg list` (which shows assistant names and hides archived deleted assistants unless `--all` is passed) and hand off one way with `send`. `caroline-msg ask <session> "question or keywords"` reads the stable history directly and returns cited material, which the current session uses to answer; it does not start the target model, queue anything, or create a mailbox. The default and maximum read time is 5 seconds, after which the separate reading process is terminated.
+
+`caroline-msg send <session> "message"` leaves one unread notice per sender and recipient. Each turn can contact three targets, and each target accepts four senders. A duplicate returns 409. Use `caroline-msg send --replace <session> "updated message"` only to replace an unread notice.
+
+Pending notices appear above the recipient’s composer. Select × to withdraw before dispatch. When ready, the session processes the batch in one turn after reported user queues. After two automatic hops or an interrupted turn, select Deliver to continue. Check the conversation before resending if delivery is uncertain.
 
 A Shepherd result is bound to a `head_seq/head_hash`, skips the running turn, and returns user and assistant text verified against its sources. Material is chosen from recent turns together with existing index hits; a missing or stale index, unavailable source text, or truncation is reported explicitly through `partial/warnings/coverage`. The index is not rebuilt within the request; it is refreshed incrementally in the background after a normal turn settles. For ordinary engine sessions, only the recently settled Caroline message projection is read; citations include the message ID and snapshot hash, and this is not the same as the full native archive. Tool arguments, tool output, thinking, images, and attachments are not exported by default.
 

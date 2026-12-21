@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """会话之间递一条消息(任意引擎 → 任意引擎)。
 
-投递通路本来就通:会话 id 全局唯一,`POST /session/<sid>/prompt_async` 由
-ui_contract._adapter_owning 按 id 找归属适配器,与引擎、与当前偏好都无关;
-`prompt_async` 里的每会话回合锁顺带给了排队语义——目标空闲就跑,正在跑就等它这轮完。
-单向通知走 send；ask 只读目标稳定历史并返回证据，由当前会话回答。
+send 走服务端单槽位留言，目标空闲时合并投递；重复发送需显式 --replace。
+ask 只读目标稳定历史并返回证据，由当前会话回答。
 不启动目标模型、不排队、不创建 mailbox；wait 仅用于领取旧版问询结果。
 
 给 agent 用,因此接口是 shell 命令而不是工具定义:codex / pi 的工具表
@@ -20,7 +18,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 import peer_mailbox
-from peer_message import split_peer_message
+from peer_message import send_proof, split_peer_message
 from session_names import read_titles, resolve_title
 
 PORT = os.environ.get("CAROLINE_UI_PORT", "7865")
@@ -30,7 +28,7 @@ ME = os.environ.get("CAROLINE_SESSION_ID", "")
 MY_ENGINE = (os.environ.get("CAROLINE_PUBLIC_ENGINE", "")
              or os.environ.get("CAROLINE_ENGINE", ""))
 BASE = f"http://127.0.0.1:{PORT}"
-DATA = os.path.expanduser("~/.local/share/caroline/data/adapter")
+DATA = os.path.join(os.environ.get("CAROLINE_DATA_HOME") or os.path.expanduser("~/.local/share/caroline/data"), "adapter")
 WORKSPACE = os.environ.get("CAROLINE_REPO_ROOT",
                            os.path.expanduser("~/.local/share/caroline/workspace"))
 ENGINES = ("claude", "codex", "pi")
@@ -228,19 +226,22 @@ Caroline 会在 source=peer 的临时隔离上下文中处理，不写入目标�
 请只根据已有上下文直接回复，不要调用工具或 caroline-msg send；最终正文只写回请求 {request_id}。"""
 
 
-def _post(tgt, body, peer_request_id=""):
+def _post(tgt, body, *, replace=False):
     text, peer_head = split_peer_message(body)
     part = {"type": "text", "text": text}
     if peer_head:
         part["peer_head"] = peer_head
-    payload = {"parts": [part]}
-    if peer_request_id:
-        payload["peer_request_id"] = peer_request_id
+    payload = {"action": "send", "parts": [part], "source": ME, "replace": replace}
+    raw = json.dumps(payload).encode()
+    proof = send_proof(os.environ.get('CAROLINE_APP_CONTROL_SESSION_CAPABILITY', ''), tgt['sid'], raw)
     req = urllib.request.Request(
-        f"{BASE}/session/{tgt['sid']}/prompt_async",
-        data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json"}, method="POST")
-    urllib.request.urlopen(req, timeout=15).read()
+        f"{BASE}/session/{tgt['sid']}/notices", data=raw,
+        headers={"Content-Type": "application/json", "X-Caroline-Notice": proof}, method="POST")
+    response = urllib.request.urlopen(req, timeout=15)
+    receipt = json.loads(response.read())
+    if not receipt.get('id') or receipt.get('status') not in ('pending', 'confirm'):
+        raise ValueError('invalid notice receipt')
+    return receipt
 
 
 def _failure_detail(exc):
@@ -432,12 +433,16 @@ def cmd_send(a):
     body = FRAME.format(head=headline(me or {"engine": MY_ENGINE}),
                         sid=ME or "?", text=text)
     try:
-        _post(tgt, body)
+        result = _post(tgt, body, replace=getattr(a, 'replace', False))
     except Exception as ex:
-        print(f"送不出去:{_failure_detail(ex)}", file=sys.stderr)
+        if isinstance(ex, urllib.error.HTTPError) and 400 <= ex.code < 500:
+            print(f"未留言（{ex.code}）：{_failure_detail(ex)}", file=sys.stderr)
+        else:
+            print("留言结果未知，请先核对目标信箱，不要重复发送。", file=sys.stderr)
         return 1
-    print(f"已送达 {tgt['sid']}（{tgt['engine']} · {tgt['title'][:36]}）。"
-          "这是单向通知；回复即使发来，也要等当前回合结束后才能进入本会话。")
+    action = "已替换留言" if result.get('replaced') else "已留言"
+    when = "已达自动唤醒上限，等待用户确认" if result.get('status') == 'confirm' else "待目标空闲后投递"
+    print(f"{action} {tgt['sid']}；{when}。")
     return 0
 
 
@@ -482,6 +487,7 @@ def main():
     ls.set_defaults(fn=cmd_list)
     s = sub.add_parser("send", help="发一条消息")
     s.add_argument("to", help="会话号(可用前缀)或标题片段")
+    s.add_argument("--replace", action="store_true", help="仅覆盖发给此会话的未读留言，不追加")
     add_message_args(s)
     s.set_defaults(fn=cmd_send)
     ask = sub.add_parser("ask", help="读取目标稳定历史，返回引用材料供当前会话回答（不调用目标模型）")

@@ -552,5 +552,52 @@ class ReconciliationTransition(unittest.TestCase):
         self.assertEqual(pending['target_binding_id'], 'binding_new')
         self.assertEqual(state['reconciliations'][0]['inflight']['attempt_id'], 'attempt_old')
 
+    def test_recover_with_turn_guard_clears_stale_recovery_notice(self):
+        import threading
+        from engine_adapters.shepherd import ShepherdAdapter
+
+        sid = 'adp_recover_notice_test'
+        for outcome, active_turn, expect_cleared in (
+            ('recovered_incomplete', None, True),
+            ('committed', None, True),
+            ('needs_reconciliation', {'recovery_state': 'blocked'}, False),
+        ):
+            with self.subTest(outcome=outcome):
+                published = []
+                adapter = ShepherdAdapter.__new__(ShepherdAdapter)
+                adapter._lock = threading.Lock()
+                adapter._requested_switch_locks = {}
+                adapter.index = {
+                    sid: {
+                        'environment_issues': {
+                            'recovery': {
+                                'state': 'warning',
+                                'stage': 'recovery',
+                                'label': 'Shepherd 上轮原生终态未确认，已阻止自动重跑；需要核验私有执行记录',
+                            }
+                        }
+                    }
+                }
+                adapter.service = mock.Mock()
+                adapter.service.coordinator.state.return_value = {'active_turn': active_turn}
+                adapter._recovery = mock.Mock()
+                adapter._recovery.recover_guarded.return_value = {'outcome': outcome}
+                adapter._sync_active_binding = mock.Mock()
+                adapter._env_publish = lambda s, payload: published.append((s, payload))
+
+                with mock.patch('self_update.external_draining', return_value=False):
+                    got = adapter._recover_with_turn_guard(sid, trigger='turn_finished', blocking=False)
+
+                self.assertEqual(got['outcome'], outcome)
+                if expect_cleared:
+                    adapter._sync_active_binding.assert_called_once_with(sid)
+                    self.assertEqual(len(published), 1)
+                    self.assertEqual(published[0][0], sid)
+                    self.assertEqual(published[0][1]['state'], 'ready')
+                    self.assertEqual(published[0][1]['stage'], 'recovery')
+                else:
+                    adapter._sync_active_binding.assert_not_called()
+                    self.assertEqual(published, [])
+
 
 if __name__ == '__main__': unittest.main()

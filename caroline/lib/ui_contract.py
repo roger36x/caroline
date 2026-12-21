@@ -161,6 +161,60 @@ class UiContractMixin:
         rows.sort(key=lambda s: -((s.get("time") or {}).get("updated") or 0))
         return rows
 
+    def _notice_route(self, ad, sid, method):
+        from peer_slots import SlotError
+        from peer_message import send_proof
+        from app_control.capability import issue
+        import hmac
+        notices = getattr(_bus, 'peer_slots', None)
+        if not notices or not ad or sid not in ad.index:
+            return self._send_json({'error': '目标会话不可用'}, 404)
+        try:
+            if method == 'GET':
+                return self._send_json(notices.snapshot(sid))
+            if method != 'POST':
+                return self._send_json({'error': 'unsupported'}, 405)
+            length = int(self.headers.get('Content-Length', 0))
+            if not 0 < length <= 512 * 1024:
+                self.close_connection = True
+                raise SlotError('留言请求大小无效', 413)
+            raw = self.rfile.read(length)
+            body = json.loads(raw)
+            if not isinstance(body, dict):
+                raise SlotError('留言请求无效', 400)
+            action = body.get('action')
+            if action == 'priority':
+                notices.priority(sid, body.get('page'), body.get('seq'), body.get('pending'))
+                return self._send_json({'ok': True})
+            if action in ('withdraw', 'confirm'):
+                return self._send_json(notices.action(sid, body.get('id'), action))
+            if action != 'send':
+                raise SlotError('未知留言操作', 400)
+            source = body.get('source')
+            parts = body.get('parts')
+            if (not isinstance(source, str) or not re.fullmatch(r'adp_[a-zA-Z0-9_-]{1,150}', source)
+                    or not isinstance(parts, list) or len(parts) != 1 or not isinstance(parts[0], dict)
+                    or parts[0].get('type') != 'text' or body.get('engine')):
+                raise SlotError('只接受当前会话发送的纯文本留言', 400)
+            # Session ids are public. Do not let another session spend this turn's quota.
+            proof = self.headers.get('X-Caroline-Notice', '')
+            if (not re.fullmatch('[a-f0-9]{64}', proof) or not self._adapter_owning(source)
+                    or not hmac.compare_digest(proof, send_proof(issue(source), sid, raw))):
+                raise SlotError('未能确认发送会话身份', 403)
+            import self_update
+            with self_update.admit_work(user_activity=False) as admitted:
+                if not admitted:
+                    raise SlotError(self_update.admission_block_message('留言'))
+                result = notices.send(sid, source, parts[0].get('text'),
+                                      parts[0].get('peer_head', ''), body.get('replace', False))
+            return self._send_json(result, 202)
+        except SlotError as exc:
+            return self._send_json({'error': str(exc)}, exc.status)
+        except (ValueError, TypeError):
+            return self._send_json({'error': '留言请求或信箱格式无效'}, 400)
+        except OSError:
+            return self._send_json({'error': '无法读写留言信箱，请核对状态'}, 503)
+
     def _adapter_route(self, method):
         p = self.path.split("?", 1)[0]
         # 新建会话的引擎在请求体里，读到之后再选适配器。
@@ -173,6 +227,8 @@ class UiContractMixin:
                 ad = owner
             elif seg[2].startswith("adp_trial_"):
                 return self._send_json({"error": "trial session not found"}, 404)
+        if len(seg) == 4 and seg[3] == 'notices':
+            return self._notice_route(ad, seg[2], method)
         if p == "/session/search" and method == "GET":
             q = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
             query = (q.get("q") or [""])[0].strip()
@@ -233,14 +289,6 @@ class UiContractMixin:
                 except Exception:
                     pass
             engine_name = ad.execution_name(session_id) if hasattr(ad, "execution_name") else ad.name
-            from model_lab import managed
-            if managed(session_id):
-                if ad.name != 'shepherd' or session_id not in ad.index:
-                    return self._send_json({'error': 'unknown demo session'}, 404)
-                return self._send_json({'engine':'codex', 'shepherd_mode':True,
-                    'model_lab':ad.lab_status(session_id), 'model':ad.config_label(session_id),
-                    'opts':ad.session_options(session_id), 'options':ad.options_for_session(session_id),
-                    'execution':ad.execution_status(session_id), 'caps':{'stream':True}, 'slash':[]})
             legacy = _wb_state_read().get("engine_opts", {}).get(engine_name, {})
             # 会话跑出来的异常比引擎级预检更具体。原来字典里写了两次 environment,
             # 后一项会静默覆盖前一项,刷新后证书/限流等现场因此消失。
@@ -290,6 +338,8 @@ class UiContractMixin:
                 "shepherd_mode": bool(ad.name == "shepherd"),
                 "shepherd_trial": getattr(ad, "trial", False) is True,
                 "trial_policy": ad.trial_policy() if getattr(ad, "trial", False) is True else None,
+                **(ad.model_selection_state(session_id) if session_id and ad.name == 'shepherd'
+                   and hasattr(ad, 'model_selection_state') else {}),
                 "model": ad.config_label(session_id),   # 按这一段会话自报的来,不是引擎下任意一段
                 "opts": ad.session_options(session_id, legacy) if session_id else dict(legacy),
                 "environment": environment,
@@ -487,8 +537,16 @@ class UiContractMixin:
             return self._send_json(ad.resolve_delivery(seg[2], seg[4]))
         if len(seg) == 4 and seg[3] == "state" and method == "GET":
             # 控制面权威状态：前端据 ready 释放队列，不从消息内容或超时反推引擎是否空闲。
-            return self._send_json(ad.turn_state(seg[2]) if hasattr(ad, "turn_state")
-                                   else {"state": "ready", "generation": 0, "contract": 0})
+            state = ad.turn_state(seg[2]) if hasattr(ad, 'turn_state') else {
+                'state': 'ready', 'generation': 0, 'contract': 0}
+            notices = getattr(_bus, 'peer_slots', None)
+            if notices and seg[2] in ad.index:
+                try:
+                    state = {**state, 'notices': notices.snapshot(seg[2])}
+                except (OSError, ValueError):
+                    # Keep user delivery independent of a damaged inbox.
+                    state = {**state, 'notices': {'error': True}}
+            return self._send_json(state)
         if len(seg) == 4 and seg[3] == "around" and method == "GET":
             # 全文搜索点进来只铺目标附近的小窗，不为一处命中加载整段长历史。
             q = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
@@ -616,6 +674,12 @@ class UiContractMixin:
             except Exception:
                 return self._send_json({"error": "bad body"}, 400)
             remote = not getattr(self, "_lan_local_request", lambda: False)()
+            if self.headers.get('Sec-Fetch-Site') == 'cross-site':
+                return self._send_json({'error': '仅允许同源模型选择'}, 403)
+            if isinstance(body, dict) and 'confirmation' in body and (
+                    remote or self.headers.get('X-Caroline-Settings') != '1'
+                    or self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin')):
+                return self._send_json({'error': '历史传递必须由本机页面确认'}, 403)
             try:
                 status, res = ad.update_model_selection(
                     seg[2], body, registry=default_registry(ad.data_home), remote=remote)
@@ -813,6 +877,10 @@ class UiContractMixin:
                     return self._send_json(previous)
             peer_request_id = str(body.get("peer_request_id") or "")
             requested_engine = str(body.get("engine") or "").strip()
+            if not peer_request_id and getattr(_bus, 'peer_slots', None):
+                if (any(x.get('peer_head') for x in parts)
+                        or str(body.get('client_request_id') or '').startswith('notice_')):
+                    return self._send_json({'error': '请使用新版 caroline-msg send 发送留言'}, 409)
             # A detached watcher from an older Caroline can survive code upgrade and
             # repost a late answer without peer_request_id.  Verify its mailbox
             # claim and consume it as a migration event before any ordinary turn
@@ -880,13 +948,17 @@ class UiContractMixin:
                             seg[2], text, opts, refresh_opts=refresh_opts,
                             peer_request_id=peer_request_id, peer_head=peer_head)
                     else:
+                        request_opts = {}
+                        if ad.name == 'shepherd':
+                            request_opts.update(
+                                requested_engine=requested_engine,
+                                selection_revision=body.get('selection_revision'),
+                                remote_model_request=not getattr(self, '_lan_local_request', lambda: False)())
+                        if body.get('client_request_id'):
+                            request_opts['client_request_id'] = str(body['client_request_id'])[:128]
                         receipt = ad.prompt_async(seg[2], text, opts, atts,
-                                        **({'requested_engine':requested_engine}
-                                           if ad.name == 'shepherd' else {}),
-                                        **({'client_request_id': str(body['client_request_id'])[:128]}
-                                           if body.get('client_request_id') else {}),
-                                        confirmed_peer_cancel=confirmed_peer,
-                                        refresh_opts=refresh_opts, peer_head=peer_head)
+                            confirmed_peer_cancel=confirmed_peer, refresh_opts=refresh_opts,
+                            peer_head=peer_head, **request_opts)
             except Exception as exc:
                 if peer_request_id:
                     try:

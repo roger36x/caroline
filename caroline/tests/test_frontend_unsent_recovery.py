@@ -45,6 +45,8 @@ class UnsentSurvivesReload(unittest.TestCase):
     def test_发送前落存根_成功才撤(self):
         seg = fn("hsDispatch")
         i_set = seg.index("v.sending = { text, atts }")
+        self.assertLess(i_set, seg.index("hsDraftSave(v, true)", i_set))
+        self.assertLess(seg.index("hsDraftSave(v, true)", i_set), seg.index("prompt_async"))
         i_post = seg.index("prompt_async")
         self.assertLess(i_set, i_post, "存根要在 POST 之前落盘,之后就晚了")
         self.assertIn("v.sending = null", seg)

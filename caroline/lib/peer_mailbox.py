@@ -49,15 +49,20 @@ def _path(request_id, data_home=None):
     return _root(data_home) / (request_id + ".json")
 
 
-def _write(path, value):
+def _write(path, value, *, durable=False):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".peer-", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(value, f, ensure_ascii=False, indent=2)
+            if durable:
+                f.flush()
+                os.fsync(f.fileno())
             f.write("\n")
         os.chmod(tmp, 0o600)
         os.replace(tmp, path)
+        if durable:
+            oscompat.fsync_directory(str(path.parent))
     except Exception:
         try:
             os.unlink(tmp)

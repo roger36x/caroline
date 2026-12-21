@@ -571,9 +571,7 @@ class TurnRunnerMixin:
         if delivery and rid:
             user_msg["info"]["delivery_request_id"] = rid
         from .attachment_context import reference_catalog
-        from model_lab import managed
-        text_only = managed(sid)
-        _references, reference_index = ([], '') if text_only else reference_catalog(self, sid, user_msg)
+        _references, reference_index = reference_catalog(self, sid, user_msg)
         if delivery and rid:
             delivery.storing(sid, rid, message_id=umid)
         self._append_msg(sid, user_msg)
@@ -594,13 +592,13 @@ class TurnRunnerMixin:
         # and resume. It belongs to application context, never the user frame.
         _g = self.grounding(sid, first_turn=True)
         from .session_naming import prepare, delivered
-        name_ticket = None if text_only else prepare(self, sid)
+        name_ticket = prepare(self, sid)
         product_command = getattr(self, '_is_product_command', None)
         native_command = ((getattr(self, 'name', '') in ('claude', 'pi')
                            and text.lstrip().startswith('/'))
                           or (callable(product_command) and product_command(text)))
         task_hint = ''
-        if not native_command and not text_only:
+        if not native_command:
             try:
                 import task_ledger
                 from deskcfg import DATA_HOME
@@ -1267,6 +1265,14 @@ class TurnRunnerMixin:
         # their admission fence has settled, before publishing idle/ready.
         before_ready = getattr(self, '_before_turn_ready', None)
         ready_block = before_ready(sid, ctx) if before_ready is not None else None
+        notices = getattr(self.bus, 'peer_slots', None)
+        if notices is not None:
+            try:
+                notices.boundary(sid, ended_clean and not ready_block and not ctx.get('delivery_blocked'))
+            except Exception as exc:
+                # A mailbox error must never strand the user's turn in running.
+                from deskcfg import log
+                log('peer-slots', '收尾失败: ' + type(exc).__name__)
         if self._live.get(sid) is ctx:
             self._live.pop(sid, None)
         self.bus.publish({"type": "session.idle", "properties": boundary})

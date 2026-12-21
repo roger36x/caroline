@@ -1,7 +1,6 @@
 """跨引擎会话消息(bin/caroline-msg)。
 
-投递本身复用既有通路:会话 id 全局唯一,POST /session/<sid>/prompt_async 由
-ui_contract._adapter_owning 按 id 找归属适配器,prompt_async 的每会话回合锁给出排队语义。
+单向通知用 /session/<sid>/notices。服务端的槽位与合并投递另见 test_peer_slots。
 所以这里不测投递,测的是这条命令自己要负责的三件事。
 
 最要紧的是寻址:发错人的表现是发送方看到「已送达」,而消息落进了不相干的会话——
@@ -108,12 +107,25 @@ class MessageText(unittest.TestCase):
         args.to = "adp_you"
         rows = [{"sid": "adp_you", "engine": "codex", "title": "接收方"}]
         response = mock.Mock()
-        response.read.return_value = b"{}"
+        response.read.return_value = b'{"id":"test","status":"pending"}'
         with mock.patch.dict(self.m, {"sessions": lambda: rows, "headline": lambda r: "来源:"}), \
              mock.patch.object(self.m["urllib"].request, "urlopen", return_value=response) as post:
             self.assertEqual(self.m["cmd_send"](args), 0)
         payload = json.loads(post.call_args.args[0].data)
         self.assertIn("\n\n" + body + "\n\n——", payload["parts"][0]["text"])
+
+    def test_send_missing_receipt_is_unknown_without_retry(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        args = self.parser.parse_args(['hello'])
+        args.to = 'adp_you'
+        rows = [{'sid': 'adp_you', 'engine': 'pi', 'title': 'recipient'}]
+        with mock.patch.dict(self.m, {'sessions':lambda:rows, 'headline':lambda _: 'desktop · fixture:'}), \
+             mock.patch.object(self.m['urllib'].request, 'urlopen') as post, redirect_stderr(StringIO()) as err:
+            post.return_value.read.return_value = b'{}'
+            self.assertEqual(self.m['cmd_send'](args), 1)
+            self.assertIn('结果未知', err.getvalue())
+            post.assert_called_once()
 
     def test_main_parses_new_sources_for_send_and_ask(self):
         body = "第一段\n\n第二段"
@@ -133,6 +145,7 @@ class MessageText(unittest.TestCase):
         head = self.m["headline"]({"engine": "codex", "title": title})
         body = self.m["FRAME"].format(head=head, text="只讨论正文", sid="adp_me")
         with mock.patch.object(self.m["urllib"].request, "urlopen") as post:
+            post.return_value.read.return_value = b'{"id":"test","status":"pending"}'
             self.m["_post"]({"sid": "adp_you"}, body)
         part = json.loads(post.call_args.args[0].data)["parts"][0]
         self.assertIn("title-only", part["peer_head"])
@@ -183,6 +196,7 @@ class Addressing(unittest.TestCase):
         args = type("A", (), {"to": "adp_bbb222", "text": ["只讨论正文"]})()
         with mock.patch.object(self.m["urllib"].request, "urlopen") as post, \
              mock.patch.dict(os.environ, {"CAROLINE_ROLE": "local"}):
+            post.return_value.read.return_value = b'{"id":"test","status":"pending"}'
             self.assertEqual(self.m["cmd_send"](args), 0)
         part = json.loads(post.call_args.args[0].data)["parts"][0]
         self.assertEqual(part["peer_head"], "desktop · Shepherd · 桌面助理:")
