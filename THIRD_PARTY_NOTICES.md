@@ -51,8 +51,7 @@ public-source preparation must still exclude that trial from published history.
 | monaco-editor | 0.52.2 | MIT |
 | react / react-dom | 18.3.1 | MIT |
 | esbuild (build tool only) | 0.25.9 | MIT |
-| [Noto Serif SC](https://github.com/google/fonts/tree/main/ofl/notoserifsc) (variable; same design as Source Han Serif) | @fontsource-variable/noto-serif-sc 5.3.1 | SIL OFL 1.1 |
-| [LXGW WenKai Regular](https://github.com/lxgw/LxgwWenKai) | lxgw-wenkai-webfont 1.7.0 | SIL OFL 1.1 (font), MIT (web packaging) |
+| [Source Han Serif CN VF](https://github.com/adobe-fonts/source-han-serif) | @chinese-fonts/syst 3.0.0 | SIL OFL 1.1 (font), MIT (web packaging) |
 
 The reader ships the original WOFF2 subsets with their font and packaging notices
 in `frontend/app-assets/reader/vendor/fonts/` (`OFL-*.txt`, `MIT-*.txt`).

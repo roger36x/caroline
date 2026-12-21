@@ -23,13 +23,12 @@ await esbuild.build({
   logLevel: "warning",
 });
 
-// 保留上游的 unicode-range，只打包实际引用的 WOFF2（文楷仅常规体）。
-// 宋体用 Google Fonts 的 Noto Serif SC 可变分片：与思源宋体同一套字形，约 1.5 万码位、6 MiB；
-// 全量思源宋体 CN 约 17 MiB，会让安装包超过静态托管的上传上限。未覆盖的字回退到系统宋体。
+// 保留上游的 unicode-range，只打包实际引用的 WOFF2。
+// 只内置宋体：全量思源宋体 CN 可变分片约 17 MiB、3.1 万码位，生僻字和繁体字不必回退。
+// 楷体用系统字体，不随包：再带一套楷体会让安装包超过静态托管 50 MiB 的上传上限。
 // 不用 local()，避免不同设备同名字体的字形和字重不一致。
 const fontSheets = [
-  ["@fontsource-variable/noto-serif-sc", "wght.css", "google", "OFL"],
-  ["lxgw-wenkai-webfont", "lxgwwenkai-regular.css", "lxgw", "MIT"],
+  ["@chinese-fonts/syst", "dist/SourceHanSerifCN/result.css", "adobe", "MIT"],
 ];
 const fontDir = path.join(OUT, "fonts");
 fs.mkdirSync(fontDir, { recursive: true });
@@ -38,6 +37,7 @@ const sheets = fontSheets.map(([pkg, sheet, author, notice]) => {
   const src = path.join(root, sheet);
   // 上游有的不给 url() 加引号；统一成带引号的同目录相对路径。
   const css = fs.readFileSync(src, "utf8")
+    .replace(/local\("Source Han Serif CN VF"\),/g, "")
     .replace(/url\((?!['"])(\.\/[^)]+)\)/g, 'url("$1")');
   if (css.includes("local(")) throw new Error(`字体样式不应引用本机字体: ${sheet}`);
   const files = [...css.matchAll(/url\(['"]\.\/((?:files\/)?[\w-]+\.woff2)['"]\)/g)];

@@ -32,7 +32,7 @@ def main(argv):
     modules = os.path.join(APP_ROOT, "node_modules")
     if not all(os.path.isdir(os.path.join(modules, *p.split("/")))
                for p in ("@excalidraw/excalidraw", "monaco-editor", "foliate-js", "pdfjs-dist",
-                         "@fontsource-variable/noto-serif-sc", "lxgw-wenkai-webfont", "esbuild")):
+                         "@chinese-fonts/syst", "esbuild")):
         print("→ 安装内置 App 的锁定构建依赖")
         # 必须在包目录内运行 npm ci，原因见 build-builtin-apps.sh。
         if subprocess.run([npm, "ci", "--ignore-scripts"], cwd=APP_ROOT).returncode != 0:
