@@ -1,6 +1,6 @@
 # System Prompt 装配与治理
 
-Caroline 的系统提示不是单一文本文件，而是按执行引擎、运行方式和生命周期组合的多段契约。维护时必须同时核对正文来源、投递载体、刷新时机和历史边界。只修改某个适配器中的字符串，不能代表三引擎均已校准。
+Caroline 的系统提示不是单一文本文件，而是按执行引擎、运行方式和生命周期组合的多段契约。维护时必须同时核对正文来源、投递载体、刷新时机和历史边界。只修改某个适配器中的字符串，不能代表全部引擎均已校准。
 
 ## 权威来源
 
@@ -40,7 +40,7 @@ Caroline 管理的 Pi 推理、Shepherd、recap、控制进程、模型探测和
 
 ## 六种执行方式
 
-Claude、Codex、Pi 三个引擎分别有普通运行与 Shepherd 运行，共六种目标。引擎原生提示、Caroline 追加提示、developer instructions、隐藏用户上下文和首轮前缀的能力不同；不能假定某段文字在六种目标中使用相同载体。
+Claude、Codex、Pi 三个基线引擎分别有普通运行与 Shepherd 运行，共六种静态清单目标；Antigravity（普通与 Shepherd）和 Freehand（仅 Shepherd）现阶段由各自适配器调用 `compose_system` 接入同一套来源，尚未展开进第一阶段 YAML 清单。引擎原生提示、Caroline 追加提示、developer instructions、隐藏用户上下文和首轮前缀的能力不同；不能假定某段文字在不同目标中使用相同载体。
 
 `prompts/manifest.yaml` 声明语义段、版本、优先级、目标和投递计划，`prompts/capabilities.yaml` 声明各执行方式可用的载体，`prompt_sources.py` 维护稳定语义 ID 到实际代码位置的映射。当前 `prompt_governance.py` 是严格校验和审计层，不是运行时统一编译器；适配器仍是实际投递路径。
 

@@ -2,7 +2,7 @@
 
 ## 分层
 
-`context_delivery.py` 是三引擎共享的实际装配边界，不以字符串分隔符解释新的用户消息。
+`context_delivery.py` 是各引擎共享的实际装配边界，不以字符串分隔符解释新的用户消息。
 
 - 用户输入：文字与图片保持原样进入原生用户帧。
 - Caroline 规则：`_grounding` 保留授权、合规、表达与资料入口，进入系统或 developer 载体。
@@ -22,7 +22,7 @@
 | Codex | developerInstructions；exec 用 developer_instructions 配置 | developerInstructions |
 | Pi | append-system-prompt | append-system-prompt |
 
-普通 Codex 不再在首次用户消息里塞规则 seed，续聊同样装配当前规则。Claude unified-v1 不再追加逐回合 grounding 用户块；旧记录的身份与摘要校验继续保留。
+普通 Codex 不再在首次用户消息里塞规则 seed，续聊同样装配当前规则。Claude unified-v1 不再追加逐回合 grounding 用户块；旧记录的身份与摘要校验继续保留。Antigravity 与 Shepherd Freehand 同样调用 `compose_system` 将系统约定与低信任应用上下文分层装配。
 
 Claude/Pi 的当前系统正文参与常驻进程指纹。正文变化时在回合开始时重建进程，不能复用忽略新规则的旧进程，也不在正在执行的回合中热改。Shepherd 工作检查点按原有模型、provider、codec 与 cwd 边界复用，不改写历史或重跑工具。
 

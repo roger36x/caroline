@@ -2,7 +2,7 @@
 #
 # 不搬数据,各库留在自己的平台,消费方按登记的入口去查。Caroline 的外部知识有两类挂载:
 #
-#   git  —— 知识库本身是 markdown 仓,clone 进 kb-cache 再软链进工作流的 imports/,内容取过来
+#   git   —— 知识库本身是 markdown 仓,用户显式安装到 ~/.local/share/caroline/kb/,通过 kb/<name>/ 只读使用
 #   skill —— 知识库在平台上,只接查询能力,数据不落盘
 #
 # 本表登记的是 skill 类;git 类由 kb 注册表管,不重复登记。

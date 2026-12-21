@@ -5,7 +5,7 @@
 ## 文件
 
 - `manifest.yaml`：注入语义及差异。只引用稳定的 Segment/Resolver ID，不保存代码路径，也不展开六种执行方式；`refresh` 表示正文多久重新计算，`lifecycle` 表示语义在模型侧持续多久。
-- `capabilities.yaml`：通用能力、三个引擎差异、两种运行方式差异及少量交叉覆盖；编译器再展开成六种执行方式。
+- `capabilities.yaml`：通用能力、Claude／Codex／Pi 三个基线引擎差异、两种运行方式差异及少量交叉覆盖；编译器再展开成六种执行方式（Antigravity 与 Shepherd 专用的 Freehand 现阶段仍在各自适配器中直接调用 `compose_system` 装配，尚未纳入第一阶段静态清单）。
 - `../caroline/lib/prompt_sources.py`：稳定来源 ID 到当前 Markdown/Python 实现位置的唯一映射。代码重构只维护这里。
 - `../schemas/prompt-*.schema.json`：供编辑器、评审和外部工具使用的结构定义。
 - `../caroline/lib/prompt_governance.py`：运行时无第三方 Schema 依赖的严格校验、矩阵展开与 JSON 编译器。

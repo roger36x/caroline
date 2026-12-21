@@ -10,7 +10,7 @@ flowchart TD
   HTTP --> Domains[功能模块 owns / handle]
   Domains --> Engine[引擎适配器与事件]
   Engine --> Shepherd[Shepherd 统一归档与执行栅栏]
-  Engine --> CLI[Claude / Codex / Pi 子进程]
+  Engine --> CLI[Claude / Codex / Pi / Antigravity / Freehand 子进程]
   Domains --> Store[工作台注册表与运行数据]
 ```
 
@@ -22,7 +22,7 @@ flowchart TD
 
 系统提示由表达约束、工作环境、红线、判断原则、工作流原则、文档导航、首轮场景和引擎增量共同构成。`grounding` 只负责其中的 Caroline 稳定约定与场景快照。各引擎和 Shepherd 使用不同投递载体，不能把某个适配器中的字符串当作完整 system prompt。文档导航从目录页生成，提供实际读取路径；开发入口只对关联 Caroline 源码的工作流提供。详见 [System Prompt 装配与治理](system-prompt.md)。
 
-Shepherd 三引擎共用统一归档、来源验证和恢复栅栏，原生常驻 Host 只是可丢弃的执行缓存。普通会话仍使用各引擎原生历史。详见 [Shepherd](shepherd.md)。
+Shepherd 各接入引擎（Claude、Codex、Pi、Antigravity、Freehand）共用统一归档、来源验证和恢复栅栏，原生常驻 Host 只是可丢弃的执行缓存。普通会话仍使用各引擎原生历史。详见 [Shepherd](shepherd.md)。
 
 ## 进程与数据
 

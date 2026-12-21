@@ -10,17 +10,17 @@
 - [运行架构](architecture.md)
 - [目录和数据归属](runtime-data.md)
 - [界面与交互](ui-architecture.md)
-- [System Prompt 装配与治理](system-prompt.md)
+- [System Prompt 装配与治理](system-prompt.md)及[上下文投递与用户原话边界](context-delivery.md)
 
 ## 按功能查契约
 
-- [工作流与任务](workflow-task-model.md)
+- [工作流与任务](workflow-task-model.md)及[任务治理](task-governance.md)
 - [GUI 待发消息队列](frontend-message-queue.md)
 - [引擎与会话](engine-integration.md)及[认证恢复](engine-auth-recovery.md)
 - [Project Shepherd](shepherd.md)：多引擎统一会话
 - [Shepherd 存储与执行宿主](shepherd-storage.md)
 - [检查点与压缩](shepherd-context.md)、[上下文准入](shepherd-admission.md)及[历史检索](shepherd-history.md)
-- [进展、等待与时限](shepherd-execution.md)、[切换安全](shepherd-switch-safety.md)及[事件契约](shepherd-event-contract.md)
+- [进展、等待与时限](shepherd-execution.md)、[切换安全](shepherd-switch-safety.md)、[事件契约](shepherd-event-contract.md)及 [Recap 与自动标题](shepherd-recap.md)
 - [Pi 子代理](pi-subagents.md)
 - [Jev 判定](jev.md)
 - [WebSearch / WebFetch](web-tools.md)
@@ -35,7 +35,7 @@
 
 - [开发与验证](development.md)
 - [安装、更新、同步与发布](release.md)
-- [Windows 版](windows.md)：结构、兼容层、构建安装与验收
+- [Windows 版](windows.md)（结构、兼容层、构建安装与验收）及[双顶栏设计](windows-chrome-design.md)
 - [宿主监督重启](restart-policy.md)
 - [响应延迟](engine-response-latency.md)与 [Shepherd 性能](shepherd-performance.md)
 - [会话读模型与持久化性能](session-storage-performance.md)

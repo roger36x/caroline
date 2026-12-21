@@ -13,7 +13,7 @@
 | 应用 | 可重复打开的工具或任务入口 |
 | 代理 | 飞书 Bot、知识库和技能的管理入口 |
 | 飞书 Bot | 使用飞书应用收发消息并调用引擎的运行实例 |
-| 引擎 | Claude Code、Codex、Pi Coding、Antigravity 等执行适配 |
+| 引擎 | Claude Code、Codex、Pi Coding、Antigravity、Freehand（仅 Shepherd）等执行适配 |
 | 模型 | 引擎选用的具体推理模型 |
 | App Control | Agent 操作浏览器和应用的受控接口 |
 | 事件流水 | 系统只追加记录的回合结果与任务变更，用 `caroline-events` 查询和修正 |

@@ -7,7 +7,7 @@
 - [Caroline 能做什么](overview.md)：功能全景、页面入口及能力边界。
 - [首次设置](first-run.md)：准备本机、登录引擎与工具。
 - [助理与任务](workflows.md)：组织项目、代码仓、任务和资料。
-- [会话与协作](sessions.md)：四引擎、Shepherd、待发队列、压缩、中断、检索与改名。
+- [会话与协作](sessions.md)：多引擎、Shepherd、待发队列、压缩、中断、检索与改名。
 - [子代理与结果通知](subagents.md)：Pi 子任务、异步来信、时限与取消边界。
 
 ## 管理可复用能力

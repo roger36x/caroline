@@ -13,7 +13,7 @@
 | App | A tool or task entry point you can open repeatedly |
 | Agents | The management entry point for Feishu Bots, knowledge bases, and skills |
 | Feishu Bot | A running instance that sends and receives messages through a Feishu app and calls an engine |
-| Engine | An execution adapter such as Claude Code, Codex, Pi Coding, or Antigravity |
+| Engine | An execution adapter such as Claude Code, Codex, Pi Coding, Antigravity, or Freehand (Shepherd only) |
 | Model | The specific inference model an engine uses |
 | App Control | The controlled interface through which an Agent operates browsers and apps |
 | Event log | Append-only records of settled turn outcomes and task changes, queried and corrected via `caroline-events` |

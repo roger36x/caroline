@@ -2,17 +2,17 @@
 
 Caroline is a desktop AI workbench that lets you switch between multiple coding engines.
 
-When you use several AI coding engines at the same time — say Claude, Codex, and Pi Agent — each one maintains its own sessions and context. Solutions discussed, decisions made, and project knowledge built up in one engine are invisible to the others. Switching engines means starting over.
+When you use several AI coding engines at the same time — say Claude Code, Codex, Pi Agent, Antigravity, or Freehand — each one maintains its own sessions and context. Solutions discussed, decisions made, and project knowledge built up in one engine are invisible to the others. Switching engines means starting over.
 
 Caroline sits above these engines and maintains a unified project memory and session history, so different engines can work within the same context. In a Shepherd session you can switch engines mid-conversation, and project memory is shared across sessions. When an engine is no longer the right fit, moving to another one does not require rebuilding context.
 
 ## Key Features
 
-- **Multi-engine switching** — switch between Claude, Codex, and Pi Agent within the same Shepherd session without losing context; whether images and attachments carry over depends on the target engine.
+- **Multi-engine switching** — switch between Claude Code, Codex, Pi Agent, Antigravity, and Freehand within the same Shepherd session without losing context; whether images and attachments carry over depends on the target engine.
 - **Unified memory** — project knowledge, decisions, and progress persist across engines; a new engine picks up where the last one left off.
 - **Session management** — session history is archived in one place, with compression, checkpoints, and cross-session search.
-- **Workflows and tasks** — organize work into workflows, track task status, and reference code repositories.
-- **Built-in apps** — ships with 7 desktop apps: Notes, Excalidraw, Terminal, Browser, Monaco IDE, File Explorer, and TaskNote.
+- **Assistants and tasks** — organize work into assistants, track task status, and reference code repositories.
+- **Built-in apps** — ships with 8 desktop apps: Memo, Excalidraw, Reader, Terminal, Browser, Monaco IDE, File Browser, and TaskNote.
 - **Free web search and fetch** — Pi Agent gets built-in `web_search` and `web_fetch` with no API key. Search runs on DuckDuckGo in a throwaway anonymous tab of the desktop shell's built-in browser; fetch reads pages over direct HTTP with public-address and per-redirect checks. Neither carries your cookies or sign-in. Claude and Codex keep their own native web tools.
 - **Scheduled tasks** — set up timed or manually triggered maintenance and execution tasks.
 - **Mobile access** — connect from a phone or other device on the local network.
@@ -86,17 +86,17 @@ Apache-2.0 — see [LICENSE](LICENSE). Third-party components and their licenses
 
 Caroline 是一个可多引擎切换的桌面 AI 工作台。
 
-当你同时使用多种 AI 编程引擎——比如 Claude、Codex、Pi Agent——它们各自维护独立的会话和上下文，彼此之间的工作记忆是隔离的。在一个引擎里讨论过的方案、做过的决定、建立的项目认知，换到另一个引擎就需要从头说起。
+当你同时使用多种 AI 编程引擎——比如 Claude Code、Codex、Pi Agent、Antigravity、Freehand——它们各自维护独立的会话和上下文，彼此之间的工作记忆是隔离的。在一个引擎里讨论过的方案、做过的决定、建立的项目认知，换到另一个引擎就需要从头说起。
 
 Caroline 解决的是这个问题。它在多个引擎之上维护统一的项目记忆和会话历史，使得不同引擎可以在同一个工作上下文中协作。你可以在同一个 Shepherd 会话中切换引擎，项目记忆也在不同会话之间共享。当某个引擎不再适合当前任务时，切换到另一个引擎不需要重建上下文。
 
 ## 主要能力
 
-- **多引擎切换**：在同一个 Shepherd 会话中切换 Claude、Codex、Pi Agent，工作上下文不中断；图片和附件能否迁移取决于目标引擎。
+- **多引擎切换**：在同一个 Shepherd 会话中切换 Claude Code、Codex、Pi Agent、Antigravity 和 Freehand，工作上下文不中断；图片和附件能否迁移取决于目标引擎。
 - **统一记忆**：项目认知、决策记录和工作进展跨引擎持久保存，新引擎接手时自动获取已有认知。
 - **会话管理**：会话历史统一归档，支持压缩、检查点和跨会话检索。
-- **工作流与任务**：按项目组织工作流，管理任务状态和代码仓引用。
-- **内置工具**：随附 7 个桌面应用——备忘录、Excalidraw、终端、浏览器、Monaco IDE、文件浏览器和 TaskNote。
+- **助理与任务**：按项目组织助理，管理任务状态和代码仓引用。
+- **内置工具**：随附 8 个桌面应用——备忘录、Excalidraw、阅读器、终端、浏览器、Monaco IDE、文件浏览器和 TaskNote。
 - **免费网页搜索与抓取**：Pi Agent 内置 `web_search` 和 `web_fetch`，无需 API key。搜索在桌面壳内置浏览器的一次性匿名标签中使用 DuckDuckGo；抓取以直连 HTTP 读取网页，并逐跳校验公网地址和重定向。两者都不携带用户 Cookie 或登录身份。Claude 和 Codex 继续使用各自原生的网页工具。
 - **定时安排**：设置定时或手动触发的维护与执行任务。
 - **手机访问**：局域网内从手机或其他设备连入工作台。

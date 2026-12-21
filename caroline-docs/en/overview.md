@@ -6,7 +6,7 @@ Caroline brings AI sessions, project materials, and reusable tools into one work
 
 | What you want to do | Entry point | What you get |
 | --- | --- | --- |
-| Continue a discussion across engines | Shepherd sessions | Unified history, switching among four engines, compaction, and search |
+| Continue a discussion across engines | Shepherd sessions | Unified history, multi-engine switching, compaction, and search |
 | Submit follow-up requests in a row | The send queue in the session input area | Editing, pausing, withdrawing, and follow-up sends after receipt verification |
 | Dispatch read-only subtasks | Subagents in Pi sessions | Status details, result messages, unified time limits, and interruption/cancellation |
 | Keep a project moving | Assistants and their sessions | Project background, code repository references, tasks, and conversations |

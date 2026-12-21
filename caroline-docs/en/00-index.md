@@ -9,7 +9,7 @@ The Chinese guide one level up (`../00-index.md`) is the reference text; when th
 - [What Caroline can do](overview.md): overview of features, page entry points, and limits.
 - [First-run setup](first-run.md): prepare this machine and sign in to engines and tools.
 - [Assistants and tasks](workflows.md): organize projects, code repositories, tasks, and materials.
-- [Sessions and collaboration](sessions.md): four engines, Shepherd, the send queue, compaction, interruption, search, and renaming.
+- [Sessions and collaboration](sessions.md): multiple engines, Shepherd, the send queue, compaction, interruption, search, and renaming.
 - [Subagents and result notifications](subagents.md): Pi subtasks, asynchronous messages, time limits, and cancellation.
 
 ## Managing reusable capabilities
