@@ -12,6 +12,7 @@ PANEL_TERMS = open(os.path.join(ROOT, "frontend", "app-panel-terms.js"), encodin
 USAGE = open(os.path.join(ROOT, "frontend", "app-settings-usage.js"), encoding="utf-8").read()
 FILE_BROWSER = open(os.path.join(ROOT, "frontend", "pages", "file-browser.html"), encoding="utf-8").read()
 ASSETS_CREATE = open(os.path.join(ROOT, "frontend", "app-assets-create.js"), encoding="utf-8").read()
+SETTINGS_CORE = open(os.path.join(ROOT, "frontend", "app-settings-core.js"), encoding="utf-8").read()
 
 
 class VisibleArrowIcons(unittest.TestCase):
@@ -44,6 +45,16 @@ class VisibleArrowIcons(unittest.TestCase):
         self.assertNotIn("' → '", ASSETS_CREATE)
         self.assertNotIn('content: "→"', CSS)
         self.assertNotIn('content: " →"', CSS)
+
+    def test_企业模型目录和高级设置复用自绘右置箭头(self):
+        seg = re.search(r"function _smDisclosureSummary\b[\s\S]+?\n}", SETTINGS_CORE).group(0)
+        self.assertIn("arrow.className = 'ui-arrow-icon'", seg)
+        self.assertIn("heading.append(label, arrow)", seg)
+        for key in ("enterpriseCount", "advanced"):
+            self.assertIn(f"_smDisclosureSummary(_smText('{key}'", SETTINGS_CORE)
+        self.assertIn(".sm-disclosure-summary::-webkit-details-marker { display: none; }", CSS)
+        self.assertIn("justify-content: space-between", CSS[CSS.index(".sm-disclosure-summary {"):CSS.index(".sm-disclosure-summary::-webkit")])
+        self.assertIn("details[open] > .sm-disclosure-summary .ui-arrow-icon { transform: rotate(90deg); }", CSS)
 
 
 if __name__ == "__main__":

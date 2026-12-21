@@ -37,7 +37,7 @@ function escapeHtml(s){return String(s);}
 const v={opts:{model:'model-20'}};
 let picked=null;
 function hsUI(){return {};}
-function hsModel(){return MODELS.find(m=>m.id===v.opts.model) || {id:v.opts.model};}
+function hsModel(){return hsModels(v).find(m=>m.id===v.opts.model) || {id:v.opts.model};}
 function hsModelRoute(){return hsModel();}
 function hsModelRoutePatch(model){return {model:model.id};}
 function hsVariants(){return [];}
@@ -55,6 +55,8 @@ function hsPickAutocompact(){}
             + 'openCtxMenu.anchorNext = el => { openCtxMenu._anchor = el || null; };'
             + function("app-chat-opts.js", "hsMenuAnchor")
             + function("app-chat-opts.js", "hsPickShepherdEngine")
+            + function("app-chat-page.js", "hsHidden")
+            + function("app-chat-opts.js", "hsCatalogRemember")
             + function("app-chat-opts.js", "hsRefreshDynamicModels")
             + function("app-chat-opts.js", "hsModelItem")
             + function("app-chat-opts.js", "hsModelsByProvider")
@@ -67,6 +69,29 @@ function hsPickAutocompact(){}
 
     def open(self):
         self.page.evaluate("hsPickModel(v,document.querySelector('#anchor'))")
+
+    def test_billing_only_in_service_group_headers(self):
+        self.page.evaluate("""() => {
+          v.engine='antigravity'; v.shepherdMode=true;
+          hsModels=()=>[{id:'neon',label:'Gemini Neon'}];
+        }""")
+        self.open()
+        menu = self.page.locator('.rp-ctx.rp-model')
+        self.assertNotIn('计费来源', menu.inner_text())
+        self.assertNotIn('由引擎管理', menu.inner_text())
+        self.assertIn('Effort', menu.inner_text())
+        self.page.evaluate("""() => {
+          v.engine='pi';
+          hsModels=()=>[{id:'org/one',label:'Example',provider:'org',providerLabel:'Org',sourceKind:'enterprise'}];
+          v.managedRoutes=[{engine:'pi',alias:'OpenRouter',billing:'api',connection_id:'one',
+              model:'fixture',route_id:'route',route_epoch:1}];
+          v.managedSelections={pi:v.managedRoutes[0]};
+          hsShowModelMenu(v,document.querySelector('#anchor'));
+        }""")
+        headers = menu.locator('.rp-model-list .rp-ctx-head').all_text_contents()
+        self.assertIn('Org', headers); self.assertIn('OpenRouter', headers)
+        self.assertEqual(menu.locator('.rp-model-list .rp-ctx-head .rp-value').count(), 0)
+        self.assertNotIn('计费来源', menu.inner_text())
 
     def test_ten_rows_selected_visible_and_last_model_selectable(self):
         self.open()
@@ -81,7 +106,7 @@ function hsPickAutocompact(){}
         self.assertTrue(state['scroll'])
         self.assertTrue(state['selected'])
         selected = self.page.locator('.rp-model-list .rp-row').nth(20)
-        self.assertEqual(selected.locator('.rp-title').inner_text(), 'Model 20 · 负载 8% · 额度 10%')
+        self.assertEqual(selected.locator('.rp-title').inner_text(), 'Model 20 · 8% · 额度 10%')
         self.assertEqual(selected.locator('.rp-value').count(), 0)
         before = self.page.locator('.rp-model > .rp-row').first.bounding_box()
         self.page.evaluate("document.querySelector('.rp-model-list').scrollTop=100000")
@@ -126,6 +151,94 @@ function hsPickAutocompact(){}
           window.api=()=>new Promise(resolve=>refreshes.push(resolve));
         }''')
 
+    def test_matching_provider_names_use_distinct_sources_and_refresh_same_ids(self):
+        self.dynamic()
+        self.page.evaluate("""() => {
+          v.engine='freehand';
+          v.catalog.models=[{id:'pi/vendor/x',label:'Example',provider:'vendor',providerLabel:'Vendor'}];
+          v.managedRoutes=[{engine:'freehand',alias:'Vendor',billing:'api',connection_id:'one',
+            model:'Example',route_id:'route',route_epoch:1}];
+          window.pending=hsPickModel(v, document.querySelector('#anchor'));
+        }""")
+        headers = self.page.locator('.rp-model-list .rp-ctx-head')
+        self.assertEqual(headers.locator('.rp-title').all_text_contents(), ['Vendor','Vendor'])
+        self.assertEqual(headers.locator('.rp-value').count(), 0)
+        self.page.evaluate("""async () => {
+          refreshes[0]({engine:'freehand',options:{models:v.catalog.models.map(m=>({...m,sourceKind:'enterprise'}))}});
+          await pending;
+        }""")
+        self.assertEqual(headers.locator('.rp-title').all_text_contents(), ['Vendor','Vendor'])
+        self.assertEqual(headers.locator('.rp-value').count(), 0)
+        self.page.locator('.rp-model-group').first.locator('.rp-row:not(.rp-ctx-head)').click()
+        self.assertEqual(self.page.evaluate('picked.model'), 'pi/vendor/x')
+
+    def test_claude_api_headers_scroll_and_fold_independently(self):
+        self.page.evaluate("""() => {
+          v.engine='claude'; v.shepherdMode=true;
+          hsModels=()=>[{id:'native',label:'Native model'}];
+          const routes=(id,alias,n)=>Array.from({length:n},(_,i)=>({engine:v.engine,alias,
+            billing:'api',connection_id:id,route_id:id+i,route_epoch:1,model:alias+' '+i}));
+          v.managedRoutes=[...routes('ds','DeepSeek',2),...routes('or','OpenRouter',422)];
+          v.managedSelections={claude:v.managedRoutes[210]};
+          window.hsSetModelSource=(_v,route)=>{ picked=route?.route_id || 'native'; };
+        }""")
+        self.open()
+        menu = self.page.locator('.rp-ctx.rp-model')
+        groups = menu.locator('.rp-model-group')
+        headers = menu.locator('.rp-model-group-toggle')
+        self.assertEqual(headers.locator('.rp-title').all_text_contents(), ['Claude Code','DeepSeek','OpenRouter'])
+        self.assertEqual(headers.locator('.ui-arrow-icon').count(), 3)
+        # The selected route opens halfway down a long API list: the previous
+        # provider must have left the viewport and no model text may bleed through.
+        state = menu.evaluate("""menu => {
+          const list=menu.querySelector('.rp-model-list'), top=list.getBoundingClientRect().top;
+          const [,previous,current]=list.querySelectorAll('.rp-ctx-head');
+          return [previous.getBoundingClientRect().bottom-top,current.getBoundingClientRect().top-top,
+                  getComputedStyle(current).backgroundColor===getComputedStyle(menu).backgroundColor];
+        }""")
+        self.assertLessEqual(state[0], 0)
+        self.assertAlmostEqual(state[1], 0, delta=1)
+        self.assertTrue(state[2])
+        headers.nth(2).click()
+        self.assertEqual(headers.nth(2).get_attribute('aria-expanded'), 'false')
+        self.assertEqual(groups.nth(2).locator('.rp-row:not(.rp-ctx-head):visible').count(), 0)
+        self.assertEqual(groups.nth(1).locator('.rp-row:not(.rp-ctx-head):visible').count(), 2)
+        self.assertEqual(headers.nth(2).locator('.ui-arrow-icon').evaluate('e=>getComputedStyle(e).transform'), 'none')
+        self.page.evaluate('openCtxMenu.close()')
+        self.open()
+        self.assertEqual(headers.nth(2).get_attribute('aria-expanded'), 'false')
+        back = menu.get_by_text(self.page.evaluate("DeskI18n.t('connections.backToNative')"), exact=True)
+        self.assertTrue(back.is_visible())
+        self.assertEqual(menu.locator('.rp-model-list > .rp-row').count(), 1)
+        headers.nth(1).press('Enter')
+        self.assertTrue(back.is_visible())
+        headers.nth(2).press('Space')
+        self.assertEqual(headers.nth(1).get_attribute('aria-expanded'), 'false')
+        self.assertEqual(headers.nth(2).get_attribute('aria-expanded'), 'true')
+        groups.nth(2).get_by_text('OpenRouter 421',exact=True).click()
+        self.assertEqual(self.page.evaluate('picked'), 'or421')
+
+    def test_interleaved_same_name_connections_and_ungrouped_retry(self):
+        self.page.evaluate("""() => {
+          v.engine='claude';
+          hsModels=()=>[{id:'native',provider:'one',providerLabel:'Vendor',label:'Native'}];
+          v.managedRoutes=['one','two','one'].map((id,i)=>({engine:v.engine,alias:'Vendor',
+              connection_id:id,route_id:String(i),billing:'api',model:'Model '+i}));
+        }""")
+        self.open()
+        groups = self.page.locator('.rp-model-group')
+        self.assertEqual(groups.count(), 3)
+        self.assertEqual(groups.nth(1).locator('.rp-row:not(.rp-ctx-head) .rp-title').all_text_contents(),
+                         ['Model 0','Model 2'])
+        groups.nth(1).locator('.rp-model-group-toggle').click()
+        self.open()
+        self.assertEqual(self.page.locator('.rp-model-group-toggle').evaluate_all(
+            'hs => hs.map(h => h.getAttribute("aria-expanded"))'), ['true','false','true'])
+        self.page.evaluate('v.managedCatalogFailed=true; v.managedRoutes=[]; hsModels=()=>[{id:"a",provider:"enterprise",sourceKind:"enterprise",label:"A"}]')
+        self.open()
+        groups.first.locator('.rp-model-group-toggle').click()
+        self.assertTrue(self.page.get_by_text(self.page.evaluate("DeskI18n.t('connections.catalogFailed')"), exact=True).is_visible())
+
     def test_overlapping_pi_refreshes_keep_nodes_scroll_and_anchor(self):
         self.dynamic()
         self.page.evaluate('''() => {
@@ -147,7 +260,7 @@ function hsPickAutocompact(){}
           rowBefore===document.querySelector('.rp-model-list').children[20] &&
           scrollBefore===document.querySelector('.rp-model-list').scrollTop
         '''))
-        self.assertIn('负载 12%',self.page.locator('.rp-model-list .rp-row').nth(20).inner_text())
+        self.assertIn(' · 12%',self.page.locator('.rp-model-list .rp-row').nth(20).inner_text())
         menu=self.page.locator('.rp-model').bounding_box()
         anchor=self.page.locator('#anchor').bounding_box()
         self.assertAlmostEqual(anchor['y']-menu['y']-menu['height'],6,delta=1)
@@ -266,13 +379,14 @@ function hsPickAutocompact(){}
                     header.press('Space')
                     self.assertEqual(header.get_attribute('aria-expanded'), 'true')
                 style = header.evaluate('''el => {
-                  const s=getComputedStyle(el);
-                  return {background:s.backgroundColor,image:s.backgroundImage,
+                  const s=getComputedStyle(el), menu=getComputedStyle(el.closest('.rp-ctx'));
+                  return {matchesMenu:s.backgroundColor===menu.backgroundColor && s.backgroundColor!=='rgba(0, 0, 0, 0)',
+                    image:s.backgroundImage,
                     shadow:s.boxShadow,textShadow:s.textShadow,radius:s.borderRadius,
                     outline:s.outlineStyle,position:s.position};
                 }''')
                 self.assertEqual(style, {
-                    'background':'rgba(0, 0, 0, 0)', 'image':'none', 'shadow':'none',
+                    'matchesMenu':True, 'image':'none', 'shadow':'none',
                     'textShadow':'none', 'radius':'0px', 'outline':'none',
                     'position':'sticky'}, (theme, mobile, index, phase))
         # 仅服务商标题取消装饰；当前模型标记仍保留。
@@ -295,7 +409,8 @@ function hsPickAutocompact(){}
         self.grouped()
         self.open()
         header=self.page.locator('.rp-model-group-toggle').nth(1)
-        self.assertEqual(header.inner_text(),'OpenAI')
+        self.assertEqual(header.locator('.rp-title').inner_text(),'OpenAI')
+        self.assertEqual(header.locator('.rp-value').count(),0)
         self.assertEqual(header.locator('.rp-chev,.rp-check').count(),0)
         self.page.evaluate("window.originalMenu=document.querySelector('.rp-model')")
         header.click()
@@ -385,7 +500,7 @@ function hsPickAutocompact(){}
         self.assertTrue(self.page.evaluate("savedGroup===document.querySelectorAll('.rp-model-group')[1] && savedRow===savedGroup.children[5]"))
         self.assertEqual(self.page.locator('.rp-model-group-toggle').nth(1).get_attribute('aria-expanded'),'false')
         self.page.locator('.rp-model-group-toggle').nth(1).click()
-        self.assertEqual(self.page.evaluate('savedRow.querySelector(".rp-title").textContent'),'Updated · 负载 12%')
+        self.assertEqual(self.page.evaluate('savedRow.querySelector(".rp-title").textContent'),'Updated · 12%')
 
     def test_only_models_scroll_with_three_fixed_settings(self):
         self.page.evaluate("hsUI=()=>({ultracode:true})")
@@ -413,7 +528,7 @@ function openCtxMenu(x,y,items){captured=items;return {isOpen:()=>true,setLabels
 openCtxMenu.anchorNext=()=>{};
 const v={opts:{model:'openai/gpt-6'}};
 function hsUI(){return {};}
-function hsModel(){return MODELS.find(m=>m.id===v.opts.model) || {id:v.opts.model};}
+function hsModel(){return hsModels(v).find(m=>m.id===v.opts.model) || {id:v.opts.model};}
 function hsModelRoute(){return null;}
 function hsModelRoutePatch(m){return {model:m.id};}
 function hsVariants(){return [];}
@@ -427,15 +542,19 @@ function hsModels(){return MODELS;}
             + function("app-chat-opts.js", "hsShowModelMenu") + r'''
 MODELS = JSON.parse(process.argv[1]);
 hsShowModelMenu(v, {getBoundingClientRect(){return {left:0,top:0,right:0,bottom:0};}});
-const billing = captured.pop();
-if (billing.header !== '计费来源' || !billing.sep || billing.modelGroup || billing.fn) throw Error('missing billing footer');
-const owner = hsModel().providerLabel;
-if (billing.value !== (owner ? owner + ' · ' : '') + '由引擎管理') throw Error('unverified billing type');
+if (captured.some(it => it.header === '计费来源' || it.value?.includes('由引擎管理'))) {
+  throw Error('unexpected billing footer');
+}
 console.log(JSON.stringify(captured.map(it => it.header ? '#' + it.header + (it.sep ? '|sep' : '') : it.label)));
 '''
         out = subprocess.run(["node", "-e", script, json.dumps(models)],
                              capture_output=True, text=True, check=True, encoding='utf-8')
         return json.loads(out.stdout)
+
+    def test_antigravity_native_models_have_no_billing_footer(self):
+        self.assertEqual(self.items([{'id':'neon', 'label':'Gemini Neon'},
+                                     {'id':'carbon', 'label':'Gemini Carbon'}]),
+                         ['Gemini Neon', 'Gemini Carbon'])
 
     def test_multiple_providers_get_headers_in_first_seen_order(self):
         models = [{"id": "deepseek/a", "label": "DS A", "provider": "deepseek", "providerLabel": "DeepSeek"},
@@ -445,12 +564,12 @@ console.log(JSON.stringify(captured.map(it => it.header ? '#' + it.header + (it.
 
     def test_provider_title_style_has_no_plate_or_hover_selection(self):
         css = (ROOT / 'frontend/style.css').read_text(encoding='utf-8')
-        sticky = re.search(r'\.rp-ctx\.rp-model \.rp-model-list \.rp-ctx-head\s*\{([^}]+)\}', css).group(1)
-        self.assertIn('background: none;', sticky)
+        selector = r'\.rp-ctx\.rp-model \.rp-model-group > \.rp-ctx-head\s*\{([^}]+)\}'
+        sticky = ' '.join(re.findall(selector, css))
+        self.assertIn('background: var(--surface-float);', sticky)
         self.assertIn('box-shadow: none;', sticky)
         self.assertIn('border-radius: 0;', sticky)
-        hover = re.search(r'\.rp-ctx \.rp-ctx-head\.rp-model-group-toggle:hover\s*\{([^}]+)\}', css).group(1)
-        self.assertIn('background: none;', hover)
+        self.assertNotIn('.rp-ctx-head.rp-model-group-toggle:hover { background:', css)
         focus = re.search(r'\.rp-model-group-toggle:focus-visible\s*\{([^}]+)\}', css).group(1)
         self.assertIn('outline: none;', focus)
         self.assertIn('.rp-row:hover { background: var(--surface-hover); }', css)

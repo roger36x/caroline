@@ -1,4 +1,4 @@
-"""Real Freehand Python runtime with disposable HOME and synthetic-test-only model."""
+"""Real Freehand Python runtime with disposable HOME and loopback-only model."""
 import json
 import os
 from pathlib import Path
@@ -131,6 +131,8 @@ class Model(BaseHTTPRequestHandler):
 
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers['content-length'])))
+        if hasattr(self.server, 'expected_auth'):
+            self.server.auth_matches.append(self.headers.get('Authorization') == 'Bearer ' + self.server.expected_auth)
         self.server.calls.append(request)
         self.server.affinity.append(self.headers.get('x-session-affinity'))
         if getattr(self.server, 'deny', False):
@@ -292,7 +294,7 @@ class Native(unittest.TestCase):
         self.pi_config = directory / 'models.json'
         self.pi_config.write_text(json.dumps({'providers': {'fixture': {
             'baseUrl': 'http://127.0.0.1:%s/v1' % self.model.server_port,
-            'api': 'openai-completions', 'apiKey': 'synthetic-test-only',
+            'api': 'openai-completions', 'apiKey': 'loopback-only',
             'models': [{'id': 'local-test', 'name': 'Local test', 'reasoning': False,
                         'input': ['text'], 'contextWindow': 128000, 'maxTokens': 4096}]}}}), encoding='utf-8')
         if cache:
@@ -481,6 +483,46 @@ class Native(unittest.TestCase):
         self.test_approval_gates_actual_shell()
         self.assertIn('tool', [m['role'] for m in self.model.calls[-1]['messages']])
         self.assertEqual(len(self.model.calls),6)
+
+    def test_managed_freehand_isolated_transport_approvals_and_history(self):
+        import secrets
+        from model_registry import default_registry
+        from shepherd.pi_connector import pi_sdk_root
+        if not pi_sdk_root() or not shutil.which('node'):
+            self.skipTest('optional Pi SDK required')
+        self.turn('before-switch')
+        marker = secrets.token_hex(24)
+        with mock.patch.dict(os.environ, {'CAROLINE_MODEL_SECRETS_PATH':str(self.home/'vault'/'test.json')}):
+            registry = default_registry(self.adapter.data_home)
+            created = registry.create_connection(alias='shared', service_id='custom',
+                engines=['freehand','pi'], protocol='chat_completions', models=['local-test'],
+                secret=marker, base_url=f'http://127.0.0.1:{self.model.server_port}/v1',
+                allow_loopback_http=True)
+            route = next(r for r in created['routes'] if r['engine'] == 'freehand')
+            op = dict(operation_id='select', engine='freehand', model_source='managed',
+                      route_id=route['route_id'], route_epoch=1, expected_revision=0)
+            select = self.adapter.update_model_selection
+            status, preview = select(self.sid, op, registry=registry)
+            self.assertEqual(status, 409)
+            self.assertEqual(len(self.model.calls), 1)
+            result = select(self.sid, dict(op, confirmation=preview['confirmation']), registry=registry)
+            self.assertEqual(result[0], 200)
+            self.model.expected_auth = marker
+            self.model.auth_matches = []
+            self.test_approval_gates_actual_shell()
+            self.assertEqual(self.model.auth_matches, [True]*4)
+            self.assertIn('before-switch', str(self.model.calls[1]['messages']))
+            self.model.tool = ('bash', {'command':'test -z "$CAROLINE_MODEL_ACCESS" && touch private-env',
+                                        'description':'assert transport isolation'})
+            with mock.patch.object(self.adapter, '_ask_claude_permission', return_value={'allow':True}):
+                self.turn('check isolation')
+            self.assertTrue((self.work/'private-env').exists())
+            self.assertNotIn(marker, str(self.model.calls))
+            self.assertNotIn(marker, str(self.adapter.model_selection_state(self.sid)))
+            self.model.deny = True
+            prior = len(self.model.calls)
+            self.turn('should not fallback', expected_error='Pi 模型请求失败')
+            self.assertEqual(len(self.model.calls), prior + 1)
 
     def test_pi_error_stops_without_fallback(self):
         self.use_pi_model()

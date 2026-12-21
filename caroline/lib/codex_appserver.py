@@ -282,16 +282,7 @@ def _compact_limit(opts, binary="codex"):
     return value if value in (200000, 400000, 600000) else 0
 
 
-def _verify_no_tools(conn, cwd, binary, left, *, pilot=False):
-    # Verify process-level gates before any source thread is resumed or
-    # forked.  User/project config can add MCP and tool features; this
-    # check fails closed if a binary ignores one of our overrides.
-    config = (conn.request("config/read", {
-        "cwd": cwd, "includeLayers": False}, overall=left()).get("config") or {})
-    features = config.get("features") or {}
-    mcp = ((config.get("orchestrator") or {}).get("mcp") or {})
-    # A configured server without a verifiable global off switch fails closed.
-    mcp_safe = mcp.get("enabled") is False
+def _isolated_features(binary, *, native_shell=False):
     required_off = ("shell_tool", "apps", "browser_use", "computer_use",
                     "multi_agent", "hooks", "plugins", "image_generation",
                     "tool_suggest", "web_search_cached", "web_search_request",
@@ -303,6 +294,29 @@ def _verify_no_tools(conn, cwd, binary, left, *, pilot=False):
                          "current_time_reminder", "deferred_executor",
                          "in_app_local_automation", "psp", "standalone_web_search",
                          "unified_exec_tty", "external_agent_memory_import")
+    if native_shell:
+        return tuple(name for name in required_off if name != 'shell_tool')
+    return required_off
+
+
+def _enterprise_shell(opts):
+    from model_services import CodexDispatch
+    dispatch = (opts or {}).get('_codex_dispatch')
+    return (isinstance(dispatch, CodexDispatch) and dispatch.selection.route.billing == 'enterprise'
+            and dispatch.allow_tools and not opts.get('_no_tools'))
+
+
+def _verify_isolation(conn, cwd, binary, left, *, pilot=False, native_shell=False):
+    # Verify process-level gates before any source thread is resumed or
+    # forked.  User/project config can add MCP and tool features; this
+    # check fails closed if a binary ignores one of our overrides.
+    config = (conn.request("config/read", {
+        "cwd": cwd, "includeLayers": False}, overall=left()).get("config") or {})
+    features = config.get("features") or {}
+    mcp = ((config.get("orchestrator") or {}).get("mcp") or {})
+    # A configured server without a verifiable global off switch fails closed.
+    mcp_safe = mcp.get("enabled") is False
+    required_off = _isolated_features(binary, native_shell=native_shell)
     if (config.get("web_search") != "disabled" or not mcp_safe
             or features.get("memory_self_evolution") is True
             or any(features.get(name) is not False for name in required_off)):
@@ -314,24 +328,14 @@ def _appserver_argv(binary, opts=None):
     no_tools = bool((opts or {}).get("_no_tools"))
     # --search is a global Codex flag and must precede the app-server
     # subcommand. Toolless recap/peer branches stay fail-closed below.
-    native_search = not no_tools and engine == "codex"
+    enterprise_shell = _enterprise_shell(opts)
+    native_search = not no_tools and not enterprise_shell and engine == "codex"
     out = [binary, *(["--search"] if native_search else []),
            *_APPSERVER_ARGV.get(engine, _APPSERVER_ARGV["codex"])]
-    if no_tools:
-        # Peer prompts are untrusted context, not user authorization. Remove
-        # every execution surface before initialize; interrupting item/started
-        # would already be too late for commands or MCP calls.
-        disabled = ["shell_tool", "apps", "browser_use", "computer_use",
-                    "multi_agent", "hooks", "plugins", "image_generation",
-                    "tool_suggest", "web_search_cached", "web_search_request",
-                    "artifact", "code_mode", "code_mode_host", "enable_mcp_apps",
-                    "js_repl", "multi_agent_v2", "request_permissions_tool",
-                    "search_tool", "tool_search", "unified_exec", "memories"]
-        if engine == "codex":
-            disabled += ["view_image", "skill_search", "sleep_tool",
-                         "current_time_reminder", "deferred_executor",
-                         "in_app_local_automation", "psp", "standalone_web_search",
-                         "unified_exec_tty", "external_agent_memory_import"]
+    if no_tools or enterprise_shell:
+        # Keep peer/recap toolless. Only an enterprise foreground dispatch with
+        # the native approval handler may retain the sandboxed shell feature.
+        disabled = _isolated_features(engine, native_shell=enterprise_shell)
         for feature in disabled:
             out += ["--disable", feature]
         # Codex 0.178 strictly rejects unknown `-c features.*` keys (including
@@ -1500,7 +1504,7 @@ def recap_fork(thread_id, prompt, cwd=None, env=None, binary="codex", timeout=12
             cancel_run.bind(conn.proc)
         conn.initialize(overall=left())
         if no_tools:
-            _verify_no_tools(conn, cwd, binary, left)
+            _verify_isolation(conn, cwd, binary, left)
         params = {"threadId": thread_id, "ephemeral": True, "excludeTurns": True}
         if read_only:
             params.update(approvalPolicy="untrusted", sandbox="read-only")
@@ -1952,6 +1956,7 @@ def _run_turn_once(cwd, env, thread_id, text, opts, system_text="", image_paths=
         from model_services import CodexDispatch
         if (not isinstance(pilot, CodexDispatch)
                 or (not pilot.allow_tools and not opts.get('_no_tools'))
+                or (_enterprise_shell(opts) and not callable(on_approval))
                 or not on_working_context or not session_id or thread_id):
             raise AppServerError('受管模型必须由本机执行器选择')
         pilot.check_current()
@@ -2135,7 +2140,8 @@ def _run_turn_once(cwd, env, thread_id, text, opts, system_text="", image_paths=
             return thread_id
         environment("working", f"正在读取 {label} 配置", "config")
         if pilot is not None:
-            _verify_no_tools(conn, cwd, binary, lambda: 8, pilot=True)
+            _verify_isolation(conn, cwd, binary, lambda: 8, pilot=True,
+                              native_shell=_enterprise_shell(opts))
             # A provider's custom model need not be present in Codex's native
             # catalog. Neither read nor populate the binary-wide native cache.
             caps = {'models': [{'id': pilot.model}]}

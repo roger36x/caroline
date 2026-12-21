@@ -171,6 +171,7 @@ function hsWakeProbe() {
 async function hsQueuePump() {
   if (document.hidden) return;
   await Promise.allSettled([..._hsViews.values()].map(async (v) => {
+    if (v.el.isConnected && typeof hsNoticePriority === "function") hsNoticePriority(v, true);
     const hasLocalQueue = !!(v.queueRecovery || v.backendDraft || v.pendingSend || (v.queue || []).length);
     const needsRecovery = v.queueRecoveryBlocked && (!v.needQueueRecovery || hasLocalQueue);
     if (v.ephemeral || !v.el.isConnected || v.queuePolling || v.qSending ||
@@ -545,6 +546,8 @@ function hsEnvironmentBegin(v, sig, now, state) {
 }
 
 function hsEnvironmentRelevant(v, p) {
+  if (p.stage === 'auth' && p.engine === 'claude' && p.provider === 'claude'
+      && p.action?.kind === 'terminal' && v.managedSelections?.claude) return false;
   if (p.engine && v.engine && p.engine !== v.engine) return false;
   const model = String(v.sessionOpts?.model || '');
   const provider = v.engine === 'pi' ? (model.includes('/') ? model.split('/')[0] : '') : v.engine;
@@ -1101,8 +1104,10 @@ function hsApply(v, type, p) {
     hsExecutionReviewSync(v, p.review);
     return;
   }
+  if (type === "session.notices") { hsNoticeSync(v, p.notices); return; }
   if (type === "session.peer") { hsPeerSync(v, p); return; }
   if (type === "session.state") {
+    if (p.notices) hsNoticeSync(v, p.notices);
     if (Object.prototype.hasOwnProperty.call(p || {}, "peer")) hsPeerSync(v, p.peer);
     if (!hsStateTake(v, p)) return;
     if (Object.prototype.hasOwnProperty.call(p || {}, "execution_review"))
@@ -1293,6 +1298,19 @@ function hsApply(v, type, p) {
     }
     hsPaintLive(v, part);
     hsScroll(v);
+    return;
+  }
+  if (type === "session.selection") {
+    if (Number.isInteger(p.selection_revision) && p.selection_revision > (v.selectionRevision || 0)) {
+      v.selectionRevision = p.selection_revision;
+      v.managedSelections = {...v.managedSelections};
+      if (p.selection) v.managedSelections[p.engine] = p.selection;
+      else delete v.managedSelections[p.engine];
+      if (v.engine === p.engine) {
+        v.modelPick = v.modelPickBase = v.realModel = "";
+        hsOptsPaint(v);
+      }
+    }
     return;
   }
   if (type === "session.settings") {

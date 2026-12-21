@@ -6,6 +6,9 @@ The settings page brings together this machine's environment and management entr
 | --- | --- |
 | Appearance and behavior | Display and interaction preferences |
 | AI engines | Installation, login, model-related configuration, and status |
+| Subscriptions | Native sign-in and subscription status |
+| API services | Managed connections, models and usage-based billing |
+| Enterprise access | Work account status, supported engines and model catalogs |
 | Network and proxy | Windows connection method, proxy address, and port; see [Network and proxy](network-proxy.md) |
 | Browser control | Configuration for the browser and Agent operations |
 | Phone connection | Connect to Caroline over trusted Wi-Fi or Tailscale by scanning a code or copying a link |
@@ -20,6 +23,36 @@ The settings page brings together this machine's environment and management entr
 Token usage reads the provider usage returned by each engine and stores only numbers, times, engine, model, and attribution identifiers locally; it does not copy prompts, reply text, or tool arguments. Statistics can be drilled down from date to workflow, session, and individual turn; after a session is deleted its attribution is no longer shown, an anonymous total is kept, and session text is not restored. Usage from old records is listed separately as historical reference; outliers are isolated and not counted in the trusted total. When input and output breakdowns are missing, the breakdown coverage is shown instead of estimates.
 
 Caroline's appearance controls only the workbench and native windows. The built-in browser has no switch to force dark mode on web pages; page content is left to each site, which avoids inverted colors breaking images, documents, and natively dark pages.
+
+## Subscriptions and API services
+
+Native sign-in and API billing are separate. Exhausted quotas and failed requests never trigger an automatic switch.
+
+1. On this computer, open **Settings → API services** and choose **Configure**. Enter your key and, for a custom gateway, its HTTPS endpoint. Click **Save** at the bottom right. After a successful save, the dialog closes and the list shows the connection status. Connections use the provider name or gateway domain, with numbers for duplicates. You can rename them later.
+2. Adding a key fetches the model catalog without sending conversation content. To enable a subset, use **Choose models** to search and select first. A failed lookup does not save the connection. Retry or choose **Enter manually**. For an existing key, use **Manage models** and save to apply changes. Listed models do not guarantee inference access or quota.
+3. **Advanced settings** controls protocol, engine access and remote access. Compatible engines are selected by default; remote access is off. Selecting Codex switches to the Responses API. Choosing another protocol deselects Codex. Claude Code supports Anthropic, DeepSeek and OpenRouter keys. The latter two use separate Messages routes without changing other engines. For other Anthropic Messages gateways that accept `x-api-key`, choose **Custom endpoint**, enter the base URL without `/v1/messages`, then select Claude Code to switch protocols. For an existing compatible key, use **Configure → Engine access** without re-entering the key. Freehand needs the local Pi SDK and Node, and keeps its own tools and approvals.
+4. Choose a model labeled **API service** in the conversation menu. A provider may also appear under **Native settings**, which can use a different account or key. Return to the native engine source before changing engines or using a subscription.
+
+Changing recipients or returning to the native engine with prior history requires local confirmation. The preview expires after two minutes or when history or the destination changes. Canceling preserves the current selection. Confirming sends no message. On the next request the managed service can receive earlier conversation text, not old tool records or attachments. Current instructions, new input and current tool results are part of model requests. Native engines can access full history again after switching back.
+
+Remote access is off by default. Keys stay in a separate local user file, not in conversation records. Managed sessions do not use native accounts for background recaps, isolated questions or forking. Recheck changed or unavailable connections. Start a new conversation if history cannot fit. Do not repeat requests whose outcome is unknown.
+
+### Upgrading from older versions
+
+Existing native sign-ins and conversations stay in place. At startup, Caroline imports recognizable official OpenAI and Anthropic API keys from its saved Codex and Claude Code settings into the local managed store. No verification request is sent. Original files, defaults and billing remain unchanged.
+
+- Check **Settings → API services**. If no model ID is known, choose **Configure** and add model IDs to enable the paused connection.
+- For a custom HTTPS gateway, choose the existing key source under **Custom gateway → Configure**. Enter the original endpoint, select the protocol and models, then confirm which engines can use the connection. You do not need to reenter the key.
+- Subscription tokens, temporary startup credentials and private Pi or Freehand configurations are not imported. Check ambiguous or conflicting entries manually. Existing connections are never overwritten.
+- Imports are one-time copies. Rotate managed keys separately. To roll back, first switch affected conversations to the native source and then remove the managed copy. Restarting does not recreate deleted imports.
+
+## Enterprise access
+
+Open **Settings → Enterprise access** on this computer and refresh the catalog. Choose a model under its provider name in the conversation menu. Existing sessions do not switch automatically. Pi and Freehand use native extensions. Claude Code and Codex use the local Pi SDK and Node with your existing enterprise sign-in and quota, without an extra API key.
+
+Enterprise routes in Claude Code and Codex are local only. Confirm any transfer of existing conversation history. The native engine still handles tools and approvals; provider-hosted tools such as web search are not available. If access expires, the engine will not fall back to your subscription. Select the native source explicitly to switch back.
+
+For services marked **Access checked on use**, the provider checks access when you use the model. **Refresh catalog** updates the model list but does not guarantee access. It does not send conversation content or copy credentials. Catalog access does not guarantee model permissions or remaining quota. If sign-in has expired, sign in locally before refreshing. Enterprise access does not create an API connection or automatically switch accounts.
 
 ## Interface language
 

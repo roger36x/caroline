@@ -649,8 +649,7 @@ final class BackendSupervisor {
     }
 }
 
-// Both channels pin the active supervisor generation and verify the peer PID.
-// The read-only settings reviewer and synthetic model lab use distinct sockets.
+// The read-only settings reviewer pins the active supervisor generation and verifies the peer PID.
 struct ModelReviewTarget: Equatable {
     let pid: Int32
     let generation: String
@@ -671,7 +670,7 @@ struct ModelReviewReceipt: Decodable {
     let issues: [String]
 }
 
-private func modelExchange(_ target: ModelReviewTarget, lab: Bool, request: Data) -> Data? {
+private func modelExchange(_ target: ModelReviewTarget, request: Data) -> Data? {
     guard target.pid > 1, UUID(uuidString: target.generation)?.uuidString.lowercased() == target.generation else { return nil }
     let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { return nil }
@@ -682,7 +681,7 @@ private func modelExchange(_ target: ModelReviewTarget, lab: Bool, request: Data
           setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &disabled, socklen_t(MemoryLayout<Int32>.size)) == 0,
           setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size)) == 0,
           setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size)) == 0 else { return nil }
-    let location = lab ? "/tmp/caroline-lab-\(target.generation)/commands" : "/tmp/caroline-review-\(target.generation)/status"
+    let location = "/tmp/caroline-review-\(target.generation)/status"
     let path = Array(location.utf8) + [UInt8(0)]
     var address = sockaddr_un()
     let size = MemoryLayout<sockaddr_un>.size
@@ -719,24 +718,8 @@ private func modelExchange(_ target: ModelReviewTarget, lab: Bool, request: Data
 
 func readModelReview(_ target: ModelReviewTarget) -> [String]? {
     let request = Data("review-v1 \(target.generation)\n".utf8)
-    guard let data = modelExchange(target, lab: false, request: request),
+    guard let data = modelExchange(target, request: request),
           let report = try? JSONDecoder().decode(ModelReviewReceipt.self, from: data),
           report.generation == target.generation else { return nil }
     return report.issues
-}
-
-// Request identity prevents replay. A missing response has unknown outcome;
-// callers must reconcile with workbench state rather than resubmit it.
-func modelLabExchange(_ target: ModelReviewTarget, _ fields: [String:Any]) -> [String:Any]? {
-    let nonce = UUID().uuidString.lowercased()
-    var envelope = fields
-    envelope["generation"] = target.generation
-    envelope["nonce"] = nonce
-    guard var data = try? JSONSerialization.data(withJSONObject: envelope) else { return nil }
-    data.append(10)
-    guard let response = modelExchange(target, lab: true, request: data),
-          let body = try? JSONSerialization.jsonObject(with: response) as? [String:Any],
-          body["generation"] as? String == target.generation, body["nonce"] as? String == nonce else { return nil }
-    if body["error"] as? String == "conflict" { return ["conflict": true] }
-    return body["result"] as? [String:Any]
 }

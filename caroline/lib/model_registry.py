@@ -3,7 +3,7 @@
 Implements the data model and security invariants from architecture design v1.1:
 - Metadata lives in DATA_HOME/model-services/registry.sqlite3 (never stores secrets,
   login URLs, inference payloads or raw upstream errors).
-- Secrets live solely in an injected SecretStore (macOS Keychain in native builds)
+- Secrets live solely in an injected SecretStore (owner-only local file in the default registry)
   and are updated via candidate-write -> atomic-ref-swap -> orphan-cleanup.
 - Separate version clocks: revision (metadata edits), route_epoch (security/routing
   boundary), credential_epoch (same-identity renewal), selection_revision (session).
@@ -12,6 +12,7 @@ Implements the data model and security invariants from architecture design v1.1:
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 import hashlib
+import http.client
 import ipaddress
 import json
 import os
@@ -19,7 +20,6 @@ from pathlib import Path
 import re
 import sqlite3
 import stat
-import threading
 import time
 import urllib.error
 import urllib.parse
@@ -45,7 +45,7 @@ SERVICE_TEMPLATES = {
         'default_base_url': 'https://api.anthropic.com',
         'allowed_hosts': ('api.anthropic.com',),
         'protocols': ('anthropic_messages',),
-        'engines': ('pi', 'freehand'),  # Claude Code managed routing excluded in v1.1
+        'engines': ('claude', 'pi', 'freehand'),
         'billing_modes': ('api',),
     },
     'gemini': {
@@ -65,7 +65,8 @@ SERVICE_TEMPLATES = {
         'default_base_url': 'https://api.deepseek.com',
         'allowed_hosts': ('api.deepseek.com',),
         'protocols': ('chat_completions', 'responses'),
-        'engines': ('codex', 'pi', 'freehand'),
+        'engines': ('codex', 'claude', 'pi', 'freehand'),
+        'engine_protocols': {'claude': 'anthropic_messages'},
         'billing_modes': ('api',),
     },
     'openrouter': {
@@ -75,7 +76,8 @@ SERVICE_TEMPLATES = {
         'default_base_url': 'https://openrouter.ai/api/v1',
         'allowed_hosts': ('openrouter.ai',),
         'protocols': ('chat_completions', 'responses'),
-        'engines': ('codex', 'pi', 'freehand'),
+        'engines': ('codex', 'claude', 'pi', 'freehand'),
+        'engine_protocols': {'claude': 'anthropic_messages'},
         'billing_modes': ('api',),
     },
     'custom': {
@@ -85,12 +87,13 @@ SERVICE_TEMPLATES = {
         'default_base_url': '',
         'allowed_hosts': None,
         'protocols': ('responses', 'chat_completions', 'anthropic_messages', 'google_generative_ai'),
-        'engines': ('codex', 'pi', 'freehand'),
+        'engines': ('codex', 'claude', 'pi', 'freehand'),
         'billing_modes': ('api',),
     },
 }
 
 ENGINE_PROTOCOLS = {
+    'claude': frozenset({'anthropic_messages'}),
     'codex': frozenset({'responses'}),
     'pi': frozenset({'responses', 'chat_completions', 'anthropic_messages', 'google_generative_ai'}),
     'freehand': frozenset({'responses', 'chat_completions', 'anthropic_messages', 'google_generative_ai'}),
@@ -167,17 +170,24 @@ class FileSecretStore:
 
     def __init__(self, path=None):
         self.path = Path(path) if path is not None else default_secrets_path()
-        self._lock = threading.Lock()
+
+    @contextmanager
+    def _locked(self):
+        # Each HTTP request constructs a new registry; serialize by path across
+        # instances/processes rather than using a per-object mutex.
+        from durable_json import locked
+        self._ensure_safe_paths()
+        with locked(str(self.path)):
+            yield
 
     def _ensure_safe_paths(self):
         parent = self.path.parent
         parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-        try:
-            os.chmod(parent, 0o700)
-        except OSError:
-            pass
-        if os.path.lexists(parent) and parent.is_symlink():
+        if parent.is_symlink():
             raise RegistryError('凭证目录不能是符号链接', code='unsafe_secret_path')
+        from oscompat import loose_mode
+        if loose_mode(parent.stat().st_mode):
+            os.chmod(parent, 0o700)
         if os.path.lexists(self.path):
             st = os.lstat(self.path)
             if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
@@ -189,12 +199,12 @@ class FileSecretStore:
             return {}
         try:
             raw = self.path.read_text(encoding='utf-8')
-            data = json.loads(raw or '{}')
-            if not isinstance(data, dict):
-                return {}
-            return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
+            data = json.loads(raw)
+            if not isinstance(data, dict) or not all(isinstance(v, str) and v for v in data.values()):
+                raise ValueError('invalid secret store')
+            return data
         except (OSError, ValueError):
-            return {}
+            raise RegistryError('凭证文件无法读取，已保留原文件', code='unreadable_secret_store', status=503) from None
 
     def _write_all(self, data):
         self._ensure_safe_paths()
@@ -224,7 +234,7 @@ class FileSecretStore:
     def put(self, ref, secret):
         if not isinstance(ref, str) or not ref or not isinstance(secret, str) or not secret:
             raise ValueError('无效的凭证引用或密钥值')
-        with self._lock:
+        with self._locked():
             data = self._read_all()
             data[ref] = secret
             self._write_all(data)
@@ -232,13 +242,13 @@ class FileSecretStore:
     def get(self, ref):
         if not isinstance(ref, str) or not ref:
             return None
-        with self._lock:
+        with self._locked():
             return self._read_all().get(ref)
 
     def delete(self, ref):
         if not isinstance(ref, str) or not ref:
             return
-        with self._lock:
+        with self._locked():
             data = self._read_all()
             if ref in data:
                 data.pop(ref, None)
@@ -304,6 +314,25 @@ def validate_endpoint_url(url, *, service_id, allow_loopback_http=False, allow_p
     return f'{parsed.scheme}://{netloc}{path}'
 
 
+def _route_protocol(template, engine, protocol):
+    # Some providers expose Messages alongside their ordinary catalog/API.
+    # Never infer this capability for an arbitrary OpenAI-compatible gateway.
+    return template.get('engine_protocols', {}).get(engine, protocol)
+
+
+def dispatch_templates():
+    """Advertise only installed dispatch implementations, not future metadata types."""
+    from model_services import MANAGED_ENGINES
+    return {key: {**tpl, 'engines': tuple(e for e in tpl['engines'] if e in MANAGED_ENGINES),
+                  'billing_modes': ('api',)} for key, tpl in SERVICE_TEMPLATES.items()}
+
+
+def require_dispatchable(engine, billing):
+    from model_services import MANAGED_ENGINES
+    if engine not in MANAGED_ENGINES or billing != 'api':
+        raise IncompatibleError('此引擎或计费方式尚未接入受管 API 服务', code='dispatch_unavailable')
+
+
 def _op_digest(action, payload):
     canonical = json.dumps({'action': action, 'payload': payload}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(canonical.encode('utf-8')).hexdigest()
@@ -341,6 +370,12 @@ class PublicRoute:
         }
 
 
+class _RejectProviderRedirect(urllib.request.HTTPRedirectHandler):
+    # Never forward validation credentials beyond the selected endpoint.
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class ModelServiceRegistry:
     """Host-owned SQLite metadata registry for unified multi-engine providers."""
 
@@ -370,6 +405,10 @@ class ModelServiceRegistry:
                 );
                 CREATE UNIQUE INDEX IF NOT EXISTS active_alias_unique
                     ON connections(alias) WHERE status != 'removed';
+                CREATE TABLE IF NOT EXISTS automatic_names(
+                    connection_id TEXT PRIMARY KEY REFERENCES connections(connection_id),
+                    base TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS endpoints(
                     endpoint_id TEXT PRIMARY KEY,
                     connection_id TEXT NOT NULL,
@@ -389,6 +428,12 @@ class ModelServiceRegistry:
                     enabled INTEGER NOT NULL,
                     verified INTEGER NOT NULL DEFAULT 0,
                     UNIQUE(connection_id, engine, protocol, model)
+                );
+                -- Never store an old value, a digest of it, or a login identifier.
+                -- The marker survives deletion and prevents resurrection on restart.
+                CREATE TABLE IF NOT EXISTS native_imports(
+                    source TEXT PRIMARY KEY,
+                    connection_id TEXT NOT NULL UNIQUE REFERENCES connections(connection_id)
                 );
                 CREATE TABLE IF NOT EXISTS defaults(
                     engine TEXT PRIMARY KEY,
@@ -428,16 +473,72 @@ class ModelServiceRegistry:
             db.execute('INSERT INTO operations VALUES (?,?,?,?,?)',
                        (operation_id, action, digest, json.dumps(result, ensure_ascii=False), self.clock()))
 
-    def create_connection(self, *, alias, service_id, engines, protocol, models,
+    def imported_sources(self):
+        with self._tx() as db:
+            return {r['source'] for r in db.execute('SELECT source FROM native_imports')}
+
+    def import_report(self):
+        # Local-only metadata. A removed connection stays removed on startup.
+        with self._tx() as db:
+            return [dict(row) for row in db.execute("""
+                SELECT n.source, c.service_id AS service,
+                       CASE WHEN c.status='removed' THEN 'removed'
+                            WHEN EXISTS(SELECT 1 FROM routes r WHERE r.connection_id=c.connection_id)
+                              THEN 'imported' ELSE 'needsModel' END AS state
+                FROM native_imports n JOIN connections c USING(connection_id)
+            """)]
+
+    def _check_import(self, db, source, secret):
+        if db.execute('SELECT 1 FROM native_imports WHERE source=?', (source,)).fetchone():
+            raise ConflictError('原生配置已处理', code='already_imported')
+        for row in db.execute("SELECT secret_ref FROM connections WHERE status!='removed' AND secret_ref IS NOT NULL"):
+            if self.secrets.get(row['secret_ref']) == secret:
+                raise ConflictError('此密钥已经配置，请核对已有连接', code='already_managed')
+
+    def _automatic_name(self, db, base):
+        """Allocate under the create transaction; never renumber a user-supplied name."""
+        used = {r['alias'] for r in db.execute("SELECT alias FROM connections WHERE status!='removed'")}
+        group = db.execute("SELECT c.connection_id, c.alias FROM automatic_names n "
+                           "JOIN connections c USING(connection_id) WHERE n.base=? AND c.status!='removed'",
+                           (base,)).fetchall()
+        if not group and base not in used:
+            return base
+        number = 1
+        def allocate():
+            nonlocal number
+            while f'{base} {number}' in used:
+                number += 1
+            name = f'{base} {number}'
+            used.add(name)
+            return name
+        for row in group:
+            if row['alias'] == base:
+                db.execute('UPDATE connections SET alias=?, revision=revision+1, updated_at=? '
+                           'WHERE connection_id=?', (allocate(), self.clock(), row['connection_id']))
+        return allocate()
+
+    def _detach_name(self, db, cid):
+        match = db.execute('SELECT base FROM automatic_names WHERE connection_id=?', (cid,)).fetchone()
+        if not match:
+            return
+        db.execute('DELETE FROM automatic_names WHERE connection_id=?', (cid,))
+        remaining = db.execute('SELECT connection_id FROM automatic_names WHERE base=?', (match['base'],)).fetchall()
+        if len(remaining) == 1 and not db.execute(
+                "SELECT 1 FROM connections WHERE alias=? AND status!='removed'", (match['base'],)).fetchone():
+            db.execute('UPDATE connections SET alias=?, revision=revision+1, updated_at=? WHERE connection_id=?',
+                       (match['base'], self.clock(), remaining[0]['connection_id']))
+
+    def create_connection(self, *, alias=None, service_id, engines, protocol, models,
                           base_url=None, billing='api', secret=None,
                           remote_allowed=False, allow_loopback_http=False,
-                          allow_private_network=False, operation_id=None):
+                          allow_private_network=False, operation_id=None, _native_source=None):
         """Create one managed connection usable across all approved compatible engines."""
         template = SERVICE_TEMPLATES.get(service_id)
         if not template:
             raise RegistryError('未知服务模板', code='unknown_service')
-        if not isinstance(alias, str) or not alias.strip():
-            raise RegistryError('连接别名不能为空', code='invalid_alias')
+        if alias is not None and not isinstance(alias, str):
+            raise RegistryError('连接名称格式无效', code='invalid_alias')
+        alias = (alias or '').strip()
         if billing not in template['billing_modes']:
             raise IncompatibleError(f'{template["label"]} 不支持 {billing} 计费方式')
         if protocol not in template['protocols']:
@@ -448,10 +549,15 @@ class ModelServiceRegistry:
         for eng in engine_list:
             if eng not in template['engines']:
                 raise IncompatibleError(f'首版不支持将 {template["label"]} 受管连接授权给 {eng}')
-            if protocol not in ENGINE_PROTOCOLS.get(eng, ()):
+            if _route_protocol(template, eng, protocol) not in ENGINE_PROTOCOLS.get(eng, ()):
                 raise IncompatibleError(f'引擎 {eng} 不兼容协议 {protocol}')
         model_list = tuple(dict.fromkeys(m.strip() for m in (models or ()) if isinstance(m, str) and m.strip()))
-        if not model_list or any(not _MODEL_RE.fullmatch(m) for m in model_list):
+        if _native_source is not None and (_native_source not in ('codex', 'claude') or not secret
+                                           or remote_allowed or billing != 'api' or operation_id):
+            raise RegistryError('旧配置导入参数无效')
+        # An imported key without a known model is inert until the user supplies IDs.
+        initial_status = 'active' if model_list else 'paused'
+        if (not model_list and not _native_source) or any(not _MODEL_RE.fullmatch(m) for m in model_list):
             raise RegistryError('模型列表无效', code='invalid_models')
 
         target_url = base_url if base_url is not None else template['default_base_url']
@@ -476,36 +582,48 @@ class ModelServiceRegistry:
 
         try:
             with self._tx() as db:
+                if _native_source:
+                    self._check_import(db, _native_source, secret)
                 digest, replay = self._idempotent_check(db, operation_id, 'create', op_payload)
                 if replay is not None:
                     if candidate_ref:
                         self.secrets.delete(candidate_ref)
                     return replay
+                automatic = not alias
+                if automatic:
+                    base = (urllib.parse.urlsplit(canonical_url).hostname if service_id == 'custom'
+                            else template['label'])
+                    alias = self._automatic_name(db, base)
                 now = self.clock()
                 cid = uuid.uuid4().hex
                 eid = uuid.uuid4().hex
                 try:
                     db.execute('''INSERT INTO connections VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-                               (cid, alias.strip(), service_id, template['version'], billing, 'active',
+                               (cid, alias.strip(), service_id, template['version'], billing, initial_status,
                                 1, 1, 1 if candidate_ref else 0, candidate_ref,
                                 json.dumps(list(engine_list)), int(bool(remote_allowed)), now, now))
                 except sqlite3.IntegrityError as exc:
                     raise ConflictError('连接别名已存在', code='duplicate_alias') from exc
-                db.execute('INSERT INTO endpoints VALUES (?,?,?,?,1)',
-                           (eid, cid, protocol, canonical_url))
+                if automatic:
+                    db.execute('INSERT INTO automatic_names VALUES (?,?)', (cid, base))
+                if _native_source:
+                    db.execute('INSERT INTO native_imports VALUES (?,?)', (_native_source, cid))
+                db.execute('INSERT INTO endpoints VALUES (?,?,?,?,?)',
+                           (eid, cid, protocol, canonical_url, int(bool(model_list))))
                 routes = []
                 for eng in engine_list:
+                    wire = _route_protocol(template, eng, protocol)
                     for model in model_list:
                         rid = uuid.uuid4().hex
                         db.execute('INSERT INTO routes VALUES (?,?,?,?,?,?,1,1,0)',
-                                   (rid, cid, eid, eng, protocol, model))
-                        routes.append({'route_id': rid, 'engine': eng, 'protocol': protocol, 'model': model})
+                                   (rid, cid, eid, eng, wire, model))
+                        routes.append({'route_id': rid, 'engine': eng, 'protocol': wire, 'model': model})
                 result = {
                     'connection_id': cid,
                     'alias': alias.strip(),
                     'service_id': service_id,
                     'billing': billing,
-                    'status': 'active',
+                    'status': initial_status,
                     'revision': 1,
                     'route_epoch': 1,
                     'credential_epoch': 1 if candidate_ref else 0,
@@ -541,6 +659,7 @@ class ModelServiceRegistry:
                            (new_alias.strip(), new_rev, self.clock(), connection_id))
             except sqlite3.IntegrityError as exc:
                 raise ConflictError('连接别名已存在', code='duplicate_alias') from exc
+            self._detach_name(db, connection_id)
             result = {'connection_id': connection_id, 'alias': new_alias.strip(),
                       'revision': new_rev, 'route_epoch': row['route_epoch']}
             self._record_op(db, operation_id, 'rename', digest, result)
@@ -646,6 +765,9 @@ class ModelServiceRegistry:
             if row['revision'] != expected_revision:
                 raise ConflictError('连接版本冲突')
             new_rev = row['revision'] + 1
+            if status == 'active' and not db.execute(
+                    'SELECT 1 FROM routes WHERE connection_id=?', (connection_id,)).fetchone():
+                raise RegistryError('先补充模型 ID 再启用此连接', code='invalid_models')
             new_epoch = row['route_epoch'] + (1 if status != row['status'] else 0)
             if status == 'removed':
                 old_ref = row['secret_ref']
@@ -659,6 +781,8 @@ class ModelServiceRegistry:
                            'WHERE connection_id=?', (status, new_rev, new_epoch, self.clock(), connection_id))
                 db.execute('UPDATE routes SET enabled=?, route_epoch=? WHERE connection_id=?',
                            (1 if status == 'active' else 0, new_epoch, connection_id))
+            if status == 'removed':
+                self._detach_name(db, connection_id)
             result = {'connection_id': connection_id, 'status': status,
                       'revision': new_rev, 'route_epoch': new_epoch}
             self._record_op(db, operation_id, 'set_status', digest, result)
@@ -706,12 +830,16 @@ class ModelServiceRegistry:
         """Sanitized per-service counts for the Settings -> API Services view."""
         summary = {sid: {'connections': 0, 'engines': [], 'verified': 0} for sid in SERVICE_TEMPLATES}
         with self._tx() as db:
-            sql = "SELECT service_id, allowed_engines, remote_allowed, connection_id FROM connections WHERE status='active'"
-            if remote:
-                sql += ' AND remote_allowed=1'
+            sql = "SELECT service_id, allowed_engines, status, connection_id FROM connections "
+            sql += ("WHERE status='active' AND remote_allowed=1" if remote
+                    else "WHERE status IN ('active','paused')")
             for row in db.execute(sql).fetchall():
                 sid = row['service_id']
                 if sid not in summary:
+                    continue
+                if row['status'] == 'paused':
+                    # A paused key is configured, but grants no active engine or route.
+                    summary[sid]['paused'] = summary[sid].get('paused', 0) + 1
                     continue
                 summary[sid]['connections'] += 1
                 engines = set(summary[sid]['engines']) | set(json.loads(row['allowed_engines']))
@@ -723,6 +851,9 @@ class ModelServiceRegistry:
 
     def resolve_route(self, route_id, *, route_epoch, engine, remote=False):
         """Validate a requested route for session selection; never returns secrets or URLs."""
+        if isinstance(route_id, str) and route_id.startswith('ent_'):
+            from model_enterprise import resolve
+            return resolve(route_id, route_epoch, engine, remote)[0]
         with self._tx() as db:
             row = db.execute('''
                 SELECT r.route_id, r.connection_id, c.alias, c.service_id, c.billing,
@@ -765,7 +896,7 @@ class ModelServiceRegistry:
     def list_connections(self, *, service_id=None, include_removed=False):
         """Local management view: sanitized metadata only, never returns secrets or refs."""
         with self._tx() as db:
-            sql = 'SELECT * FROM connections'
+            sql = 'SELECT c.*, n.source AS native_source FROM connections c LEFT JOIN native_imports n USING(connection_id)'
             clauses, params = [], []
             if not include_removed:
                 clauses.append("status != 'removed'")
@@ -798,6 +929,7 @@ class ModelServiceRegistry:
                     'route_epoch': row['route_epoch'],
                     'credential_epoch': row['credential_epoch'],
                     'has_secret': bool(row['secret_ref'] and self.secrets.has(row['secret_ref'])),
+                    'native_source': row['native_source'],
                     'engines': json.loads(row['allowed_engines']),
                     'protocol': protocol,
                     'base_url': base_url,
@@ -844,7 +976,7 @@ class ModelServiceRegistry:
         for eng in next_engines:
             if eng not in template['engines']:
                 raise IncompatibleError(f'首版不支持将 {template["label"]} 受管连接授权给 {eng}')
-            if next_protocol not in ENGINE_PROTOCOLS.get(eng, ()):
+            if _route_protocol(template, eng, next_protocol) not in ENGINE_PROTOCOLS.get(eng, ()):
                 raise IncompatibleError(f'引擎 {eng} 不兼容协议 {next_protocol}')
         cur_models = tuple(dict.fromkeys(r['model'] for r in cur_routes))
         next_models = (cur_models if models is None
@@ -860,6 +992,8 @@ class ModelServiceRegistry:
                 allow_private_network=allow_private_network,
             )
             url_changed = (next_url != cur_ep['base_url'])
+            if url_changed and secret is None and cur['secret_ref']:
+                raise ConflictError('改用其他服务地址时必须同时提供新密钥', code='endpoint_requires_secret')
             if url_changed and status is None:
                 # Changing endpoint URL pauses routes until explicitly resumed/verified.
                 next_status = 'paused'
@@ -926,6 +1060,8 @@ class ModelServiceRegistry:
                 except sqlite3.IntegrityError as exc:
                     raise ConflictError('连接别名已存在', code='duplicate_alias') from exc
 
+                if alias is not None or next_status == 'removed':
+                    self._detach_name(db, connection_id)
                 ep_id = cur_ep['endpoint_id']
                 db.execute('UPDATE endpoints SET protocol=?, base_url=?, enabled=? WHERE endpoint_id=?',
                            (next_protocol, next_url, 1 if next_status == 'active' else 0, ep_id))
@@ -938,14 +1074,15 @@ class ModelServiceRegistry:
                 if routes_changed:
                     db.execute('DELETE FROM routes WHERE connection_id=?', (connection_id,))
                     for eng in next_engines:
+                        wire = _route_protocol(template, eng, next_protocol)
                         for model in next_models:
                             db.execute('INSERT INTO routes VALUES (?,?,?,?,?,?,?, ?,0)',
-                                       (uuid.uuid4().hex, connection_id, ep_id, eng, next_protocol,
+                                       (uuid.uuid4().hex, connection_id, ep_id, eng, wire,
                                         model, new_epoch, 1 if next_status == 'active' else 0))
                 else:
-                    db.execute('UPDATE routes SET enabled=?, route_epoch=?, verified=? WHERE connection_id=?',
-                               (1 if next_status == 'active' else 0, new_epoch,
-                                0 if boundary_changed else 1, connection_id))
+                    db.execute('UPDATE routes SET enabled=?, route_epoch=?, '
+                               'verified=CASE WHEN ? THEN 0 ELSE verified END WHERE connection_id=?',
+                               (1 if next_status == 'active' else 0, new_epoch, boundary_changed, connection_id))
 
                 result = {
                     'connection_id': connection_id, 'alias': next_alias, 'status': next_status,
@@ -993,15 +1130,20 @@ class ModelServiceRegistry:
             'protocol': row['protocol'],
             'model': row['model'],
             'route_epoch': row['route_epoch'],
-            'base_url': row['base_url'],
+            'base_url': (row['base_url'].removesuffix('/v1') + '/anthropic'
+                         if engine == 'claude' and row['service_id'] == 'deepseek' else row['base_url']),
             'secret': secret,
         }
 
     def build_dispatch(self, sid, binding_id, engine, selection_record, *, allow_tools=True):
-        """Construct a verified CodexDispatch or PiDispatch backed by this registry."""
-        from model_services import CodexDispatch, PiDispatch, Route, Selection, SelectionConflict
+        """Construct a verified engine dispatch backed by this registry."""
+        from model_services import ClaudeDispatch, CodexDispatch, PiDispatch, FreehandDispatch, Route, Selection, SelectionConflict
         if not isinstance(selection_record, dict) or selection_record.get('model_source') != 'managed':
             return None
+        if selection_record.get('billing') == 'enterprise':
+            from model_enterprise import build_dispatch
+            return build_dispatch(sid, binding_id, engine, selection_record, allow_tools)
+        require_dispatchable(engine, selection_record.get('billing', 'api'))
         route_id = selection_record.get('route_id')
         route_epoch = selection_record.get('route_epoch')
         if not route_id or type(route_epoch) is not int:
@@ -1010,6 +1152,7 @@ class ModelServiceRegistry:
             resolved = self.resolve_execution(route_id=route_id, route_epoch=route_epoch, engine=engine)
         except RegistryError as exc:
             raise SelectionConflict(str(exc)) from exc
+        require_dispatchable(engine, resolved['billing'])
         route = Route(
             route_id=resolved['route_id'],
             connection_id=resolved['connection_id'],
@@ -1022,18 +1165,21 @@ class ModelServiceRegistry:
         )
         sel = Selection(session_id=sid, binding_id=binding_id, revision=1, route=route)
         store = _RegistryDispatchStore(self, allow_tools=allow_tools)
+        if engine == 'claude':
+            return ClaudeDispatch(sel, store, resolved['service_id'])
         if engine == 'codex':
             return CodexDispatch(sel, store)
         if engine == 'pi':
             return PiDispatch(sel, store)
+        if engine == 'freehand':
+            return FreehandDispatch(sel, store)
         raise SelectionConflict(f'引擎 {engine} 暂不支持受管连接派发')
 
-    def verify_connection(self, connection_id, *, timeout=8.0):
-        """Explicit user-triggered connectivity probe; never sends conversation history."""
-        from model_subscription import classify_provider_error
+    def connection_models(self, connection_id, *, expected_revision=None, timeout=8.0, verify=False):
+        """Look up the pinned address and key locally. Never accept a replacement URL here."""
         with self._tx() as db:
             row = db.execute('''
-                SELECT c.connection_id, c.service_id, c.status, c.secret_ref, c.route_epoch,
+                SELECT c.connection_id, c.service_id, c.status, c.secret_ref, c.route_epoch, c.revision,
                        e.protocol, e.base_url
                 FROM connections c
                 JOIN endpoints e ON e.connection_id = c.connection_id
@@ -1045,68 +1191,151 @@ class ModelServiceRegistry:
         if not secret:
             raise RegistryError('连接尚未配置密钥', code='missing_secret')
 
-        base = row['base_url'].rstrip('/')
-        proto = row['protocol']
-        headers = {'Accept': 'application/json'}
-        if proto == 'anthropic_messages':
-            url = base + ('/models' if base.endswith('/v1') else '/v1/models')
-            headers['x-api-key'] = secret
-            headers['anthropic-version'] = '2023-06-01'
-        elif proto == 'google_generative_ai':
-            url = base + ('/models' if '/v1' in base else '/v1beta/models')
-            headers['x-goog-api-key'] = secret
-        else:
-            url = base + '/models'
-            headers['Authorization'] = 'Bearer ' + secret
+        if expected_revision is not None and row['revision'] != expected_revision:
+            raise ConflictError('连接版本冲突，请刷新后重试')
+        result = _read_model_catalog(row['base_url'], row['protocol'], secret, timeout)
+        if not result['ok']:
+            return result
+        with self._tx() as db:
+            current = db.execute('SELECT revision FROM connections WHERE connection_id=?',
+                                 (connection_id,)).fetchone()
+            if not current or current['revision'] != row['revision']:
+                raise ConflictError('读取期间连接已变化，请刷新后重试')
+            if verify and row['status'] == 'active':
+                db.execute('UPDATE routes SET verified=1 WHERE connection_id=? AND route_epoch=? '
+                           'AND enabled=1 AND protocol=?', (connection_id, row['route_epoch'], row['protocol']))
+        return result
 
-        req = urllib.request.Request(url, method='GET', headers=headers)
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+    def verify_connection(self, connection_id, *, timeout=8.0):
+        result = self.connection_models(connection_id, timeout=timeout, verify=True)
+        result.pop('models', None)
+        return result
+
+
+def discover_models(service_id, protocol, secret, base_url=None):
+    """Local-only, explicit preview. No registry write, inference, or key persistence."""
+    template = SERVICE_TEMPLATES.get(service_id) if isinstance(service_id, str) else None
+    if not template or protocol not in template['protocols']:
+        raise RegistryError('请核对服务和协议', code='invalid_protocol')
+    if service_id != 'custom' and base_url is not None:
+        raise RegistryError('官方目录地址不可更改', code='invalid_url')
+    try:
+        base = validate_endpoint_url(base_url or template['default_base_url'], service_id=service_id)
+    except ValueError:
+        raise RegistryError('请核对服务地址', code='invalid_url') from None
+    return _read_model_catalog(base, protocol, secret, 10)
+
+
+def _chat_id(entry, protocol, secret):
+    if not isinstance(entry, dict):
+        return None
+    mid = entry.get('id')
+    if protocol == 'google_generative_ai':
+        methods = entry.get('supportedGenerationMethods')
+        if methods is not None and (not isinstance(methods, list) or 'generateContent' not in methods):
+            return None
+        name = entry.get('name')
+        if isinstance(name, str) and name.startswith('models/'):
+            mid = name[7:]
+    architecture = entry.get('architecture')
+    if isinstance(architecture, dict):
+        outputs = architecture.get('output_modalities')
+        if isinstance(outputs, list) and 'text' not in outputs:
+            return None
+    if not isinstance(mid, str) or not _MODEL_RE.fullmatch(mid) or secret in mid:
+        return None
+    if mid.startswith(('text-embedding-', 'dall-e-', 'whisper-', 'tts-', 'gpt-image-',
+                       'omni-moderation-', 'text-moderation-', 'sora-')):
+        return None
+    return mid
+
+
+def _read_model_catalog(base, protocol, secret, timeout):
+    """Bound memory/time and follow known cursor fields only, never provider URLs."""
+    from model_subscription import classify_provider_error
+    if not isinstance(secret, str) or not re.fullmatch(r'[!-~]{1,4096}', secret):
+        raise RegistryError('请检查 API Key', code='invalid_secret')
+    headers = {'Accept': 'application/json'}
+    base = base.rstrip('/')
+    params = {}
+    if protocol == 'anthropic_messages':
+        url = base + ('/models' if base.endswith('/v1') else '/v1/models')
+        headers.update({'x-api-key':secret,'anthropic-version':'2023-06-01'})
+        params['limit'] = 1000
+    elif protocol == 'google_generative_ai':
+        url = base + ('/models' if '/v1' in base else '/v1beta/models')
+        headers['x-goog-api-key'] = secret
+        params['pageSize'] = 1000
+    else:
+        url = base + '/models'
+        headers['Authorization'] = 'Bearer ' + secret
+    opener = urllib.request.build_opener(_RejectProviderRedirect())
+    budget = 8 * 1024 * 1024
+    deadline = time.monotonic() + timeout
+    ids, seen = {}, set()
+    status = 0
+    def failure(category):
+        return {'ok':False, 'status':status, 'category':category, 'model_count':0,
+                'allow_billing_fallback':False}
+    try:
+        for _ in range(10):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return failure('network_error')
+            path = url + ('?' + urllib.parse.urlencode(params) if params else '')
+            req = urllib.request.Request(path, method='GET', headers=headers)
+            with opener.open(req, timeout=remaining) as resp:
                 status = resp.status
-                raw = resp.read(256 * 1024).decode('utf-8', errors='replace')
-            ok = 200 <= status < 300
-            model_count = 0
+                raw = resp.read(budget + 1)
+            budget -= len(raw)
+            if budget < 0:
+                return failure('catalog_limit')
+            parsed = json.loads(raw)
+            models = parsed.get('data', parsed.get('models')) if isinstance(parsed, dict) else None
+            if not isinstance(models, list):
+                return failure('invalid_response')
+            for entry in models:
+                mid = _chat_id(entry, protocol, secret)
+                if mid:
+                    ids[mid] = None
+            if len(ids) > 4096:
+                return failure('catalog_limit')
+            if protocol == 'google_generative_ai' and parsed.get('nextPageToken'):
+                key, cursor = 'pageToken', parsed['nextPageToken']
+            elif protocol == 'anthropic_messages' and parsed.get('has_more'):
+                key, cursor = 'after_id', parsed.get('last_id')
+            else:
+                if not ids:
+                    return failure('empty_catalog')
+                return {'ok':True, 'status':status, 'category':'ok', 'model_count':len(ids), 'models':list(ids)}
+            if not isinstance(cursor, str) or not (0 < len(cursor) <= 2048) or cursor in seen:
+                return failure('invalid_response')
+            seen.add(cursor)
+            params[key] = cursor
+        return failure('catalog_limit')
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        with closing(exc):
             try:
-                parsed = json.loads(raw or '{}')
-                if isinstance(parsed.get('data'), list):
-                    model_count = len(parsed['data'])
-                elif isinstance(parsed.get('models'), list):
-                    model_count = len(parsed['models'])
-            except ValueError:
-                pass
-            if ok and row['status'] == 'active':
-                with self._tx() as db:
-                    db.execute('UPDATE routes SET verified=1 WHERE connection_id=? AND route_epoch=?',
-                               (connection_id, row['route_epoch']))
-            return {'ok': ok, 'status': status, 'category': 'ok', 'model_count': model_count}
-        except urllib.error.HTTPError as exc:
-            err_code = ''
-            try:
-                err_body = json.loads(exc.read(8192).decode('utf-8', errors='replace') or '{}')
-                err_obj = err_body.get('error') if isinstance(err_body, dict) else None
-                if isinstance(err_obj, dict):
-                    err_code = str(err_obj.get('code') or err_obj.get('type') or '')
-            except Exception:
-                pass
-            classified = classify_provider_error(exc.code, error_code=err_code)
-            return {
-                'ok': False, 'status': exc.code, 'category': classified.category,
-                'detail_code': classified.detail_code,
-                'allow_billing_fallback': False,
-            }
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            return {'ok': False, 'status': 0, 'category': 'network_error',
-                    'detail_code': type(exc).__name__, 'allow_billing_fallback': False}
+                obj = json.loads(exc.read(8192)).get('error')
+                code = obj.get('code') or obj.get('type') if isinstance(obj, dict) else ''
+            except (ValueError, AttributeError, RecursionError, OSError, http.client.HTTPException):
+                code = ''
+        return failure(classify_provider_error(status, error_code=code).category)
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException):
+        return failure('network_error')
+    except (ValueError, RecursionError):
+        return failure('invalid_response')
 
 
 class _RegistryDispatchStore:
-    """Adapter bridging ModelServiceRegistry to CodexDispatch / PiDispatch."""
+    """Bind engine dispatches to versioned registry credentials."""
 
     def __init__(self, registry, *, allow_tools=True):
         self.registry = registry
         self.allow_tools = bool(allow_tools)
 
-    def check(self, selection):
+    def resolve_credentials(self, selection):
         from model_services import SelectionConflict
         try:
             resolved = self.registry.resolve_execution(
@@ -1114,7 +1343,9 @@ class _RegistryDispatchStore:
                 route_epoch=selection.route.route_epoch,
                 engine=selection.route.engine,
             )
-            return resolved['base_url']
+            if resolved['connection_id'] != selection.route.connection_id:
+                raise SelectionConflict('连接已变化，请重新选择')
+            return resolved['base_url'], resolved['secret']
         except RegistryError as exc:
             raise SelectionConflict(str(exc)) from exc
 
@@ -1122,10 +1353,5 @@ class _RegistryDispatchStore:
         # History consent for registry routes is enforced by PUT /session/{sid}/selection.
         self.check(selection)
 
-    def fixture_credential(self, connection_id):
-        with self.registry._tx() as db:
-            row = db.execute("SELECT secret_ref FROM connections WHERE connection_id=? AND status='active'",
-                             (connection_id,)).fetchone()
-        if not row or not row['secret_ref']:
-            return None
-        return self.registry.secrets.get(row['secret_ref'])
+    def check(self, selection):
+        return self.resolve_credentials(selection)[0]

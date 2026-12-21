@@ -45,7 +45,7 @@ def const(name):
 def catch_body():
     """取 hsEngineSync 里 /config 失败那一段的原样源码。"""
     src = fn("hsEngineSync")
-    at = src.index("  } catch {")
+    at = src.index("\n  } catch {\n") + 1  # Only the outer /config failure, not nested bridge recovery.
     body = src[at + len("  } catch {"):]
     return body[:body.index("\n  }\n")]
 

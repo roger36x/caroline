@@ -25,6 +25,7 @@ class ModelCatalogCache(unittest.TestCase):
             "function hsOptsPaint(){} function hsFlushShepherdEngine(){}",
             store, _fn("hsOptLabel"), _fn("hsCatalogRemember"), _fn("hsCatalogRecall"),
             _fn("hsSwitchShepherdEngine"), _fn("hsRefreshDynamicModels"),
+            "async " + _fn("hsLoadManagedCatalog"), "async " + _fn("hsSetModelSource"),
             "async " + _fn("hsPickModel"),
             "function hsModels(v){return v.catalog?.models || [];}",
             "let menus=[]; function hsShowModelMenu(v,anchor,label){"
@@ -56,6 +57,60 @@ const v={shepherdMode:true,engine:'pi',opts:{},catalog:{models:[{id:'own'}]}};
 hsSwitchShepherdEngine(v,'codex'); hsSwitchShepherdEngine(v,'pi');
 assert.deepEqual(v.catalog.models,[]);
 assert.equal(hsCatalogRecall('unknown'),null);
+""")
+
+    def test_managed_menu_paints_before_network_and_ignores_old_engine(self):
+        self.run_node("""
+const v={sid:'one',engine:'codex',shepherdMode:true,catalog:{models:[{id:'cached'}]}};
+let finish;
+api=path=>path.endsWith('/settings') ? Promise.resolve({selection_revision:4,model_selections:{}})
+  : new Promise(resolve=>{finish=resolve});
+const pending=hsPickModel(v,{isConnected:true});
+assert.deepEqual(menus[0].ids,['cached']);
+hsSwitchShepherdEngine(v,'pi');
+finish({routes:[{engine:'codex',route_id:'obsolete'}]});
+await pending;
+assert.deepEqual(v.managedRoutes,[]);assert.equal(v.selectionRevision,undefined);
+assert.equal(menus.length,1);
+""")
+
+    def test_managed_switch_sends_revision_and_does_not_optimistically_change_account(self):
+        self.run_node("""
+const v={sid:'one',engine:'codex',shepherdMode:true,selectionRevision:4};
+const route={engine:'codex',route_id:'example',route_epoch:2,model:'model-a'};
+const alerts=[];globalThis.alert=text=>alerts.push(text);
+let complete, sends=0;
+api=(path,opts)=>{
+  assert.equal(path,'/session/one/selection');sends++;
+  const b=JSON.parse(opts.body);assert.equal(b.expected_revision,4);
+  assert.equal(b.route_epoch,2); assert.equal(b.model_source,'managed');
+  return new Promise(resolve=>{complete=resolve});
+};
+const pending=hsSetModelSource(v,route);
+await hsSetModelSource(v,route);assert.equal(sends,1);assert.equal(v.managedSelections,undefined);
+complete({state:'committed',selection_revision:5,selection:route});await pending;
+assert.equal(v.selectionRevision,5);assert.deepEqual(v.managedSelections.codex,route);
+api=async()=>{throw {status:409,data:{state:'awaiting_consent',through_seq:3}}};
+await hsSetModelSource(v,null);assert.equal(alerts.length,1);assert.equal(v.selectionRevision,5);
+assert.equal(v.managedSelections.codex,route);assert.equal(v.selectionSaving,false);
+""")
+
+    def test_history_dialog_cancel_and_confirm_are_separate_from_automatic_retry(self):
+        self.run_node("""
+const v={sid:'s',engine:'freehand',shepherdMode:true,selectionRevision:3};
+const route={route_id:'dest',route_epoch:7,engine:'freehand',alias:'New',model:'Test'};
+const ops=[];let decision=false,dialogs=0;
+globalThis.confirm=message=>{dialogs++;assert(message.includes('New'));return decision};
+api=async(path,req)=>{
+  assert.equal(req.headers['X-Caroline-Settings'],'1');const op=JSON.parse(req.body);ops.push(op);
+  if(!op.confirmation) throw {status:409,data:{state:'awaiting_consent',expected_revision:3,
+     target:route,through_seq:12,confirmation:'test-only'}};
+  assert.equal(op.operation_id,ops[1].operation_id);assert.equal(op.expected_revision,3);
+  return {state:'committed',selection_revision:4,selection:route};
+};
+await hsSetModelSource(v,route);assert.equal(ops.length,1);assert.equal(v.selectionRevision,3);
+decision=true;await hsSetModelSource(v,route);assert.equal(dialogs,2);assert.equal(ops.length,3);
+assert.equal(v.selectionRevision,4);assert.equal(v.managedSelections.freehand.model,'Test');
 """)
 
     def test_switch_back_uses_shared_empty_even_if_config_fails(self):

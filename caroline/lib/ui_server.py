@@ -393,11 +393,17 @@ try:
     __import__("peer_mailbox").recover_abandoned(DATA_HOME)
 except Exception as _e:
     deskcfg.log("peer-mailbox", f"启动恢复失败:{str(_e)[:120]}")
+from peer_slots import PeerSlots
+_bus.peer_slots = PeerSlots(DATA_HOME, _bus, UiContractMixin._adapter_owning)
 remote_auth.load_runtime_token()
 _BIND = remote_auth.bind_host()   # 主监听：局域网模式保留环回，远端默认与令牌同步。
 _SERVER = Server((_BIND, UI_PORT), Handler)
 _SERVER_THREAD = threading.Thread(
     target=_SERVER.serve_forever, daemon=True, name="desk-http")
+# The bound server is not accepting requests yet. Only static legacy API
+# settings are eligible; never trigger migration from a catalog GET.
+import model_migration
+Handler._native_import_report = model_migration.startup(DATA_HOME, _wb_state_read, deskcfg.log)
 _SERVER_THREAD.start()
 _LAN_INTERFACE = remote_auth.lan_interface()
 _LAN_LISTENER = None
@@ -483,16 +489,6 @@ if os.environ.get('CAROLINE_MODEL_REVIEW') == '1':
         deskcfg.log('model-review', '本机配置检查不可用：' + type(exc).__name__)
 
 
-_model_lab_channel = None
-if _model_review is not None:
-    try:
-        import runtime_identity
-        from model_lab import LabChannel
-        _model_lab_channel = LabChannel(runtime_identity)
-    except (ImportError, OSError, ValueError, RuntimeError) as exc:
-        deskcfg.log('model-lab', '本机模拟通道不可用：' + type(exc).__name__)
-
-
 def _serve_until_shutdown():
     try:
         if sys.platform == "win32":
@@ -503,11 +499,6 @@ def _serve_until_shutdown():
         else:
             _SERVER_THREAD.join()
     finally:
-        if _model_lab_channel is not None:
-            try:
-                _model_lab_channel.close()
-            except OSError as exc:
-                deskcfg.log('model-lab', '模拟通道关闭异常：' + type(exc).__name__)
         if _model_review is not None:
             _model_review.close()
         if _LAN_LISTENER is not None:
@@ -534,6 +525,7 @@ if os.environ.get("CAROLINE_INSTALL_CHECK") == "1":
     _serve_until_shutdown()
     sys.exit(0)
 
+_bus.peer_slots.recover()
 for _mark in (20, 60):
     threading.Timer(_mark, _startup_stats_report, args=(_mark,)).start()
 
@@ -633,6 +625,11 @@ try:
     larkbot_api.start_background()
 except Exception as _e:
     deskcfg.log("larkbot", f"看护未启动:{str(_e)[:120]}")
+# 仅内部仓:远程控制中继代理随后端拉起并看护,开关在设置页「手机连接」。
+try:
+    __import__("relay_agent_host").start_background()
+except Exception as _e:
+    deskcfg.log("relay-agent", f"看护未启动:{str(_e)[:120]}")
 # 用户安排与 Bot Agent 在同一台机器执行。调度线程只领取本机声明；多端页面通过受控
 # 管理面聚合，不把运行责任搬来搬去。
 try:

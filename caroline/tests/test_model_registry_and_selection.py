@@ -1,5 +1,6 @@
 """Unified model service registry, sanitized catalog and B1/B2 session selection tests."""
 import json
+import secrets as fixture_random
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -21,7 +22,7 @@ def test_templates_shared_engines_and_no_secret_in_sqlite(tmp_path):
     reg = ModelServiceRegistry(tmp_path, secret_store=secrets)
 
     # One OpenAI API connection shared across Codex, Pi and Freehand.
-    raw_secret = 'sk-fixture-shared-secret-value-999'
+    raw_secret = fixture_random.token_hex(24)
     created = reg.create_connection(
         alias='openai-team',
         service_id='openai',
@@ -68,22 +69,20 @@ def test_templates_shared_engines_and_no_secret_in_sqlite(tmp_path):
     assert len(reg.public_catalog(engine='codex')) == 2
     assert len(reg.public_catalog(engine='pi')) == 2
 
-    # Anthropic API supports Pi/Freehand, rejects Claude Code managed routing & Codex.
+    # Claude Code can share Anthropic Messages, but not Codex protocols.
     with pytest.raises(IncompatibleError):
-        reg.create_connection(
-            alias='ant-claude', service_id='anthropic', engines=['claude'],
-            protocol='anthropic_messages', models=['claude-opus-4'],
-        )
+        reg.create_connection(service_id='custom', engines=['claude'], protocol='responses',
+                              models=['fixture'], base_url='https://gateway.example')
     with pytest.raises(IncompatibleError):
         reg.create_connection(
             alias='ant-codex', service_id='anthropic', engines=['codex'],
             protocol='anthropic_messages', models=['claude-opus-4'],
         )
     ant = reg.create_connection(
-        alias='ant-pi', service_id='anthropic', engines=['pi', 'freehand'],
+        alias='ant-pi', service_id='anthropic', engines=['claude', 'pi', 'freehand'],
         protocol='anthropic_messages', models=['claude-sonnet-4'],
     )
-    assert len(ant['routes']) == 2
+    assert {r['engine'] for r in ant['routes']} == {'claude', 'pi', 'freehand'}
 
 
 def test_url_boundaries_and_endpoint_change_pauses_routes(tmp_path):
@@ -189,6 +188,13 @@ def test_remote_catalog_default_hidden_and_read_only_http_endpoint(tmp_path, mon
     assert body_rem['providers']['openai']['connections'] == 0
     assert body_rem['providers']['deepseek']['connections'] == 1
 
+    conn = reg.list_connections(service_id='deepseek')[0]
+    reg.set_status(conn['connection_id'], 'paused', expected_revision=conn['revision'])
+    paused = invoke('GET', local=True)[1]['providers']['deepseek']
+    assert paused['paused'] == 1 and paused['connections'] == 0 and not paused['engines']
+    assert 'paused' not in invoke('GET', local=False)[1]['providers']['deepseek']
+
+
 
 def test_b1_b2_session_selection_cancels_prewarm_and_gates_history_consent(tmp_path):
     from engine_adapters.shepherd import ShepherdAdapter
@@ -230,6 +236,11 @@ def test_b1_b2_session_selection_cancels_prewarm_and_gates_history_consent(tmp_p
     saved_opts = adapter.saved_engine_options(sid, 'codex')
     assert not has_route_fields(saved_opts) and 'model' not in saved_opts and 'provider' not in saved_opts
     assert adapter.model_selection_state(sid)['model_selections']['codex']['alias'] == 'acct-A'
+    assert not adapter.can_fork_session(sid)
+    assert not adapter._recap_context_ready(sid, {})
+    assert not adapter.compact_available(sid)
+    with pytest.raises(Exception, match='原生账号'):
+        adapter.peer_prompt_async(sid, 'question')
 
     # 2. Idempotent replay succeeds; mismatching op_id or stale revision returns 409.
     st_rep, res_rep = adapter.update_model_selection(sid, {
@@ -355,7 +366,7 @@ def test_local_connections_http_crud_verify_and_remote_403(tmp_path, monkeypatch
     assert sys_api.owns('/workbench/model-services/verify', 'POST')
     assert sys_api.owns('/workbench/model-services/catalog', 'GET')
 
-    expected_key = 'sk-local-managed-key-777'
+    expected_key = fixture_random.token_hex(24)
 
     class ProbeHandler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -403,6 +414,20 @@ def test_local_connections_http_crud_verify_and_remote_403(tmp_path, monkeypatch
             assert st_hdr == 403
 
             local_hdr = {'X-Caroline-Settings': '1'}
+            status, initial = invoke('/workbench/model-services/connections', 'GET')
+            assert status == 200
+            assert initial['templates']['openai']['engines'] == ('codex', 'pi', 'freehand')
+            assert initial['templates']['anthropic']['engines'] == ('claude', 'pi', 'freehand')
+            for wrong, expected in [({'engines': ['claude']}, 422),
+                                    ({'billing': 'subscription'}, 422),
+                                    ({'remote_allowed': 'false'}, 400),
+                                    ({'engines': 'pi'}, 400)]:
+                st, _ = invoke('/workbench/model-services/connections', 'POST', body={
+                    'service_id':'openai', 'engines':['pi'], 'alias':'unsupported',
+                    'protocol':'responses', 'models':['fixture'], **wrong,
+                }, headers=local_hdr)
+                assert st == expected
+
             st_create, created = invoke('/workbench/model-services/connections', 'POST', body={
                 'alias': 'gw-main',
                 'service_id': 'custom',
@@ -590,3 +615,223 @@ def test_file_backed_registry_real_codex_and_pi_end_to_end(tmp_path, monkeypatch
                         from shepherd.resident_process import drop
                         drop(b['binding_id'])
 
+
+
+@pytest.mark.parametrize('engine', ['pi', 'codex'])
+def test_browser_send_respects_managed_connection_and_selection_revision(tmp_path, monkeypatch, engine):
+    """The browser always sends engine. A matching engine is not a new legacy switch."""
+    from engine_adapters.shepherd import ShepherdAdapter
+    from engine_adapters.cli_turn import TurnRunnerMixin
+    from test_peer_message_route import Handler, ui_contract
+    from model_registry import default_registry
+    monkeypatch.setenv('CAROLINE_MODEL_SECRETS_PATH', str(tmp_path / 'vault' / 'local.json'))
+    ad = ShepherdAdapter(str(tmp_path), str(tmp_path), Mock())
+    sid = ad.create_session(opts={'active_engine': engine})['id']
+    reg = default_registry(tmp_path)
+    route = reg.create_connection(alias='test', service_id='openai', engines=[engine],
+                                  protocol='responses', models=['model-a'])['routes'][0]
+    monkeypatch.setattr(Handler, '_adapter_owning', lambda self, _: ad)
+    monkeypatch.setattr(ui_contract, '_engine_pref', lambda:engine)
+    monkeypatch.setattr(ui_contract, '_wb_state_read', lambda:{})
+    monkeypatch.setattr(ad, 'execution_options', lambda *args:{})
+    monkeypatch.setattr(ad, 'recover_pending', lambda *args, **kw:None)
+    delivery = Mock()
+    monkeypatch.setattr(TurnRunnerMixin, 'prompt_async', delivery)
+
+    def call(endpoint, method, body, local=True):
+        h = Handler(sid, body)
+        h.path = f'/session/{sid}/{endpoint}'
+        h._lan_local_request = lambda: local
+        h._adapter_route(method)
+        return h.code, h.out
+
+    select = dict(operation_id='select1', engine=engine, model_source='managed',
+                  expected_revision=0, route_id=route['route_id'], route_epoch=1)
+    status, body = call('selection', 'PUT', select)
+    assert status == 200 and body['selection_revision'] == 1
+    message = dict(parts=[{'type':'text','text':'fixture'}], engine=engine, selection_revision=1)
+    try:
+        for rid, patch, local in [('stale', {'selection_revision':0}, True),
+                                  ('other', {'engine':'claude'}, True),
+                                  ('not-shared', {}, False)]:
+            status, body = call('prompt_async', 'POST', dict(message, client_request_id=rid) | patch, local)
+            assert status == 409 and body['code'] == 'model_selection_changed'
+            assert ad.requests.get(sid, rid)['status'] == 'rejected'
+        delivery.assert_not_called()
+        status, _ = call('prompt_async', 'POST', dict(message,client_request_id='accepted1'))
+        assert status == 202
+        delivery.assert_called_once()
+        assert '_before_dispatch' not in delivery.call_args.kwargs
+        status, body = call('selection', 'PUT', dict(operation_id='change2', expected_revision=1,
+                                                      engine=engine, model_source='native'))
+        assert status == 409 and body['code'] == 'selection_busy'
+        assert call('selection','PUT',select)[0] == 200  # replay existing operation
+        assert ad.model_selection_state(sid)['selection_revision'] == 1
+        ad.requests.update(sid, 'accepted1', 'rejected')
+        reg.set_status(reg.public_catalog()[0]['connection_id'], 'paused', expected_revision=1)
+        status, body = call('prompt_async', 'POST', dict(message,client_request_id='paused1'))
+        assert status == 409 and body['code'] == 'model_selection_changed'
+        delivery.assert_called_once()
+    finally:
+        ad.shutdown()
+
+
+@pytest.mark.parametrize('engine', ['pi', 'codex', 'claude'])
+def test_managed_shepherd_dispatch_never_reads_native_provider(tmp_path, monkeypatch, engine):
+    from engine_adapters.shepherd import ShepherdAdapter
+    from model_registry import default_registry
+    from shepherd.store import Conflict
+    import secrets
+    monkeypatch.setenv('CAROLINE_MODEL_SECRETS_PATH', str(tmp_path / 'vault' / 'test.json'))
+    ad = ShepherdAdapter(str(tmp_path), str(tmp_path), Mock())
+    try:
+        sid = ad.create_session(opts={'active_engine':engine})['id']
+        registry = default_registry(tmp_path)
+        service_id, protocol = ('anthropic', 'anthropic_messages') if engine == 'claude' else ('openai', 'responses')
+        route = registry.create_connection(alias='one', service_id=service_id, engines=[engine],
+            secret=secrets.token_hex(16), protocol=protocol, models=['managed-model'])['routes'][0]
+        ad.update_model_selection(sid, dict(operation_id='choose', engine=engine, model_source='managed',
+            expected_revision=0, route_id=route['route_id'], route_epoch=1), registry=registry)
+        blocked = Mock(side_effect=AssertionError('native configuration used'))
+        monkeypatch.setattr('credstore.secrets_env', blocked)
+        worker = Mock(options_catalog=blocked, spawn_env=blocked, build_cmd=blocked)
+        worker.system_body.return_value = 'system'
+        worker._turn_system_prompt.return_value = 'system'
+        monkeypatch.setattr(ad, '_worker', lambda _:worker)
+        monkeypatch.setattr(ad, '_connector', lambda _: SimpleNamespace(unified=True))
+        runner = Mock(image_transport=None)
+        runner.system_prompt_hash.return_value = 'fixture'
+        create = Mock(return_value=runner)
+        monkeypatch.setattr('shepherd.unified_runners.UnifiedRunner', create)
+        harness = Mock()
+        harness.run.return_value = {'terminal_state':'completed'}
+        monkeypatch.setattr('engine_adapters.shepherd.ExecutionHarness', Mock(return_value=harness))
+        ctx = {'sid':sid, 'seq': 1, 'text':'test', 'saved':[], 'opts':{
+               'model':'native-default', 'provider':'native', '_grounding':'fixture'}}
+        ad._turn_dispatch(ctx, [], {}, None)
+        args = create.call_args.kwargs
+        assert args['managed_dispatch'].model == 'managed-model'
+        assert args['env'] is None and args['options']['provider'] == args['managed_dispatch'].provider
+        assert ctx['_usage_model'] == 'managed-model'
+        blocked.assert_not_called()
+        with pytest.raises(Conflict):
+            ad._managed_turn_dispatch(sid, {'engine':engine}, False)
+        with pytest.raises(Conflict):
+            ad._managed_turn_dispatch(sid, {'engine':'freehand'}, True)
+    finally:
+        ad.shutdown()
+
+
+def test_history_preview_is_single_use_local_and_bound_to_route_and_turns(tmp_path, monkeypatch):
+    from engine_adapters.shepherd import ShepherdAdapter
+    from test_peer_message_route import Handler, ui_contract
+    from model_registry import default_registry
+    monkeypatch.setenv('CAROLINE_MODEL_SECRETS_PATH', str(tmp_path/'vault'/'test.json'))
+    reg = default_registry(tmp_path)
+    ad = ShepherdAdapter(str(tmp_path), str(tmp_path), Mock())
+    sid = ad.create_session(opts={'active_engine':'pi'})['id']
+    route = reg.create_connection(alias='destination', service_id='openai', engines=['pi'],
+        protocol='responses', models=['one','two'], remote_allowed=True)['routes'][0]
+    request = dict(operation_id='first', engine='pi', model_source='managed',
+                   route_id=route['route_id'], route_epoch=1, expected_revision=0)
+    original = ad.service.coordinator.state
+    turns = [{'turn_hash':'first'}]
+    monkeypatch.setattr(ad.service.coordinator, 'state', lambda sid:{**original(sid), 'turns':turns})
+    monkeypatch.setattr(Handler, '_adapter_owning', lambda self, _:ad)
+    monkeypatch.setattr(ui_contract, '_engine_pref', lambda:'pi')
+    def put(payload, local=True, same=True, header=True):
+        h = Handler(sid, payload)
+        h.path = f'/session/{sid}/selection'
+        h._lan_local_request = lambda:local
+        h.headers['Sec-Fetch-Site'] = 'same-origin' if same else 'cross-site'
+        if header:
+            h.headers['X-Caroline-Settings'] = '1'
+        h._adapter_route('PUT')
+        return h.code, h.out
+    def preview(op):
+        status, body = put(op)
+        assert status == 409 and body['state'] == 'awaiting_consent'
+        return dict(op, confirmation=body['confirmation'])
+    try:
+        assert put(request, local=False)[0] == 403
+        first = preview(request)
+        for options in ({'local':False}, {'header':False}, {'same':False}):
+            assert put(first, **options)[0] == 403
+        turns[0]['turn_hash'] = 'different'
+        assert put(first)[1]['code'] == 'consent_expired'
+        assert ad.model_selection_state(sid)['selection_revision'] == 0
+        next_request = preview(request)
+        assert put(dict(next_request, operation_id='wrong'))[1]['code'] == 'consent_expired'
+        expired = preview(request)
+        ad._selection_previews[sid] = (0, *ad._selection_previews[sid][1:])
+        assert put(expired)[1]['code'] == 'consent_expired'
+        first = preview(request)
+        assert put(first)[0] == 200
+        assert put(first)[1]['selection_revision'] == 1
+        assert 'confirmation' not in str(ad.index[sid])
+        back = dict(operation_id='back', engine='pi', model_source='native', expected_revision=1)
+        assert put(back, local=False)[0] == 403
+        assert put(preview(back))[1]['selection_revision'] == 2
+        assert not ad.model_selection_state(sid)['model_selections']
+        old = preview(dict(request, operation_id='new', expected_revision=2))
+        cid = reg.public_catalog()[0]['connection_id']
+        reg.rename_connection(cid, 'other', expected_revision=1)
+        assert put(old)[1]['code'] == 'consent_expired'
+    finally:
+        ad.shutdown()
+
+
+def test_managed_history_carries_only_declared_conversation_text():
+    from shepherd.unified_connector import _managed_history
+    from shepherd.turn_inputs import TurnInputs
+    original = [{'public':TurnInputs.public_input('question', context='private-file') + [
+        {'type':'reasoning','text':'private-thinking'}, {'type':'function_call_output','output':'private-tool'},
+        {'type':'message','role':'assistant','content':[{'type':'output_text','text':'answer'}],
+         'metadata':'private-meta'}]}]
+    result = _managed_history(original)
+    assert [m['content'] for m in result[0]['public']] == ['question','answer']
+    assert 'private-' not in str(result) and 'private-tool' in str(original)
+
+
+def test_concurrent_secret_store_instances_preserve_sibling_entries(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from model_registry import FileSecretStore
+    path = tmp_path/'vault'/'test.json'
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda i: FileSecretStore(path).put(str(i), fixture_random.token_hex(12)), range(20)))
+    assert len(json.loads(path.read_text())) == 20
+    path.write_text('not-json')
+    with pytest.raises(RegistryError, match='保留原文件'):
+        FileSecretStore(path).put('new', fixture_random.token_hex(12))
+    assert path.read_text() == 'not-json'
+
+
+def test_probe_never_follows_redirect_and_html_is_not_a_verified_model_list(tmp_path):
+    import threading
+    from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+    calls = []
+    class Probe(BaseHTTPRequestHandler):
+        def log_message(self, *_): pass
+        def do_GET(self):
+            calls.append(self.path)
+            if len(calls) == 1:
+                self.send_response(302)
+                self.send_header('Location','/different')
+            else:
+                self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'<html>Sign in</html>')
+    with ThreadingHTTPServer(('127.0.0.1', 0), Probe) as srv:
+        threading.Thread(target=srv.serve_forever,daemon=True).start()
+        try:
+            reg = ModelServiceRegistry(tmp_path)
+            cid = reg.create_connection(alias='fixture', service_id='custom', protocol='responses',
+                models=['one'], engines=['pi'], secret=fixture_random.token_hex(20),
+                base_url=f'http://127.0.0.1:{srv.server_port}/v1', allow_loopback_http=True)['connection_id']
+            assert not reg.verify_connection(cid)['ok']
+            assert calls == ['/v1/models']
+            assert reg.verify_connection(cid)['category'] == 'invalid_response'
+            reg.update_connection(cid, expected_revision=1, alias='renamed')
+            assert not reg.public_catalog()[0]['verified']
+        finally:
+            srv.shutdown()

@@ -6,13 +6,13 @@ Check this machine's environment, the AI engines, and your work tools before sta
 
 1. Open first-run setup; once inside Caroline, reopen it from "Settings → First-run setup".
 2. Prepare Python, Node, and Git according to the check results. Python must be at least 3.11; the release installer prepares a Caroline-managed interpreter and its dependencies and does not use the system Python. Node must meet both the version and the machine architecture requirements. Re-run the check after installing; a closed terminal window does not mean success.
-3. Under AI engines, choose an installed Claude Code, Codex, Pi Coding, or Antigravity, and complete that engine's login or provider setup.
+3. Under AI engines, choose an installed Claude Code, Codex, Pi Coding, or Antigravity (plus optional Freehand for Shepherd sessions), and complete that engine's login or provider setup.
 4. Connect work tools such as lark-cli as your work requires. A tool being installed, being logged in, and having permission on the target resource are different states.
 5. Create or open an assistant, send a simple request, and confirm that the engine completes a turn and shows the result.
 
 ## Antigravity
 
-Install the [official Google Antigravity CLI](https://antigravity.google/cli). In **Settings → AI Engines → Antigravity**, select **Sign in with Google** and complete sign-in in Google's CLI (Caroline launches `agy acp --login --gemini-dir <dir>` with an isolated profile). Back in Caroline, create or switch to an Antigravity session and send a non-sensitive test message. CLI installation does not establish sign-in; Google decides which models and quota the account can use. Antigravity is supported in Shepherd continuous sessions alongside Claude, Codex, and Pi; it does not use a Gemini API key and does not appear in Pi's model picker.
+Install the [official Google Antigravity CLI](https://antigravity.google/cli). In **Settings → AI Engines → Antigravity**, select **Sign in with Google** and complete sign-in in Google's CLI (Caroline launches `agy acp --login --gemini-dir <dir>` with an isolated profile). Back in Caroline, create or switch to an Antigravity session and send a non-sensitive test message. CLI installation does not establish sign-in; Google decides which models and quota the account can use. Antigravity is supported in Shepherd continuous sessions alongside Claude, Codex, Pi, and Freehand; it does not use a Gemini API key and does not appear in Pi's model picker.
 
 ## Installation acceptance check
 

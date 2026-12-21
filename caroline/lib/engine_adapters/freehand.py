@@ -49,8 +49,7 @@ class FreehandAdapter(CliAdapter):
         if not state or not shutil.which('node') or not pi_sdk_root():
             return []
         native = {m['id'] for m in state['models']}
-        return [{**m, 'id': 'pi/' + m['id'], 'default': False,
-                 'providerLabel': 'Pi · ' + (m['providerLabel'] or m['provider'])}
+        return [{**m, 'id': 'pi/' + m['id'], 'default': False}
                 for m in PiAdapter.model_options() if m.get('provider') and
                 m['id'].startswith(m['provider'] + '/') and 'pi/' + m['id'] not in native]
 

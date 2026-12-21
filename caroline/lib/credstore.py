@@ -107,7 +107,7 @@ def native_config(engine, stored, base=None):
     return {k: origin[k] for k in keys if origin.get(k)}
 
 
-def _secrets_read(path=None):
+def _secrets_read(path=None, *, duplicates=None):
     out = {}
     try:
         with open(path or SECRETS_PATH, encoding='utf-8') as f:
@@ -118,6 +118,8 @@ def _secrets_read(path=None):
                     continue
                 if len(value) >= 2 and value[0] in "\"'" and value[0] == value[-1]:
                     value = value[1:-1]
+                if duplicates is not None and key in out:
+                    duplicates.add(key)
                 out[key] = value
     except FileNotFoundError:
         pass

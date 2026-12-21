@@ -166,7 +166,8 @@ class PromptRejection(unittest.TestCase):
         # 按测试文件定位仓根，不按进程 cwd；否则从 caroline/ 子目录跑就找不到文件。
         source = (ROOT / "frontend/app-chat-composer.js").read_text(encoding="utf-8")
         self.assertIn('client_request_id: attempt.id', source)
-        self.assertIn('...(v.shepherdMode ? { engine: v.engine } : {})', source)
+        self.assertRegex(source, r'\.\.\.\(v\.shepherdMode \? \{\s*engine: v\.engine,\s*'
+                                 r'selection_revision: v\.selectionRevision \|\| 0\s*\} : \{\}\)')
 
     def test_route_passes_client_correlation_separately_from_prompt(self):
         ad = Adapter()

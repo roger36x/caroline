@@ -9,12 +9,26 @@ import { ShepherdClaudeStore } from './claude_sqlite_store.mjs';
 import {bootstrap as unifiedBootstrap} from './claude_unified_bootstrap.mjs';
 import { ShepherdClaudeMemoryStore, claudeStoreTransitionRevision } from './claude_memory_store.mjs';
 import {claudeExtraArgs, claudeTurnEnv, claudeBashEnvBody, claudeDisallowedTools,
+  claudeMainOnlyDisallowedTools,
   claudeFilesystemOptions, claudeProtectedToolDecision,
   isClaudeTaskNotificationResult, claudeResumeStore} from './claude_sdk_options.mjs';
 import {claudeBinaryVersion,verifyClaudeProcessVersion} from './claude_binary_version.mjs';
 import {ClaudeDispatch} from './claude_dispatch.mjs';
 
 const payload = JSON.parse(await readFile(process.argv[2], 'utf8'));
+// Keep managed credentials out of bootstrap, version probes and disk payloads.
+let managedEnv;
+if (payload.managedApi) {
+  const {ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL} = process.env;
+  if (!payload.unified || !ANTHROPIC_BASE_URL || !payload.model
+      || Boolean(ANTHROPIC_API_KEY) === Boolean(ANTHROPIC_AUTH_TOKEN))
+    throw new Error('Invalid managed Claude API configuration');
+  managedEnv = {ANTHROPIC_BASE_URL, CLAUDE_CONFIG_DIR:payload.dbPath+'.config',
+    ...(ANTHROPIC_AUTH_TOKEN ? {ANTHROPIC_AUTH_TOKEN} : {ANTHROPIC_API_KEY})};
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_AUTH_TOKEN;
+  delete process.env.ANTHROPIC_BASE_URL;
+}
 const diagnostics = new ClaudeDispatch(payload.dispatchId);
 const BRIDGE_PROTOCOL_VERSION = 3;
 const hostProtocol = payload.bridgeProtocolVersion ?? 1;
@@ -144,7 +158,7 @@ let failedCompactCommand = false;
 // the public turn from outside the SDK.
 const bashEnvPath = `${payload.dbPath}.bash-env-${randomUUID()}`;
 await writeFile(bashEnvPath,claudeBashEnvBody,{encoding:'utf8',mode:0o600,flag:'wx'});
-const runtimeEnv = {...stableParentEnv(), ...claudeTurnEnv,
+const runtimeEnv = {...stableParentEnv(), ...claudeTurnEnv, ...managedEnv,
   CLAUDE_CODE_RETRY_WATCHDOG:'1',
   // The pinned Claude CLI otherwise keeps Bash's `cd` across tool calls and
   // stamps later parent records with that foreign cwd.
@@ -153,7 +167,9 @@ const runtimeEnv = {...stableParentEnv(), ...claudeTurnEnv,
 const extraArgs=claudeExtraArgs(payload.thinkingDisplay,payload.autocompact);
 const options = {
   cwd: payload.cwd, resume: payload.sessionId, sessionStore: claudeResumeStore(store),
-  sessionStoreFlush: 'eager', settingSources:['project'], strictMcpConfig:true,
+  // Project settings may inject provider credentials or redirect the endpoint.
+  sessionStoreFlush: 'eager', settingSources:managedEnv ? [] : ['project'], strictMcpConfig:true,
+  ...(managedEnv && payload.noTools ? {tools:[]} : {}),
   includePartialMessages: true,
   persistSession: true, loadTimeoutMs: 5000,
   pathToClaudeCodeExecutable: payload.claudeBinary,
@@ -161,8 +177,8 @@ const options = {
   model: payload.model || undefined, effort: payload.effort || undefined,
   maxTurns: payload.maxTurns || undefined, env: runtimeEnv,
   stderr:chunk=>diagnostics.stderr(chunk),
-  // Current private store deliberately does not support subagent subpaths.
-  disallowedTools:claudeDisallowedTools,
+  // Only the unified memory store archives foreground child transcripts.
+  disallowedTools:payload.unified ? claudeDisallowedTools : claudeMainOnlyDisallowedTools,
   ...claudeFilesystemOptions(payload.cwd,payload.protectedPaths,payload.allowedPaths),
   // Pinned CLI 2.1.268 without an explicit display leaves API thinking blocks
   // empty (signature only) for current models, in print and interactive modes

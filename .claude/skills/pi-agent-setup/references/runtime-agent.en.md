@@ -7,7 +7,7 @@
 ## State machine
 
 1. **Resume**: read the active operation. When an operation is running or waiting on the user, attach to it; never rebuild or replay it.
-2. **Discover**: read-only checks of the system, Node 22.19+, Python 3.9+, Git 2.20+, Pi path and version, configuration permissions, providers, model catalog, default model, and Caroline extensions.
+2. **Discover**: read-only checks of the system, Node 22.19+, Python 3.11+, Git 2.20+, Pi path and version, configuration permissions, providers, model catalog, default model, and Caroline extensions.
 3. **Plan**: list only failing items. Prefer reusing an existing working provider; do not change valid credentials, the default model, or user configuration.
 4. **Install**: add the runtime and Pi according to Caroline's release manifest. Run only one resumable action at a time and record its operation_id.
 5. **Provider**: the user decides the data and cost boundary. Providers go through Pi's native `/login`; custom providers are handled only on explicit request.

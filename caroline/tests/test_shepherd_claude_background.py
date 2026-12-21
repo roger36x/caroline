@@ -77,6 +77,22 @@ class Model:
         self.thread.join(3)
 
 
+def fixture_env(url, config_dir, **extra):
+    """Process environment that can only reach the loopback fixture model.
+
+    Ambient provider credentials and endpoints are dropped rather than
+    overridden one by one, so a missing fixture address fails here instead of
+    falling through to a real account.
+    """
+    assert url.startswith('http://127.0.0.1:'), f'loopback model fixture required, got {url!r}'
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(('ANTHROPIC_', 'CLAUDE_CODE_OAUTH', 'CLAUDE_CODE_USE_'))}
+    env.update({'CLAUDE_CONFIG_DIR':str(config_dir),'ANTHROPIC_BASE_URL':url,
+        'ANTHROPIC_API_KEY':'local-fixture','ANTHROPIC_AUTH_TOKEN':'',
+        'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC':'1'}, **extra)
+    return env
+
+
 def orphan_entries(sid, cwd):
     base = {'sessionId':sid,'cwd':str(cwd),'version':'2.1.278','isSidechain':False,
             'userType':'external','timestamp':'2026-09-22T00:00:00.000Z'}
@@ -114,17 +130,17 @@ def test_background_boundary_real_sdk(tmp_path, resident, case):
         'systemPrompt':'Synthetic protocol test. Follow only the current user request.',
         'permissionMode':'bypassPermissions',
         'bashCwdPolicy':{'codec':'claude-2.1.268-v1','mode':'reset_each_call'},
-        'env':{'CLAUDE_CONFIG_DIR':str(tmp_path/'config'),'ANTHROPIC_BASE_URL':model.url,
-            'ANTHROPIC_API_KEY':'local-fixture','ANTHROPIC_AUTH_TOKEN':'',
-            'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC':'1',
-            # Host policy must override caller settings, even with bypass permissions.
-            'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS':'0'},
         'prompt':'Current human request'}
     path = tmp_path/'bootstrap.json'
     path.write_text(json.dumps(payload))
     filename = 'claude_resident_runner.mjs' if resident else 'claude_runner.mjs'
+    # The runners read the endpoint from the process environment only; a
+    # payload-level env is ignored and would send this test to the real API.
+    env = fixture_env(model.url, tmp_path/'config',
+        # Host policy must override caller settings, even with bypass permissions.
+        CLAUDE_CODE_DISABLE_BACKGROUND_TASKS='0')
     host = ResidentProcess(['node', str(BRIDGE/filename), str(path)],cwd=str(tmp_path),
-        env=os.environ.copy(),cancel_frame={'type':'cancel'},close_frame={'type':'shutdown'})
+        env=env,cancel_frame={'type':'cancel'},close_frame={'type':'shutdown'})
     captured = []
     results = []
     try:
@@ -194,10 +210,8 @@ def test_orphan_notification_commits_through_unified_archive(tmp_path, monkeypat
     active = service.active('notification')
     connector = service.connector(active['binding'])
     bid = active['binding']['binding_id']
-    env = {**os.environ,'DESK_SHEPHERD_CLAUDE_BINARY':cli,
-           'DESK_SHEPHERD_CLAUDE_SDK_ROOT':sdk,'ANTHROPIC_BASE_URL':model.url,
-           'ANTHROPIC_API_KEY':'fixture','ANTHROPIC_AUTH_TOKEN':'',
-           'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC':'1'}
+    env = fixture_env(model.url, tmp_path/'config', DESK_SHEPHERD_CLAUDE_BINARY=cli,
+                      DESK_SHEPHERD_CLAUDE_SDK_ROOT=sdk)
     monkeypatch.setattr(resident_process, '_SOFT_RSS_MB', 0)
     first_source = None
     hosts = []

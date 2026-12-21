@@ -46,6 +46,21 @@ def resolve(entry):
     return fingerprint(spec), spec
 
 
+def managed_spec(dispatch, directory):
+    """Use a new Pi directory per call, not the global provider catalog."""
+    from .pi_connector import pi_sdk_root
+    from .store import Conflict
+    root, node = pi_sdk_root(), shutil.which('node')
+    if not root or not node:
+        raise Conflict('受管 Freehand 需要本机 Pi SDK 和 Node')
+    folder = directory / 'managed-pi'
+    folder.mkdir(mode=0o700)
+    dispatch.configure(folder)
+    return {'sdk': root, 'node': node, 'dir': str(folder), 'extensions': [],
+            'provider': dispatch.provider, 'model': dispatch.model_ref,
+            'window': 128000, 'input': ['text'], 'managed': True}
+
+
 class Transport:
     def __init__(self, data):
         spec = data['pi']
@@ -61,6 +76,15 @@ class Transport:
             if key.startswith('FH_PI_') and key[6:].upper() in _NETWORK:
                 env[key[6:]] = os.environ.pop(key)
         env.update(PI_OFFLINE='1', PI_SKIP_VERSION_CHECK='1', PI_CODING_AGENT_DIR=spec['dir'])
+        if spec.get('managed'):
+            # The private first frame arrives before readiness; it is never
+            # serialized in bootstrap, transcript, CLI arguments or the tool env.
+            import sys
+            auth = json.loads(sys.stdin.readline())
+            if auth.get('type') != 'provider_auth' or not auth.get('value') or spec['extensions']:
+                return
+            env.update(HOME=spec['dir'], CFFIXED_USER_HOME=spec['dir'], USERPROFILE=spec['dir'],
+                       CAROLINE_MODEL_ACCESS=auth.pop('value'))
         args = [spec['node'], str(Path(__file__).with_suffix('.mjs')), spec['sdk'],
                 '--provider', spec['provider'], '--model', spec['model']]
         for extension in spec['extensions']:

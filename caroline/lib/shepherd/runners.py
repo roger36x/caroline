@@ -26,8 +26,8 @@ CLAUDE_BRIDGE_PROTOCOL_VERSION = 3
 # These variables describe the Claude process which launched Caroline, not the next
 # Claude process that Caroline is about to start. Inheriting them after a Caroline
 # restart can pin Shepherd to a temporary config directory and an expired
-# messaging credential. Provider credentials (ANTHROPIC_*) are deliberately
-# untouched; explicit per-run overrides are merged separately by claude_runner.
+# messaging credential. Resolve the native Claude source once; never merge
+# inherited credentials into an explicitly configured worker environment.
 CLAUDE_TRANSIENT_ENV = frozenset({
     'CLAUDECODE', 'CLAUDE_AGENT_SDK_VERSION', 'CLAUDE_CODE_CHILD_SESSION',
     'CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING',
@@ -45,7 +45,7 @@ def clean_claude_parent_env(env):
 def claude_process_env(explicit):
     """Only the spawned bridge needs this. Never serialize it into a request."""
     from credstore import secrets_env
-    parent = secrets_env(os.environ)
+    parent = secrets_env(os.environ, engine=None if explicit is not None else 'claude')
     return clean_claude_parent_env({**parent, **(explicit or {})})
 
 
@@ -363,7 +363,7 @@ class ClaudeRunner(ReceiptRunner):
         self.on_permission = on_permission
         self.on_stall = on_stall
         self.timeout = timeout
-        self.env = dict(env or {})
+        self.env = dict(env) if env is not None else None
         self.options = dict(options or {})
         self.system_text = str(system_text or '')
         self.on_process = on_process

@@ -173,7 +173,7 @@
   --ink-30: #535353;
   --ink-29: #4a4a4a;  /* 合并:#4a4a4a #464646 */
   --ink-23: #3a3a3d;  /* 合并:#3d3d3d #3c3c3c #3a3a3d #3b3b3b #3a3a3a */
-  --user-bubble: #28282b;
+  --user-bubble: #1b2531;
   /* 跨会话 AI 消息复用助手回复正文里的脚本块配色，保持中性、耐读。脚本块原先的
      半透明底在 #191919 上实际呈现为 #232323，这里收成实色，避免折叠渐变二次叠加。 */
   --code-block-bg: #232323;
@@ -286,6 +286,9 @@ html.os-windows {
   --chat-read-leading: 1.625;
   --chat-read-paragraph: 14px;
   font-synthesis-weight: none;
+}
+@supports (color: color(display-p3 0 0 0)) {
+  :root { --user-bubble: color(display-p3 0.113725 0.145098 0.188235); }
 }
 html.os-windows body { font-weight: var(--windows-ui-weight); letter-spacing: 0; }
 /* ==== 浅色主题 ====
@@ -1252,12 +1255,15 @@ details.subarea-fold.sel > summary { background: var(--surface-active); border-r
 .rp-ctx .rp-ctx-head .rp-value { color: var(--text-weaker); font-weight: 350; }
 /* 吸顶只在所属模型组内有效；明确覆盖 rp-sep 的 relative，后续服务商标题也能吸顶。 */
 .rp-model-group { display: flow-root; }
-/* 标题只保留文字，不叠加底板、圆角或阴影；吸顶与折叠行为不变。 */
-.rp-ctx.rp-model .rp-model-list .rp-ctx-head { position: sticky; top: 0; z-index: 1;
-  background: none; border-radius: 0; box-shadow: none; font-size: 12px; }
+/* 组内吸顶标题与菜单共用不透明底色，避免滚过的模型名透出或出现异色底板。 */
+.rp-ctx.rp-model:has(.rp-model-group),
+.rp-ctx.rp-model .rp-model-group > .rp-ctx-head { background: var(--surface-float); }
+.rp-ctx.rp-model .rp-model-group > .rp-ctx-head { position: sticky; top: 0; z-index: 1;
+  border-radius: 0; box-shadow: none; font-size: 12px; }
 .rp-model-group.is-collapsed > .rp-row:not(.rp-ctx-head) { display: none; }
 .rp-ctx .rp-ctx-head.rp-model-group-toggle { cursor: pointer; }
-.rp-ctx .rp-ctx-head.rp-model-group-toggle:hover { background: none; }
+.rp-ctx .rp-ctx-head.rp-model-group-toggle[aria-expanded="true"] .ui-arrow-icon { transform: rotate(90deg); }
+.rp-model-group-toggle:is(:hover, :focus-visible) .ui-arrow-icon { color: var(--text-strong); }
 .rp-model-group-toggle:focus-visible { outline: none; }
 /* 附注行:菜单末尾一行小字(如切换引擎的代价)。允许折行、不吃 hover、不响应点击;
    上方那条发丝线来自 .rp-sep。 */
@@ -1386,6 +1392,23 @@ html[data-theme="light"] .wf-memory-sheet {
 .wf-memory-source { margin: 28px 0 0; padding-top: 14px; border-top: 1px solid var(--border-weak-base);
   color: var(--text-weaker); font-size: 11px; }
 .wf-memory-source code { font: inherit; }
+/* 正文之前的程序标注：事项状态与依据。不加卡片底色，只用细线与正文分开。 */
+.wf-memory-notes { margin: 0 0 20px; padding-bottom: 14px; border-bottom: 1px solid var(--border-weak-base);
+  color: var(--text-weak); font-size: 13px; line-height: 1.5; }
+.wf-memory-notes p { margin: 0; }
+.wf-memory-notes-title { margin: 12px 0 4px !important; color: var(--text-weak); font-size: 12px; }
+.wf-memory-notes-title:first-child { margin-top: 0 !important; }
+.wf-memory-notes ul { margin: 0; padding: 0; list-style: none; }
+.wf-memory-notes li { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; }
+.wf-memory-state { flex: 0 0 auto; min-width: 3em; font-size: 12px; color: var(--text-weak); }
+.wf-memory-state[data-state="doubt"] { color: var(--text-strong); }
+.wf-memory-item { flex: 1 1 auto; min-width: 0; }
+.wf-memory-item b { font-weight: 500; color: var(--text-base); }
+.wf-memory-basis { margin-left: 8px; color: var(--text-weak); }
+.wf-memory-notes button { flex: 0 0 auto; padding: 0; border: 0; background: none; color: var(--text-interactive-base, #2d6cdb);
+  font: inherit; font-size: 12px; cursor: pointer; }
+.wf-memory-notes button:disabled { opacity: .5; cursor: default; }
+.hs-sit-memory-fresh { margin-top: 8px; font-size: 12px; }
 /* 逐枚光学校准(2026-09-14,DPR 8 渲染后按墨迹量,见本段数值)。目标:墨迹外接框长边 ≈12.5px、
    描边 ≈1.05px、墨迹中线对齐文字墨迹中线。上面槽位统一下移的 .5px 只对部分字形合适,
    下面各枚在它之上做增量;内联 svg 没有类名,只能按几何属性认,改了图标路径要回来对一遍。
@@ -4761,6 +4784,10 @@ html[data-theme="light"] .hs-page .hs-find { background: var(--ink-7); }
    比正文暗一档,它是待发的,不是已发的。 */
 .hs-page .hs-queue { margin: 0 0 8px; display: flex; flex-direction: column; gap: 4px; }
 .hs-page .hs-queue[hidden] { display: none; }
+.hs-page .hs-notices { display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr);
+  max-height: min(160px, 22vh); overflow-y: auto; }
+.hs-page .hs-notices .hs-q { font-size: 13px; padding-block: 4px; }
+.hs-page .hs-notices .hs-q-x { min-width: 28px; min-height: 28px; }
 .hs-page .hs-q-status { display: flex; flex-wrap: wrap; align-items: baseline;
   gap: 2px 8px; padding: 2px 9px; color: var(--ink-55); font-size: 12px; line-height: 1.5; }
 .hs-page .hs-q-status > span { min-width: 0; overflow-wrap: anywhere; }
@@ -5933,9 +5960,9 @@ html[data-theme="light"] .hs-page .hs-tk.on { background: var(--ink-60); }
 /* 正文的 markdown 收尾态。全局 .md 提供排版,这里只把行内码与代码块拉回本页配色 */
 :is(.hs-page, .wf-memory-view) .hs-text.md code { font-family: "SF Mono", Menlo, SFMono-Regular, Monaco, Consolas, monospace;
   background: var(--ink-18); border: none; border-radius: 6px; padding: 2.5px 8px; font-size: 13.5px; color: var(--ink-100); }
-/* 深色会话正文的行内代码与用户气泡共用底色，代码块和文件路径除外。 */
+/* 深色会话正文的行内代码保持中性灰底，不跟随用户气泡变蓝；代码块和文件路径除外。 */
 html:not([data-theme="light"]) .hs-page .hs-text.md code:not(pre code, .hs-path) {
-  background: var(--user-bubble);
+  background: #28282b;
 }
 /* 缩进式代码块(没有围栏、拿不到语种,因而不进 .cd-code 外壳)的盒子。用直接子代选择器
    限定,免得把外壳里的 pre 也框一遍——那会在外壳里再套一个盒子。 */
@@ -7860,17 +7887,35 @@ html[data-theme="light"] .sm-provider-anthropic { color: #b6694b; }
 html[data-theme="light"] .sm-provider-gemini { color: #3d68c4; }
 html[data-theme="light"] .sm-provider-deepseek { color: #0e749e; }
 html[data-theme="light"] .sm-provider-openrouter { color: #7250bc; }
+.sm-services.sm-enterprise .sm-service-line { grid-template-columns: 36px minmax(0, 1fr) minmax(0, auto); }
+.sm-enterprise .sm-service-status { text-align: end; overflow-wrap: anywhere; }
+.sm-enterprise .sm-service-status[data-state="enterprise_ready"] { color: var(--text-strong); }
+.sm-enterprise-models { padding: 12px 0; font-size: 13px; }
+.sm-disclosure-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  cursor: pointer; list-style: none; user-select: none; -webkit-user-select: none; color: var(--text-strong); }
+.sm-disclosure-summary::-webkit-details-marker { display: none; }
+.sm-disclosure-summary::marker { content: ""; }
+.sm-disclosure-summary .ui-arrow-icon { width: 10px; height: 10px; color: var(--text-weaker);
+  transform-origin: center; transition: transform .16s ease, color .16s ease; }
+.sm-disclosure-summary:hover .ui-arrow-icon { color: var(--text-weak); }
+details[open] > .sm-disclosure-summary .ui-arrow-icon { transform: rotate(90deg); }
+.sm-enterprise-models ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 8px 16px; margin: 12px 0 2px; padding: 0; list-style: none; color: var(--ink-66); overflow-wrap: anywhere; }
+@container (max-width: 400px) {
+  .sm-services.sm-enterprise .sm-service-line { grid-template-columns: 28px minmax(0, 1fr); }
+  .sm-enterprise .sm-service-status { grid-column: 2; text-align: start; }
+}
 .sm-service-status[data-state="conflict"] { color: var(--text-strong); font-weight: 600; }
 .sm-engine-controls { overflow-wrap: anywhere; }
 .sm-api-detail { width: min(400px, calc(100vw - 32px)); padding: 23px; color: var(--text-strong); background: var(--surface-float);
-  border: 1px solid var(--border-base); border-radius: 16px; font: 13px/1.65 var(--font-family-sans); }
+  border: 1px solid var(--border-base); border-radius: 16px; font: inherit; font-size: 13px; line-height: 1.65; }
 .sm-api-detail::backdrop { background: var(--shade-45); }
 .sm-api-detail h2 { margin: 0; font-size: 18px; font-weight: 580; }
 .sm-api-detail code, .sm-api-detail small { display: block; font-size: 12.5px; margin: 12px 0; color: var(--ink-66); overflow-wrap: anywhere; }
 .sm-api-detail .sm-link-btn { margin: 8px 10px 0 0; }
 .sm-provider-dialog { width: min(520px, calc(100vw - 28px)); max-height: min(84vh, 720px); overflow-y: auto; }
 .sm-pm-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
-.sm-pm-head small { margin: 2px 0 0; }
+.sm-pm-head .sm-provider-icon { display: block; width: 22px; height: 22px; }
 .sm-pm-list { display: grid; gap: 10px; margin-bottom: 16px; }
 .sm-pm-empty { padding: 12px 14px; border-radius: 10px; background: var(--lift-04); color: var(--ink-66); font-size: 12.5px; }
 .sm-pm-item { padding: 12px 14px; border-radius: 11px; background: var(--lift-04); border: 1px solid var(--lift-07); display: grid; gap: 6px; }
@@ -7889,12 +7934,36 @@ html[data-theme="light"] .sm-pm-badge[data-status="active"] { color: #16794b; }
   width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px;
   border: 1px solid var(--border-base); background: var(--surface-card); color: var(--text-strong);
   font: inherit; font-size: 13px; }
+.sm-pm-field .sm-key-wrap input.sm-input { padding-right: 36px; }
 .sm-pm-checks { display: flex; flex-wrap: wrap; gap: 12px; padding: 4px 0; }
 .sm-pm-checks label, .sm-pm-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-base); cursor: pointer; }
-.sm-pm-submit { justify-self: start; margin-top: 4px !important; }
-.sm-pm-notice { margin: 10px 0 0; min-height: 18px; font-size: 12.5px; color: var(--ink-72); }
-.sm-pm-foot { display: flex; justify-content: flex-end; margin-top: 8px; }
-.sm-pm-foot .sm-link-btn { margin: 0; }
+.sm-provider-dialog [hidden] { display: none !important; }
+.sm-pm-picker, .sm-pm-options { display: grid; gap: 7px; min-width: 0; }
+.sm-provider-dialog .sm-pm-hint { margin: 0; line-height: 1.55; }
+.sm-pm-picker [role="status"] { color: var(--ink-72); font-size: 12px; }
+.sm-pm-picker [role="status"]:empty { display: none; }
+.sm-pm-tools { display: flex; gap: 12px; flex-wrap: wrap; }
+.sm-pm-tools .sm-link-btn { margin: 0; padding: 3px 0; font-size: 12px; background: transparent; }
+.sm-pm-options input[type="search"] { color: var(--text-strong); background: var(--surface-card); border-radius: 8px;
+  font: inherit; box-sizing: border-box; width: 100%; padding: 6px 10px; border: 1px solid var(--border-base); }
+.sm-pm-results { max-height: 180px; padding: 4px 8px; border: 1px solid var(--border-base); border-radius: 8px;
+  overflow-y: auto; overscroll-behavior: contain; }
+.sm-pm-results label { display: flex; align-items: center; gap: 8px; cursor: pointer; overflow-wrap: anywhere; padding: 4px; }
+.sm-pm-results label:hover { background: var(--lift-04); }
+.sm-pm-advanced { font-size: 12.5px; color: var(--ink-72); }
+.sm-pm-advanced > summary { min-height: 28px; }
+.sm-pm-engines { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.sm-pm-engines legend { padding: 0 0 4px; }
+.sm-pm-advanced[open] > * + * { margin-top: 10px; }
+.sm-pm-item-top strong { overflow-wrap: anywhere; }
+.sm-pm-badge { flex-shrink: 0; }
+.sm-pm-notice { margin: 0; font-size: 12.5px; color: var(--ink-72); }
+.sm-pm-notice:empty { display: none; }
+.sm-pm-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.sm-pm-foot .sm-link-btn { margin: 0; min-width: 68px; }
+.sm-pm-foot .sm-pm-submit { background: var(--text-strong); color: var(--background-base); font-weight: 550; }
+.sm-pm-foot .sm-pm-submit:hover:not(:disabled) { opacity: .88; }
+.sm-pm-foot button:disabled { cursor: default; opacity: .55; }
 @container (max-width: 440px) {
   .sm-services .sm-service-line { grid-template-columns: 32px minmax(0, 1fr) minmax(0, auto); gap: 5px 10px; }
   .sm-services .sm-service-status { grid-column: 2; }
@@ -8009,14 +8078,10 @@ html[data-theme="light"] .sm-pm-badge[data-status="active"] { color: #16794b; }
                           }
 
 /* 应用操控审批:正文卡保留动作发生处的上下文，信息卡/右上通知负责跨会话发现。
-   两个入口共用一份审批状态；决定后正文卡原位收成回执。 */
+   两个入口共用一份审批状态；决定后正文卡原位收成与 Shell 审批单一致的灰底回执卡。 */
 .hs-page .hs-approval.busy { opacity: .72; }
 .hs-page .hs-approval .hs-lnk { padding: 0; border: 0; background: transparent; font-family: inherit; }
 .hs-page .hs-approval .hs-lnk:disabled { opacity: .55; cursor: default; }
-.hs-page .hs-approval.resolved { padding-top: 8px; padding-bottom: 8px;
-  background: transparent; border-color: var(--lift-08); }
-.hs-page .hs-approval.resolved .hs-ico { width: 30px; height: 30px; border-radius: 8px;
-  background: var(--lift-055); color: var(--ink-66); }
 
 /* 信息卡里的紧凑审批条目。右上通知直接复用会话审批卡，不使用这套列表样式。 */
 .appr-item { border-radius: 10px; background: rgba(0,0,0,.13); overflow: hidden;

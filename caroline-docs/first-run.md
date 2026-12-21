@@ -6,13 +6,13 @@
 
 1. 打开首次设置；已进入 Caroline 时，从「设置 → 首次设置」重新打开。
 2. 按检查结果准备 Python、Node、Git。Python 最低为 3.11；发行安装器准备 Caroline 托管解释器及其依赖，不使用系统自带 Python。Node 必须同时满足版本和本机架构要求。安装完成后重新检查，不以终端窗口关闭判断成功。
-3. 在 AI 引擎中选择已安装的 Claude Code、Codex、Pi Coding 或 Antigravity，完成该引擎的登录或 Provider 配置。
+3. 在 AI 引擎中选择已安装的 Claude Code、Codex、Pi Coding 或 Antigravity（Shepherd 会话还可选用 Freehand），完成该引擎的登录或 Provider 配置。
 4. 按工作需要连接 lark-cli 等工作工具。工具已安装、工具已登录、具备目标资源权限是不同状态。
 5. 新建或打开一个助理，发送一条简单请求，确认引擎能完成一轮并显示结果。
 
 ## Antigravity
 
-安装 [Google 官方 Antigravity CLI](https://antigravity.google/cli) 后，在「设置 → AI 引擎 → Antigravity」点「用 Google 账号登录」，在打开的官方 CLI 中完成授权（由 Caroline 使用独立配置目录启动 `agy acp --login --gemini-dir <目录>`）。回到 Caroline，新建或切换至 Antigravity 会话并发送一条不含敏感内容的消息验收。CLI 已安装不等于已登录；模型和额度由 Google 根据账号提供。Antigravity 已接入 Shepherd 连续会话，可与 Claude、Codex、Pi 切换，不使用 Gemini API Key，也不出现在 Pi 的模型菜单中。
+安装 [Google 官方 Antigravity CLI](https://antigravity.google/cli) 后，在「设置 → AI 引擎 → Antigravity」点「用 Google 账号登录」，在打开的官方 CLI 中完成授权（由 Caroline 使用独立配置目录启动 `agy acp --login --gemini-dir <目录>`）。回到 Caroline，新建或切换至 Antigravity 会话并发送一条不含敏感内容的消息验收。CLI 已安装不等于已登录；模型和额度由 Google 根据账号提供。Antigravity 已接入 Shepherd 连续会话，可与 Claude、Codex、Pi、Freehand 切换，不使用 Gemini API Key，也不出现在 Pi 的模型菜单中。
 
 ## 安装验收
 

@@ -276,19 +276,11 @@ async function hsEngineSync(v) {
       : "/config?session=" + encodeURIComponent(v.sid);
     const cf = (await api(configPath)) || {};
     if (v.shepherdMode && shepherdSyncEpoch !== (v.shepherdPickEpoch || 0)) return;
-    if (String(v.sid || '').startsWith('adp_lab_')) {
-      v.modelLab = cf.model_lab || {offline:true};
-      const bridge = globalThis.webkit?.messageHandlers?.modelLab;
-      // A backend restart retires all local ports. Rebind only the original
-      // synthetic accounts, never recover by looking up native defaults.
-      if (v.modelLab.offline && bridge?.postMessage) {
-        try {
-          const resumed = await bridge.postMessage({action:'restore',sid:v.sid});
-          if (resumed?.revision) v.modelLab = resumed;
-        } catch { /* visible offline status below */ }
-      }
-    }
     v.engine = cf.engine || "claude";
+    if (Number.isInteger(cf.selection_revision) && cf.selection_revision >= (v.selectionRevision || 0)) {
+      v.selectionRevision = cf.selection_revision;
+      v.managedSelections = cf.model_selections || {};
+    }
     v.shepherdMode = v.ephemeral
       ? (typeof shepherdMode !== "undefined" && !!shepherdMode) : !!cf.shepherd_mode;
     v.shepherdTrial = !!cf.shepherd_trial;
@@ -309,7 +301,7 @@ async function hsEngineSync(v) {
       if (base && base !== cf.model) v.realModel = base;
     }
     v.catalog = cf.options || {};
-    if (!v.modelLab) hsCatalogRemember(v.engine, v.catalog);
+    hsCatalogRemember(v.engine, v.catalog);
     v.sessionOpts = Object.prototype.hasOwnProperty.call(cf, "opts") ? (cf.opts || {}) : null;
     const reconciliation = (v.execution || {}).reconciliation;
     if (reconciliation && reconciliation.required) {
@@ -394,16 +386,6 @@ function hsOptsPaint(v) {
     hsUiHidden(mo, !hsModes(v).length);
   }
   const m1 = v.el.querySelector(".hs-m1"), m2 = v.el.querySelector(".hs-m2");
-  if (v.modelLab) {
-    if (m1) {
-      const lab = v.modelLab;
-      const detail = lab.offline ? DeskI18n.t('lab.offline') : 'Codex · ' + DeskI18n.t('lab.account', {account:lab.account});
-      hsUiText(m1, detail + (lab.pending ? DeskI18n.t('lab.pending') : lab.paused ? DeskI18n.t('lab.paused') : ''));
-      hsUiHidden(m1, false);
-    }
-    for (const el of [mo, m2, v.el.querySelector('.hs-sandbox')]) if (el) hsUiHidden(el, true);
-    return;
-  }
   const md = hsModel(v);
   // 显示以「引擎实际在跑哪个」为准,不是「Caroline 让它跑哪个」。两者会分开:
   //   · 选「默认」时 opts 里没有 model,本来就要靠 realModel 才说得出话;
@@ -427,7 +409,10 @@ function hsOptsPaint(v) {
   if (m1) {
     const modelText = v.modelPick || hsRuntimeModelLabel(v, v.realModel) || (md ? md.label : "") || "";
     const collapsedModelText = hsCollapsedModelLabel(hsOptLabel(modelText));
-    const currentText = hsEngineLabel(v, v.engine) + (collapsedModelText ? " · " + collapsedModelText : "");
+    const managed = v.managedSelections?.[v.engine];
+    // Keep the account alias separate from native label normalization.
+    const selectionLabel = managed ? `${managed.alias} · ${managed.model}` : collapsedModelText;
+    const currentText = hsEngineLabel(v, v.engine) + (selectionLabel ? " · " + selectionLabel : "");
     hsUiText(m1, v.shepherdMode ? currentText : collapsedModelText);
   }
   if (m2) {                       // 模型与 Effort 是两件事,分开显示也分开切
@@ -458,7 +443,6 @@ function hsModeLabel(v) {
 }
 
 async function hsSetOpt(v, patch) {
-  if (v.modelLab) return;
   v.opts = Object.assign({}, v.opts || {}, patch);
   // 重绘以 sessionOpts 为准。只改 opts 会被 Shepherd 的本地重绘还原，
   // 下一次改 effort/压缩时又把旧模型写回新会话默认值。
@@ -562,7 +546,9 @@ function hsPickSandbox(v, anchor) {
 }
 
 function hsSwitchShepherdEngine(v, engine) {
-  if (!v.shepherdMode || !engine || engine === v.engine) return;
+  if (!v.shepherdMode || !engine || engine === v.engine || v.selectionSaving) return;
+  if (v.managedSelections?.[v.engine]) { alert(DeskI18n.t('connections.backToNative')); return; }
+  v.managedRoutes = []; v.managedCatalogFailed = false;
   v.shepherdEngineState = v.shepherdEngineState || {};
   v.shepherdEngineState[v.engine] = { opts: Object.assign({}, v.opts || {}),
     catalog: v.catalog || {}, realModel: v.realModel || "" };
@@ -638,8 +624,8 @@ function hsPickShepherdEngine(v, anchor) {
 
 // 模型目录按引擎共享并存入 localStorage：切引擎、换会话或刷新页面后先显示上一份目录。
 // 只含模型名、档位与负载标签等公开元数据；登录变化由后端下一次目录覆盖。
-// v3 不复用旧的 Codex 交集目录；Pi 现在只采用自己 RPC 自报的模型清单。
-const HS_CATALOG_STORE = "desk.modelCatalog.v3";
+// v4: older catalogs embed the transport name in Freehand provider labels.
+const HS_CATALOG_STORE = "desk.modelCatalog.v4";
 function hsCatalogRemember(engine, catalog) {
   if (!engine || !Array.isArray(catalog?.models)
       || (!catalog.models.length && engine !== "pi")) return;
@@ -699,161 +685,126 @@ function hsRefreshDynamicModels(v, active) {
   return request.promise;
 }
 
-// Selecting an account is distinct from consenting to transfer prior turns.
-// Always bind the selection to the snapshot that produced this menu.
-async function hsLabSwitch(v, snapshot, account) {
-  if (v.labChanging) return;
-  const bridge = globalThis.webkit?.messageHandlers?.modelLab;
-  if (!bridge?.postMessage) { alert(DeskI18n.t('lab.offline')); return; }
-  if (v.busy || v.qSending || v.pendingSend) { alert(DeskI18n.t('lab.wait')); return; }
-  if (v.sid !== snapshot.sid || v.modelLab?.revision !== snapshot.revision) {
-    alert(DeskI18n.t('connections.stale')); return;
-  }
-  v.labChanging = true;
-  try {
-    const result = await bridge.postMessage({action:'switch', sid:snapshot.sid, revision:snapshot.revision, account});
-    if (result?.conflict) alert(DeskI18n.t('lab.conflict'));
-    else if (!result?.cancelled && !result?.revision) alert(DeskI18n.t('lab.unknown'));
-    if (result?.revision && v.sid === snapshot.sid) v.modelLab = result;
-  } catch { alert(DeskI18n.t('lab.unknown')); }
-  finally {
-    v.labChanging = false;
-    if (v.sid === snapshot.sid) { await hsEngineSync(v); hsOptsPaint(v); }
-  }
-}
-
-async function hsLabPicker(v, anchor) {
-  if (v.labChanging || v.labLoading) return;
-  if (!globalThis.webkit?.messageHandlers?.modelLab?.postMessage) { alert(DeskI18n.t('lab.offline')); return; }
-  const sid = v.sid;
-  v.labLoading = true;
-  try { await hsEngineSync(v); } finally { v.labLoading = false; }
-  if (sid !== v.sid || !anchor?.isConnected) return;
-  const lab = v.modelLab;
-  if (!lab?.revision || !['A', 'B'].includes(lab.account)) { alert(DeskI18n.t('lab.offline')); return; }
-  const snapshot = {sid, revision:lab.revision};
-  const items = [{header:'Codex', value:DeskI18n.t('connections.noCharge')}];
-  for (const account of ['A','B']) {
-    const current = account === lab.account;
-    const state = current ? (lab.paused ? 'lab.paused' : 'connections.current')
-      : lab.pending ? 'connections.cancelPending' : 'connections.choose';
-    items.push({label:DeskI18n.t('connections.account',{account}), value:DeskI18n.t(state),
-      checked:current, disabled:current, fn:() => hsLabSwitch(v, snapshot, account)});
-  }
-  hsMenuAnchor(anchor);
-  const rect = anchor.getBoundingClientRect();
-  return openCtxMenu(rect.left - 80, rect.top - 118, items, 'rp-wide');
-}
-
 async function hsLoadManagedCatalog(v) {
-  if (!v || !v.engine || String(v.sid || '').startsWith('adp_lab_')) return;
-  try {
-    const data = await api('/workbench/model-services/catalog?engine=' + encodeURIComponent(v.engine), {timeout: 6000});
-    if (Array.isArray(data?.routes)) v.managedRoutes = data.routes;
-  } catch {}
+  const {sid, engine, shepherdPickEpoch: epoch} = v;
+  const request = v.managedRequest = {};
+  const [settings, catalog] = await Promise.allSettled([
+    api('/session/' + encodeURIComponent(sid) + '/settings', {timeout: 5000}),
+    api('/workbench/model-services/catalog?engine=' + encodeURIComponent(engine), {timeout: 6000}),
+  ]);
+  if (request !== v.managedRequest || v.sid !== sid || v.engine !== engine || v.shepherdPickEpoch !== epoch) return false;
+  const state = settings.value;
+  if (Number.isInteger(state?.selection_revision) && state.selection_revision < (v.selectionRevision || 0)) return false;
+  const valid = Number.isInteger(state?.selection_revision) && Array.isArray(catalog.value?.routes);
+  const routes = valid ? catalog.value.routes.filter(r => r.engine === engine) : [];
+  const changed = v.managedCatalogFailed !== !valid || JSON.stringify(routes) !== JSON.stringify(v.managedRoutes || [])
+    || state?.selection_revision !== v.selectionRevision;
+  if (Number.isInteger(state?.selection_revision)) {
+    v.selectionRevision = state.selection_revision;
+    v.managedSelections = state.model_selections || {};
+  }
+  v.managedCatalogFailed = !valid;
+  v.managedRoutes = routes;
+  return changed;
 }
 
-async function hsSelectManagedRoute(v, route) {
-  if (!v || !v.sid || v.ephemeral || !route?.route_id) return;
-  if (v.busy || v.qSending || v.pendingSend) { alert(DeskI18n.t('lab.wait')); return; }
-  const billing = DeskI18n.t(route.billing === 'subscription' ? 'connections.billingSubscription' : 'connections.billingApi');
-  const op = 'sel_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+async function hsSetModelSource(v, route) {
+  if (!v.sid || v.ephemeral || !v.shepherdMode || v.selectionSaving) return;
+  if (v.busy || v.qSending || v.pendingSend || v.queue?.length || v.shepherdSwitching) {
+    alert(DeskI18n.t('connections.waitTurn')); return;
+  }
+  const {sid, engine, shepherdPickEpoch: epoch} = v;
+  if (route && (route.engine !== engine || !route.route_id)) return;
+  const current = () => v.sid === sid && v.engine === engine && v.shepherdPickEpoch === epoch;
+  const payload = {
+    operation_id: 'sel_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2),
+    expected_revision: v.selectionRevision || 0, engine,
+    model_source: route ? 'managed' : 'native',
+    ...(route ? {route_id: route.route_id, route_epoch: route.route_epoch} : {}),
+  };
+  v.selectionSaving = true;
   try {
-    const body = await api('/session/' + encodeURIComponent(v.sid) + '/selection', {
-      method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        operation_id: op,
-        expected_revision: Number(v.selectionRevision || 0),
-        engine: route.engine,
-        model_source: 'managed',
-        route_id: route.route_id,
-        route_epoch: route.route_epoch,
-      }),
+    const submit = fields => api('/session/' + encodeURIComponent(sid) + '/selection', {
+      method: 'PUT', headers: {'Content-Type': 'application/json', 'X-Caroline-Settings': '1'},
+      body: JSON.stringify(fields),
     });
-    if (body?.state !== 'committed') {
-      alert(body?.error || DeskI18n.t('connections.selectionFailed'));
-      return;
+    let body;
+    try { body = await submit(payload); }
+    catch (err) {
+      const preview = err?.data;
+      if (err?.status !== 409 || preview?.state !== 'awaiting_consent' || !preview.confirmation) throw err;
+      if (!current() || preview.expected_revision !== (v.selectionRevision || 0)) return;
+      const destination = preview.target;
+      const native = DeskI18n.t('connections.nativeBilling');
+      const label = item => item ? `${item.alias} · ${item.model}` : `${engine} · ${native}`;
+      const message = DeskI18n.t(destination?.billing === 'enterprise' ? 'connections.confirmEnterprise'
+        : destination ? 'connections.confirmManaged' : 'connections.confirmNative', {
+        turns: preview.through_seq, from: label(preview.current), to: label(destination),
+      });
+      if (!confirm(message) || !current() || v.busy || v.pendingSend || v.qSending || v.queue?.length
+          || preview.expected_revision !== (v.selectionRevision || 0)) return;
+      body = await submit({...payload, confirmation:preview.confirmation});
     }
+    if (!current()) return;
+    if (body?.state !== 'committed' || !Number.isInteger(body.selection_revision)) throw new Error();
+    if (body.selection_revision < (v.selectionRevision || 0)) return;
     v.selectionRevision = body.selection_revision;
-    v.managedSelections = Object.assign({}, v.managedSelections, {[route.engine]: body.selection});
-    v.modelPick = route.model;
+    v.managedSelections = {...v.managedSelections};
+    if (body.selection) v.managedSelections[engine] = body.selection;
+    else delete v.managedSelections[engine];
+    if (engine === 'claude' && v.envCurrent && !hsEnvironmentRelevant(v, v.envCurrent)) {
+      v.envCurrent = null; v.envSig = ''; hsEnvironmentHide(v, true);
+    }
+    v.modelPick = v.modelPickBase = v.realModel = '';
     hsOptsPaint(v);
   } catch (err) {
+    if (!current()) return;
     if (err?.status === 409 && err?.data?.state === 'awaiting_consent') {
       alert(DeskI18n.t('connections.consentRequired', {
         turns: err.data.through_seq || 0,
-        alias: route.alias,
-        billing,
+        alias: route?.alias || DeskI18n.t('connections.nativeBilling'),
+        billing: DeskI18n.t(route?.billing === 'enterprise' ? 'connections.enterpriseBilling'
+          : route ? 'connections.billingApi' : 'connections.nativeBilling'),
       }));
-      return;
+    } else {
+      alert(err?.detail || DeskI18n.t('connections.selectionFailed'));
+      // A lost response is not a failed write. Read back the authoritative selection once.
+      await hsEngineSync(v);
     }
-    alert(err?.detail || DeskI18n.t('connections.selectionFailed'));
-  }
-}
-
-async function hsSelectNativeSource(v) {
-  if (!v || !v.sid || v.ephemeral || !v.engine) return;
-  if (v.busy || v.qSending || v.pendingSend) { alert(DeskI18n.t('lab.wait')); return; }
-  const op = 'sel_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
-  try {
-    const body = await api('/session/' + encodeURIComponent(v.sid) + '/selection', {
-      method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        operation_id: op,
-        expected_revision: Number(v.selectionRevision || 0),
-        engine: v.engine,
-        model_source: 'native',
-      }),
-    });
-    if (body?.state !== 'committed') {
-      alert(body?.error || DeskI18n.t('connections.selectionFailed'));
-      return;
-    }
-    v.selectionRevision = body.selection_revision;
-    if (v.managedSelections) delete v.managedSelections[v.engine];
-    v.modelPick = '';
-    hsOptsPaint(v);
-  } catch (err) {
-    if (err?.status === 409 && err?.data?.state === 'awaiting_consent') {
-      alert(DeskI18n.t('connections.consentRequired', {
-        turns: err.data.through_seq || 0,
-        alias: DeskI18n.t('connections.nativeBilling'),
-        billing: DeskI18n.t('connections.nativeBilling'),
-      }));
-      return;
-    }
-    alert(err?.detail || DeskI18n.t('connections.selectionFailed'));
-  }
+  } finally { v.selectionSaving = false; }
 }
 
 async function hsPickModel(v, anchor) {
-  if (String(v.sid || '').startsWith('adp_lab_')) return hsLabPicker(v, anchor);
-  if (!v.ephemeral && v.sid && v.shepherdMode) {
-    try {
-      const st = await api('/session/' + encodeURIComponent(v.sid) + '/settings', {timeout: 5000});
-      if (typeof st?.selection_revision === 'number') v.selectionRevision = st.selection_revision;
-      if (st?.model_selections && typeof st.model_selections === 'object') v.managedSelections = st.model_selections;
-    } catch {}
-    await hsLoadManagedCatalog(v);
-  }
+  const managed = !v.ephemeral && v.sid && v.shepherdMode && ['pi','codex','freehand','claude'].includes(v.engine);
   const dynamic = ["pi", "antigravity", "freehand"].includes(v.engine);
   const sharedCatalog = dynamic && typeof hsCatalogRecall === "function" && hsCatalogRecall(v.engine);
   if (sharedCatalog) v.catalog = sharedCatalog;
   const models = hsModels(v);
   // 不等网络：缓存列表立即可选，首次空目录也立即给出加载状态。
-  const menu = hsShowModelMenu(v, anchor, dynamic && !models.length ? DeskI18n.t("model.loading") : "");
-  if (!dynamic) return;
+  let menu = hsShowModelMenu(v, anchor, dynamic && !models.length ? DeskI18n.t("model.loading") : "");
+  if (!dynamic && !managed) return;
   const engine = v.engine, sid = v.sid, epoch = v.shepherdPickEpoch;
-  const refreshed = await hsRefreshDynamicModels(v,
-    () => menu?.isOpen() && anchor?.isConnected && !(v.el && hsHidden(v)));
-  if (!menu?.isOpen() || !anchor?.isConnected || (v.el && hsHidden(v))
-      || v.engine !== engine || v.sid !== sid || v.shepherdPickEpoch !== epoch) return;
+  const active = () => menu?.isOpen() && anchor?.isConnected && !(v.el && hsHidden(v))
+    && v.engine === engine && v.sid === sid && v.shepherdPickEpoch === epoch;
+  // Native cache paints first. Neither network request can hold the other menu hostage.
+  const refresh = dynamic && hsRefreshDynamicModels(v, active);
+  const update = managed && hsLoadManagedCatalog(v).then(changed => {
+    if (!changed || !active()) return;
+    hsOptsPaint(v);
+    menu = hsShowModelMenu(v, anchor, dynamic && !hsModels(v).length ? DeskI18n.t('model.loading') : '');
+  });
+  const refreshed = await refresh;
+  await update;
+  if (!active() || !dynamic) return;
   const freshModels = hsModels(v);
-  if (!models.length || (refreshed
-      && JSON.stringify(models.map((m) => m.id)) !== JSON.stringify(freshModels.map((m) => m.id)))) {
-    // 新增或撤下模型时立即使用 Pi 最新自报清单；不让已撤下条目继续可选。
+  // A changed source or provider title also needs new group headers. Ordinary
+  // label/load changes still patch the existing nodes without losing scroll.
+  const changed = models.length !== freshModels.length || models.some((m, i) => {
+    const fresh = freshModels[i];
+    return m.id !== fresh.id || m.provider !== fresh.provider
+      || m.providerLabel !== fresh.providerLabel || m.sourceKind !== fresh.sourceKind;
+  });
+  if (!models.length || (refreshed && changed)) {
     hsShowModelMenu(v, anchor, freshModels.length ? "" : DeskI18n.t("model.loadFailed"));
     return;
   }
@@ -868,8 +819,9 @@ function hsModelItem(v, m, cur, currentVariant, o) {
     id: m.id,
     modelRow: true,         // 只有模型与分组标题放进滚动区，运行参数固定在菜单底部
     label: hsOptLabel(m.label),   // 模型与 Load / Quota 沿用同一行、同一字号
-    checked: m.id === cur,   // 勾走 openCtxMenu 的行尾位,不拼进 label——拼了会把选中项推右两个字符
+    checked: !v.managedSelections?.[v.engine] && m.id === cur,   // 勾走 openCtxMenu 的行尾位,不拼进 label——拼了会把选中项推右两个字符
     fn: () => {
+      if (v.managedSelections?.[v.engine] || v.selectionSaving) return;
       const routes = m.variants || [];
       const route = routes.find((x) => x.key === currentVariant)
         || routes.find((x) => x.key === "standard") || routes[0] || m;
@@ -884,15 +836,14 @@ function hsModelItem(v, m, cur, currentVariant, o) {
 }
 
 // 跨服务商时把同一服务商的模型排在一起；组的先后取首次出现的位置，组内顺序不变。
-function hsModelsByProvider(models) {
-  const order = [];
+function hsModelsByProvider(models, keyOf = m => m.provider || "") {
   const groups = new Map();
   for (const m of models) {
-    const key = m.provider || "";
-    if (!groups.has(key)) { groups.set(key, []); order.push(key); }
+    const key = keyOf(m);
+    if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(m);
   }
-  return order.flatMap((key) => groups.get(key));
+  return Array.from(groups.values()).flat();
 }
 
 // 模型菜单:上半是当前执行引擎的模型；Shepherd 额外提供执行引擎入口。
@@ -911,40 +862,46 @@ function hsShowModelMenu(v, anchor, emptyLabel = "") {
   // Pi 可同时登录多个服务商，同名模型可能来自不同服务商。跨服务商时按服务商分组，
   // 组的先后取各自第一个模型在目录里的位置，组内保持后端给出的顺序。
   const models = hsModelsByProvider(hsModels(v));
-  const grouped = new Set(models.map((m) => m.provider || "")).size > 1;
+  const managedRoutes = (!v.ephemeral && Array.isArray(v.managedRoutes))
+    ? v.managedRoutes.filter((r) => r.engine === v.engine) : [];
+  const grouped = managedRoutes.length > 0 || new Set(models.map((m) => m.provider || "")).size > 1
+    || models.some(m => m.sourceKind === 'enterprise');
   const items = [];
   const folds = v.modelProviderFolds || (v.modelProviderFolds = new Set());
+  // 名称可能相同或被改名，按引擎、来源和稳定标识分别记住折叠状态。
+  // 组头只显示服务商名称；来源类别（原生、API、企业）不在菜单里重复标注。
+  const addGroup = (source, id, header) => {
+    const key = JSON.stringify([v.engine, source, id]);
+    items.push({ header, modelRow: true, modelGroup: true, sep: items.length > 0,
+      collapsed: folds.has(key),
+      onCollapse: collapsed => collapsed ? folds.add(key) : folds.delete(key) });
+  };
   let lastProvider = null;
   for (const m of models) {
     const provider = m.provider || "";
     if (grouped && provider !== lastProvider) {
-      const foldKey = JSON.stringify([v.engine, provider]);
-      items.push({ header: m.providerLabel || provider || DeskI18n.t("model.other"), modelRow: true,
-        modelGroup: true, collapsed: folds.has(foldKey), sep: lastProvider !== null,
-        onCollapse: (collapsed) => collapsed ? folds.add(foldKey) : folds.delete(foldKey) });
+      addGroup('native', provider,
+        m.providerLabel || provider || (v.engine === "claude" ? "Claude Code" : DeskI18n.t("model.other")));
       lastProvider = provider;
     }
-    items.push(hsModelItem(v, m, cur, currentVariant, o));
+    const nativeItem = hsModelItem(v, m, cur, currentVariant, o);
+    if (v.managedSelections?.[v.engine]) nativeItem.disabled = true;
+    items.push(nativeItem);
   }
   if (!models.length && emptyLabel) {
     items.push({ label: emptyLabel, modelRow: true, disabled: emptyLabel === DeskI18n.t("model.loading"),
                  fn: () => hsPickModel(v, anchor) });
   }
-  const managedRoutes = (!v.ephemeral && Array.isArray(v.managedRoutes))
-    ? v.managedRoutes.filter((r) => r.engine === v.engine) : [];
   const activeManaged = (v.managedSelections || {})[v.engine] || null;
+  if (v.managedCatalogFailed) {
+    items.push({label: DeskI18n.t('connections.catalogFailed'), modelRow: true, standalone: true,
+      fn: () => hsPickModel(v, anchor)});
+  }
   if (managedRoutes.length) {
     let lastConn = null;
-    for (const route of managedRoutes) {
+    for (const route of hsModelsByProvider(managedRoutes, r => r.connection_id)) {
       if (route.connection_id !== lastConn) {
-        const billing = DeskI18n.t(route.billing === 'subscription'
-          ? 'connections.billingSubscription' : 'connections.billingApi');
-        items.push({
-          header: route.alias,
-          value: billing,
-          modelRow: true,
-          sep: items.length > 0,
-        });
+        addGroup('managed', route.connection_id, route.alias);
         lastConn = route.connection_id;
       }
       const picked = activeManaged && activeManaged.route_id === route.route_id
@@ -954,34 +911,25 @@ function hsShowModelMenu(v, anchor, emptyLabel = "") {
         modelRow: true,
         label: route.model,
         checked: !!picked,
-        fn: () => hsSelectManagedRoute(v, route),
+        fn: () => hsSetModelSource(v, route),
       });
     }
   }
   if (activeManaged) {
     items.push({
       id: 'managed:native',
-      modelRow: true,
+      modelRow: true, standalone: true,
       label: DeskI18n.t('connections.backToNative'),
       sep: true,
-      fn: () => hsSelectNativeSource(v),
+      fn: () => hsSetModelSource(v, null),
     });
-  }
-  // A provider/model label alone cannot distinguish a subscription from a key.
-  if (models.length || activeManaged) {
-    const provider = selected?.providerLabel || selected?.provider;
-    const sourceText = activeManaged
-      ? (activeManaged.alias + ' · ' + DeskI18n.t(activeManaged.billing === 'subscription'
-          ? 'connections.billingSubscription' : 'connections.billingApi'))
-      : ((provider ? provider + ' · ' : '') + DeskI18n.t('connections.nativeBilling'));
-    items.push({header:DeskI18n.t('connections.source'), sep:true, value:sourceText});
   }
   if (v.shepherdMode) {
     items.push({ label: DeskI18n.t("model.engine"), value: hsEngineLabel(v, v.engine), chev: true,
                  sep: items.length > 0, fn: () => hsPickShepherdEngine(v, anchor) });
   }
   const variants = hsVariants(v);
-  if (variants.length > 1) {
+  if (!activeManaged && variants.length > 1) {
     const variant = hsModelRoute(v);
     items.push({ label: DeskI18n.t("model.variant"), value: variant ? variant.label : "Standard", chev: true,
                  sep: items.length > 0, fn: () => hsPickVariant(v, anchor) });

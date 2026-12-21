@@ -178,6 +178,13 @@ def intranet_status():
             for k in ("lark",)}
 
 
+def _native_imports(h, registry):
+    report = getattr(h, '_native_import_report', ())
+    imported = registry.import_report()
+    return imported + [item for item in report if not any(
+        seen['source'] == item.get('source') for seen in imported)]
+
+
 def owns(p, method):
     return p in ("/workbench/engine", "/workbench/engine-update", "/workbench/settings",
                  "/workbench/browser", "/workbench/intranet-status", "/workbench/claude-theme",
@@ -185,7 +192,8 @@ def owns(p, method):
                  "/workbench/shepherd-unified", "/workbench/network-proxy", "/workbench/network-proxy/test",
                  "/workbench/tailscale", "/workbench/lan",
                  "/workbench/model-services/catalog", "/workbench/model-services/connections",
-                 "/workbench/model-services/verify")
+                 "/workbench/model-services/verify", "/workbench/model-services/discover",
+                 "/workbench/model-services/enterprise/refresh")
 
 
 def handle(h, p, q, method):
@@ -392,6 +400,21 @@ def handle(h, p, q, method):
         except PermissionError:
             return h._send_json({'ok': False, 'error': '此接口不允许修改密钥或网关'}, 403)
         return h._send_json(res, 200 if res.get('ok') else 400)
+    if p == '/workbench/model-services/enterprise/refresh':
+        if method != 'POST':
+            return h._send_json({'error':'method not allowed'}, 405)
+        if (not getattr(h, '_lan_local_request', lambda: False)()
+                or h.headers.get('X-Caroline-Settings') != '1'
+                or h.headers.get('Sec-Fetch-Site') not in (None, 'same-origin')):
+            return h._send_json({'error':'仅允许在本机设置里刷新企业授权'}, 403)
+        if h.headers.get('Content-Length', '0') != '0':
+            h.close_connection = True
+            return h._send_json({'error':'刷新不接受账号或凭证参数'}, 400)
+        from settings import enterprise_catalog
+        try:
+            return h._send_json({'enterprise':enterprise_catalog(refresh=True)})
+        except BlockingIOError:
+            return h._send_json({'error':'模型目录正在刷新'}, 409)
     if p == "/workbench/model-services/catalog":
         if method != "GET":
             return h._send_json({"error": "managed model catalog is read-only"}, 405)
@@ -401,27 +424,48 @@ def handle(h, p, q, method):
         params = q if isinstance(q, dict) else urllib.parse.parse_qs(q or "")
         engine_filter = (params.get("engine") or [""])[0].strip() or None
         reg = default_registry(DATA_HOME)
-        return h._send_json({
-            "routes": reg.public_catalog(engine=engine_filter, remote=remote),
-            "providers": reg.public_provider_summary(remote=remote),
-            "remote": remote,
-        })
-    if p in ("/workbench/model-services/connections", "/workbench/model-services/verify"):
+        from model_services import MANAGED_ENGINES
+        routes = [r for r in reg.public_catalog(engine=engine_filter, remote=remote)
+                  if r['engine'] in MANAGED_ENGINES and r['billing'] == 'api']
+        providers = reg.public_provider_summary(remote=remote)
+        for summary in providers.values():
+            summary['engines'] = [e for e in summary['engines'] if e in MANAGED_ENGINES]
+        summary = {"routes": routes, "providers": providers, "remote": remote}
+        if not remote:
+            from settings import enterprise_catalog
+            summary['native_imports'] = _native_imports(h, reg)
+            summary['enterprise'] = enterprise_catalog(engine_filter)
+            if engine_filter in ('claude', 'codex'):
+                from model_enterprise import public_routes
+                summary['routes'].extend(public_routes(engine_filter))
+        return h._send_json(summary)
+    if p in ("/workbench/model-services/connections", "/workbench/model-services/verify",
+             "/workbench/model-services/discover"):
         if (not getattr(h, "_lan_local_request", lambda: False)()
                 or h.headers.get("Sec-Fetch-Site") == "cross-site"):
             return h._send_json({"error": "受管模型服务配置仅限本机操作"}, 403)
         if method != "GET" and h.headers.get("X-Caroline-Settings") != "1":
             return h._send_json({"error": "缺少本机设置请求标记"}, 403)
         from deskcfg import DATA_HOME
-        from model_registry import SERVICE_TEMPLATES, RegistryError, default_registry
+        from model_registry import RegistryError, default_registry, dispatch_templates, require_dispatchable
         reg = default_registry(DATA_HOME)
         if p == "/workbench/model-services/connections" and method == "GET":
             params = q if isinstance(q, dict) else urllib.parse.parse_qs(q or "")
             sid_filter = (params.get("service_id") or [""])[0].strip() or None
-            return h._send_json({
-                "templates": SERVICE_TEMPLATES,
-                "connections": reg.list_connections(service_id=sid_filter),
-            })
+            from model_migration import review_gateways, uses_native_home
+            try:
+                reviews = []
+                if sid_filter == 'custom' and uses_native_home(DATA_HOME):
+                    seen = reg.imported_sources()
+                    reviews = [r for r in review_gateways() if r['source'] not in seen]
+                return h._send_json({
+                    "templates": dispatch_templates(),
+                    "native_imports": _native_imports(h, reg),
+                    "gateway_reviews": reviews,
+                    "connections": reg.list_connections(service_id=sid_filter),
+                })
+            except RegistryError as exc:
+                return h._send_json({'error':str(exc), 'code':exc.code}, exc.http_status)
         length = int(h.headers.get("Content-Length", 0))
         try:
             body = json.loads(h.rfile.read(length) or b"{}")
@@ -430,6 +474,24 @@ def handle(h, p, q, method):
         except Exception:
             return h._send_json({"error": "bad body"}, 400)
         try:
+            if p == '/workbench/model-services/discover':
+                if method != 'POST':
+                    return h._send_json({'error':'method not allowed'}, 405)
+                if h.headers.get('Sec-Fetch-Site') not in (None, 'same-origin'):
+                    return h._send_json({'error':'仅允许本机设置请求'}, 403)
+                if 'connection_id' in body:
+                    if (set(body) != {'connection_id','expected_revision'}
+                            or type(body['expected_revision']) is not int
+                            or not isinstance(body['connection_id'], str)):
+                        raise RegistryError('请核对连接版本，不允许替换地址或密钥')
+                    result = reg.connection_models(body['connection_id'], expected_revision=body['expected_revision'])
+                else:
+                    from model_registry import discover_models
+                    if set(body) - {'service_id','protocol','secret','base_url'}:
+                        raise RegistryError('读取目录参数无效')
+                    result = discover_models(body.get('service_id'), body.get('protocol'),
+                                             body.get('secret'), body.get('base_url'))
+                return h._send_json(result)
             if p == "/workbench/model-services/verify":
                 if method != "POST":
                     return h._send_json({"error": "method not allowed"}, 405)
@@ -437,6 +499,26 @@ def handle(h, p, q, method):
                 if not cid:
                     return h._send_json({"error": "缺少 connection_id"}, 400)
                 return h._send_json(reg.verify_connection(cid))
+            if method in ('POST', 'PUT', 'PATCH'):
+                engines = body.get('engines')
+                if method == 'POST' or 'engines' in body:
+                    if not isinstance(engines, list) or not all(isinstance(e, str) for e in engines):
+                        raise RegistryError('必须提供引擎列表')
+                    for engine in engines:
+                        require_dispatchable(engine, body.get('billing') or 'api')
+                if 'models' in body and not isinstance(body['models'], list):
+                    raise RegistryError('必须提供模型列表')
+                if 'service_id' in body and not isinstance(body['service_id'], str):
+                    raise RegistryError('服务模板格式无效')
+                for key in ('remote_allowed', 'allow_loopback_http', 'allow_private_network'):
+                    if key in body and type(body[key]) is not bool:
+                        raise RegistryError('连接权限参数必须是布尔值')
+            if method == 'POST' and 'native_import' in body:
+                from model_migration import confirm_gateway, uses_native_home
+                if (not uses_native_home(DATA_HOME) or h.headers.get('Sec-Fetch-Site') not in (None, 'same-origin')
+                        or body.get('service_id') != 'custom' or body.get('native_import') is not True):
+                    return h._send_json({'error': '请在本机设置中核对旧网关'}, 403)
+                return h._send_json(confirm_gateway(reg, body), 201)
             if method == "POST":
                 created = reg.create_connection(
                     alias=body.get("alias"),
@@ -458,6 +540,9 @@ def handle(h, p, q, method):
                 expected_rev = body.get("expected_revision")
                 if not cid or type(expected_rev) is not int:
                     return h._send_json({"error": "缺少 connection_id 或 expected_revision"}, 400)
+                if set(body) <= {'alias', 'operation_id', 'connection_id', 'expected_revision'} and 'alias' in body:
+                    return h._send_json(reg.rename_connection(cid, body['alias'], expected_revision=expected_rev,
+                                                              operation_id=body.get('operation_id')))
                 updated = reg.update_connection(
                     cid,
                     expected_revision=expected_rev,

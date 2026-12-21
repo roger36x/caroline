@@ -39,6 +39,29 @@ def _text_only_history(batch):
     return batch
 
 
+def _managed_history(batch):
+    """Rebuild verified message text only; never forward native metadata or tool output."""
+    result = []
+    for row in batch:
+        messages = []
+        for item in row['public']:
+            role = item.get('role')
+            if item.get('type') != 'message' or role not in ('user', 'assistant'):
+                continue
+            content = item.get('content')
+            if isinstance(content, list):
+                # TurnInputs.public_input puts the typed request first, followed by
+                # separate attachment context and images. Do not flatten those.
+                parts = content[:1] if role == 'user' else content
+                content = '\n'.join(p['text'] for p in parts if isinstance(p, dict)
+                    and p.get('type') in ('text', 'input_text', 'output_text')
+                    and isinstance(p.get('text'), str))
+            if isinstance(content, str) and content:
+                messages.append({'type':'message', 'role':role, 'content':content})
+        result.append({**row, 'public':messages, 'unfinished_tool_ids':[]})
+    return _text_only_history(result)
+
+
 class UnifiedConnector:
     unified = True
     supports_interrupted_recovery = True
@@ -138,9 +161,21 @@ class UnifiedConnector:
         events=source['events']
         native_kind={'claude':'claude_entry','pi':'pi_entry',
                      'antigravity':'agy_update','freehand':'freehand_entry'}.get(self.engine,'codex_item')
-        allowed={native_kind,'runtime'} | ({'native_anchor'} if self.engine=='claude' else set())
+        allowed={native_kind,'runtime'} | ({'native_anchor','claude_child_entry'}
+                                            if self.engine=='claude' else set())
         if any(not isinstance(event,dict) or event.get('type') not in allowed for event in events):
             raise SourceVerificationError('Shepherd unknown unified event')
+        if self.engine=='claude':
+            from .claude_codec import CLAUDE_CHILD_SUBPATH
+            # Foreground Agent transcripts are audit/view records, never parent history.
+            for event in events:
+                if event['type']=='claude_child_entry' and (
+                        set(event) != {'type','subpath','value'}
+                        or not isinstance(event['subpath'],str)
+                        or not CLAUDE_CHILD_SUBPATH.fullmatch(event['subpath'])
+                        or not isinstance(event['value'],dict)):
+                    raise SourceVerificationError('Shepherd Claude child event invalid')
+            events=[event for event in events if event['type']!='claude_child_entry']
         anchors=[event for event in events if event.get('type')=='native_anchor']
         if len(anchors)>1:
             raise SourceVerificationError('Shepherd native anchor count invalid')
@@ -473,9 +508,9 @@ class UnifiedConnector:
         # old native summaries, unknown-window excerpts or workspace journals.
         pilot_text = pilot_dispatch is not None
         if pilot_text:
-            from model_services import CodexDispatch, PiDispatch
+            from model_services import ClaudeDispatch, CodexDispatch, PiDispatch
             expected_engine = (pilot_dispatch.selection.route.engine
-                               if isinstance(pilot_dispatch, (CodexDispatch, PiDispatch)) else '')
+                               if isinstance(pilot_dispatch, (ClaudeDispatch, CodexDispatch, PiDispatch)) else '')
             allowed_models = ({pilot_dispatch.model, getattr(pilot_dispatch, 'model_ref', pilot_dispatch.model)}
                               if expected_engine else set())
             if (not expected_engine or self.engine != expected_engine
@@ -621,6 +656,8 @@ class UnifiedConnector:
                 view=projector.snapshot(self.binding['conversation_id'])
             batch=view.project(self.binding['conversation_id'],start,end_offset=end,cancelled=cancelled)
             projected_rounds+=len(batch)
+            if pilot_text and pilot_dispatch.allow_tools:
+                return _managed_history(batch)
             return _text_only_history(batch) if pilot_text else batch
         if not plan.reason:
             if self.engine == 'codex':

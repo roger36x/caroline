@@ -11,7 +11,7 @@ class ClaudeSpec(EngineSpec):
     display = "Claude"
     icon = "layers"
     accent = "rgba(217,119,87,.7)"
-    desc = "本机订阅（claude auth login）,Anthropic 模型"
+    desc = "本机订阅或兼容 Anthropic Messages 的 API 服务"
 
     settings_shape = SettingsShape.GATEWAY       # 登录 / API key + Anthropic 兼容网关
 

@@ -87,6 +87,7 @@ class Process:
 
 def runner_fixture(rows):
     runner = object.__new__(UnifiedRunner)
+    runner.pi_dispatch = None  # native Pi; this fixture bypasses __init__
     runner.connector = SimpleNamespace(engine='pi', native_cwd='.', native_session_id='fixture-session',
         binding={'binding_id': 'fixture-binding'}, encode=lambda _row: [])
     runner.binding = runner.connector.binding

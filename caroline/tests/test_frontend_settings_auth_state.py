@@ -15,7 +15,7 @@ class AuthState(unittest.TestCase):
     def run_js(self, program):
         code = (NODE_PRELUDE + "\nconst assert=require('node:assert/strict');\n" +
                 JS[JS.index('const _smText'):JS.index('function openSettings')] +
-                JS[JS.index('function _smLab()'):JS.index('function _smServiceLine(')] +
+                JS[JS.index('function _smCanManage()'):JS.index('function _smServiceLine(')] +
                 '\n(async()=>{\n' + program + '\n})().catch(e=>{console.error(e);process.exit(1)})')
         run = subprocess.run(['node'], input=code, text=True, encoding='utf-8',
                              capture_output=True, timeout=12)
@@ -77,23 +77,6 @@ for (const [cfg,state] of [[{supported:false},'unsupported'],[{installed:false},
 }
 ''')
 
-    def test_lab_snapshot_checked_before_asking_native_owner(self):
-        self.run_js(CHAT[CHAT.index('async function hsLabSwitch'):CHAT.index('async function hsPickModel')] + '''
-const calls=[], notices=[];
-const alert=msg=>notices.push(msg), hsEngineSync=async()=>{}, hsOptsPaint=()=>{};
-const hsMenuAnchor=()=>{}, openCtxMenu=(x,y,items)=>items;
-globalThis.webkit={messageHandlers:{modelLab:{postMessage:async msg=>{calls.push(msg);return {cancelled:true}}}}};
-const v={sid:'adp_lab_fixture',modelLab:{revision:2,account:'A'}};
-const anchor={isConnected:true,getBoundingClientRect:()=>({left:40,top:200})};
-const items=await hsLabPicker(v,anchor);
-assert.equal(calls.length,0); assert.equal(items.length,3); assert.ok(items[1].disabled&&items[1].checked);
-v.modelLab.revision++; await items[2].fn(); assert.equal(calls.length,0);
-const menu=await hsLabPicker(v,anchor); await menu[2].fn();
-assert.deepEqual(calls,[{action:'switch',sid:v.sid,revision:3,account:'B'}]);
-assert.equal(v.modelLab.account,'A'); assert.equal(v.labChanging,false);
-v.busy=true; await menu[2].fn(); assert.equal(calls.length,1);
-''')
-
     def test_installation_not_derived_from_signin(self):
         self.run_js(JS[JS.index('async function _smInventory'):JS.index('function _smInstalledCount')] + '''
 const _smActiveView='subscriptions'; const api=async()=>({groups:{engines:{detail:[
@@ -105,11 +88,10 @@ await _smInventory({isConnected:true,querySelector:()=>null},entries);
 assert.deepEqual(entries.map(e=>e.row.dataset.settingsReady),['true','false','unknown']);
 ''')
 
-    def test_no_real_credential_editor_or_lab_auth_call(self):
-        block = JS[JS.index('function _smPreviewLogin'):JS.index('const _smUpdateState')]
-        self.assertNotIn('api(', block)
-        self.assertNotIn('input', block)
-        self.assertNotIn('localStorage', block)
-        self.assertIn('if (!_smLab()) return;', block)
-        self.assertIn("lab.postMessage({action:'open'})", JS)
-        self.assertIn('await openHtmlSession(result.sid', JS)
+    def test_no_model_lab_hooks_remain(self):
+        detail = JS[JS.index('function _smApiDetail'):JS.index('const _smUpdateState')]
+        self.assertNotIn('api(', detail)
+        self.assertNotIn('localStorage', detail)
+        for forbidden in ('modelLab', '_smLab', 'adp_lab_', 'sm-lab-service'):
+            self.assertNotIn(forbidden, JS)
+            self.assertNotIn(forbidden, CHAT)

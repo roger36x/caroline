@@ -40,7 +40,8 @@ def test_light_theme_role_inks_are_scoped():
     base = base[:base.index("}")]
     assert "--bubble-bg: var(--user-bubble)" in base
     dark = CSS[:CSS.index('html[data-theme="light"] {')]
-    assert "--user-bubble: #28282b;" in dark
+    assert "--user-bubble: #1b2531;" in dark
+    assert "--user-bubble: color(display-p3 0.113725 0.145098 0.188235);" in dark
     light = CSS[CSS.index('html[data-theme="light"] {'):]
     light = light[:light.index("\n}")]
     assert "--ink-23: #f4f4f4;" in light

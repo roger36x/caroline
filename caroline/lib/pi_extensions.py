@@ -20,6 +20,46 @@ LOCAL_PROVIDER_DIR_NAME = "pi-providers"
 _LOCAL_PROVIDER_REPORTED = set()
 
 
+# Source classification is host-owned. A user extension cannot declare itself
+# an enterprise service via a display name or an OpenAI-compatible endpoint.
+ENTERPRISE_PROVIDERS = {
+}
+
+
+# Only the reviewed extension is classified. No extension code, endpoint or
+# credentials are bundled; a changed local file stays a native provider.
+LOCAL_ENTERPRISE_PROVIDERS = {
+}
+
+
+def _matches_local_extension(path, digest):
+    import hashlib
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or not _owner_only_writable(info) or info.st_size > 262144:
+            return False
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
+            if not os.path.samestat(info, os.fstat(stream.fileno())):
+                return False
+            return hashlib.sha256(stream.read(262145)).hexdigest() == digest
+    except OSError:
+        return False
+
+
+def enterprise_providers():
+    """Allow only bundled providers without overrides and reviewed local extensions."""
+    if sys.platform not in ('darwin', 'linux'):
+        return {}
+    loaded, _ = local_provider_extensions()
+    paths = {Path(path).name: Path(path) for path in loaded}
+    providers = {key: (name, auth) for key, (name, auth, flag, override) in ENTERPRISE_PROVIDERS.items()
+                 if override not in paths and os.environ.get(flag) != '0'}
+    for key, (filename, auth, digest) in LOCAL_ENTERPRISE_PROVIDERS.items():
+        if filename in paths and _matches_local_extension(paths[filename], digest):
+            providers[key] = (key, auth)
+    return providers
+
+
 def local_provider_dir():
     """本机私有 Provider 扩展目录；位于数据目录，不随发行包分发，也不进仓库。"""
     data = os.environ.get("CAROLINE_DATA_HOME") or os.path.expanduser("~/.local/share/caroline/data")

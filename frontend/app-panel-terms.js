@@ -638,6 +638,7 @@ function openCtxMenu(x, y, items, cls) {
         modelGroup = group;
         group.appendChild(h);
         h.classList.add("rp-model-group-toggle");
+        h.insertAdjacentHTML("beforeend", '<span class="ui-arrow-icon" aria-hidden="true"></span>');
         h.setAttribute("role", "button");
         h.tabIndex = 0;
         let collapsed = !!it.collapsed;
@@ -664,6 +665,8 @@ function openCtxMenu(x, y, items, cls) {
       afterHeader = true;
       continue;
     }
+    // 目录重试和切回原生配置属于整个菜单，不随最后一个服务商折叠。
+    if (it.standalone) modelGroup = null;
     const r = document.createElement("div");
     r.className = "rp-row" + (it.danger ? " rp-ctx-del" : "");
     // disabled:列出来但不可选(如未安装的引擎)。此前调用方传了这个字段,这里却没读——

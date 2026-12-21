@@ -229,6 +229,12 @@ def _pi_probe_once(cmd, frames, env, timeout):
         proc = subprocess.run(cmd, input=frames, text=True, encoding="utf-8",
                               errors="strict", capture_output=True, env=env,
                               timeout=max(.1, timeout))
+        # Only a fixed vocabulary is allowed across the subprocess boundary.
+        from pi_extensions import ENTERPRISE_PROVIDERS
+        for line in (getattr(proc, 'stderr', '') or '').splitlines():
+            match = re.fullmatch(r'CAROLINE_CATALOG:([a-z0-9_-]{1,64}):(ready|empty|missing|login|denied|unavailable)', line)
+            if match and match[1] in ENTERPRISE_PROVIDERS:
+                result.setdefault('enterprise', {})[match[1]] = match[2]
         for line in (proc.stdout or "").splitlines():
             try:
                 obj = json.loads(line)
@@ -311,7 +317,7 @@ def _pi_probe_refresh(env, since, keep_previous=True):
         frames = "\n".join(json.dumps(x) for x in (
             {"type": "get_state"}, {"type": "get_available_models"})) + "\n"
         deadline = time.monotonic() + _PI_PROBE_TOTAL_TIMEOUT
-        result = _pi_probe_once(cmd, frames, dict(env), min(
+        result = _pi_probe_once(cmd, frames, dict(env, CAROLINE_CATALOG_PROBE='1'), min(
             _PI_PROBE_FIRST_TIMEOUT, max(.1, deadline - time.monotonic())))
         with _PI_PROBE_LOCK:
             if generation != _PI_CACHE_GENERATION["value"]:
@@ -338,6 +344,65 @@ def _pi_probe_refresh(env, since, keep_previous=True):
             _PI_PROBE_CACHE.update(at=at, value=result)
             _pi_catalog_save(at, result)
         return json.loads(json.dumps(result))
+
+
+def enterprise_catalog(engine=None, *, refresh=False, _include_entries=False):
+    """Project the native model catalog, without minting API routes or starting login.
+
+    Plain reads never run the CLI. Only a successful probe with an explicit
+    provider receipt can establish that the directory was reachable now.
+    """
+    from pi_extensions import LOCAL_ENTERPRISE_PROVIDERS, enterprise_providers
+    providers = enterprise_providers()
+    engines = ('pi', 'freehand', 'claude', 'codex')
+    if not providers or (engine and engine not in engines):
+        return []
+    with _PI_PROBE_LOCK:
+        cached_at, cached = _PI_PROBE_CACHE['at'], _PI_PROBE_CACHE['value']
+        if cached is None:
+            cached_at, cached = _pi_catalog_load() or (0, {})
+    probe = cached
+    if refresh:
+        if not _PI_REFRESH_LOCK.acquire(blocking=False):
+            raise BlockingIOError('model catalog refresh in progress')
+        try:
+            probe = _pi_probe_refresh(_pi_env(), None, keep_previous=False)
+        finally:
+            _PI_REFRESH_LOCK.release()
+    failed = bool(probe.get('unknown'))
+    if failed:
+        _pi_probe_log('企业模型目录探测失败，未确认授权状态')
+    rows = []
+    for provider, (name, auth) in providers.items():
+        checks = probe.get('enterprise')
+        status = checks.get(provider) if isinstance(checks, dict) else None
+        if failed or status not in (None, 'ready', 'empty', 'missing', 'login', 'denied', 'unavailable'):
+            status = 'unavailable'
+        entries = {}
+        models = {}
+        for m in (cached if failed else probe).get('models', []):
+            if not isinstance(m, dict) or m.get('provider') != provider:
+                continue
+            mid = m.get('id')
+            if isinstance(mid, str) and mid.startswith(provider + '/') and mid != provider + '/':
+                entries[mid] = m
+                models[mid] = str(m.get('name') or mid.split('/', 1)[1])[:200]
+        if status in ('missing', 'login', 'denied', 'empty'):
+            models.clear()
+        if status == 'ready' and not models:
+            status = 'unavailable'
+        # Local catalogs enumerate models offline. Their login is only checked
+        # on inference, never by a catalog receipt (even after manual refresh).
+        if provider in LOCAL_ENTERPRISE_PROVIDERS and not failed:
+            status = 'on_request' if models else 'empty'
+        elif not refresh and (status == 'ready' or not status):
+            status = 'cached' if models else 'unchecked'
+        rows.append({'provider': provider, 'name': name, 'auth': auth, 'engines': list(engines),
+                     'status': status or 'unavailable', 'models': list(models.values()),
+                     'checked_at': int(time.time() if refresh else cached_at)})
+        if _include_entries:
+            rows[-1]['entries'] = [entries[mid] for mid in models]
+    return rows
 
 
 def _pi_auth_ready(provider, env):

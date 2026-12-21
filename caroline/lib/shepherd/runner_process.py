@@ -274,7 +274,11 @@ class NativeProcess:
         if self.timed_out:
             raise Conflict(self.budget.timeout_message(self.timeout_kind))
         if self.proc.returncode:
-            raise Conflict('Shepherd 原生进程异常退出，未确认的回合保持封锁')
+            self._stderr.join(timeout=.1)
+            from .resident_process import stderr_exit_detail
+            detail = stderr_exit_detail(self.errors)
+            suffix = f'（exit={self.proc.returncode}' + (f'；{detail}' if detail else '') + '）'
+            raise Conflict('Shepherd 原生进程异常退出，未确认的回合保持封锁' + suffix)
 
     def close(self):
         self._stop_watchdog()

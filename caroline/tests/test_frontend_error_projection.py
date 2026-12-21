@@ -20,6 +20,11 @@ const v={engine:'pi',shepherdMode:true,sessionOpts:{model:'example-gw/gpt'},
  envRevision:4,envCurrent:{issueRevision:4,state:'error'}};
 assert.equal(hsEnvironmentRelevant(v,{stage:'auth',engine:'claude',provider:'claude'}),false);
 assert.equal(hsEnvironmentRelevant(v,{stage:'auth'}),false);
+const cv={engine:'claude',managedSelections:{claude:{model:'test'}}};
+const auth={stage:'auth',engine:'claude',provider:'claude',action:{kind:'terminal'}};
+assert.equal(hsEnvironmentRelevant(cv,auth),false);
+assert.equal(hsEnvironmentRelevant(cv,{...auth,action:null}),true);
+assert.equal(hsEnvironmentRelevant({...cv,managedSelections:{}},auth),true);
 assert.equal(hsEnvironmentRelevant(v,{stage:'auth',engine:'pi',provider:'another'}),false);
 assert.equal(hsEnvironmentRelevant(v,{stage:'auth',engine:'pi',provider:'example-gw'}),true);
 assert.equal(hsEnvironmentRelevant(v,{stage:'recovery'}),true);

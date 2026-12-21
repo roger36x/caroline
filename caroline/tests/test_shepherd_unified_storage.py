@@ -794,7 +794,8 @@ class UnifiedStorage(unittest.TestCase):
 
     def test_claude_oneshot_cancel_after_dispatch_never_sends_start(self):
         from shepherd.unified_runners import UnifiedRunner
-        runner=object.__new__(UnifiedRunner);connector=mock.Mock(engine='claude',store_root=str(self.root),
+        runner=object.__new__(UnifiedRunner);runner.managed_dispatch=None
+        connector=mock.Mock(engine='claude',store_root=str(self.root),
             binding={'conversation_id':'conversation'})
         connector.native_cwd=str(self.root);connector.native_session_id='fixture-session'
         connector.encode.return_value=[];runner.connector=connector
@@ -819,7 +820,8 @@ class UnifiedStorage(unittest.TestCase):
 
     def test_claude_oneshot_rejects_duplicate_prepared(self):
         from shepherd.unified_runners import UnifiedRunner
-        runner=object.__new__(UnifiedRunner);connector=mock.Mock(engine='claude',store_root=str(self.root),
+        runner=object.__new__(UnifiedRunner);runner.managed_dispatch=None
+        connector=mock.Mock(engine='claude',store_root=str(self.root),
             binding={'conversation_id':'conversation'})
         connector.native_cwd=str(self.root);connector.native_session_id='fixture-session'
         connector.encode.return_value=[];runner.connector=connector
@@ -843,7 +845,8 @@ class UnifiedStorage(unittest.TestCase):
 
     def test_claude_oneshot_rejects_archive_payload_before_ack(self):
         from shepherd.unified_runners import UnifiedRunner
-        runner=object.__new__(UnifiedRunner);connector=mock.Mock(engine='claude',store_root=str(self.root),
+        runner=object.__new__(UnifiedRunner);runner.managed_dispatch=None
+        connector=mock.Mock(engine='claude',store_root=str(self.root),
             binding={'conversation_id':'conversation'})
         connector.native_cwd=str(self.root);connector.native_session_id='fixture-session'
         connector.encode.return_value=[];runner.connector=connector

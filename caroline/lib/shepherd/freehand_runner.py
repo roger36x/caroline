@@ -169,20 +169,36 @@ def run_freehand(runner, prompt, rounds, checkpoint, dispatch, locate):
     connector = runner.connector
     frame = runner.user_frame or {}
     compact = runner.operation == 'compact'
-    data = payload(connector, checkpoint, rounds, runner.options, runner.system_text,
+    opts, source, model_env = runner.options, runner.env, None
+    managed = getattr(runner, 'managed_dispatch', None)
+    if managed is not None:
+        from .freehand_pi import managed_spec, fingerprint
+        managed.verify(runner.binding)
+        spec = managed_spec(managed, runner.directory)
+        opts = {**opts, 'model':'pi/' + spec['model'], '_freehand_pi':spec,
+                '_freehand_route':fingerprint(spec)}
+        source = runner.freehand_turn_env
+        model_env = managed.environment(spec['dir'])
+    data = payload(connector, checkpoint, rounds, opts, runner.system_text,
                    prompt, images=frame.get('images') or [], compact=compact)
     data['roots'] = list(runner.runtime_roots or [])
+    if managed is not None and not managed.allow_tools:
+        data['readonly'] = True
     try:
         command = host_command(connector.binary)
     except OSError as exc:
         raise Conflict('找不到 Freehand 的 Python 环境，请用 uv tool install freehand-ai 安装') from exc
     process = runner._native_process(command + [runner._payload(data)], {'type': 'cancel'},
-                                     env=bridge_env(host_env(runner.env, turn=True), runner.env, data))
+                                     env=bridge_env(host_env(source, turn=True), model_env or source, data))
     def archive(**values):
         connector.archive.append(runner.binding, runner.round_id, {'type': 'runtime', **values})
     try:
+        if managed is not None:
+            process.send({'type':'provider_auth', 'value':model_env.pop('CAROLINE_MODEL_ACCESS')})
         stream = process.events()
         check_ready(next(stream, {}), data, runner.fallback_receipt)
+        if managed is not None:
+            managed.verify(runner.binding)
         if runner.cancelled.is_set():
             raise Conflict('Freehand 派发前已取消')
         dispatch(process=process.proc)

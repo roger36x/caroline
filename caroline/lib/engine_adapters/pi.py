@@ -423,7 +423,8 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
     def native_writer_lock(self, sid):
         return os.path.join(self.dir, str(sid) + '.pi-writer.lock')
 
-    PROVIDER_LABELS = {"openai": "OpenAI", "openrouter": "OpenRouter", "deepseek": "DeepSeek",
+    PROVIDER_LABELS = {"openai": "OpenAI", "openai-codex": "OpenAI Codex",
+                       "openrouter": "OpenRouter", "deepseek": "DeepSeek",
                        "anthropic": "Anthropic", "google": "Google", "xai": "xAI",
                        "github-copilot": "GitHub Copilot", "zai": "Z.ai", "moonshot": "Moonshot"}
 
@@ -456,6 +457,8 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
     @classmethod
     def model_options(cls):
         import settings
+        from pi_extensions import enterprise_providers
+        enterprise = enterprise_providers()
         current = settings._pi_current_model()
         labels = {level: level.title() for level in cls.THINK}
         models = []
@@ -474,6 +477,8 @@ class PiAdapter(PiSubagentViewMixin, CliAdapter):
                       "efforts": efforts,
                       "input": model.get("input") or [],
                       "contextWindow": model.get("context_window") or 0}
+            if option['provider'] in enterprise:
+                option.update(providerLabel=enterprise[option['provider']][0], sourceKind='enterprise')
             models.append(option)
         return models
 

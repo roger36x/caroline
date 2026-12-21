@@ -1,9 +1,7 @@
-"""Host-owned routing for isolated multi-engine model connections. No public management API.
+"""Host-owned dispatch for managed Claude Code, Codex, Pi and Freehand connections.
 
-Only loopback fixtures and simulated credentials are supported in this stage.
-Persist routing metadata, never the credential. A UI string alone cannot
-construct a dispatch. One connection can serve multiple approved engines
-(Codex and Pi) without duplicating credentials.
+ModelServiceRegistry provides API routes. The lab store below is separate and
+accepts synthetic loopback fixtures only. Never accept dispatch objects from UI.
 """
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
@@ -21,7 +19,8 @@ import uuid
 ROUTE_FIELDS = frozenset({'model_source', 'model_selections', 'route_id', 'route_epoch',
                           'connection_id', 'credential_epoch', 'selection_revision',
                           '_codex_dispatch', '_managed_dispatch'})
-SUPPORTED_ENGINES = frozenset({'codex', 'pi'})
+SUPPORTED_ENGINES = frozenset({'codex', 'pi'})  # isolated lab only
+MANAGED_ENGINES = SUPPORTED_ENGINES | {'freehand', 'claude'}
 SUPPORTED_PROTOCOLS = frozenset({'responses', 'chat_completions'})
 _MINIMAL_ENV_KEYS = frozenset({'LANG', 'PATH', 'TMPDIR', 'TMP', 'TEMP',
                                'USER', 'LOGNAME', 'LC_ALL', 'LC_CTYPE'})
@@ -76,6 +75,15 @@ def _dispatch_base_url(checked):
     if isinstance(checked, str) and checked:
         return checked
     return f'http://127.0.0.1:{checked}/v1'
+
+
+def _route_credentials(store, selection):
+    # Resolve the endpoint and secret from one versioned row, never a later
+    # connection lookup that could cross an intervening account replacement.
+    if hasattr(store, 'resolve_credentials'):
+        return store.resolve_credentials(selection)
+    return (_dispatch_base_url(store.check(selection)),
+            store.fixture_credential(selection.route.connection_id))
 
 
 def _is_loopback_url(url):
@@ -159,8 +167,7 @@ stream_max_retries = 0
 ''')
 
     def environment(self, home):
-        base_url = _dispatch_base_url(self._store.check(self.selection))
-        value = self._store.fixture_credential(self.selection.route.connection_id)
+        base_url, value = _route_credentials(self._store, self.selection)
         if not isinstance(value, str) or not value:
             raise SelectionConflict('缺少受管连接授权')
         # Never read native profiles or ambient secrets.
@@ -180,8 +187,8 @@ _PI_API_MAP = {
 
 
 @dataclass(frozen=True)
-class PiDispatch:
-    """In-process authority for isolated Pi execution sharing a managed connection."""
+class _ManagedDispatch:
+    """Versioned, binding-specific authority. Never serialize this into options."""
     selection: Selection
     _store: object = field(repr=False)
 
@@ -198,12 +205,8 @@ class PiDispatch:
     def model(self):
         return self.selection.route.model
 
-    @property
-    def model_ref(self):
-        return f'{self.provider}/{self.model}'
-
     def verify(self, binding):
-        if (binding.get('engine') != 'pi' or
+        if (binding.get('engine') != self.engine or self.selection.route.engine != self.engine or
                 binding.get('conversation_id') != self.selection.session_id or
                 binding.get('binding_id') != self.selection.binding_id):
             raise SelectionConflict('执行绑定与已确认的模型选择不符')
@@ -221,6 +224,44 @@ class PiDispatch:
         except (SelectionConflict, sqlite3.Error):
             return False
         return True
+
+
+@dataclass(frozen=True)
+class ClaudeDispatch(_ManagedDispatch):
+    """One isolated Claude Code invocation; no subscription or native config."""
+    engine = 'claude'
+    service_id: str
+
+    def verify(self, binding):
+        route = self.selection.route
+        if route.protocol != 'anthropic_messages' or route.billing not in ('api', 'enterprise'):
+            raise SelectionConflict('Claude Code 需要 Anthropic Messages API 连接')
+        super().verify(binding)
+
+    def environment(self, home):
+        base, value = _route_credentials(self._store, self.selection)
+        if not isinstance(value, str) or not re.fullmatch(r'[!-~]{1,4096}', value):
+            raise SelectionConflict('缺少有效的 Claude Code API 密钥')
+        # Claude Code appends /v1/messages. Accept the same optional /v1 suffix
+        # as catalog discovery, keeping any gateway path prefix intact.
+        base = base.rstrip('/').removesuffix('/v1')
+        env = {k: v for k, v in os.environ.items() if k.upper() in _MINIMAL_ENV_KEYS}
+        env.update(_managed_network_env(base))
+        env.update(HOME=str(home), USERPROFILE=str(home), CFFIXED_USER_HOME=str(home),
+                   ANTHROPIC_BASE_URL=base, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1')
+        # OpenRouter uses bearer auth. Never send the key in both headers.
+        auth = 'ANTHROPIC_AUTH_TOKEN' if self.service_id == 'openrouter' else 'ANTHROPIC_API_KEY'
+        env[auth] = value
+        return env
+
+
+class PiDispatch(_ManagedDispatch):
+    """In-process authority for isolated Pi execution sharing a managed connection."""
+    engine = 'pi'
+
+    @property
+    def model_ref(self):
+        return f'{self.provider}/{self.model}'
 
     def configure(self, agent_dir):
         """Write only public protocol metadata to a fresh private agentDir; never write secrets."""
@@ -250,8 +291,7 @@ class PiDispatch:
             json.dump(payload, f, ensure_ascii=False, indent=2)
 
     def environment(self, agent_dir):
-        base_url = _dispatch_base_url(self._store.check(self.selection))
-        value = self._store.fixture_credential(self.selection.route.connection_id)
+        base_url, value = _route_credentials(self._store, self.selection)
         if not isinstance(value, str) or not value:
             raise SelectionConflict('缺少受管连接授权')
         # Isolated Pi never reads ~/.pi, local extensions, or ambient secrets.
@@ -262,6 +302,11 @@ class PiDispatch:
                    CAROLINE_WEB_TOOLS='0',
                    CAROLINE_MODEL_ACCESS=value)
         return env
+
+
+class FreehandDispatch(PiDispatch):
+    """Only the model transport is shared. Freehand owns the agent and tools."""
+    engine = 'freehand'
 
 
 def _evict_binding(engine, binding_id):

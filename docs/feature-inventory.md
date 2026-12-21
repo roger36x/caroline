@@ -6,7 +6,7 @@
 
 | 能力 | 当前行为 | 契约／实现依据 |
 | --- | --- | --- |
-| 三引擎 | Claude、Codex、Pi 的执行、授权、协议准入、原生终态与恢复 | [引擎接入](engine-integration.md) |
+| 多引擎 | Claude、Codex、Pi、Antigravity 及仅用于 Shepherd 的 Freehand 的执行、授权、协议准入、原生终态与恢复 | [引擎接入](engine-integration.md) |
 | Shepherd | 同一公开会话切换引擎；统一归档、单 Writer、来源校验和恢复栅栏 | [架构及边界](shepherd.md) |
 | 上下文 | 主动／自动压缩、原生检查点、有界历史降级和超窗安全恢复 | [检查点](shepherd-context.md)、[准入](shepherd-admission.md) |
 | 历史 | 先搜索候选，再按预算读取和复验引用；不盲扫完整会话 | [历史检索](shepherd-history.md) |
@@ -19,14 +19,14 @@
 
 | 能力 | 当前行为 | 契约／实现依据 |
 | --- | --- | --- |
-| 首次设置 | 环境、三引擎与工作工具检查 | [操作](../caroline-docs/first-run.md) |
+| 首次设置 | 环境、AI 引擎与工作工具检查 | [操作](../caroline-docs/first-run.md) |
 | 工作流与任务 | 资料和代码仓引用；TASKS.md 与持久当前态账本；完成证据试点 | [任务](workflow-task-model.md) |
 | 记忆 | 系统对话与 recap journal、自动项目模型和本机 sealed 红线；保留旧 pinned 输入兼容；会话注入完整项目模型与检索入口，无独立记忆摘要 | [记忆](knowledge-memory-management.md) |
-| Prompt | 六种“引擎 × 运行方式”的声明、来源和投递治理；运行时仍由各适配器实际装配 | [Prompt 治理](system-prompt.md) |
+| Prompt | 第一阶段静态清单覆盖 Claude／Codex／Pi × 普通／Shepherd 六种目标的声明与投递治理；运行时由各引擎适配器（含 Antigravity、Freehand）实际装配 | [Prompt 治理](system-prompt.md) |
 | Web 查证 | Pi 的搜索使用后台匿名隔离原生浏览器（macOS WKWebView／Windows WebView2），抓取保持逐跳校验的直连 HTTP；Codex 使用原生搜索；Claude 使用原生 Web 工具 | [Web 工具](web-tools.md) |
 | App Control | 默认匿名隔离标签；按站点授权使用身份；持久操作、审批与回执 | [契约](agent-operable-app.md) |
 | macOS Desktop Control | 独立应用身份、限时能力票据、Accessibility 只读探针，以及人选定窗口后的 L1 只读结构观察（内置 Shadowrocket）；不能执行任何原生写动作 | [安全边界](desktop-control-runtime.md) |
-| 应用 | 全部／官方／本地；7 个随发行版提供的桌面应用 | [用户手册](../caroline-docs/apps.md) |
+| 应用 | 全部／官方／本地；8 个随发行版提供的桌面应用 | [用户手册](../caroline-docs/apps.md) |
 | 安排 | 定时／手动执行、系统维护和本机运行记录 | [调度](arrangements.md) |
 | 飞书 Bot | 接入配置、连接与对话 | [接入](agent-hosting-guide.md) |
 
@@ -41,7 +41,7 @@
 
 ## 能力边界
 
-普通会话不会自动转为 Shepherd。分支按引擎能力开放；Shepherd 可从已完成且验证通过的回复复制独立历史并创建同引擎分支，不重跑历史工具或继承授权。文件回退由 Claude 普通会话提供，只回退文件、不回退对话；Shepherd 不支持文件回退。Claude 子代理未开放。Pi 子代理只读，来信不能批准操作。跨引擎图片、附件和检查点兼容受目标引擎能力限制。
+普通会话不会自动转为 Shepherd。分支按引擎能力开放；Shepherd 可从已完成且验证通过的回复复制独立历史并创建同引擎分支，不重跑历史工具或继承授权。文件回退由 Claude 普通会话提供，只回退文件、不回退对话；Shepherd 不支持文件回退。Shepherd 中的 Claude 只开放同步子代理，后台工作流不开放。Pi 子代理只读，来信不能批准操作。跨引擎图片、附件和检查点兼容受目标引擎能力限制。
 
 网页工具不携带登录态；Pi 搜索使用固定域名的后台 App Control 隔离标签，抓取仍走受控直连 HTTP。需要登录、JavaScript 交互、点击或截图时显式改用 App Control。内置浏览器不强制改写网页深浅，页面外观由网站自身决定。飞书设备授权依赖新版原生壳和飞书客户端；企业策略要求客户端证书时，还依赖本机具有匹配证书。代码存在不等于当前安装包已经生效。
 

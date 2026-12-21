@@ -242,7 +242,7 @@ function syncEngineReadiness(source, opts = {}) {
 // 下列三张表是回退默认;initEnginePick 会用后端 manifest 覆盖同 key 项——
 // 加引擎时后端描述符带上 desc/accent/icon 即可,前端这里不必再改(BRAND_ICONS 的 SVG 仍需前端补)。
 const ENGINE_DESC = {
-  claude: "本机订阅（claude auth login）,Anthropic 模型",
+  claude: "本机订阅或兼容 Anthropic Messages 的 API 服务",
   codex: "本机登录（codex login）,OpenAI 模型",
   pi: "开源多 provider，本机凭证由 Pi 管理",
 };

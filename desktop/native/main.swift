@@ -4,7 +4,6 @@ import Cocoa
 import WebKit
 import ApplicationServices
 import UserNotifications
-import LocalAuthentication
 
 // Anonymous agent tabs do not populate the user-delegated lease map. Keep a
 // short active burst after actual work, rather than treating every step as idle.
@@ -184,7 +183,7 @@ final class ChipView: NSView {
     override func mouseExited(with e: NSEvent) { closeBtn.isHidden = true }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKDownloadDelegate, UNUserNotificationCenterDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKScriptMessageHandler, WKNavigationDelegate, WKDownloadDelegate, UNUserNotificationCenterDelegate {
     var window: NSWindow!
     var web: WKWebView!
     var server: Process?
@@ -193,7 +192,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
     var serverLog: FileHandle?
     private var reviewDocument = UUID()
     private var reviewPending = false
-    private var labPending = false
     private var quitPending = false
     private var quitApproved = false
     private var pendingNotificationIDs = Set<String>()
@@ -407,7 +405,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         cfg.userContentController.add(self, name: "nativeControl")  // 主页面委托内置清单中的原生应用窗口
         cfg.userContentController.add(self, name: "approvalControl") // 主页面审批与授权管理经原生固定能力桥代发
         cfg.userContentController.add(self, name: "modelReview")
-        cfg.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "modelLab")
         cfg.userContentController.add(self, name: "desktopNotification") // 固定类型的部署／更新终态通知
         cfg.userContentController.addUserScript(WKUserScript(
             source: "for(const t of ['pointerdown','keydown'])document.addEventListener(t,e=>{if(e.isTrusted)try{window.webkit.messageHandlers.deskControlUser.postMessage({controlPlane:!!e.target?.closest?.('[data-app-control-control-plane],.hs-approval,.hs-sit-approvals')})}catch(_){ }},true)",
@@ -4391,149 +4388,3 @@ let delegate = AppDelegate()
 app.delegate = delegate
 app.mainMenu = buildMenu()
 app.run()
-
-// Only the main local workbench may ask to open a synthetic connection.
-// Management parameters come from AppKit, never from a web-provided URL or key.
-extension AppDelegate {
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
-                               replyHandler reply: @escaping (Any?, String?) -> Void) {
-        let origin = message.frameInfo.securityOrigin
-        guard message.name == "modelLab", message.webView === web, message.frameInfo.isMainFrame,
-              origin.protocol == "http", origin.host == "127.0.0.1", origin.port == PORT,
-              message.frameInfo.request.url?.path == "/", web.url?.path == "/", !web.isLoading,
-              let fields = message.body as? [String:Any], let action = fields["action"] as? String,
-              let target = backendSupervisor?.modelReviewTarget else { reply(nil, "unavailable"); return }
-        let document = reviewDocument
-        let current = { [weak self] in
-            guard let self = self else { return false }
-            return self.reviewDocument == document && !self.quitPending && !self.web.isLoading
-                && self.backendSupervisor?.modelReviewTarget == target
-        }
-        let sid = fields["sid"] as? String ?? ""
-        let revision = fields["revision"] as? Int ?? 0
-        let valid = sid.range(of: "^adp_lab_[a-f0-9]{14}$", options: .regularExpression) != nil && revision > 0
-        let english = Locale.preferredLanguages.first?.hasPrefix("en") == true
-        typealias Result = [String:Any]
-        typealias Completion = (Result) -> Void
-        let finish: Completion = { [weak self] result in
-            if action == "open" || action == "switch" { self?.labPending = false }
-            if current() { reply(result, nil) } else { reply(nil, "stale") }
-        }
-        let exchange: (Result, @escaping Completion) -> Void = { request, next in
-            guard current() else { finish(["stale":true]); return }
-            DispatchQueue.global(qos:.userInitiated).async {
-                let result = modelLabExchange(target, request)
-                DispatchQueue.main.async {
-                    guard current(), let result = result else { finish(["unknown":true]); return }
-                    if result["conflict"] != nil { finish(["conflict":true]); return }
-                    next(result)
-                }
-            }
-        }
-        if action == "restore", sid.range(of: "^adp_lab_[a-f0-9]{14}$", options:.regularExpression) != nil {
-            exchange(["action":"restore","sid":sid], finish)
-            return
-        }
-        if action == "send" {
-            // No real provider, system prompt, attachments, native account or
-            // tool capability is reachable via this text-only lab verb.
-            guard valid, let text = fields["text"] as? String, text.utf8.count <= 16384,
-                  let request = fields["request"] as? String, request.utf8.count <= 120 else {
-                reply(["conflict":true], nil); return
-            }
-            exchange(["action":"send", "sid":sid, "revision":revision, "request":request, "text":text], finish)
-            return
-        }
-        guard !labPending, !reviewPending, window.isKeyWindow, window.attachedSheet == nil,
-              action == "open" || (action == "switch" && valid) else { reply(["conflict":true], nil); return }
-        labPending = true
-        let authorize: (String, @escaping (Bool) -> Void) -> Void = { reason, done in
-            let context = LAContext()
-            guard current(), context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else {
-                done(false); return
-            }
-            context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason:reason) { ok, _ in
-                DispatchQueue.main.async { done(ok && current()) }
-            }
-        }
-        if action == "open" {
-            exchange(["action":"status"]) { [weak self] state in
-                guard let self = self, self.window.attachedSheet == nil,
-                      let initial = state["default"] as? String, let paused = state["paused"] as? [String] else {
-                    finish(["unknown":true]); return
-                }
-                let panel = NSAlert()
-                panel.messageText = english ? "Local Codex simulation" : "Codex 本机模拟"
-                panel.informativeText = english
-                    ? "Two local test accounts, one model. Fixed replies, no charges or tools. Only new demo chats are affected."
-                    : "两个本机账号共用同名模拟模型，返回固定回执，不计费、不使用工具。默认值只影响新建模拟会话。"
-                let menu = NSPopUpButton(frame: NSRect(x:0, y:0, width:300, height:28))
-                for name in ["A", "B"] {
-                    let status = paused.contains(name) ? (english ? "Paused" : "暂停") : (english ? "Available" : "可用")
-                    let suffix = initial == name ? (english ? " · Default" : " · 默认") : ""
-                    menu.addItem(withTitle:"Codex · \(name) · \(status)\(suffix)")
-                }
-                menu.selectItem(at:initial == "B" ? 1 : 0)
-                panel.accessoryView = menu
-                panel.addButton(withTitle:english ? "New demo" : "新建模拟会话")
-                panel.addButton(withTitle:english ? "Set as default" : "设为模拟默认")
-                panel.addButton(withTitle:english ? "Pause / resume" : "暂停或恢复")
-                panel.addButton(withTitle:english ? "Cancel" : "取消")
-                panel.beginSheetModal(for:self.window) { response in
-                    let selected = menu.indexOfSelectedItem == 1 ? "B" : "A"
-                    let verb: String
-                    let reason: String
-                    switch response {
-                    case .alertFirstButtonReturn:
-                        verb = "create"; reason = english ? "Create local demo" : "新建本机模拟会话"
-                    case .alertSecondButtonReturn:
-                        verb = "default"; reason = english ? "Set demo default" : "设置模拟默认账号"
-                    case .alertThirdButtonReturn:
-                        let resume = paused.contains(selected)
-                        verb = resume ? "resume" : "pause"
-                        reason = english ? (resume ? "Resume demo" : "Pause demo") : (resume ? "恢复模拟账号" : "暂停模拟账号")
-                    default: finish(["cancelled":true]); return
-                    }
-                    authorize(reason + " · " + selected) { granted in
-                        guard granted else { finish(["cancelled":true]); return }
-                        exchange(["action":verb,"account":selected], finish)
-                    }
-                }
-            }
-            return
-        }
-        guard let destination = fields["account"] as? String, ["A","B"].contains(destination) else {
-            finish(["conflict":true]); return
-        }
-        exchange(["action":"preview", "account":destination, "sid":sid, "revision":revision]) { [weak self] state in
-            guard let self = self, let op = state["operation"] as? String else { finish(["unknown":true]); return }
-            let commit: (Bool) -> Void = { ok in
-                exchange(["action":ok ? "confirm" : "cancel", "sid":sid,"revision":revision,"operation":op], finish)
-            }
-            guard self.window.attachedSheet == nil else { commit(false); return }
-            let panel = NSAlert()
-            if state["stale"] as? Bool == true {
-                panel.messageText = english ? "A previous confirmation is pending" : "上次切换尚未确认"
-                panel.informativeText = english ? "Discard the pending request before switching again." : "请先作废上次请求。原连接与历史不变。"
-                panel.addButton(withTitle:english ? "Discard request" : "作废请求")
-                panel.addButton(withTitle:english ? "Close" : "关闭")
-                panel.beginSheetModal(for:self.window) { response in
-                    if response == .alertFirstButtonReturn { commit(false) } else { finish(["cancelled":true]) }
-                }
-                return
-            }
-            guard let through = state["through"] as? Int, let source = state["source"] as? String,
-                  ["A","B"].contains(source), state["account"] as? String == destination else { commit(false); return }
-            let title = "Codex · \(source) → \(destination)"
-            panel.messageText = title
-            panel.informativeText = english
-                ? "Local demo \(sid). Share up to turn \(through) of public chat text on the next send. No attachments, tools, workspace memory or charges. Queued messages stay on hold."
-                : "本机模拟会话 \(sid)。下次发送时，允许目标账号接收截至第 \(through) 轮的公开对话文本。不传附件、工具结果或项目记忆，不计费。旧队列不会改投。"
-            panel.addButton(withTitle:english ? "Confirm switch" : "确认切换")
-            panel.addButton(withTitle:english ? "Cancel" : "取消")
-            panel.beginSheetModal(for:self.window) { response in
-                if response == .alertFirstButtonReturn { authorize(title, commit) } else { commit(false) }
-            }
-        }
-    }
-}

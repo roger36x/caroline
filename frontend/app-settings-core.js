@@ -68,6 +68,7 @@ const _SM_NAV_MODEL = [
     { id: "engines", title: "AI 引擎" },
     { id: "subscriptions", title: "订阅账号", keywords: "登录 授权 订阅 ChatGPT Claude Google login" },
     { id: "api-services", title: "API 服务", keywords: "密钥 key 网关 Base URL OpenAI Anthropic Google Gemini DeepSeek OpenRouter" },
+    { id: "enterprise-services", title: "企业授权服务", keywords: "企业授权 组织账号 模型目录 enterprise authorization" },
   ] },
   { title: "连接", items: [
     { id: "network", title: "网络与代理" },
@@ -89,6 +90,7 @@ const _SM_VIEW_COPY = {
   engines: ["AI 引擎", "安装和更新本机引擎。运行参数在会话中调整。"],
   subscriptions: ["订阅账号", "通过官方引擎登录。订阅额度和 API 费用分开结算。"],
   "api-services": ["API 服务", "按用量计费。订阅额度用完时，不会自动切换到 API。"],
+  "enterprise-services": ["企业授权服务", "使用企业账号已有的模型权限，不需要填写 API Key。"],
   network: ["网络与代理", "配置本机的网络连接方式，统一浏览器、AI 引擎与安装下载。"],
   browser: ["浏览器操控", "查看内置浏览器能力、授权路径与站点权限。"],
   phone: ["手机连接", "通过可信局域网或 Tailscale，将手机连接到 Caroline。"],
@@ -103,6 +105,9 @@ const _SM_VIEW_COPY = {
 
 function _leaveSettings() {
   document.querySelectorAll('.sm-phone-section .sm-phone-cards').forEach((cards) => cards.replaceChildren());
+  if (typeof globalThis._carolinePhoneSettingsProvider?.cleanup === "function") {
+    document.querySelectorAll('.sm-phone-section').forEach((sec) => globalThis._carolinePhoneSettingsProvider.cleanup(sec));
+  }
   _clearSettingsEngineDialogs();
   $("#settings-modal").hidden = true;
   document.body.classList.remove("settings-dialog-open");
@@ -507,9 +512,7 @@ async function renderSettings() {
   refreshUpdateStatus();
 }
 
-// Lab 有单独的原生壳和数据目录；检测标记仅决定显示，不提供后端授权。
-function _smLab() { return document.documentElement.dataset.carolineLab === '1'; }
-function _smCanManage() { return !_smLab() && isLocalView(); }
+function _smCanManage() { return isLocalView(); }
 
 function _smAction(text, run, className = 'sm-link-btn') {
   const button = document.createElement('button');
@@ -627,14 +630,13 @@ function _smConnections(group, settings) {
   const local = _smCanManage();
   for (const item of _smSubscriptionRows(settings)) {
     const {engine, name, client, state, present} = item;
-    const action = state === 'unsupported' ? null : _smLab() ? _smAction(_smText('previewLogin'), () => _smPreviewLogin(name, client))
-      : !local ? null : state === 'absent'
+    const action = state === 'unsupported' || !local ? null : state === 'absent'
       ? _smAction(_smText('toEngines'), () => _activateSettingsView('engines'))
       : _smAction(_smText(present ? 'relogin' : 'login'), () => _smLogin(engine, name));
     if (local && action) { action.dataset.subscriptionEngine = engine; action.disabled = true; }
     sub.appendChild(_smServiceLine(name, _smText('native', {client}), state, action, BRAND_ICONS[engine]));
   }
-  if (!local) _smFoot(sub, _smText(_smLab() ? 'offline' : 'localOnly'));
+  if (!local) _smFoot(sub, _smText('localOnly'));
   _smFoot(sub, _smText('useKey'), _smAction(_smText('toApi'), () => _activateSettingsView('api-services')));
   group.appendChild(sub);
 
@@ -645,20 +647,28 @@ function _smConnections(group, settings) {
     const {name, engine, state, clients} = item;
     const detail = state === 'conflict' ? DeskI18n.t('modelServices.conflictDetail')
       : clients ? _smText('legacy', {client:clients}) : engine === 'custom' ? 'Base URL + API Key' : 'API Key';
-    const canEdit = local && !_smLab();
-    const btnLabel = _smText(_smLab() ? 'preview' : canEdit ? 'configure' : 'details');
+    const canEdit = local;
+    const btnLabel = _smText(canEdit ? 'configure' : 'details');
     const button = _smAction(btnLabel, () => canEdit
       ? _smOpenProviderManager(item, settings, services)
       : _smApiDetail(item, settings));
     const line = _smServiceLine(name, detail, state, button, _smProviderIcon(item.id));
     line.dataset.serviceId = item.id;
+    line.dataset.nativeState = state;
+    line.dataset.nativeDetail = detail;
     services.appendChild(line);
   }
   const review = globalThis.webkit?.messageHandlers?.modelReview;
-  _smFoot(services, _smText(_smLab() ? 'labKeys' : 'keyHint'), local && review?.postMessage
-    ? _smAction(DeskI18n.t('modelServices.inspect'), () => review.postMessage('review-v1')) : null);
+  if (local && review?.postMessage) {
+    _smFoot(services, '', _smAction(DeskI18n.t('modelServices.inspect'), () => review.postMessage('review-v1')));
+  }
   group.appendChild(services);
-  if (!_smLab()) _smLoadManagedSummary(services);
+  _smLoadManagedSummary(services);
+  const enterprise = smSection(_smText('enterpriseTitle'), '', ICONS.lock);
+  _routeSettingsSection(enterprise, 'enterprise-services');
+  enterprise.classList.add('sm-services', 'sm-enterprise');
+  if (!local) _smFoot(enterprise, _smText('localOnly'));
+  group.appendChild(enterprise);
   // 原生引擎自带的账号不推断为某一厂商的订阅或 API 计费方式。
   if (local) {
     const native = smSection(_smText('external'), _smText('externalHint'), ICONS.terminal);
@@ -673,72 +683,124 @@ function _smConnections(group, settings) {
     }
     group.appendChild(native);
   }
-  const lab = globalThis.webkit?.messageHandlers?.modelLab;
-  if (typeof lab?.postMessage === 'function' && isLocalView()) {
-    const demo = smSection(_smText('testTitle'), _smText('testNote'), BRAND_ICONS.codex);
-    _routeSettingsSection(demo, 'api-services');
-    demo.classList.add('sm-services', 'sm-lab-service');
-    _smFoot(demo, _smText('testAccounts'), _smAction(DeskI18n.t('lab.open'), () => _smOpenLab(lab)));
-    group.appendChild(demo);
+}
+
+function _smEngineNames(engines) {
+  return engines.map(e => _SM_ENGINE_LABELS[e] || e).join(DeskI18n.locale === 'en' ? ', ' : '、');
+}
+
+function _smDisclosureSummary(text) {
+  const heading = document.createElement('summary');
+  heading.className = 'sm-disclosure-summary';
+  const label = document.createElement('span'); label.textContent = text;
+  const arrow = document.createElement('span');
+  arrow.className = 'ui-arrow-icon';
+  arrow.setAttribute('aria-hidden', 'true');
+  heading.append(label, arrow);
+  return heading;
+}
+
+// Enterprise catalogs are projections of native providers, never API connections.
+// A normal settings read must not log in, test a model or modify the account.
+async function _smEnterprise(section, refresh = false) {
+  if (!_smCanManage() || section.dataset.loading === '1') return;
+  const card = section.querySelector('.sm-card');
+  section.dataset.loading = '1';
+  card.setAttribute('aria-busy', 'true');
+  const live = document.createElement('div'); live.className = 'sm-service-foot';
+  live.setAttribute('role', 'status');
+  live.textContent = _smText('checking');
+  card.replaceChildren(live);
+  try {
+    const data = refresh ? await api('/workbench/model-services/enterprise/refresh', {
+      method:'POST', headers:{'X-Caroline-Settings':'1'}, timeout:16000,
+    }) : await api('/workbench/model-services/catalog', {timeout:8000});
+    if (!section.isConnected) return;
+    if (!Array.isArray(data?.enterprise)) throw new Error('enterprise catalog unavailable');
+    card.replaceChildren();
+    if (!data.enterprise.length) {
+      _smFoot(section, _smText('enterpriseEmpty'));
+      return;
+    }
+    for (const row of data.enterprise) {
+      const detail = _smText('enterpriseVia', {client:row.auth,
+        engines:_smEngineNames(row.engines)});
+      const line = _smServiceLine(row.name, detail, 'enterprise_' + row.status, null, ICONS.lock);
+      line.dataset.enterpriseProvider = row.provider;
+      const status = line.querySelector('.sm-service-status');
+      status.setAttribute('role', 'status');
+      if (row.checked_at) {
+        const checked = document.createElement('small');
+        checked.textContent = _smText('enterpriseTime', {time:new Date(row.checked_at * 1000).toLocaleString()});
+        line.querySelector('.sm-service-copy').appendChild(checked);
+      }
+      section.appendChild(line);
+      if (row.models.length) {
+        const details = document.createElement('details'); details.className = 'sm-enterprise-models';
+        const heading = _smDisclosureSummary(_smText('enterpriseCount', {n:row.models.length}));
+        const list = document.createElement('ul');
+        for (const name of row.models) {
+          const item = document.createElement('li'); item.textContent = name; list.appendChild(item);
+        }
+        details.append(heading, list); section.appendChild(details);
+      }
+      if (['missing','login','denied','unavailable'].includes(row.status)) {
+        _smFoot(section, _smText('enterpriseHelp_' + row.status, {client:row.auth}));
+      }
+    }
+    _smFoot(section, _smText('enterpriseHint'),
+      _smAction(_smText('enterpriseRefresh'), () => _smEnterprise(section, true)));
+  } catch (err) {
+    if (!section.isConnected) return;
+    card.replaceChildren();
+    _smFoot(section, _smText(err?.status === 409 ? 'enterpriseBusy' : 'enterpriseFailure'),
+      _smAction(_smText('refresh'), () => _smEnterprise(section)));
+  } finally {
+    card.removeAttribute('aria-busy'); delete section.dataset.loading;
   }
 }
 
 async function _smLoadManagedSummary(section) {
+  // Ignore a slower initial read if a save has already requested a newer summary.
+  const request = section._managedSummaryRequest = Symbol();
   let data;
   try { data = await api('/workbench/model-services/catalog', {timeout: 8000}); }
-  catch { return; }
-  if (!section.isConnected || !data?.providers) return;
-  const labels = {codex: 'Codex', pi: 'Pi', freehand: 'Freehand'};
-  for (const [sid, info] of Object.entries(data.providers)) {
-    const row = section.querySelector(`[data-service-id="${sid}"]`);
-    if (!row) continue;
+  catch { data = null; }
+  if (!section.isConnected || request !== section._managedSummaryRequest) return;
+  if (!data?.providers) {
+    for (const status of section.querySelectorAll('[data-service-id] .sm-service-status')) {
+      if (status.dataset.state === 'conflict') continue;
+      status.dataset.state = 'uncertain'; status.textContent = _smText('uncertain');
+    }
+    return;
+  }
+  for (const old of section.querySelectorAll('[data-import-note]')) old.remove();
+  for (const entry of data.native_imports || []) {
+    if (entry.state === 'removed') continue;
+    const note = document.createElement('div'); note.className = 'sm-service-foot';
+    note.dataset.importNote = entry.state;
+    note.textContent = _smText('import_' + entry.state, {client: _smSourceLabel(entry.source)});
+    section.appendChild(note);
+  }
+  for (const row of section.querySelectorAll('[data-service-id]')) {
+    const {serviceId, nativeState, nativeDetail} = row.dataset;
+    if (nativeState === 'conflict') continue;
+    const info = data.providers[serviceId];
     const status = row.querySelector('.sm-service-status');
     const note = row.querySelector('.sm-service-copy small');
-    if (info && info.connections > 0) {
-      if (status && status.dataset.state !== 'conflict') {
-        status.dataset.state = 'managed';
-        status.textContent = _smText('managedCount', {count: info.connections});
-      }
-      if (note && Array.isArray(info.engines) && info.engines.length) {
-        note.textContent = _smText('sharedEngines', {
-          engines: info.engines.map((e) => labels[e] || e).join(' · '),
-        });
-      }
-    } else if (status && status.dataset.state === 'managed') {
-      status.dataset.state = 'notManaged';
-      status.textContent = _smText('notManaged');
-      if (note) note.textContent = sid === 'custom' ? 'Base URL + API Key' : 'API Key';
+    const count = info?.connections || 0;
+    const paused = info?.paused || 0;
+    if (count || paused) {
+      note.textContent = serviceId === 'custom' ? 'Base URL + API Key' : 'API Key';
+      status.dataset.state = count ? 'managed' : 'paused';
+      status.textContent = !count ? _smText('paused') : count + paused === 1
+        ? _smText('configured') : _smText('managedCount', {count:count + paused});
+    } else {
+      note.textContent = nativeDetail;
+      status.dataset.state = info ? nativeState : 'uncertain';
+      status.textContent = _smText(status.dataset.state);
     }
   }
-}
-
-async function _smOpenLab(lab) {
-  const result = await lab.postMessage({action:'open'});
-  if (result?.cancelled) return;
-  if (result?.conflict) { alert(DeskI18n.t('lab.conflict')); return; }
-  if (result?.sid && /^adp_lab_[a-f0-9]{14}$/.test(result.sid)) {
-    _leaveSettings();
-    await openHtmlSession(result.sid, DeskI18n.t('lab.title'), true);
-    return;
-  }
-  if (result?.default && Array.isArray(result.paused)) {
-    alert(DeskI18n.t('lab.changed', {account: result.default, paused: result.paused.join(', ') || '—'}));
-    return;
-  }
-  alert(DeskI18n.t('lab.unknown'));
-}
-
-// In the isolated build this is an ephemeral walkthrough, not an account or a route.
-function _smPreviewLogin(name, client) {
-  if (!_smLab()) return;
-  const {dialog, add} = _smDetail(name);
-  add('p', _smText('native', {client}));
-  add('small', _smText('noAuth'));
-  const result = add('p', ''); result.setAttribute('role', 'status');
-  const next = _smAction(_smText('tryLogin'), () => {
-    result.textContent = _smText('authResult', {client}); next.hidden = true;
-  });
-  dialog.appendChild(next); _smShowDetail(dialog);
 }
 
 function _smShowDetail(dialog) {
@@ -757,59 +819,135 @@ function _smDetail(name) {
   return {dialog, add};
 }
 
-// Lab does not accept even a pasted key. The preview never calls a settings API.
 function _smApiDetail(item, settings) {
   const {dialog, add} = _smDetail(item.name);
-  add('p', _smText('metered'));
-  if (_smLab()) {
-    add('small', _smText('previewOnly'));
-    if (item.engine === 'custom') add('code', 'Base URL · https://gateway.example/v1');
-    const key = add('code', 'API Key · —');
-    const result = add('p', ''); result.setAttribute('role','status');
-    const next = _smAction(_smText('fill'), () => {
-      if (next.dataset.filled) {
-        result.textContent = _smText('simulated'); next.hidden = true;
-      } else {
-        key.textContent = 'API Key · •••• 0420'; next.dataset.filled = 'yes';
-        next.textContent = _smText('test');
-      }
-    });
-    dialog.appendChild(next);
-  } else {
-    add('p', item.state === 'conflict' ? DeskI18n.t('modelServices.conflictDetail') : _smText('keyHint'));
-    if (item.clients) add('small', _smText('legacy', {client:item.clients}));
-    if (_smCanManage() && settings.pi?.logged_in !== undefined && item.engine !== 'custom') {
-      add('small', _smText('piNote'));
-      dialog.appendChild(_smAction(_smText('openPi'), () => { dialog.close(); return _smLogin('pi','Pi'); }));
-    }
+  add('p', item.state === 'conflict' ? DeskI18n.t('modelServices.conflictDetail') : _smText('localOnly'));
+  if (item.clients) add('small', _smText('legacy', {client:item.clients}));
+  if (_smCanManage() && settings.pi?.logged_in !== undefined && item.engine !== 'custom') {
+    add('small', _smText('piNote'));
+    dialog.appendChild(_smAction(_smText('openPi'), () => { dialog.close(); return _smLogin('pi','Pi'); }));
   }
   _smShowDetail(dialog);
 }
 
 const _smUpdateState = new Map();
 
-const _SM_MODEL_HINTS = {
-  openai: 'gpt-5.4, gpt-5.4-mini',
-  anthropic: 'claude-sonnet-4-6, claude-opus-4-6',
-  gemini: 'gemini-2.5-pro, gemini-2.5-flash',
-  deepseek: 'deepseek-chat, deepseek-reasoner',
-  openrouter: 'openai/gpt-5.4, anthropic/claude-sonnet-4-6',
-  custom: 'my-model-id',
-};
 const _SM_PROTOCOL_LABELS = {
   responses: 'Responses API',
   chat_completions: 'Chat Completions',
   anthropic_messages: 'Anthropic Messages',
   google_generative_ai: 'Google Gemini API',
 };
-const _SM_ENGINE_LABELS = {codex: 'Codex', pi: 'Pi', freehand: 'Freehand'};
+const _SM_ENGINE_LABELS = {codex: 'Codex', claude: 'Claude Code', pi: 'Pi', freehand: 'Freehand'};
+const _SM_ENGINE_PROTOCOL = {codex:'responses', claude:'anthropic_messages'};
+
+function _smEngineChecks(engines, checked) {
+  const group = document.createElement('fieldset'); group.className = 'sm-pm-engines';
+  const legend = document.createElement('legend'); legend.textContent = _smText('enginesLabel');
+  const wrap = document.createElement('div'); wrap.className = 'sm-pm-checks';
+  const inputs = engines.map(engine => {
+    const label = document.createElement('label');
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = engine;
+    cb.checked = checked.includes(engine);
+    label.append(cb, document.createTextNode(_SM_ENGINE_LABELS[engine] || engine));
+    wrap.appendChild(label);
+    return cb;
+  });
+  group.append(legend, wrap);
+  return {group, inputs, selected: () => inputs.filter(c => c.checked && !c.disabled).map(c => c.value)};
+}
 
 function _smOpId(prefix) {
   return prefix + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
 }
 
+function _smSourceLabel(source) {
+  return source === 'claude' ? 'Claude Code' : source === 'codex' ? 'Codex' : '';
+}
+
+// A catalog preview is read-only. Never send partial keys on input or blur.
+function _smModelPicker(host, request, initial = []) {
+  function node(tag, cls) {
+    const el = document.createElement(tag); el.className = cls || ''; return el;
+  }
+  const box = node('div', 'sm-pm-picker'), bar = node('div', 'sm-pm-tools');
+  const message = node('span'); message.setAttribute('role', 'status');
+  const panel = node('div', 'sm-pm-options'); panel.hidden = true;
+  const search = node('input'); search.type = 'search';
+  search.placeholder = _smText('modelSearch'); search.setAttribute('aria-label', search.placeholder);
+  search.onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); };
+  const list = node('div', 'sm-pm-results');
+  const custom = node('label', 'sm-pm-field'); custom.hidden = true;
+  const ids = node('input'); ids.type = 'text'; ids.autocomplete = 'off'; ids.spellcheck = false;
+  custom.append(document.createTextNode(_smText('modelsLabel')), ids);
+  let generation = 0, available = [], selected = new Set(initial), loaded = false, pending = false;
+  const visible = () => available.filter(m => m.toLowerCase().includes(search.value.trim().toLowerCase()));
+  const count = () => { message.textContent = _smText('modelCount', {n:selected.size, total:available.length}); };
+  function render() {
+    const fragment = document.createDocumentFragment();
+    for (const id of visible()) {
+      const line = node('label'), cb = node('input');
+      cb.type = 'checkbox'; cb.checked = selected.has(id);
+      cb.onchange = () => { if (cb.checked) selected.add(id); else selected.delete(id); count(); };
+      line.append(cb, document.createTextNode(id)); fragment.appendChild(line);
+    }
+    if (!fragment.childNodes.length) fragment.appendChild(document.createTextNode(_smText('modelNoMatch')));
+    list.replaceChildren(fragment); count();
+  }
+  search.oninput = render;
+  const tools = node('div', 'sm-pm-tools');
+  tools.append(_smAction(_smText('modelAll'), () => { for (const id of visible()) selected.add(id); render(); }),
+    _smAction(_smText('modelNone'), () => { for (const id of visible()) selected.delete(id); render(); }));
+  panel.append(search, tools, list);
+  async function fetchModels() {
+    if (pending) return false;
+    const payload = request();
+    if (!payload) return false;
+    const current = ++generation;
+    pending = true; message.textContent = _smText('loadingModels');
+    try {
+      const res = await api('/workbench/model-services/discover', {method:'POST', timeout:14000,
+        headers:{'Content-Type':'application/json','X-Caroline-Settings':'1'},body:JSON.stringify(payload)});
+      if (current !== generation || !host.isConnected) return false;
+      if (!res?.ok || !res.models?.length) {
+        const key = res?.status === 401 || res?.status === 403 ? 'catalogAuth' : res?.status === 429 ? 'catalogLimit'
+          : res?.category === 'empty_catalog' ? 'catalogEmpty' : 'catalogError';
+        message.textContent = _smText(key); return false;
+      }
+      // Never silently drop existing selections or enable new models on refresh.
+      if (!loaded && !initial.length) selected = new Set(res.models);
+      available = [...new Set([...res.models, ...selected])];
+      loaded = true; custom.hidden = true; panel.hidden = false; search.value = '';
+      refresh.textContent = _smText('refreshModels'); render(); return true;
+    } catch (err) {
+      if (current === generation) message.textContent = err?.detail || _smText('catalogError');
+      return false;
+    } finally { if (current === generation) pending = false; }
+  }
+  const refresh = _smAction(_smText('chooseModels'), fetchModels);
+  const manual = _smAction(_smText('manualModels'), () => {
+    if (pending) return;
+    if (custom.hidden) {
+      ids.value = [...selected].join(', '); custom.hidden = false; panel.hidden = true; ids.focus();
+    } else { custom.hidden = true; panel.hidden = !loaded; }
+  });
+  bar.append(refresh, manual); box.append(bar, message, panel, custom); host.appendChild(box);
+  function reset(manualOnly = false) {
+    generation++; loaded = pending = false; available = []; selected = new Set(initial);
+    ids.value = ''; search.value = ''; list.replaceChildren(); message.textContent = '';
+    refresh.textContent = _smText('chooseModels'); bar.hidden = manualOnly;
+    panel.hidden = true; custom.hidden = !manualOnly;
+  }
+  return {reset, fetchModels, async read() {
+    if (pending) return null;
+    if (!custom.hidden) return ids.value.split(/[,，\n]/).map(s => s.trim()).filter(Boolean);
+    if (!loaded && !(await fetchModels())) return null;
+    return [...selected];
+  }};
+}
+
 async function _smOpenProviderManager(item, settings, servicesSection) {
-  if (_smLab() || !_smCanManage()) return _smApiDetail(item, settings);
+  if (!_smCanManage()) return _smApiDetail(item, settings);
   const dialog = document.createElement('dialog');
   dialog.className = 'sm-api-detail sm-provider-dialog';
   dialog.setAttribute('aria-label', item.name);
@@ -819,18 +957,16 @@ async function _smOpenProviderManager(item, settings, servicesSection) {
   const brand = document.createElement('span');
   brand.className = 'sm-engine-entry-brand';
   brand.innerHTML = _smProviderIcon(item.id);
-  const titleWrap = document.createElement('div');
   const h2 = document.createElement('h2'); h2.textContent = item.name;
-  const sub = document.createElement('small'); sub.textContent = _smText('metered');
-  titleWrap.append(h2, sub);
-  head.append(brand, titleWrap);
+  head.append(brand, h2);
 
   const listBox = document.createElement('div'); listBox.className = 'sm-pm-list';
   const formBox = document.createElement('form'); formBox.className = 'sm-pm-form';
   const notice = document.createElement('p'); notice.className = 'sm-pm-notice'; notice.setAttribute('role', 'status');
   const foot = document.createElement('div'); foot.className = 'sm-pm-foot';
-  const closeBtn = _smAction(DeskI18n.t('common.close'), () => dialog.close());
-  foot.appendChild(closeBtn);
+  const cancel = _smAction(_smText('cancel'), () => dialog.close());
+  foot.appendChild(cancel);
+  dialog.oncancel = ev => { if (cancel.disabled) ev.preventDefault(); };
   dialog.append(head, listBox, formBox, notice, foot);
 
   let template = null;
@@ -847,18 +983,22 @@ async function _smOpenProviderManager(item, settings, servicesSection) {
     }
     template = data?.templates?.[item.id] || null;
     renderList(data?.connections || []);
-    if (!formBox.childElementCount && template) renderForm(template);
+    const reviews = data.gateway_reviews || [];
+    if (template && (!formBox.childElementCount || formBox.dataset.reviewCount !== String(reviews.length))) {
+      formBox.replaceChildren();
+      formBox.dataset.reviewCount = String(reviews.length);
+      renderForm(template, reviews);
+    }
     if (servicesSection) _smLoadManagedSummary(servicesSection);
   }
 
   function renderList(connections) {
     listBox.replaceChildren();
     if (!connections.length) {
-      const empty = document.createElement('div'); empty.className = 'sm-pm-empty';
-      empty.textContent = _smText('noConnections');
-      listBox.appendChild(empty);
+      listBox.hidden = true;
       return;
     }
+    listBox.hidden = false;
     for (const conn of connections) {
       const card = document.createElement('div'); card.className = 'sm-pm-item';
       const top = document.createElement('div'); top.className = 'sm-pm-item-top';
@@ -869,13 +1009,27 @@ async function _smOpenProviderManager(item, settings, servicesSection) {
       top.append(nameEl, badge);
 
       const meta = document.createElement('small'); meta.className = 'sm-pm-meta';
-      const engText = (conn.engines || []).map((e) => _SM_ENGINE_LABELS[e] || e).join(' · ');
-      const parts = [_smText('sharedEngines', {engines: engText}), _SM_PROTOCOL_LABELS[conn.protocol] || conn.protocol];
-      if (conn.models?.length) parts.push(conn.models.join(', '));
+      const engText = _smEngineNames(conn.engines || []);
+      const protocols = new Set((conn.engines || []).map(e => template?.engine_protocols?.[e] || conn.protocol));
+      const parts = [_smText('sharedEngines', {engines: engText}),
+        [...protocols].map(p => _SM_PROTOCOL_LABELS[p] || p).join(' / ')];
+      if (conn.native_source) parts.unshift(_smText('importSource', {client:_smSourceLabel(conn.native_source)}));
+      if (conn.models?.length) parts.push(conn.models.length <= 3 ? conn.models.join(', ')
+        : _smText('savedModels', {n:conn.models.length}));
       if (item.id === 'custom' && conn.base_url) parts.push(conn.base_url);
       meta.textContent = parts.join(' · ');
 
       const actions = document.createElement('div'); actions.className = 'sm-pm-actions';
+      const rename = _smAction(_smText('rename'), async () => {
+        const alias = prompt(_smText('renamePrompt'), conn.alias)?.trim();
+        if (!alias || alias === conn.alias) return;
+        try {
+          await api('/workbench/model-services/connections', {method:'PATCH', headers,
+            body:JSON.stringify({connection_id:conn.connection_id, expected_revision:conn.revision,
+              alias, operation_id:_smOpId('name')})});
+          await reload();
+        } catch (err) { notice.textContent = err?.detail || _smText('unknownOutcome'); }
+      });
       const verifyBtn = _smAction(_smText('verify'), async () => {
         notice.textContent = _smText('verifying');
         try {
@@ -883,10 +1037,10 @@ async function _smOpenProviderManager(item, settings, servicesSection) {
             method: 'POST', headers, timeout: 15000,
             body: JSON.stringify({connection_id: conn.connection_id}),
           });
+          if (res.ok) await reload();
           notice.textContent = res.ok
             ? _smText('verifyOk', {count: res.model_count || 0})
             : _smText('verifyFail', {category: res.category || 'error'});
-          if (res.ok) await reload();
         } catch (err) {
           notice.textContent = err?.detail || _smText('unknownOutcome');
         }
@@ -927,7 +1081,7 @@ async function _smOpenProviderManager(item, settings, servicesSection) {
         }
       });
       const delBtn = _smAction(_smText('remove'), async () => {
-        if (!confirm(_smText('removeConfirm', {alias: conn.alias}))) return;
+        if (!confirm(_smText(conn.native_source ? 'importRemove' : 'removeConfirm', {alias: conn.alias}))) return;
         try {
           await api('/workbench/model-services/connections', {
             method: 'DELETE', headers,
@@ -942,28 +1096,95 @@ async function _smOpenProviderManager(item, settings, servicesSection) {
           notice.textContent = err?.detail || _smText('unknownOutcome');
         }
       });
-      actions.append(verifyBtn, toggleBtn, rotateBtn, delBtn);
-      card.append(top, meta, actions);
+      card.append(top, meta);
+      const missing = !conn.models?.length;
+      const edit = document.createElement('form'); edit.className = 'sm-pm-editor'; edit.hidden = !missing;
+      const picker = _smModelPicker(edit, () => ({connection_id:conn.connection_id,
+        expected_revision:conn.revision}), conn.models || []);
+      const save = document.createElement('button'); save.className = 'sm-link-btn'; save.type = 'submit';
+      save.textContent = _smText(missing ? 'importEnable' : 'saveModels');
+      edit.appendChild(save);
+      edit.onsubmit = async e => {
+        e.preventDefault();
+        if (save.disabled) return;
+        save.disabled = true; notice.textContent = '';
+        const models = await picker.read();
+        if (!models?.length) {
+          if (models) notice.textContent = _smText('chooseOne');
+          save.disabled = false; return;
+        }
+        if (!edit.isConnected || edit.hidden) { save.disabled = false; return; }
+        if (!missing && models.length === conn.models.length && models.every(m => conn.models.includes(m))) {
+          edit.hidden = true; save.disabled = false; return;
+        }
+        try {
+          await api('/workbench/model-services/connections', {method:'PATCH', headers,
+            body:JSON.stringify({connection_id:conn.connection_id, expected_revision:conn.revision,
+              ...(missing ? {status:'active'} : {}), models, operation_id:_smOpId('models')})});
+          await reload();
+        } catch (err) {
+          notice.textContent = err?.detail || _smText('unknownOutcome');
+          if (err?.status >= 400 && err?.status < 500) save.disabled = false;
+        }
+      };
+      let grants;
+      if (!missing) actions.append(_smAction(_smText('manageModels'), async () => {
+        edit.hidden = !edit.hidden;
+        if (!edit.hidden) {
+          if (grants) grants.hidden = true;
+          await picker.fetchModels();
+        }
+      }), verifyBtn, toggleBtn);
+      // Edit grants without fetching the catalog or resubmitting a secret.
+      // Keep the saved protocol and model list fixed for this operation.
+      if (!missing && template) {
+        const compatible = template.engines.filter(e => !_SM_ENGINE_PROTOCOL[e]
+          || _SM_ENGINE_PROTOCOL[e] === (template.engine_protocols?.[e] || conn.protocol));
+        const access = _smEngineChecks(compatible, conn.engines);
+        grants = document.createElement('form'); grants.className = 'sm-pm-access'; grants.hidden = true;
+        const apply = document.createElement('button'); apply.type = 'submit';
+        apply.className = 'sm-link-btn'; apply.textContent = _smText('save');
+        const warning = document.createElement('small'); warning.textContent = _smText('grantChange');
+        grants.append(access.group, warning, apply);
+        grants.onsubmit = async ev => {
+          ev.preventDefault();
+          if (apply.disabled) return;
+          const engines = access.selected();
+          if (!engines.length) { notice.textContent = _smText('chooseEngine'); return; }
+          if (engines.length === conn.engines.length && engines.every(e => conn.engines.includes(e))) {
+            grants.hidden = true; return;
+          }
+          apply.disabled = true; notice.textContent = '';
+          try {
+            await api('/workbench/model-services/connections', {method:'PATCH', headers,
+              body:JSON.stringify({connection_id:conn.connection_id, expected_revision:conn.revision,
+                engines, operation_id:_smOpId('access')})});
+            await reload();
+          } catch (err) {
+            notice.textContent = err?.detail || _smText('unknownOutcome');
+            if (err?.status >= 400 && err.status < 500) apply.disabled = false;
+          }
+        };
+        actions.append(_smAction(_smText('manageEngines'), () => {
+          grants.hidden = !grants.hidden;
+          if (!grants.hidden) edit.hidden = true;
+        }));
+      }
+      actions.append(rename, rotateBtn, delBtn);
+      card.append(actions, edit);
+      if (grants) card.appendChild(grants);
       listBox.appendChild(card);
     }
   }
 
-  function renderForm(tpl) {
-    const heading = document.createElement('h3'); heading.textContent = _smText('addTitle');
-    formBox.appendChild(heading);
-
-    const field = (labelText, control) => {
+  function renderForm(tpl, reviews) {
+    const field = (labelText, control, parent = formBox) => {
       const wrap = document.createElement('label'); wrap.className = 'sm-pm-field';
       const span = document.createElement('span'); span.textContent = labelText;
       wrap.append(span, control);
-      formBox.appendChild(wrap);
+      parent.appendChild(wrap);
       return control;
     };
-
-    const aliasInput = field(_smText('aliasLabel'), Object.assign(document.createElement('input'), {
-      type: 'text', required: true, autocomplete: 'off',
-      placeholder: _smText('aliasPlaceholder', {sample: item.name + ' 个人'}),
-    }));
 
     let urlInput = null;
     if (item.id === 'custom') {
@@ -973,85 +1194,173 @@ async function _smOpenProviderManager(item, settings, servicesSection) {
       }));
     }
 
-    const secretInput = field(_smText('secretLabel'), Object.assign(document.createElement('input'), {
-      type: 'password', required: true, autocomplete: 'off', placeholder: 'sk-...',
-    }));
+    let source;
+    if (reviews.length && urlInput) {
+      source = document.createElement('select');
+      source.append(new Option(_smText('importNew'), ''));
+      for (const r of reviews) source.append(new Option(_smText('importUse', {client:_smSourceLabel(r.source)}), r.source));
+      field(_smText('importChoice'), source);
+    }
+    const secretInput = Object.assign(document.createElement('input'), {
+      type: 'password', required: true, autocomplete: 'off', spellcheck: false,
+    });
+    const secretField = document.createElement('div'); secretField.className = 'sm-pm-field';
+    const secretLabel = document.createElement('label'); secretLabel.textContent = _smText('secretLabel');
+    secretLabel.htmlFor = secretInput.id = 'sm-pm-secret-' + _smOpId('field');
+    secretField.append(secretLabel, smSecretControl(secretInput));
+    formBox.appendChild(secretField);
 
+    const advanced = document.createElement('details'); advanced.className = 'sm-pm-advanced';
+    advanced.appendChild(_smDisclosureSummary(_smText('advanced'))); advanced.open = !!urlInput;
     const protoSelect = document.createElement('select');
     for (const proto of tpl.protocols || []) {
       const opt = document.createElement('option');
       opt.value = proto; opt.textContent = _SM_PROTOCOL_LABELS[proto] || proto;
       protoSelect.appendChild(opt);
     }
-    field(_smText('protocolLabel'), protoSelect);
+    field(_smText('protocolLabel'), protoSelect, advanced);
 
-    const engWrap = document.createElement('div'); engWrap.className = 'sm-pm-checks';
-    const engInputs = [];
-    for (const eng of tpl.engines || []) {
-      const lbl = document.createElement('label');
-      const cb = document.createElement('input');
-      cb.type = 'checkbox'; cb.value = eng;
-      cb.checked = eng === 'pi' || (eng === 'codex' && protoSelect.value === 'responses');
-      lbl.append(cb, document.createTextNode(_SM_ENGINE_LABELS[eng] || eng));
-      engWrap.appendChild(lbl);
-      engInputs.push(cb);
+    const access = _smEngineChecks(tpl.engines, tpl.engines);
+    advanced.appendChild(access.group);
+    // A protocol-specific engine can switch a compatible template's protocol.
+    // Remember explicit opt-outs, not automatic deselection on a switch.
+    const switches = [];
+    for (const input of access.inputs) {
+      const protocol = _SM_ENGINE_PROTOCOL[input.value];
+      if (!protocol || tpl.engine_protocols?.[input.value] === protocol) continue;
+      const note = document.createElement('small'); note.className = 'sm-pm-hint';
+      note.textContent = _smText(input.value === 'claude' ? 'claudeSwitch' : 'codexSwitch');
+      note.id = _smOpId('protocol'); input.setAttribute('aria-describedby', note.id);
+      access.group.appendChild(note);
+      input.disabled = !tpl.protocols.includes(protocol);
+      switches.push({input, protocol, note, wanted:true});
     }
-    const syncCodex = () => {
-      const cx = engInputs.find((c) => c.value === 'codex');
-      if (!cx) return;
-      const ok = protoSelect.value === 'responses';
-      cx.disabled = !ok;
-      if (!ok) cx.checked = false;
+    if (!tpl.engines.includes('claude')) {
+      const note = document.createElement('small'); note.className = 'sm-pm-hint';
+      note.textContent = _smText('claudeProtocol'); access.group.appendChild(note);
+    }
+    const syncEngines = () => {
+      for (const {input, protocol, note, wanted} of switches) {
+        input.checked = !input.disabled && wanted && protoSelect.value === protocol;
+        note.hidden = input.disabled || protoSelect.value === protocol;
+      }
     };
-    protoSelect.onchange = syncCodex;
-    syncCodex();
-    field(_smText('enginesLabel'), engWrap);
-
-    const modelsInput = field(_smText('modelsLabel'), Object.assign(document.createElement('input'), {
-      type: 'text', required: true, autocomplete: 'off',
-      placeholder: _SM_MODEL_HINTS[item.id] || 'model-id',
-      value: _SM_MODEL_HINTS[item.id] || '',
-    }));
-
+    syncEngines();
+    const hint = document.createElement('small'); hint.className = 'sm-pm-hint';
+    formBox.appendChild(hint);
+    const updateHint = () => {
+      const names = _smEngineNames(access.selected());
+      hint.textContent = _smText(source?.value ? 'importMatch' : 'autoModels', {engines:names || '—'});
+    };
+    updateHint();
+    // Discovery and saving use exactly the same endpoint and provider, including
+    // when the native gateway mode disables the write-only API key field.
+    function connectionFields() {
+      const payload = {service_id:item.id, protocol:protoSelect.value};
+      if (urlInput) payload.base_url = urlInput.value.trim();
+      if (source?.value) {
+        payload.native_import = true; payload.source = source.value;
+        payload.preview = reviews.find(r => r.source === source.value)?.preview;
+      } else payload.secret = secretInput.value.trim();
+      return payload;
+    }
+    const picker = _smModelPicker(formBox, () => {
+      if (!formBox.reportValidity() || source?.value) return null;
+      return connectionFields();
+    });
+    const invalidate = () => { picker.reset(!!source?.value); notice.textContent = ''; };
+    secretInput.oninput = invalidate;
+    if (urlInput) urlInput.oninput = invalidate;
+    // Chat Completions and Responses share the same /models endpoint. Preserve
+    // the user's selection when switching between them, not across providers.
+    let previousProtocol = protoSelect.value;
+    const changeProtocol = () => {
+      const sameCatalog = [previousProtocol, protoSelect.value].every(p =>
+        p === 'chat_completions' || p === 'responses');
+      previousProtocol = protoSelect.value;
+      syncEngines(); updateHint();
+      if (!sameCatalog) invalidate();
+    };
+    protoSelect.onchange = changeProtocol;
+    access.group.onchange = ev => {
+      const choice = switches.find(s => s.input === ev.target);
+      if (choice) {
+        choice.wanted = choice.input.checked;
+        if (choice.wanted && !choice.input.disabled && protoSelect.value !== choice.protocol) {
+          protoSelect.value = choice.protocol; changeProtocol(); return;
+        }
+      }
+      updateHint();
+    };
     const remoteLbl = document.createElement('label'); remoteLbl.className = 'sm-pm-inline';
     const remoteCb = document.createElement('input'); remoteCb.type = 'checkbox';
     remoteLbl.append(remoteCb, document.createTextNode(_smText('remoteAllow')));
-    formBox.appendChild(remoteLbl);
+    advanced.appendChild(remoteLbl); formBox.appendChild(advanced);
 
     const submit = document.createElement('button');
     submit.type = 'submit'; submit.className = 'sm-link-btn sm-pm-submit';
     submit.textContent = _smText('save');
-    formBox.appendChild(submit);
+    foot.replaceChildren(cancel, submit);
+    formBox.append(notice, foot);
+
+    if (source) source.onchange = () => {
+      const importing = !!source.value;
+      secretInput.value = ''; secretInput.disabled = importing; secretInput.required = !importing;
+      secretField.hidden = importing; secretField.style.display = importing ? 'none' : '';
+      remoteCb.checked = false; remoteCb.disabled = importing;
+      invalidate();
+      if (importing) {
+        protoSelect.value = source.value === 'codex' ? 'responses' : 'anthropic_messages';
+        changeProtocol();
+      }
+      updateHint();
+    };
 
     formBox.onsubmit = async (ev) => {
       ev.preventDefault();
       if (submit.disabled) return;
-      const engines = engInputs.filter((c) => c.checked && !c.disabled).map((c) => c.value);
-      const models = modelsInput.value.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
-      submit.disabled = true; submit.textContent = _smText('saving'); notice.textContent = '';
+      const engines = access.selected();
+      if (!engines.length) { advanced.open = true; notice.textContent = _smText('chooseEngine'); return; }
+      const previous = submit.textContent;
+      submit.disabled = true; notice.textContent = '';
+      const remote = remoteCb.checked;
+      const fields = connectionFields();
+      const models = await picker.read();
+      if (JSON.stringify(fields) !== JSON.stringify(connectionFields()) || remote !== remoteCb.checked
+          || engines.join() !== access.selected().join()) {
+        submit.disabled = false; return;
+      }
+      if (!models?.length || !dialog.open || !formBox.contains(submit)) {
+        if (models && !models.length) notice.textContent = _smText('chooseOne');
+        submit.disabled = false; return;
+      }
+      if (source?.value && !confirm(_smText('importConfirm', {client:_smSourceLabel(source.value),
+          engines:_smEngineNames(engines)}))) {
+        submit.disabled = false; return;
+      }
+      // Cancelling a catalog lookup is safe. Once the write starts, closing
+      // must not imply that the server cancelled the operation.
+      cancel.disabled = true;
+      formBox.inert = listBox.inert = true;
+      submit.textContent = _smText('saving');
       try {
-        const payload = {
-          alias: aliasInput.value.trim(),
-          service_id: item.id,
-          engines,
-          protocol: protoSelect.value,
-          models,
-          secret: secretInput.value.trim(),
-          remote_allowed: remoteCb.checked,
-          operation_id: _smOpId('add'),
-        };
-        if (urlInput) payload.base_url = urlInput.value.trim();
-        await api('/workbench/model-services/connections', {
+        const payload = {...fields, engines, models, remote_allowed:remote, operation_id:_smOpId('add')};
+        const saved = await api('/workbench/model-services/connections', {
           method: 'POST', headers, body: JSON.stringify(payload),
         });
-        aliasInput.value = ''; secretInput.value = '';
-        if (urlInput) urlInput.value = '';
-        await reload();
+        if (!saved?.connection_id) throw new Error('Missing connection receipt');
       } catch (err) {
         notice.textContent = err?.detail || _smText('unknownOutcome');
+        if (err?.status >= 400 && err?.status < 500) submit.disabled = false;
+        submit.textContent = previous;
+        return;
       } finally {
-        submit.disabled = false; submit.textContent = _smText('save');
+        cancel.disabled = false;
+        formBox.inert = listBox.inert = false;
       }
+      secretInput.value = '';
+      dialog.close();
+      if (servicesSection) _smLoadManagedSummary(servicesSection);
     };
   }
 
@@ -1095,7 +1404,7 @@ async function _smInventory(host, entries) {
     modal.querySelector('.sm-engine-dialog-copy p').textContent = label;
     const controls = section.querySelector('.sm-engine-controls'); controls.replaceChildren();
     if (!known) controls.appendChild(_smAction(_smText('refresh'), () => { _closeSettingsEngineDialog(); return _smInventory(host, entries); }));
-    else if (!_smCanManage()) controls.textContent = _smText(_smLab() ? 'offline' : 'localOnly');
+    else if (!_smCanManage()) controls.textContent = _smText('localOnly');
     else if (!info.installed) {
       if (info.install) controls.appendChild(_smAction(_smText('install'), () => {
         _closeSettingsEngineDialog(); return openSetupGuide({card:'engines', installEngine:engine});
@@ -1208,7 +1517,10 @@ function _activateSettingsView(view) {
   const host = document.getElementById("sm-host");
   _paintSettingsNav();
   if (!host) return;
-  const copy = _SM_VIEW_COPY[_smActiveView] || ["设置", ""];
+  const phoneProvider = globalThis._carolinePhoneSettingsProvider;
+  const baseCopy = _SM_VIEW_COPY[_smActiveView] || ["设置", ""];
+  const copy = (_smActiveView === "phone" && phoneProvider?.description)
+    ? [baseCopy[0], phoneProvider.description] : baseCopy;
   const head = host.querySelector(".sm-view-head");
   if (head) {
     head.querySelector("h1").textContent = copy[0];
@@ -1224,12 +1536,19 @@ function _activateSettingsView(view) {
   host.querySelectorAll("[data-settings-view]").forEach((node) => {
     node.hidden = node.dataset.settingsView !== _smActiveView;
   });
+  if (_smActiveView === 'enterprise-services') {
+    const enterprise = host.querySelector('.sm-enterprise');
+    if (enterprise) _smEnterprise(enterprise);
+  }
   const archived = host.querySelector('.sm-archived-section');
   if (archived && _smActiveView === "archived-assistants") renderArchivedAssistantsSection(archived);
   const phone = host.querySelector('.sm-phone-section');
   if (phone) {
-    if (_smActiveView === "phone") renderPhoneConnectionSettings(phone);
-    else phone.querySelector('.sm-phone-cards').replaceChildren();
+    if (_smActiveView === "phone") {
+      if (typeof phoneProvider?.render === "function") phoneProvider.render(phone);
+      else renderPhoneConnectionSettings(phone);
+    } else phone.querySelector('.sm-phone-cards').replaceChildren();
+    if (_smActiveView !== "phone" && typeof phoneProvider?.cleanup === "function") phoneProvider.cleanup(phone);
   }
   host.querySelectorAll(".sm-group").forEach((group) => {
     group.hidden = !group.querySelector(".sm-section:not([hidden])");

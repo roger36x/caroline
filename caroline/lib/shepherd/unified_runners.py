@@ -21,7 +21,7 @@ from .runners import ReceiptRunner, claude_process_env, CodexFamilyRunner
 from .runner_process import NativeProcess
 from .execution_budget import runner_timeouts
 from .source_receipts import SourceReceipts
-from .claude_codec import static_system_prompt
+from .claude_codec import CLAUDE_CHILD_SUBPATH, static_system_prompt
 from .claude_bridge_snapshot import bridge_path
 from .execution_scratch import ExecutionScratch, sweep
 from .phase_timing import phase_call
@@ -147,7 +147,7 @@ class UnifiedRunner(ReceiptRunner):
         self.codex_dispatch = None
         self.pi_dispatch = None
         if dispatch_obj is not None:
-            from model_services import CodexDispatch, PiDispatch
+            from model_services import ClaudeDispatch, CodexDispatch, PiDispatch, FreehandDispatch
             if isinstance(dispatch_obj, CodexDispatch):
                 if env is not None:
                     raise InvalidState('受管回合不接受调用方环境')
@@ -159,6 +159,25 @@ class UnifiedRunner(ReceiptRunner):
                 if not dispatch_obj.allow_tools:
                     self.options['sandbox'] = 'read-only'
                 env = {}  # obtain the isolated host environment only at dispatch
+            elif isinstance(dispatch_obj, ClaudeDispatch):
+                if env is not None or command is not None or connector.engine != 'claude':
+                    raise InvalidState('受管 Claude Code 不接受自定义命令或环境')
+                dispatch_obj.verify(self.binding)
+                if self.options.get('model') not in (None, '', dispatch_obj.model):
+                    raise Conflict('所选模型与 Claude Code 受管连接不匹配')
+                self.options.update(model=dispatch_obj.model, provider=dispatch_obj.provider)
+                self.claude_turn_env = {}
+                env = {}  # Resolve the key only in the private one-shot runner.
+            elif isinstance(dispatch_obj, FreehandDispatch):
+                if env is not None or command is not None:
+                    raise InvalidState('受管 Freehand 不接受自定义命令或环境')
+                dispatch_obj.verify(self.binding)
+                if self.options.get('model') not in (None, '', dispatch_obj.model):
+                    raise Conflict('所选模型与 Freehand 受管连接不匹配')
+                self.options.update(model=dispatch_obj.model_ref, provider=dispatch_obj.provider,
+                                    _freehand_route=dispatch_obj.provider, effort='off')
+                self.freehand_turn_env = {}
+                env = {}
             elif isinstance(dispatch_obj, PiDispatch):
                 if env is not None or command is not None:
                     raise InvalidState('受管 Pi 回合不接受调用方环境或自定义命令')
@@ -327,8 +346,8 @@ class UnifiedRunner(ReceiptRunner):
             raise InvalidState('Unified runner requires text and durable dispatch fence')
         if self.managed_dispatch is not None:
             self.managed_dispatch.verify(self.binding)
-            if prompt == '/compact':
-                raise Conflict('模拟连接不支持手动压缩')
+            if prompt == '/compact' and self.connector.engine != 'freehand':
+                raise Conflict('受管连接不支持手动压缩')
         self._timed('runner.verify', self.connector.verify)
         self._timed('runner.prepare_input', self.prepare_input)
         from .context_admission import RejectionTracker, FALLBACK_HISTORY_TOKENS
@@ -449,6 +468,9 @@ class UnifiedRunner(ReceiptRunner):
                 self.execution=execution
                 self.directory=execution.path
                 if self.cancelled.is_set(): raise Conflict('Unified turn cancelled before dispatch')
+                if self.managed_dispatch is not None and self.managed_dispatch.selection.route.billing == 'enterprise':
+                    scratch_stack.enter_context(self.managed_dispatch.open_bridge(
+                        self.directory, self.options.get('effort'), self.cancelled))
                 if self.connector.engine=='claude':
                     terminal=self._claude(prompt,rounds,checkpoint,dispatch,on_native_locator)
                 elif self.connector.engine=='pi':
@@ -620,6 +642,20 @@ class UnifiedRunner(ReceiptRunner):
         if decoded!=entries:raise Conflict('Unified Claude archive payload receipt mismatch')
         return entries,payloads
 
+    def _claude_archive_child(self, row):
+        """Archive one foreground Agent transcript batch with the parent turn.
+
+        Children never enter the parent store revision or terminal receipt; they
+        are kept for /agents and audit, not replayed as parent history."""
+        subpath=row.get('subpath')
+        if not isinstance(subpath,str) or not CLAUDE_CHILD_SUBPATH.fullmatch(subpath):
+            raise Conflict('Unified Claude child subpath invalid')
+        entries,_payloads=self._claude_archive_batch(row)
+        if any(not isinstance(entry,dict) for entry in entries):
+            raise Conflict('Unified Claude child entry invalid')
+        self.connector.archive.append_many(self.binding,self.round_id,
+            ({'type':'claude_child_entry','subpath':subpath,'value':entry} for entry in entries))
+
     @staticmethod
     def _claude_transition_revision(base_revision,payloads):
         digest=hashlib.sha256()
@@ -682,7 +718,7 @@ class UnifiedRunner(ReceiptRunner):
     def _claude(self,prompt,rounds,checkpoint,dispatch,locate):
         self._prepare_claude_input()
         from .resident_process import ResidentProcess, acquire, drop, enabled
-        if prompt=='/compact' or not enabled() or not hasattr(self,'expected_offset'):
+        if self.managed_dispatch is not None or prompt=='/compact' or not enabled() or not hasattr(self,'expected_offset'):
             drop(self.binding['binding_id'])
             return self._claude_oneshot(prompt,rounds,checkpoint,dispatch,locate)
         from .claude_connector import ClaudeConnector, managed_claude_binary
@@ -791,6 +827,9 @@ class UnifiedRunner(ReceiptRunner):
                     self._capture('claude_entry',entries)
                     captured_payloads.extend(payloads)
                     process.send({'type':'archive_ack','id':row['id']})
+                elif kind=='archive_child':
+                    self._claude_archive_child(row)
+                    process.send({'type':'archive_ack','id':row['id']})
                 elif kind=='prepared':
                     if row.get('bridgeProtocolVersion')!=4:
                         raise Conflict('Unified resident Claude bridge protocol mismatch')
@@ -848,7 +887,9 @@ class UnifiedRunner(ReceiptRunner):
         sdk=self.env.get('DESK_SHEPHERD_CLAUDE_SDK_ROOT') or ClaudeConnector.default_sdk_root()
         available=ClaudeConnector.availability(sdk_root=sdk,claude_binary=binary)
         if not available.get('available'): raise Conflict(available['message'])
-        _refresh_claude_subscription(self.env,binary)
+        managed = self.managed_dispatch
+        if managed is None:
+            _refresh_claude_subscription(self.env,binary)
         from .context_fallback import native_items
         entries=copy.deepcopy(native_items(checkpoint))
         entries=[entry for entry in entries if not (entry.get('type')=='attachment'
@@ -881,7 +922,20 @@ class UnifiedRunner(ReceiptRunner):
             'interactivePermissions':bool(self.on_permission),'model':self.options.get('model',''),
             'effort':self.options.get('effort',''),
             'autocompact':self.options.get('autocompact','')}
-        native_env=claude_process_env(self.env)
+        if managed is None:
+            native_env=claude_process_env(self.env)
+        else:
+            from .host_env import child_env
+            managed.verify(self.binding)
+            home = self.directory / 'claude-home'
+            home.mkdir(mode=0o700)
+            native_env = child_env(self.claude_turn_env, turn=True)
+            native_env.update(managed.environment(home))
+            payload['managedApi'] = True
+            if not managed.allow_tools:
+                payload['permissionMode'] = 'dontAsk'
+                payload['interactivePermissions'] = False
+                payload['noTools'] = True
         native_env['TMPDIR']=str(self.directory)
         # Interrupt the one-shot summary, not its journal. NativeProcess still
         # kills a stuck bridge after three seconds; no receipt means no commit.
@@ -900,6 +954,9 @@ class UnifiedRunner(ReceiptRunner):
                     self._capture('claude_entry',entries)
                     captured_payloads.extend(payloads)
                     process.send({'type':'archive_ack','id':row['id']})
+                elif kind=='archive_child':
+                    self._claude_archive_child(row)
+                    process.send({'type':'archive_ack','id':row['id']})
                 elif kind=='prepared':
                     if row.get('bridgeProtocolVersion')!=3:
                         raise Conflict('Unified Claude bridge protocol mismatch')
@@ -911,6 +968,9 @@ class UnifiedRunner(ReceiptRunner):
                     native_anchor=self._claude_native_anchor(row,3)
                     if self.cancelled.is_set():
                         process.cancel();raise Conflict('Unified turn cancelled before dispatch')
+                    # Check revocation again after SDK startup, before dispatch.
+                    if managed is not None:
+                        managed.verify(self.binding)
                     dispatch(process=process.proc,native_anchor=native_anchor)
                     if locate: locate({'turn_id':self.round_id})
                     if self.cancelled.is_set():
@@ -1173,7 +1233,8 @@ class UnifiedRunner(ReceiptRunner):
             env = self.codex_dispatch.environment(home)
             # Internal capability only; not part of the serializable session options.
             opts = {**opts, '_codex_dispatch': self.codex_dispatch}
-            if not self.codex_dispatch.allow_tools:
+            if not self.codex_dispatch.allow_tools or (
+                    self.codex_dispatch.selection.route.billing == 'enterprise' and not self.on_approval):
                 opts['_no_tools'] = True
         else:
             env = {**self.env, 'CODEX_HOME': str(home)}
@@ -1322,7 +1383,8 @@ class UnifiedRunner(ReceiptRunner):
         connection=resident_connection[0]
         if not manual_compact and connection is not None:
             process=getattr(connection,'proc',None)
-            if state=='completed' and not context_rebuilt and process is not None and process.poll() is None:
+            ephemeral_bridge = self.codex_dispatch and self.codex_dispatch.selection.route.billing == 'enterprise'
+            if not ephemeral_bridge and state=='completed' and not context_rebuilt and process is not None and process.poll() is None:
                 self._codex_resident_candidate=(session_id,connection)
             else:
                 drop_session_connection(session_id,connection)

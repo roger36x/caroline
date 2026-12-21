@@ -408,3 +408,23 @@ async function renderArchivedAssistantsSection(section) {
     card.appendChild(row);
   }
 }
+
+// Only reveal the current unsaved input; saved secrets are never sent to the page.
+const EYE_SVG = '<svg viewBox="0 0 32 32" width="15" height="15" data-desk-scattered="12" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3.8 16Q8.4 8.6 16 8.6T28.2 16Q23.6 23.4 16 23.4T3.8 16Z"/><circle cx="16" cy="16" r="3.2"/></g></svg>';
+function smSecretControl(input) {
+  const wrap = document.createElement('div'); wrap.className = 'sm-key-wrap';
+  input.classList.add('sm-input');
+  const toggle = document.createElement('button');
+  toggle.type = 'button'; toggle.className = 'sm-eye'; toggle.innerHTML = EYE_SVG;
+  toggle.setAttribute('aria-label', DeskI18n.tx('显示 / 隐藏'));
+  function reveal(visible) {
+    input.type = visible ? 'text' : 'password';
+    toggle.classList.toggle('on', visible);
+    toggle.setAttribute('aria-pressed', String(visible));
+  }
+  reveal(false);
+  toggle.onclick = () => reveal(input.type === 'password');
+  wrap.addEventListener('focusout', e => { if (!wrap.contains(e.relatedTarget)) reveal(false); });
+  wrap.append(input, toggle);
+  return wrap;
+}

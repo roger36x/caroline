@@ -796,7 +796,8 @@ class ClaudeEnvironment(unittest.TestCase):
             'CLAUDE_CONFIG_DIR':'/tmp/parent-turn',
             'CLAUDE_CODE_MESSAGING_TOKEN':'expired',
             'ANTHROPIC_BASE_URL':'https://configured-provider.invalid',
-            'OTHER_SETTING':'preserved',
+            'OTHER_SETTING':'not-allowlisted',
+            'LANG': 'en_US.UTF-8',
         }
         ctx = {'sid':'public', 'seq':3, 'text':'question',
                'opts':{'_grounding':'DYNAMIC_GROUNDING'}, 'saved':[]}
@@ -818,7 +819,8 @@ class ClaudeEnvironment(unittest.TestCase):
         self.assertNotIn('CLAUDE_CONFIG_DIR', env)
         self.assertNotIn('CLAUDE_CODE_MESSAGING_TOKEN', env)
         self.assertEqual(env['ANTHROPIC_BASE_URL'], 'https://configured-provider.invalid')
-        self.assertEqual(env['OTHER_SETTING'], 'preserved')
+        self.assertNotIn('OTHER_SETTING', env)
+        self.assertEqual(env['LANG'], 'en_US.UTF-8')
         self.assertEqual(env['WORKER_SETTING'], 'enabled')
         self.assertEqual(env['CAROLINE_ENGINE'], 'claude')
         self.assertEqual(env['CAROLINE_PUBLIC_ENGINE'], 'shepherd')
