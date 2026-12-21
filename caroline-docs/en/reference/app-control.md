@@ -23,6 +23,14 @@ The [Runtime](../../../caroline/lib/app_control/runtime.py) persists leases, ope
 
 Pages the Agent opens itself and user pages it takes over are handled separately; settings and authorization screens are protected. The native browser bridge handles observation and actions, while background execution and waiting are recovered from the corresponding operation state; a foreground DOM lease must not pose as long-term authorization.
 
+## Reading browser documents
+
+A successful `open` means only that the tab was created. `inspect document` reads after the main document commits; it waits 3 seconds by default, and `settle_ms=0` skips only the stability wait without skipping navigation checks. `settled=true` means only that loading has finished and two consecutive samples in the same navigation epoch matched on URL, document identity, and node count; it does not prove that business results have updated. A real page may legitimately have zero operable nodes. A committed page may return `settled=false` when the wait budget expires.
+
+- `navigation_pending`: initial blank page, not yet committed, or a navigation occurred during sampling. Retry only `inspect document` on the original tab a bounded number of times within the original deadline; do not reopen the tab or replay actions.
+- `navigation_failed`: the host reported a load failure; stop and verify the cause. Neither status returns nodes; unsent control actions and approvals against the old page are invalidated, while actions already dispatched keep their receipts and read-only postcondition probes. Only a fresh valid document observation clears `navigation_reinspect_required`.
+- In `timing` from `app-control trace <operation_id>`, `queued_ms` is creation to pickup and `run_ms` is pickup to receipt arrival. Hosts with segmented timing also report `settle_ms` (actual wait, not the budget), `adapter_ms` (read execution), and `return_ms` (estimated time from host return preparation to runtime receipt). Those three sub-phases fall inside `run_ms` and must not be added to it; missing fields on older hosts or skewed clocks are omitted rather than treated as zero.
+
 ## Verification
 
 At minimum, check unauthorized access, out-of-scope resources, page updates, duplicate requests, human takeover, recovery after disconnection, and handling of sensitive evidence. Screenshots and body text still need to be judged by their actual content; structured fields being redacted does not guarantee that the whole material can be made public.

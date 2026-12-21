@@ -14,7 +14,7 @@ Codex and Claude use their own native web capabilities, whose return format is n
 
 When the Agent opens a web page itself, it uses an anonymous isolated tab by default, without the user's cookies or SSO, and it does not launch local client apps. When the user's login state is needed, the identity mode is used; the first visit to a site must be confirmed by the user, and afterwards it is reused only within the original authorization. The user needs to hand a page to the Agent only when the Agent must operate a page the user already has open.
 
-Reading and clicking do not mean business success. After an action returns, check the page state, the server's receipt, or the target data; a fixed wait time does not replace verifying the result. Sensitive settings, login, and authorization screens are protected, and scripts cannot stand in for the person's own confirmation.
+`open` only creates the tab, while `inspect document` reads after main-document commit and waits up to 3 seconds by default for the document to settle; reading and clicking still do not mean business success. After an action returns, check the page state, postconditions (`wait_for`), the server's receipt, or the target data; a fixed wait time does not replace verifying the result. Sensitive settings, login, and authorization screens are protected, and scripts cannot stand in for the person's own confirmation.
 
 ## The built-in browser and Feishu
 
