@@ -385,8 +385,9 @@ class 信息卡分区(unittest.TestCase):
         self.assertIn("_apprApprovalInner()", card)
         self.assertNotIn("appr-notice-close", host)
         inner = fn("_apprApprovalInner")
-        for cls in ("hs-ico", "hs-card-t", "hs-t1", "hs-t2", "hs-acts", "hs-lnk", "hs-pill"):
+        for cls in ("hs-ico", "hs-card-t", "hs-t1", "hs-t2", "hs-t3", "hs-acts", "hs-lnk", "hs-pill"):
             self.assertIn(cls, inner)
+        self.assertNotIn(".hs-page .hs-approval.resolved", CSS)
 
     def test_允许拒绝沿用正文卡按钮形制(self):
         allow = re.search(r"\.hs-page \.hs-pill, \.appr-actions \.appr-allow \{([^}]*)\}", CSS).group(1)

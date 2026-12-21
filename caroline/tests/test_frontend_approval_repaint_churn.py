@@ -35,7 +35,9 @@ function node(cls) {
     setAttribute(k, v) { writes++; this.attrs[k] = v; } };
 }
 function card() {
-  const parts = { ".hs-ico": node("ico"), ".hs-t1": node("t1"), ".hs-t2": node("t2") };
+  const t3 = node("t3");
+  Object.defineProperty(t3, "hidden", { set(v) { writes++; this._h = v; }, get() { return this._h; } });
+  const parts = { ".hs-ico": node("ico"), ".hs-t1": node("t1"), ".hs-t2": node("t2"), ".hs-t3": t3 };
   const btn = node("btn");
   Object.defineProperty(btn, "disabled", { set(v) { writes++; this._d = v; }, get() { return this._d; } });
   const acts = node("acts");
@@ -74,9 +76,11 @@ const el = card();
 _apprPaint(el, { id: "op1", approval_state: "pending", status: "waiting_user" });
 const hiddenWhilePending = el.parts[".hs-acts"].hidden;
 const before = writes;
-_apprPaint(el, { id: "op1", approval_state: "approved:user", status: "done" });
+_apprPaint(el, { id: "op1", approval_state: "approved:user", status: "done", updated_at: 1700000000 });
 console.log(JSON.stringify({ hiddenWhilePending, repainted: writes > before,
   hiddenAfter: el.parts[".hs-acts"].hidden, icon: el.parts[".hs-ico"].innerHTML,
+  subAfter: el.parts[".hs-t2"].textContent, resAfter: el.parts[".hs-t3"].textContent,
+  resHiddenAfter: el.parts[".hs-t3"].hidden,
   resolved: el.classList.contains("resolved") }));
 """)
         import json
@@ -85,6 +89,9 @@ console.log(JSON.stringify({ hiddenWhilePending, repainted: writes > before,
         self.assertTrue(got["repainted"])
         self.assertTrue(got["hiddenAfter"])
         self.assertIn("unlock", got["icon"])
+        self.assertEqual(got["subAfter"], "input op1")
+        self.assertIn("已允许 · ", got["resAfter"])
+        self.assertFalse(got["resHiddenAfter"])
         self.assertTrue(got["resolved"])
 
     def test_通知卡换到另一条审批时照常重画(self):

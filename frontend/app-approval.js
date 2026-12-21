@@ -93,7 +93,7 @@ const _APPR_CHEV = '<svg class="appr-chev" viewBox="0 0 32 32" data-desk-scatter
 function _apprApprovalInner() {
   const lock = HS_ICONS.lock;
   return '<div class="hs-ico">' + lock + '</div>'
-    + '<div class="hs-card-t"><div class="hs-t1"></div><div class="hs-t2"></div></div>'
+    + '<div class="hs-card-t"><div class="hs-t1"></div><div class="hs-t2"></div><div class="hs-t2 hs-t3" hidden></div></div>'
     + '<div class="hs-acts"><button type="button" class="hs-lnk">拒绝</button>'
     + '<button type="button" class="hs-pill">允许</button></div>';
 }
@@ -415,7 +415,8 @@ async function apprDecide(id, allow) {
       _apprItems.set(id, saved);
     } else {
       Object.assign(op, { approval_state: allow ? "approved:ui_user" : "rejected:ui_user",
-                          status: allow ? "queued" : "rejected" });
+                          status: allow ? "queued" : "rejected",
+                          updated_at: op.updated_at || (Date.now() / 1000) });
     }
     apprSync();
   } catch (e) {
@@ -713,12 +714,15 @@ function _apprPaint(el, op) {
   const busy = _apprReplying.has(op.id);
   const approved = String((op && op.approval_state) || "").startsWith("approved:");
   const title = _apprTitle(op);
-  const sub = pending ? (busy ? "处理中…" : _apprInputText(op)) : _apprStateText(op);
+  const sub = pending && busy ? "处理中…" : _apprInputText(op);
+  const rawAt = pending ? 0 : Number((op && (op.updated_at || op.finished_at || op.created_at)) || 0);
+  const res = pending ? "" : _apprStateText(op)
+    + (rawAt > 0 ? " · " + new Date(rawAt > 1e11 ? rawAt : rawAt * 1000).toLocaleString() : "");
   // 五秒一轮的账本同步会把每张过程卡都重画一遍:换图标节点、换文本节点、重设 hidden。
   // 内容没变时这些都是空转,却让 WebKit 桌面端的滚动容器每轮往上跳一段再被贴底逻辑拉回
   // (2026-09-07 视口取证:上跳与轮询同相位,前一批 DOM 变动正是这几处;手机端没有原生桥,
   // 轮询在第一步就退出,所以不跳)。同一状态只画一次,变化才动 DOM。
-  const sig = [op.id, pending ? 1 : 0, busy ? 1 : 0, approved ? 1 : 0, title, sub].join("\u0001");
+  const sig = [op.id, pending ? 1 : 0, busy ? 1 : 0, approved ? 1 : 0, title, sub, res].join("\u0001");
   if (el._apprSig === sig) return;
   el._apprSig = sig;
   el.classList.toggle("resolved", !pending);
@@ -726,6 +730,11 @@ function _apprPaint(el, op) {
   el.querySelector(".hs-ico").innerHTML = approved ? HS_ICONS.unlock : HS_ICONS.lock;
   el.querySelector(".hs-t1").textContent = title;
   el.querySelector(".hs-t2").textContent = sub;
+  const t3 = el.querySelector(".hs-t3");
+  if (t3) {
+    t3.hidden = pending;
+    t3.textContent = res;
+  }
   const acts = el.querySelector(".hs-acts");
   if (acts) {
     acts.hidden = !pending;
