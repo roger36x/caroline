@@ -25,7 +25,26 @@ def _local_orchestrator(h):
             h.headers.get("X-Caroline-Orchestrator") == "deploy")
 
 
-def restart_backend(operation_id='', expected_boot_id=''):
+def _resume(action, *args):
+    """Waking conversations is secondary: it never blocks a restart, but failure is reported."""
+    import restart_resume
+    from deskcfg import DATA_HOME
+    try:
+        return {'ok': True, 'sessions': getattr(restart_resume, action)(DATA_HOME, *args)}
+    except Exception as exc:
+        import logging
+        logging.exception('Restart resume %s failed', action)
+        return {'ok': False, 'error': type(exc).__name__}
+
+
+def _reconcile_restart(operation_id, facts):
+    import lifecycle
+    if lifecycle.reconcile_host_restart(operation_id, facts) in (
+            'rejected', 'failed', 'cancelled', 'not_found'):
+        _resume('disarm', operation_id)
+
+
+def restart_backend(operation_id='', expected_boot_id='', initiator='', note=''):
     import lifecycle
     if not _RESTART_OPERATION_LOCK.acquire(blocking=False):
         return {'ok': False, 'error': '另一重启请求正在提交'}
@@ -33,21 +52,28 @@ def restart_backend(operation_id='', expected_boot_id=''):
         prepared = lifecycle.prepare_restart(operation_id, expected_boot_id)
         if not prepared.get('ok'):
             return prepared
+        import engine
+        resume = _resume('arm', engine.live_adapters(), operation_id,
+                         runtime_identity.BOOT_ID, initiator, note)
         try:
             result = lifecycle.submit_host_restart(operation_id)
         except Exception as exc:
             if lifecycle.cancel_unclaimed(operation_id, runtime_identity.facts()):
+                _resume('disarm', operation_id)
                 return {'ok': False, 'state': 'rejected', 'error': str(exc)[:300]}
             result = {'ok': False, 'state': 'unknown', 'error': str(exc)[:300]}
         if not result.get('ok') and result.get('state') not in ('accepted','completed','unknown'):
             lifecycle.reopen(operation_id)
+            _resume('disarm', operation_id)
+        elif result.get('ok'):
+            _resume('accepted', operation_id)
         if result.get('state') in ('accepted','unknown'):
-            threading.Thread(target=lifecycle.reconcile_host_restart,
+            threading.Thread(target=_reconcile_restart,
                              args=(operation_id, runtime_identity.facts()), daemon=True,
                              name='restart-reconcile').start()
         # Unknown means the ACK may have been lost after acceptance.  Admission
         # stays closed; never accept work that a pending TERM could interrupt.
-        return {**result, 'operation_id': operation_id,
+        return {**result, 'operation_id': operation_id, 'resume': resume,
                 'boot_id': runtime_identity.BOOT_ID, 'restart_contract': 4}
     finally:
         _RESTART_OPERATION_LOCK.release()
@@ -278,11 +304,23 @@ def handle(h, p, q, method):
             return h._send_json({"error": "forbidden"}, 403)
         length = int(h.headers.get("Content-Length", 0))
         try:
-            body = json.loads(h.rfile.read(length) or b"{}")
+            raw = h.rfile.read(length)
+            body = json.loads(raw or b"{}") or {}
         except Exception:
             return h._send_json({"error": "bad body"}, 400)
-        result = restart_backend((body or {}).get("operation_id", ""),
-                                 (body or {}).get("expected_boot_id", ""))
+        initiator, note = body.get("initiator") or "", body.get("note") or ""
+        if initiator or note:
+            # The note becomes that conversation's next input, so prove who left it.
+            import hmac
+            from app_control.capability import issue
+            from peer_message import send_proof
+            proof = str(h.headers.get("X-Caroline-Notice") or "")
+            if (not isinstance(initiator, str) or not isinstance(note, str) or not initiator
+                    or not hmac.compare_digest(proof.encode(), send_proof(
+                        issue(initiator), "restart", raw).encode())):
+                return h._send_json({"ok": False, "error": "未能确认发起重启的会话身份，未提交重启"}, 403)
+        result = restart_backend(body.get("operation_id", ""), body.get("expected_boot_id", ""),
+                                 initiator, note)
         return h._send_json(result, 200 if result.get("ok") else 409)
     if p == "/workbench/shepherd-unified" and method in ("GET", "POST"):
         if not _local_orchestrator(h):

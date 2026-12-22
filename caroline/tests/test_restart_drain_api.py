@@ -46,7 +46,33 @@ class RestartApi(unittest.TestCase):
             headers={'X-Caroline-Orchestrator':'deploy','Content-Length':str(len(body))},rfile=io.BytesIO(body))
         with mock.patch.object(api,'restart_backend',return_value={'ok':True}) as restart:
             self.assertEqual(api.handle(local,'/workbench/restart',{},'POST')[1],200)
-        restart.assert_called_once_with('a'*32, 'boot')
+        restart.assert_called_once_with('a'*32, 'boot', '', '')
+
+    def test_note_needs_proof_of_the_session_that_leaves_it(self):
+        from app_control.capability import issue
+        from peer_message import send_proof
+        body=json.dumps({'operation_id':'a'*32,'expected_boot_id':'boot',
+                         'initiator':'adp_me','note':'verify'}).encode()
+        for proof,code in (('',403),('0'*64,403),(send_proof(issue('adp_other'),'restart',body),403),
+                           (send_proof(issue('adp_me'),'restart',body),200)):
+            handler=Handler(client_address=('127.0.0.1',1),rfile=io.BytesIO(body),headers={
+                'X-Caroline-Orchestrator':'deploy','Content-Length':str(len(body)),'X-Caroline-Notice':proof})
+            with mock.patch.object(api,'restart_backend',return_value={'ok':True}) as restart:
+                self.assertEqual(api.handle(handler,'/workbench/restart',{},'POST')[1],code)
+            self.assertEqual(restart.called,code==200)
+        restart.assert_called_once_with('a'*32,'boot','adp_me','verify')
+
+    def test_resume_record_follows_the_host_answer(self):
+        for answer,actions in (({'ok':True,'state':'accepted'},['arm','accepted']),
+                               ({'ok':False,'state':'rejected'},['arm','disarm']),
+                               ({'ok':False,'state':'unknown'},['arm'])):
+            lifecycle._STATE='running'; lifecycle._OPERATION=''
+            with mock.patch.object(lifecycle,'_system_blockers',return_value=[]), \
+                 mock.patch.object(lifecycle,'submit_host_restart',return_value=answer), \
+                 mock.patch.object(api,'_reconcile_restart'), \
+                 mock.patch.object(api,'_resume',return_value={'ok':True}) as resume:
+                api.restart_backend('a'*32, runtime_identity.BOOT_ID)
+            self.assertEqual([call.args[0] for call in resume.call_args_list],actions)
 
     def test_stale_boot_is_rejected_before_gate(self):
         result=api.restart_backend('a'*32,'stale')

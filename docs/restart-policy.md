@@ -13,6 +13,20 @@
 
 `caroline-restart --detach --yes` 的 `--detach` 仅兼容旧调用；CLI 在 accepted 后返回。它不创建 launchd job、不扫描进程、不自行托管重启。原生 Writer 对双重 fork、脱离进程组后代的清理保障继续保留。
 
+## 中断回合的续接
+
+重启完成后，后端给每个被中断的会话投递一次续接通知，由 [`restart_resume.py`](../caroline/lib/restart_resume.py) 负责，复用跨会话留言箱的落盘、就绪检查和用户优先规则。
+
+- **记录**：提交重启时先记一份在途回合，关停开始、尚未中止任何回合时再记一次，以后者为准。记录在宿主接管或关停开始后才算有效；宿主拒绝时删除。异常崩溃和普通退出不产生有效记录，不唤醒任何会话。
+- **投递**：新后端启动时把记录转为留言，编号固定，中途再次崩溃也不会重复投递。会话未就绪时等待。留言写明用户最后的要求和中断时仍在执行的操作，要求先只读核对；不包含命令原文，不新增授权。“先核对”由模型遵守，不是硬性保证。
+- **发起者**：`caroline-restart --yes --note "…"` 可给自己留一句说明，只投给发起会话，并附上被唤醒的会话名单。身份用会话凭证校验，不匹配时拒绝重启。发起会话在重启前已正常结束时仍会收到结果。
+- **来源不明的中断**：关停时正在停止、但没有记录到是谁停的回合，通知停在待确认，不当成用户手动停止。
+- **不唤醒**：用户手动停止的回合、用户已发新消息的会话、重启前已自行完成的回合、手动压缩、协作问询和一次性子运行。子运行的停止数量写入其父会话的通知。
+- **需用户确认**：同一项工作已自动续接 2 次后再次被重启打断，或后端在重启 10 分钟后才恢复。通知停在输入框上方，点「确认投递」后继续。
+- **范围**：只覆盖经 `/workbench/restart` 的计划内重启，不含应用更新。登记失败不阻止重启，结果中的 `resume.ok` 为 `false`。
+
+回归：`test_restart_resume.py`。
+
 ## 查清谁停了回合
 
 每次中断在入口处记下来源：`page`（页面，附 `via` 与设备类别）、`close_session`、`clear_child`、`agent_run`、`restart`、`exit`；没有记录到的写 `unknown`。来源写入会话轨迹 `trace/<sid>.jsonl` 的 `ev=interrupt` 行和该条消息的 `interruptSource`，重启后仍可查；不保存完整 User-Agent。`via` 取 `escape`（输入框内）、`escape-page`（输入框外）、`command`、`unsend`。
@@ -58,6 +72,6 @@ release 后、移交凭据持久化前崩溃仍保持未知；不猜测成功、
 
 ## 验收
 
-accepted 只表示接管。验收新 `boot_id`、原生宿主 launch generation、运行版本、生命周期 running 和原会话状态；不能以 CLI 退出码代替验收，也不能承诺中断回合自动继续执行。
+accepted 只表示接管。验收新 `boot_id`、原生宿主 launch generation、运行版本、生命周期 running 和原会话状态；不能以 CLI 退出码代替验收，也不能承诺中断回合一定续接成功；续接以目标会话开始新回合为准。
 
 依据：[生命周期](../caroline/lib/lifecycle.py)、[macOS 原生宿主](../desktop/native/backend_supervisor.swift)、[Windows Supervisor](../desktop/windows/src/supervisor.rs)、[systemd helper](../caroline/lib/systemd_restart.py)、[重启回归](../caroline/tests/test_lifecycle_restart.py)。

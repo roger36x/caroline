@@ -64,6 +64,12 @@ def _adapter(name):
         return _adapters[name]
 
 
+def live_adapters():
+    with _adapters_lock:
+        adapters = list(_adapters.values())
+    return adapters + [ad for ad in (_shepherd_adapter,) if ad is not None and ad not in adapters]
+
+
 def _cleanup(*_, reason="exit", deadline=None):
     global _cleanup_started
     if _cleanup_started:
@@ -77,6 +83,13 @@ def _cleanup(*_, reason="exit", deadline=None):
     # them. A queued request must not start while another engine is draining.
     with _adapters_lock:
         adapters = list(_adapters.values())
+    try:
+        # Before anything is aborted: afterwards a user stop and this exit look the same.
+        import restart_resume
+        restart_resume.capture(DATA_HOME, live_adapters(), lifecycle.status()['operation_id'])
+    except Exception:
+        import logging
+        logging.exception('Interrupted turns were not recorded for resumption')
     from engine_adapters import interrupt_source
     stop_source = 'restart' if lifecycle.status()['operation_id'] else 'exit'
     for adapter in adapters:

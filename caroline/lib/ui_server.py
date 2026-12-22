@@ -525,6 +525,12 @@ if os.environ.get("CAROLINE_INSTALL_CHECK") == "1":
     _serve_until_shutdown()
     sys.exit(0)
 
+try:
+    import restart_resume
+    restart_resume.deliver(DATA_HOME, _bus.peer_slots, __import__("runtime_identity").facts())
+except Exception:
+    import logging
+    logging.exception("Interrupted conversations were not queued for resumption")
 _bus.peer_slots.recover()
 for _mark in (20, 60):
     threading.Timer(_mark, _startup_stats_report, args=(_mark,)).start()

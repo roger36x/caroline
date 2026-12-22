@@ -18,11 +18,11 @@ PORT = 7865
 BASE = "http://127.0.0.1:%d" % PORT
 
 
-def request(path, body=None, timeout=10):
+def request(path, body=None, timeout=10, headers=None):
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(BASE + path, data=data,
         method="GET" if data is None else "POST",
-        headers={"Content-Type": "application/json", "X-Caroline-Orchestrator": "deploy"})
+        headers={"Content-Type": "application/json", "X-Caroline-Orchestrator": "deploy", **(headers or {})})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response:
             return json.load(response)
@@ -69,6 +69,7 @@ def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     expected = {}
     remaining = []
+    note = ""
     flags = {"--expected-boot-id": "boot_id", "--expected-host-instance-id": "host_instance_id"}
     index = 0
     while index < len(args):
@@ -80,6 +81,12 @@ def main(argv=None):
                 return 2
             expected[flags[item]] = args[index + 1]
             index += 2
+        elif item == "--note":
+            if index + 1 >= len(args) or not args[index + 1].strip() or note:
+                print("--note 缺少内容或重复。", file=sys.stderr)
+                return 2
+            note = args[index + 1].strip()
+            index += 2
         elif item in ("--yes", "--detach"):
             remaining.append(item)
             index += 1
@@ -87,6 +94,11 @@ def main(argv=None):
             print("未知参数；请检查重启命令。", file=sys.stderr)
             return 2
     args = remaining
+    session = os.environ.get("CAROLINE_SESSION_ID", "")
+    capability = os.environ.get("CAROLINE_APP_CONTROL_SESSION_CAPABILITY", "")
+    if note and not (session and capability):
+        print("--note 只能在 Caroline 会话中使用；未提交重启。", file=sys.stderr)
+        return 2
     before = request("/workbench/runtime")
     if any(before.get(key) != value for key, value in expected.items()):
         print("拒绝：当前后端身份与调用方验收身份不一致；未提交重启。", file=sys.stderr)
@@ -95,6 +107,7 @@ def main(argv=None):
         print("预演：请求原生宿主重启当前后端；不退出 App，不等待会话排空，不重建 RC。")
         print("当前 boot=%s supervised=%s" % (before.get("boot_id") or "未知",
                                                bool(before.get("supervised"))))
+        print("重启完成后，被中断的会话会各收到一次续接通知；可用 --note 给自己留一句说明。")
         print("执行请加 --yes；--detach 为兼容参数，可保留。")
         return 0
     if not before.get("supervised"):
@@ -104,8 +117,14 @@ def main(argv=None):
     if not startup_check():
         return 1
     operation = secrets.token_hex(16)
-    result = request("/workbench/restart", {"operation_id": operation,
-        "expected_boot_id": before.get("boot_id")}, timeout=12)
+    body = {"operation_id": operation, "expected_boot_id": before.get("boot_id")}
+    headers = None
+    if session and capability:
+        sys.path.insert(0, os.path.join(HOME_ROOT, "caroline", "lib"))
+        from peer_message import send_proof
+        body.update(initiator=session, note=note)
+        headers = {"X-Caroline-Notice": send_proof(capability, "restart", json.dumps(body).encode())}
+    result = request("/workbench/restart", body, timeout=12, headers=headers)
     if not result.get("ok"):
         state = result.get("state") or "rejected"
         detail = result.get("error") or state or "请求失败"
@@ -119,7 +138,7 @@ def main(argv=None):
     # Return after durable host acceptance; waiting for the new boot here would
     # make success depend on that soon-to-be-cancelled caller surviving.
     print(json.dumps({"ok": True, "state": result.get("state"),
-                      "operation_id": operation,
+                      "operation_id": operation, "resume": result.get("resume"),
                       "old_boot_id": before.get("boot_id"),
                       "host_instance_id": before.get("host_instance_id")}, ensure_ascii=False))
     return 0

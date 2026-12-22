@@ -52,6 +52,28 @@ class RestartCLI(unittest.TestCase):
                           'restart-drain', 'restore_rc', 'drain_shepherd'):
             self.assertNotIn(forbidden, source)
 
+    def test_note_is_signed_by_the_calling_session(self):
+        from peer_message import send_proof
+        self.m.request = mock.Mock(side_effect=[
+            {'boot_id':'old','supervised':True}, {'ok':True,'state':'accepted','resume':{'ok':True,'sessions':2}}])
+        env = {'CAROLINE_SESSION_ID':'adp_me','CAROLINE_APP_CONTROL_SESSION_CAPABILITY':'key'}
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), mock.patch('sys.stdout', out):
+            self.assertEqual(self.m.main(['--yes','--note','verify the build']), 0)
+        call = self.m.request.call_args
+        body = call.args[1]
+        self.assertEqual((body['initiator'], body['note']), ('adp_me','verify the build'))
+        self.assertEqual(call.kwargs['headers']['X-Caroline-Notice'],
+                         send_proof('key', 'restart', json.dumps(body).encode()))
+        self.assertEqual(json.loads(out.getvalue())['resume']['sessions'], 2)
+
+    def test_note_outside_a_session_is_refused_before_any_request(self):
+        self.m.request = mock.Mock()
+        with mock.patch.dict(os.environ, {'CAROLINE_SESSION_ID':''}):
+            self.assertEqual(self.m.main(['--yes','--note','x']), 2)
+            self.assertEqual(self.m.main(['--yes','--note']), 2)
+        self.m.request.assert_not_called()
+
     def test_blocker_is_reported_without_retry_loop(self):
         replies = iter([
             {'boot_id':'old','supervised':True},

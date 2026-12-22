@@ -12,7 +12,8 @@ import time
 import uuid
 
 import peer_mailbox
-from peer_message import merge_notices, send_body
+import restart_resume
+from peer_message import merge_notices, notice_body, send_body
 
 LOG = logging.getLogger(__name__)
 _SID = re.compile(r'adp_[a-zA-Z0-9_-]{1,150}')
@@ -28,6 +29,7 @@ class SlotError(Exception):
 
 class PeerSlots:
     def __init__(self, home, bus, owner):
+        self.home = home
         self.root = peer_mailbox._root(home) / 'slots'
         self.bus = bus
         self.owner = owner
@@ -48,7 +50,7 @@ class PeerSlots:
             data = json.loads(self._path(sid).read_text(encoding='utf-8'))
         except FileNotFoundError:
             return {'revision': 0, 'rows': {}}
-        if not isinstance(data.get('rows'), dict) or len(data['rows']) > _MAX_SOURCES:
+        if not isinstance(data.get('rows'), dict) or len(data['rows']) > _MAX_SOURCES + 1:
             raise ValueError('留言信箱格式异常')
         return data
 
@@ -75,7 +77,7 @@ class PeerSlots:
     def _public(data):
         return {'revision': data['revision'], 'items': [
             {'id': row['id'], 'source': row['source'], 'head': row['head'],
-             'preview': send_body(row['text'], row['source'])[:160], 'state': row['state']}
+             'preview': notice_body(row)[:160], 'state': row['state']}
             for row in data['rows'].values()]}
 
     def snapshot(self, sid):
@@ -181,7 +183,7 @@ class PeerSlots:
                 raise SlotError('本回合已向该目标投递过，请勿重复发送')
             if sid not in sent and len(sent) >= _MAX_TARGETS:
                 raise SlotError('每回合最多向 3 个目标发送留言')
-            if source not in rows and len(rows) >= _MAX_SOURCES:
+            if source not in rows and len(rows.keys() - {restart_resume.KEY}) >= _MAX_SOURCES:
                 raise SlotError('目标已有 4 个留言来源，请稍后再发')
             rows[source] = item
             if sid not in sent:
@@ -189,6 +191,11 @@ class PeerSlots:
         if state == 'pending':
             self._schedule(sid, 0.15)
         return {'status': state, 'id': item['id'], 'replaced': replace}
+
+    def post_restart(self, sid, item):
+        """Backend-owned row; recover() schedules it, so posting twice cannot run twice."""
+        with self._edit(sid) as rows:
+            rows[restart_resume.KEY] = item
 
     def action(self, sid, item_id, action):
         with self._edit(sid) as rows:
@@ -201,6 +208,8 @@ class PeerSlots:
                 del rows[row['source']]
             elif action == 'confirm' and row['state'] in ('confirm', 'paused'):
                 row.update(state='pending', depth=1)
+                if 'resumes' in row:
+                    row['resumes'] = 1  # The user vouched for continuing this work.
             else:
                 raise SlotError('当前状态不允许此操作')
         self._schedule(sid, _GRACE)
@@ -290,6 +299,14 @@ class PeerSlots:
             return None
         if not self._ready(ad, sid):
             return 15  # recovery/compaction may complete without an ordinary ready event
+        restart = next((r for r in rows if r['source'] == restart_resume.KEY
+                        and r['state'] == 'pending'), None)
+        if restart and restart_resume.superseded(ad, sid, restart):
+            with self._edit(sid) as current:
+                if (current.get(restart_resume.KEY) or {}).get('id') == restart['id']:
+                    del current[restart_resume.KEY]
+            LOG.info('Restart notice for %s dropped: the conversation already moved on', sid)
+            return 1
         from workbench import _wb_state_read
         import self_update
 
@@ -314,6 +331,8 @@ class PeerSlots:
                 text, head = merge_notices(batch, locale)
                 rid = 'notice_%d_%s' % (max(r['depth'] for r in batch), uuid.uuid4().hex)
                 for row in batch:
+                    if row['source'] == restart_resume.KEY:
+                        restart_resume.dispatched(self.home, sid, rid, row)
                     row.update(state='dispatching', request=rid)
             try:
                 receipt = ad.prompt_async(sid, text, opts, [], refresh_opts=options,
