@@ -10,6 +10,7 @@ set -euo pipefail
 # 干净树检查、仓库卫生检查、锁定资产构建与最终解包验收仍始终执行。
 SITE_BASE=""
 SKIP_GATE=false
+NOTARY_PROFILE="${CAROLINE_NOTARY_PROFILE:-}"
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --site)
@@ -19,7 +20,11 @@ while [ "$#" -gt 0 ]; do
     --skip-gate)
       SKIP_GATE=true
       shift ;;
-    *) echo "release: 未知参数 $1(可用:--site <base-url> [--skip-gate])" >&2; exit 2 ;;
+    --notarize)
+      NOTARY_PROFILE="${2:-}"
+      [ -n "$NOTARY_PROFILE" ] || { echo "release: --notarize 需要钥匙串凭证名,先运行 xcrun notarytool store-credentials" >&2; exit 2; }
+      shift 2 ;;
+    *) echo "release: 未知参数 $1(可用:--site <base-url> [--skip-gate] [--notarize <凭证名>])" >&2; exit 2 ;;
   esac
 done
 
@@ -47,6 +52,11 @@ render_bootstrap() { # output base rev channel expires arm-file arm-sha x86-file
   fi
 }
 
+# 全量门禁要跑几分钟，凭证不可用时先在这里失败。
+if [ -n "$NOTARY_PROFILE" ] && ! xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1; then
+  echo "release: 公证凭证 $NOTARY_PROFILE 不可用。请在终端运行 xcrun notarytool store-credentials $NOTARY_PROFILE" >&2
+  exit 2
+fi
 if [ -n "$(git -C "$ROOT" status --porcelain)" ]; then
   echo "发布被拒绝:工作树含未提交改动。先完成评审并形成干净快照。" >&2
   exit 2
@@ -377,6 +387,14 @@ fi
 INSTALL
 chmod +x "$STAGE/install.sh"
 
+if [ -n "$NOTARY_PROFILE" ]; then
+  echo "  提交苹果公证（通常几分钟）…"
+  python3 "$ROOT/caroline/lib/macos_codesign.py" notarize --profile "$NOTARY_PROFILE" \
+    "$STAGE/Caroline.app"
+else
+  echo "  注意：本包未公证；正式发布请加 --notarize <凭证名>。"
+fi
+
 echo "[4/4] 打 tarball …"
 mkdir -p "$ROOT/dist"
 OUT="$ROOT/dist/${NAME}.tgz"
@@ -393,6 +411,9 @@ verify_stable_app(os.path.join(root, 'Caroline.app'))
 print(root)
 PYCHECK
 )"
+if [ -n "$NOTARY_PROFILE" ]; then
+  python3 "$ROOT/caroline/lib/macos_codesign.py" verify-notarized "$_archive_root/Caroline.app"
+fi
 CAROLINE_FRONTEND_CHECK_CACHE="$WORK/frontend-check.json" \
   python3 "$_archive_root/payload/scripts/check_frontend.py" >/dev/null
 python3 "$_archive_root/payload/caroline/lib/provision/install_check.py" \

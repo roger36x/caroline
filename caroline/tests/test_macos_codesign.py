@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -199,6 +200,8 @@ class MacOSCodeSigning(unittest.TestCase):
     def test_sign_uses_selected_identity_then_verifies(self):
         with mock.patch.object(signing.sys, 'platform', 'darwin'), \
              mock.patch.object(signing, 'select_identity', return_value='A' * 40), \
+             mock.patch.object(signing, 'code_signing_identities', return_value=[
+                 {'hash': 'A' * 40, 'name': signing.LOCAL_IDENTITY_LABEL}]), \
              mock.patch.object(signing, '_run') as run, \
              mock.patch.object(signing, 'verify_stable_app', return_value='stable') as verify:
             self.assertEqual(signing.sign_app('/tmp/Caroline.app'), 'stable')
@@ -206,6 +209,45 @@ class MacOSCodeSigning(unittest.TestCase):
         self.assertEqual(command[:4], ['/usr/bin/codesign','--force','--deep','--sign'])
         self.assertIn('--timestamp=none', command)
         verify.assert_called_once_with(os.path.realpath('/tmp/Caroline.app'))
+
+    def test_developer_id_signature_is_ready_for_notarization(self):
+        seen = {}
+
+        def run(command, **_):
+            path = command[command.index('--entitlements') + 1]
+            with open(path, 'rb') as stream:
+                seen['entitlements'] = plistlib.load(stream)
+            seen['command'] = command
+        with mock.patch.object(signing.sys, 'platform', 'darwin'), \
+             mock.patch.object(signing, 'select_identity', return_value='B' * 40), \
+             mock.patch.object(signing, 'code_signing_identities', return_value=[
+                 {'hash': 'B' * 40, 'name': 'Developer ID Application: Fixture (TEAM)'}]), \
+             mock.patch.object(signing, '_run', side_effect=run), \
+             mock.patch.object(signing, 'verify_stable_app', return_value='stable'):
+            signing.sign_app('/tmp/Caroline.app', env={})
+            self.assertEqual(signing.distribution_options(
+                'B' * 40, {'CAROLINE_CODESIGN_TIMESTAMP': 'none'}),
+                ['--options', 'runtime', '--timestamp=none'])
+        self.assertIn('--timestamp', seen['command'])
+        self.assertEqual(seen['command'][seen['command'].index('--options') + 1], 'runtime')
+        self.assertEqual(seen['entitlements'], {'com.apple.security.automation.apple-events': True})
+
+    def test_notarization_staples_only_an_accepted_submission(self):
+        for status, accepted in (('Accepted', True), ('Invalid', False)):
+            calls = []
+
+            def run(command, **_):
+                calls.append([os.path.basename(part) for part in command[:3]])
+                return SimpleNamespace(returncode=0, stderr='source=Notarized Developer ID',
+                                       stdout='{"id":"fixture","status":"%s"}' % status)
+            with mock.patch.object(signing, '_run', side_effect=run), \
+                 mock.patch.object(signing, 'verify_stable_app'):
+                if accepted:
+                    self.assertEqual(signing.notarize('/tmp/Caroline.app', 'profile', ['/tmp/agent']), 'fixture')
+                else:
+                    with self.assertRaisesRegex(signing.CodeSignError, 'Invalid'):
+                        signing.notarize('/tmp/Caroline.app', 'profile')
+            self.assertEqual(['xcrun', 'stapler', 'staple'] in calls, accepted)
 
     def test_app_install_signs_before_activation_submission(self):
         script = (ROOT / 'caroline/bin/caroline').read_text(encoding='utf-8')

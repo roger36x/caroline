@@ -14,7 +14,9 @@
 
 [self_update.py](../caroline/lib/self_update.py)处理检查、下载与状态。发行版安装时，后端先关闭新准入，再把更新 operation 交给当前原生宿主；宿主启动固定位置的更新器，收到准备完成回执后停止自己的精确后端并退出。[apply](../caroline/lib/self_update_apply.py)原子替换 payload 与 `.app`，启动并核对新版本，失败时恢复两者。它不按名称扫描进程，也不终止非本事务启动的宿主。
 
-发行构建把同一 `rev` 与 `build_number` 写入 payload 和 `.app`。运行后端同时报告完整宿主 revision 与载荷 revision，便于识别只更新了一侧的异常。macOS `app-install` 在提交更新事务前必须用稳定证书签署 `io.github.caroline`，并验证签名元数据含证书授权链、不是 ad-hoc，且指定要求基于证书、不含 `cdhash`；优先使用唯一 Developer ID Application；不存在时复用或创建一次专用 Caroline 自签身份。可用 `CAROLINE_CODESIGN_IDENTITY` 在多身份机器上显式选择。此签名用于稳定 TCC 身份，不代替发行公证。
+发行构建把同一 `rev` 与 `build_number` 写入 payload 和 `.app`。运行后端同时报告完整宿主 revision 与载荷 revision，便于识别只更新了一侧的异常。macOS `app-install` 在提交更新事务前必须用稳定证书签署 `io.github.caroline`，并验证签名元数据含证书授权链、不是 ad-hoc，且指定要求基于证书、不含 `cdhash`；优先使用唯一 Developer ID Application；不存在时复用或创建一次专用 Caroline 自签身份。可用 `CAROLINE_CODESIGN_IDENTITY` 在多身份机器上显式选择。此签名用于稳定 TCC 身份，不代替发行公证。Developer ID 签名同时启用强化运行时和安全时间戳：前者是公证前提，并声明 Apple 事件权限，使由 Caroline 启动的引擎仍可请求控制其他应用；后者使签名在证书到期后仍有效。离线开发构建可设 `CAROLINE_CODESIGN_TIMESTAMP=none`。
+
+正式发布使用 `scripts/dev/release.sh --notarize <凭证名>`。凭证由发布者在自己的终端运行 `xcrun notarytool store-credentials <凭证名>` 存入钥匙串，不经过 Caroline、仓库或命令参数。脚本提交 App，通过后附加票据，并在最终归档解包后再次核对；凭证不可用或公证未通过时不产出安装包。
 
 发布包安装器在写入 payload 前验证并复制复验候选 App；已有稳定安装时要求 designated requirement 完全一致。旧 ad-hoc／未签名安装仅在尚无 `.codesign-requirement` 时允许迁移；首次成功安装或更新把稳定要求原子写入并同步到磁盘，此后当前 App 即使被替换为 ad-hoc 也会失败关闭，必须走人工身份恢复。签名元数据读取失败、证书签名严格校验失败或 bundle id 不符不能伪装成旧版迁移。payload、App、版本标记和签名身份标记在 `prepare`、`install-check` 成功前属于同一回滚事务；最终归档解包后再次验证 App 签名，才可声明 `signed:true`。
 

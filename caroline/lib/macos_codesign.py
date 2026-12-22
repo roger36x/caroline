@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -256,6 +257,26 @@ def verify_compatible_app(candidate, current="", requirement_marker=""):
     return candidate_requirement
 
 
+# Engines started by Caroline are attributed to it. Without this entitlement the
+# hardened runtime silently denies their AppleScript requests instead of asking.
+ENTITLEMENTS = {"com.apple.security.automation.apple-events": True}
+
+
+def distribution_options(identity, env=None):
+    """Notarization needs the hardened runtime and a secure timestamp.
+
+    The timestamp also keeps the signature valid after the certificate expires.
+    Local self-signed identities are development only and need neither.
+    """
+    env = os.environ if env is None else env
+    names = [row["name"] for row in code_signing_identities()
+             if row["hash"].lower() == str(identity).lower()]
+    if not any(name.startswith("Developer ID Application:") for name in names):
+        return ["--timestamp=none"]
+    offline = str(env.get("CAROLINE_CODESIGN_TIMESTAMP") or "").strip().lower() == "none"
+    return ["--options", "runtime", "--timestamp=none" if offline else "--timestamp"]
+
+
 def sign_app(app, env=None):
     if sys.platform != "darwin":
         raise CodeSignError("Caroline.app 只能在 macOS 上签名")
@@ -263,9 +284,58 @@ def sign_app(app, env=None):
     identity = select_identity(env)
     if not identity:
         identity = create_local_identity()
-    _run(["/usr/bin/codesign", "--force", "--deep", "--sign", identity,
-          "--identifier", BUNDLE_ID, "--timestamp=none", app], timeout=120)
+    command = ["/usr/bin/codesign", "--force", "--deep", "--sign", identity,
+               "--identifier", BUNDLE_ID, *distribution_options(identity, env)]
+    if "runtime" not in command:
+        _run([*command, app], timeout=120)
+        return verify_stable_app(app)
+    with tempfile.TemporaryDirectory(prefix="caroline-sign-") as directory:
+        entitlements = os.path.join(directory, "entitlements.plist")
+        with open(entitlements, "wb") as stream:
+            plistlib.dump(ENTITLEMENTS, stream)
+        _run([*command, "--entitlements", entitlements, app], timeout=120)
     return verify_stable_app(app)
+
+
+def notarize(app, profile, extra=()):
+    """Submit the app and other shipped executables, then staple and assess the app.
+
+    ``profile`` names a keychain item made with ``notarytool store-credentials``;
+    no Apple ID or password passes through Caroline.
+    """
+    app = os.path.realpath(os.fspath(app))
+    verify_stable_app(app)
+    with tempfile.TemporaryDirectory(prefix="caroline-notary-") as directory:
+        bundle = os.path.join(directory, "Caroline")
+        os.mkdir(bundle)
+        for path in (app, *extra):
+            _run(["/usr/bin/ditto", os.fspath(path),
+                  os.path.join(bundle, os.path.basename(os.fspath(path)))], timeout=120)
+        archive = os.path.join(directory, "Caroline.zip")
+        _run(["/usr/bin/ditto", "-c", "-k", "--keepParent", bundle, archive], timeout=120)
+        result = _run(["/usr/bin/xcrun", "notarytool", "submit", archive,
+                       "--keychain-profile", profile, "--wait", "--timeout", "30m",
+                       "--output-format", "json"], timeout=2100, check=False)
+    try:
+        report = json.loads(result.stdout)
+    except ValueError:
+        report = {}
+    if result.returncode or report.get("status") != "Accepted":
+        detail = report.get("message") or result.stderr.strip()[-400:]
+        raise CodeSignError("公证未通过：状态 %s，编号 %s。%s" % (
+            report.get("status") or "未知", report.get("id") or "无", detail))
+    _run(["/usr/bin/xcrun", "stapler", "staple", app], timeout=120)
+    verify_notarized_app(app)
+    return report["id"]
+
+
+def verify_notarized_app(app):
+    app = os.path.realpath(os.fspath(app))
+    _run(["/usr/bin/xcrun", "stapler", "validate", app], timeout=60)
+    result = _run(["/usr/sbin/spctl", "--assess", "--type", "execute", "-vv", app],
+                  timeout=60)
+    if "Notarized Developer ID" not in result.stdout + result.stderr:
+        raise CodeSignError("系统评估未确认公证")
 
 
 def main(argv=None):
@@ -281,6 +351,11 @@ def main(argv=None):
     record = commands.add_parser("record-requirement")
     record.add_argument("app")
     record.add_argument("marker")
+    notary = commands.add_parser("notarize")
+    notary.add_argument("app")
+    notary.add_argument("extra", nargs="*")
+    notary.add_argument("--profile", required=True)
+    commands.add_parser("verify-notarized").add_argument("app")
     commands.add_parser("setup")
     args = parser.parse_args(argv)
     try:
@@ -293,6 +368,11 @@ def main(argv=None):
         elif args.command == "verify-compatible":
             verify_compatible_app(args.candidate, args.current, args.requirement_marker)
             print("caroline: 原生壳稳定签名身份连续")
+        elif args.command == "notarize":
+            print("caroline: 公证通过并已附加票据，编号 " + notarize(args.app, args.profile, args.extra))
+        elif args.command == "verify-notarized":
+            verify_notarized_app(args.app)
+            print("caroline: 公证票据有效")
         elif args.command == "record-requirement":
             record_requirement(args.app, args.marker)
             print("caroline: 原生壳稳定签名身份已记录")
