@@ -20,7 +20,7 @@ Before reading external material, confirm that the access path works. Material t
 
 Sessions carry the current assistant's project memory, its update time, and lookup id by default. Original conversations, event logs, and `_sealed` entries are not injected automatically; query event logs and original evidence with `caroline-events query` (or trace task changes with `caroline-events trace --task <task-id>`), and search project memory or `_sealed` with `mem_read.py`. Project memory reflects past records only; it cannot replace live verification and does not grant authorization to act.
 
-Right-click an assistant title in the sidebar and choose "View memory" to open the read-only memory reader. Current project memory uses four sections: **Project context**, **Needs your input**, **Progress and risks**, and **Decisions and constraints** (6,000-character body limit); older records that have not been rebuilt yet remain readable in their previous layout. The lookup id stays at the bottom.
+Right-click an assistant title in the sidebar and choose "View memory" to open the read-only memory reader. Current project memory uses four sections: **Project context**, **Needs your input**, **Progress and risks**, and **Decisions and constraints** (8,000-character body limit); older records that have not been rebuilt yet remain readable in their previous layout. The lookup id stays at the bottom.
 
 The info-panel button in the top right of a session toggles the right sidebar, collapsed by default and shared across sessions; on phones and narrow windows it opens as an overlay card. Its Memory section displays only the **Project context** section without generating a separate summary, with a "Read full" button for the complete memory.
 

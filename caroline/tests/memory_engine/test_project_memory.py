@@ -150,7 +150,7 @@ def test_overlong_body_is_rejected_without_mechanical_truncation(tmp_path):
     fm, _ = read_note(path)
     body = []
     for heading in project_memory.HEADINGS:
-        content = ("重要内容。" * 1500) if heading == "项目概况" else f"{heading} 内容"
+        content = ("重要内容。" * 2000) if heading == "项目概况" else f"{heading} 内容"
         body.append(f"## {heading}\n\n{content}")
     original = "\n\n".join(body) + "\n"
     write_note(path, fm, original)
@@ -461,7 +461,7 @@ def _pi_refresh(tmp_path, mem_root):
 
 def test_pi_overlong_output_is_shortened_by_the_same_model(tmp_path, mem_root, monkeypatch):
     short = _long_note(4000).split("---\n\n", 1)[1]
-    calls = _scripted_pi(monkeypatch, [_long_note(8000), "好的，如下：\n" + short])
+    calls = _scripted_pi(monkeypatch, [_long_note(10000), "好的，如下：\n" + short])
     ok, reason, detail, recorded = _pi_refresh(tmp_path, mem_root)
     assert ok, (reason, detail)
     prompt, system, _thinking = calls[1]
@@ -474,16 +474,16 @@ def test_pi_overlong_output_is_shortened_by_the_same_model(tmp_path, mem_root, m
 
 
 def test_pi_output_still_overlong_after_all_rounds_is_rejected(tmp_path, mem_root, monkeypatch):
-    long = _long_note(8000)
+    long = _long_note(10000)
     calls = _scripted_pi(monkeypatch, [long] * (1 + project_memory.SHORTEN_ROUNDS))
     ok, reason, detail, recorded = _pi_refresh(tmp_path, mem_root)
-    assert not ok and reason == "invalid-output" and "超过 6000" in detail
+    assert not ok and reason == "invalid-output" and f"超过 {project_memory.BODY_CHAR_LIMIT}" in detail
     assert len(calls) == 1 + project_memory.SHORTEN_ROUNDS and recorded[0][3] == "invalid"
     assert not os.path.exists(project_memory.model_path(mem_root, "risk"))
 
 
 def test_pi_shorten_failure_reports_the_real_reason(tmp_path, mem_root, monkeypatch):
-    _scripted_pi(monkeypatch, [_long_note(8000), ("timeout", "超过 600 秒未结束")])
+    _scripted_pi(monkeypatch, [_long_note(10000), ("timeout", "超过 600 秒未结束")])
     ok, reason, detail, _recorded = _pi_refresh(tmp_path, mem_root)
     assert not ok and reason == "timeout" and "压缩失败" in detail
 
@@ -496,6 +496,56 @@ def test_pi_fixed_metadata_is_filled_but_wrong_id_is_rejected(tmp_path, mem_root
         _long_note(400).replace("project-memory-risk", "project-memory-other"), "", "", {}))
     ok, reason, detail, _recorded = _pi_refresh(tmp_path, mem_root)
     assert not ok and "id 应为 project-memory-risk" in detail
+
+
+def _list_note(todo, declared=None, rules=8, joined=False):
+    items = [f"事项{i}：请确认" for i in range(todo)]
+    pending = "；".join(items) if joined else "\n".join(f"- **{t}**" for t in items)
+    constraints = "\n".join(f"- 约束{i}" for i in range(rules))
+    if joined:
+        constraints = constraints.replace("- ", "").replace("\n", "；")
+    sections = ("概况", pending, "进展", constraints)
+    return (f"---\nid: project-memory-risk\nstatus: 正常\npending_decisions: {todo if declared is None else declared}\n"
+            "pending_actions: 0\n---\n\n" +
+            "\n\n".join(f"## {h}\n\n{t}" for h, t in zip(project_memory.HEADINGS, sections)) + "\n")
+
+
+def _note_body(note):
+    return note.split("---\n\n", 1)[1]
+
+
+def test_merged_pending_items_are_sent_back_and_split(tmp_path, mem_root, monkeypatch):
+    calls = _scripted_pi(monkeypatch, [_list_note(4, declared=10), _note_body(_list_note(10))])
+    ok, reason, detail, _recorded = _pi_refresh(tmp_path, mem_root)
+    assert ok, (reason, detail)
+    assert "申报 10 项，正文只有 4 条" in calls[1][0] and "每件事单独占一条" in calls[1][0]
+    text = open(project_memory.model_path(mem_root, "risk"), encoding="utf-8").read()
+    assert project_memory._bullets(text) == 18
+
+
+def test_lists_turned_into_run_on_text_keep_the_previous_model(tmp_path, mem_root, monkeypatch):
+    bad = _list_note(10, joined=True)
+    calls = _scripted_pi(monkeypatch, [bad] + [_note_body(bad)] * project_memory.SHORTEN_ROUNDS)
+    ok, reason, detail, _recorded = _pi_refresh(tmp_path, mem_root)
+    assert not ok and reason == "invalid-output" and "申报 10 项" in detail
+    assert len(calls) == 1 + project_memory.SHORTEN_ROUNDS
+    assert not os.path.exists(project_memory.model_path(mem_root, "risk"))
+
+
+def test_structure_check_compares_with_previous_model():
+    def problem(new, old=_list_note(10), closed=0, **extra):
+        table = {f"m_{i}": {"kind": project_memory.claims.TODO, "in_body": True, "state": "closed"}
+                 for i in range(closed)}
+        fm, body = project_memory.parse_note(new, "new")
+        fm.update(extra)
+        return project_memory._structure_problem(
+            fm, body, {"previous": {"body": _note_body(old)}, "claims": {"table": table}, "batch": []})
+    assert problem(_list_note(9)) == ""
+    assert "上一版扣除已办结后有 10 条" in problem(_list_note(3))          # 申报数一起压低也能发现
+    assert problem(_list_note(3), closed=6) == ""
+    assert problem(_list_note(3), resolved=["m_a ev_1"] * 6) == ""
+    assert "约束”上一版有 8 条列表" in problem(_list_note(9, rules=2))
+    assert problem(_list_note(1), old=_list_note(2)) == ""                 # 条数很少时不适用
 
 
 def test_pi_channel_loads_reviewed_providers_and_thinking(tmp_path, mem_root, monkeypatch):

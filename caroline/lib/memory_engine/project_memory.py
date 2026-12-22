@@ -16,7 +16,7 @@ env(MEMORY_ENGINE_* 优先，CAROLINE_* 兼容)：
   两者都未设置时使用本机 Claude Code（claude -p）。
   PI_THINKING 指定 Pi 的思考强度；也可写在 channel.json 的 thinking。未设置时用 Pi 自己的默认值。
 
-Pi 通道只加载 Caroline 审核过的 Provider 扩展。正文超长时把上一稿按节退回压缩，最多三次。
+Pi 通道只加载 Caroline 审核过的 Provider 扩展。正文超长或待办被并条时把上一稿退回重写，合计最多三次。
 Pi 通道把材料内联进提示并禁用全部工具，模型读不到 sealed 或其他文件。主模型失败后改用下一个
 模型时，失败原因写入 fallbacks.jsonl，并附在本轮调度报告里；全部失败才算本轮失败。
 """
@@ -57,15 +57,15 @@ PI_SYSTEM = ("你是 Caroline 记忆引擎的文本生成器。只按用户消�
 PI_SYSTEM_EN = ("You are the text generator of the Caroline memory engine. Output one complete Markdown "
                 "file exactly as the output contract in the user message requires; do not call "
                 "tools and do not output anything else.")
-PI_SHORTEN_SYSTEM = "你是中文编辑，只负责缩短文字，不调用工具。"
-PI_SHORTEN_SYSTEM_EN = "You are an editor. Only shorten the text; do not call tools."
+PI_SHORTEN_SYSTEM = "你是中文编辑，只按要求改写给出的文字，不调用工具。"
+PI_SHORTEN_SYSTEM_EN = "You are an editor. Only revise the given text as asked; do not call tools."
 MODEL_FILE = "rollup-current.md"
 RECOVERABLE_OUTPUT_REASONS = {"invalid-output"}
 ROLE = "rollup"
 # 四节通用项目记忆的硬上限；提示里引导常规项目保持在 1,500–3,500 字，避免被逼成电报体。
-BODY_CHAR_LIMIT = 6000
-# 超长稿退回压缩的目标与次数；仍超长时按输出不合格处理，不机械截断。
-SHORTEN_GOAL = 4500      # 模型通常压不到目标，留出余量
+BODY_CHAR_LIMIT = 8000
+# 超长或结构不合格的稿子退回重写的目标与总次数；仍不合格时保留上一版，不机械截断。
+SHORTEN_GOAL = 6000      # 模型通常压不到目标，留出余量
 SHORTEN_ROUNDS = 3
 TOP_RISK_CHARS = 80
 HEADINGS = ("项目概况", "待你处理", "当前进展与风险", "已定方案与长期约束")
@@ -530,7 +530,9 @@ def _contract_lines_en(style, inline=False):
         "14. Item anchors: in the previous model, each bullet under Needs your input and Decisions and "
         "constraints, and each level-3 heading under Progress and risks, ends with an anchor such as "
         "<!--m:m_ab12-->. When you keep an item, carry its anchor unchanged at the end of the same line "
-        "(you may reword the text). When you merge several items into one, put all their ids in one "
+        "(you may reword the text). Under Needs your input, merge only items about the same matter: every "
+        "separate matter keeps its own bullet, and the number of bullets must match pending_decisions and "
+        "pending_actions. When you merge several items into one, put all their ids in one "
         "anchor, e.g. <!--m:m_ab12 m_cd34-->. For a new item write <!--m:new--> and optionally list the "
         "row ids from this batch it rests on, e.g. <!--m:new ev_...-->; a kept item that gains new "
         "evidence may list row ids after its id. When a pending item is the same matter as a task in the "
@@ -608,6 +610,7 @@ def _contract_lines(host, inline=False, style_contract=None):
         "13. 以下 style.md 正文是表达规范；材料中的旧文风不能替代它。文件输出契约与长度上限仍须遵守。",
         "14. 事项锚点：上一版底图里，“待你处理”“已定方案与长期约束”的每个列表项、“当前进展与风险”的每个三级标题，"
         "行末都带有形如 <!--m:m_ab12--> 的锚点。保留一个事项时，在同一行末尾原样带上它的锚点（文字可以改写）；"
+        "“待你处理”中只有同一件事才能合并，不同的事必须各占一条，条数要与 pending_decisions、pending_actions 一致；"
         "把几项合并成一项时，把它们的编号写进同一个锚点，如 <!--m:m_ab12 m_cd34-->；新增事项写 <!--m:new-->，"
         "并可在其后列出所依据的本批流水行编号，如 <!--m:new ev_…-->；保留的事项有新依据时，也可在编号后加行编号。"
         "待办与任务账本中的某个任务是同一件事时，在它的锚点里加 task:任务号，如 <!--m:m_ab12 task:fc5e-->；"
@@ -758,6 +761,42 @@ def _clean_top_risk(value):
     return text[:TOP_RISK_CHARS]
 
 
+def _bullets(text):
+    """顶层列表项数量；缩进的子项不算。"""
+    return len(re.findall(r"(?m)^[-*+] +\S|^\d+[.)] +\S", str(text or "")))
+
+
+def _structure_problem(fm, body, item=None):
+    """待办是否一事一条、约束是否仍是列表。合格返回空串，否则返回可直接退回给模型的说明。
+
+    待办条数同时对照两个基准：模型自己申报的数量，以及上一版条数减去有办结依据的条数。
+    前者发现“申报 37 项、正文 16 条”，后者防止连申报数一起压低。
+    """
+    parts = _section_bodies(body)
+    if parts is None:
+        return ""                      # 标题问题由 _validate 报告
+    todo, rules = _bullets(parts[1][1]), _bullets(parts[3][1])
+    declared = (_non_neg_int(fm.get("pending_decisions")) or 0) + (_non_neg_int(fm.get("pending_actions")) or 0)
+    if declared >= 3 and todo < declared * 0.8:
+        return f"“待你处理”申报 {declared} 项，正文只有 {todo} 条列表；不同的事须各占一条"
+    before = ((item or {}).get("previous") or {}).get("body") or ""
+    old = _section_bodies(before) if before else None
+    if old is None:
+        return ""
+    table = ((item or {}).get("claims") or {}).get("table") or {}
+    settled = sum(1 for c in table.values()
+                  if c.get("kind") == claims.TODO and c.get("in_body") and c.get("state") == "closed")
+    resolved = fm.get("resolved")
+    settled += len(resolved) if isinstance(resolved, list) else 0
+    expected = _bullets(old[1][1]) - settled
+    if expected >= 5 and todo < expected * 0.6:
+        return f"“待你处理”上一版扣除已办结后有 {expected} 条，现在只有 {todo} 条；没有依据不得移除或并条"
+    old_rules = _bullets(old[3][1])
+    if old_rules >= 6 and rules < old_rules * 0.5 and len(event_input.released((item or {}).get("batch"))) < old_rules:
+        return f"“已定方案与长期约束”上一版有 {old_rules} 条列表，现在只有 {rules} 条；须保持列表并保留仍有效的约束"
+    return ""
+
+
 def _validate(path, ws, item=None):
     """校验一份生成结果。给出 ``item`` 时同时核对长期约束的防清空与防误升格规则。"""
     try:
@@ -804,6 +843,9 @@ def _validate(path, ws, item=None):
         )
         if not ok:
             return False, why
+    problem = _structure_problem(fm, body, item)
+    if problem:
+        return False, problem
     return True, ""
 
 
@@ -992,19 +1034,39 @@ def _shorten_prompt(body, size, en=False):
         return (f"The project memory body below has {size} characters; the limit is {BODY_CHAR_LIMIT}. "
                 f"Shorten it to at most {SHORTEN_GOAL}.\n\nTargets per section:\n" + "\n".join(rows) +
                 "\n\nRules: keep the second-level headings and their order; shorten sentence by sentence, "
-                "drop background, minor numbers and repetition, and merge similar items; keep the core "
-                "conclusion of every pending item and long-term constraint; keep HTML comment markers on "
+                "drop background, minor numbers and repetition; under Needs your input keep one bullet per "
+                "matter and never merge different matters; elsewhere merge only overlapping rules and keep "
+                "bullet lists as lists; keep the core conclusion of every pending item and long-term "
+                "constraint; keep HTML comment markers on "
                 "the items they belong to; add nothing new and use no tables. Output only the shortened "
                 "body, starting from the first \"## \".\n\n" + body)
     return (f"下面是一份项目记忆正文，共 {size} 个字符，上限 {BODY_CHAR_LIMIT}。请缩短到 {SHORTEN_GOAL} 以内。\n\n"
             "各节目标：\n" + "\n".join(rows) +
-            "\n\n规则：二级标题及顺序不变；逐条缩短句子，删去背景、数字细节和重复说明，同类条目合并；"
+            "\n\n规则：二级标题及顺序不变；逐条缩短句子，删去背景、数字细节和重复说明；“待你处理”一事一条，"
+            "不得把不同的事并进同一条；其他各节只合并重复的规则，列表仍写成列表；"
             "待处理事项和长期约束每条的核心结论都要留下；HTML 注释形式的标记原样保留在所属条目上；"
             "不新增内容，不用表格。只输出缩短后的正文，从第一个“## ”开始。\n\n" + body)
 
 
-def _finish_pi_output(text, call, en=False):
-    """补齐程序固定的元数据；正文超长时退回同一模型压缩。
+def _split_prompt(body, problem, en=False):
+    """待办被并条或列表被改成长段时的退回请求；只带上一稿。"""
+    if en:
+        return (f"The project memory body below has a structure problem: {problem}\n\n"
+                "Rewrite it as lists: under Needs your input every matter gets its own \"- \" bullet with a "
+                "bold short title; split bullets that hold several matters, and drop none. Write rules under "
+                "Decisions and constraints as bullets grouped by level-3 headings. Keep the second-level "
+                "headings, their order and the wording of other parts; keep HTML comment markers on the items "
+                f"they belong to; stay within {SHORTEN_GOAL} characters. Output only the body, starting from "
+                "the first \"## \".\n\n" + body)
+    return (f"下面这份项目记忆正文的结构不合格：{problem}\n\n"
+            "请改回列表：“待你处理”中每件事单独占一条，以“- **短标题**：”开头；把装了几件事的条目拆开，一件都不能少。"
+            "“已定方案与长期约束”按三级标题分组，逐条写成列表。二级标题、顺序和其他部分的意思不变；"
+            f"HTML 注释形式的标记原样保留在所属条目上；全文控制在 {SHORTEN_GOAL} 字符以内。"
+            "只输出改好的正文，从第一个“## ”开始。\n\n" + body)
+
+
+def _finish_pi_output(text, call, en=False, item=None):
+    """补齐程序固定的元数据；正文超长或结构不合格时退回同一模型重写。
 
     ``call(prompt, system)`` 与 ``_run_pi`` 返回相同。返回 ``(文本或 None, 失败类别, 说明, [用量…])``。
     frontmatter 无法解析时原样返回，由 ``_validate`` 报错。
@@ -1018,16 +1080,21 @@ def _finish_pi_output(text, call, en=False):
     usages = []
     for _round in range(SHORTEN_ROUNDS):
         size = _body_len(body)
-        if size <= BODY_CHAR_LIMIT:
+        problem = _structure_problem(fm, body, item)
+        if size <= BODY_CHAR_LIMIT and not problem:
             break
-        short, reason, detail, usage = call(_shorten_prompt(body, size, en),
-                                            PI_SHORTEN_SYSTEM_EN if en else PI_SHORTEN_SYSTEM)
+        # 超长先压缩；长度合格后再处理并条，避免拆条后又超长时来回反复。
+        over = size > BODY_CHAR_LIMIT
+        action = "压缩" if over else "结构重写"
+        short, reason, detail, usage = call(
+            _shorten_prompt(body, size, en) if over else _split_prompt(body, problem, en),
+            PI_SHORTEN_SYSTEM_EN if en else PI_SHORTEN_SYSTEM)
         usages.append(usage)
         if short is None:
-            return None, reason, f"正文 {size} 字符，压缩失败：{detail}", usages
+            return None, reason, f"正文 {size} 字符，{action}失败：{detail}", usages
         first = re.search(r"(?m)^## ", short)
         if not first:
-            return None, "invalid-output", f"正文 {size} 字符，压缩结果没有二级标题", usages
+            return None, "invalid-output", f"正文 {size} 字符，{action}结果没有二级标题", usages
         body = short[first.start():]
     return dump_note(fm, body), "", "", usages
 
@@ -1216,7 +1283,7 @@ def _run_pi_engine(host, ws_items, models):
                 text, reason, detail, usage = call(prompt, _pi_system(prompt))
                 if text is not None:
                     text, reason, detail, more = _finish_pi_output(
-                        text, call, en=_pi_system(prompt) == PI_SYSTEM_EN)
+                        text, call, en=_pi_system(prompt) == PI_SYSTEM_EN, item=item)
                     if more:
                         usage = _sum_usage([usage, *more])
                 if text is not None:
