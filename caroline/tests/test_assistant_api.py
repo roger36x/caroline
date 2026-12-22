@@ -230,3 +230,25 @@ def test_assistant_folder_context_does_not_read_linked_files(tmp_path, monkeypat
     for locale, heading in (("zh", "关联目录"), ("en", "Linked folders")):
         context = builder._repos_with_conventions(domains, "as-1", "", locale=locale)
         assert heading in context and str(tmp_path) in context
+
+
+def test_assistant_folder_context_says_where_to_look_first(tmp_path, monkeypatch):
+    import domains
+    from grounding import builder
+
+    folder = tmp_path / "demo-shop"
+    (folder / "private-subfolder").mkdir(parents=True)
+    assistant = {"id": "as-1", "kind": "assistant", "repos": [{"path": str(folder)}]}
+    monkeypatch.setattr(domains, "_domain_entry", lambda did: assistant)
+    expected = {
+        "zh": ("默认在以下目录中", "先在这些目录中定位", "`AGENTS.md`", "以用户指定的为准",
+               "不要扫描整个用户主目录或磁盘"),
+        "en": ("in these folders by default", "Locate the target here first", "`AGENTS.md`",
+               "names another location", "do not scan the home directory"),
+    }
+    for locale, phrases in expected.items():
+        context = builder._repos_with_conventions(domains, "as-1", "", locale=locale)
+        assert all(phrase in context for phrase in phrases)
+        assert "private-subfolder" not in context  # Names inside a folder are never sent unasked.
+    assistant["repos"] = []
+    assert builder._repos_with_conventions(domains, "as-1", "") == ""

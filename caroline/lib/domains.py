@@ -75,9 +75,23 @@ def _repos_segment(workflow_id, wf_dir, locale="zh"):
     lines = [f"- {it['dir']}" for it in items]
     if (_domain_entry(workflow_id) or {}).get("kind") == "assistant":
         heading = "## Linked folders" if locale == "en" else "## 关联目录"
-        hint = ("The primary working directory is unchanged. Use absolute paths and read files only as needed."
-                if locale == "en" else "主工作目录不变。请使用绝对路径，按任务需要读取文件。")
-        return f"{heading}\n\n{hint}\n\n" + "\n".join(lines)
+        # 助理的主目录里通常没有项目代码。只列路径而不说明用途时,模型会先在主目录找,
+        # 找不到就去全盘搜索。这里只写查找顺序,不读取也不列出目录内容:目录可能存放个人资料。
+        if locale == "en":
+            intro = ("Projects, code and files the user mentions are in these folders by default. They are "
+                     "outside the current directory; use absolute paths:")
+            rules = ("Locate the target here first, then read only what the task needs. If a folder is not "
+                     "itself a project, list its immediate subfolders to find the right one. Before changing "
+                     "code, read `AGENTS.md` in that project, or `README.md` when there is none.\n"
+                     "If the user names another location, use that. If the target is not in these folders, ask "
+                     "the user where it is; do not scan the home directory or the whole disk.")
+        else:
+            intro = "用户提到的项目、代码和文件，默认在以下目录中。它们不在当前目录内，请使用绝对路径："
+            rules = ("先在这些目录中定位，再按任务读取所需文件。目录本身不是项目时，先列出它的第一层"
+                     "子目录，找到对应项目。修改代码前，先读该项目的 `AGENTS.md`，没有时读 `README.md`。\n"
+                     "用户指定了其他位置时，以用户指定的为准。在这些目录中找不到时，先问用户在哪里，"
+                     "不要扫描整个用户主目录或磁盘。")
+        return f"{heading}\n\n{intro}\n\n" + "\n".join(lines) + f"\n\n{rules}"
     if locale == "en":
         return ("## Code repositories\n\n"
                 "The following repositories are outside the current directory; use absolute paths:\n\n"
