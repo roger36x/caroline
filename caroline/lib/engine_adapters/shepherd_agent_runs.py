@@ -585,6 +585,14 @@ class ShepherdAgentRunsMixin:
         if entry is not None:
             self._agent_cancel(entry, reason)
 
+    def _agent_runs_open(self):
+        """Whether any run still has to write its terminal record."""
+        state = self.__dict__.get('_agent_run_state')
+        if state is None:
+            return False
+        with state.lock:
+            return bool(state.live)
+
     # ---- wait / status / cancel ----------------------------------------
     def _agent_reconcile(self, entry):
         """A live entry whose child Conversation vanished can never settle itself."""

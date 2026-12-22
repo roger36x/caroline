@@ -431,6 +431,25 @@ class AgentRuns(Base):
         self.assertNotIn(child, ad._live)
         self.assertEqual(self.record(second['run_id'])['status'], 'stopped')
 
+    def test_shutdown_waits_for_the_run_record(self):
+        ad = self.adapter
+        self.fake_turn()
+        run = self.start('HOLD:late TASK:late')
+        self.assertTrue(self.model.entered['late'].wait(30))
+        child = self.record(run['run_id'])['child']
+        ad._live.pop(self.parent)
+        finished = ad._agent_child_finished
+
+        def late(*args):
+            # The child has already left _live; its record is not written yet.
+            self.assertNotIn(child, ad._live)
+            time.sleep(.5)
+            return finished(*args)
+
+        with mock.patch.object(ad, '_agent_child_finished', late):
+            ad.shutdown()
+        self.assertEqual(self.record(run['run_id'])['status'], 'stopped')
+
     def test_total_deadline_fails_the_run(self):
         ad = self.adapter
         self.fake_turn()

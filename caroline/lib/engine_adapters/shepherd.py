@@ -1997,7 +1997,9 @@ class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRe
             ctx['aborted'] = 'interrupt'
             self.abort(sid)
         deadline = time.monotonic() + timeout
-        while any(self._live.get(sid) is ctx for sid, ctx in contexts) and time.monotonic() < deadline:
+        # A child leaves _live before its agent-run record is written; wait for both.
+        while ((any(self._live.get(sid) is ctx for sid, ctx in contexts) or self._agent_runs_open())
+               and time.monotonic() < deadline):
             time.sleep(.05)
         # Runner shutdown can race the async-started event. Keep observation alive
         # through that bounded wait, then perform one final scoped stop scan.
