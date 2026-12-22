@@ -249,6 +249,9 @@ function writeFrameState(state) {
 const EDGE_NAV_CLEAR_PX = 58;
 // 滚动模式下右箭头再往里移 10px 避开滚动条，正文也要多让出这段。
 const SCROLLBAR_CLEAR_PX = 10;
+// 面板收起、切换时会被压到几乎没有高度或宽度。此时看不到正文，引擎只能报出章节开头，
+// 不能拿它覆盖真实的阅读位置；恢复尺寸后引擎会自己回到原处。
+const MIN_READABLE_PX = 160;
 
 // 解析 getComputedStyle 返回的 rgb()/rgba() 颜色，计算感知亮度（0..1）用于深色/暖纸模式适配。
 function parseCssColor(raw) {
@@ -1028,6 +1031,8 @@ class CarolineReader {
 
   scheduleProgressSave({ location, fraction, chapter, pageLabel }) {
     if (!this.current) return;
+    const { clientWidth = 0, clientHeight = 0 } = $("#mount") || {};
+    if (clientWidth < MIN_READABLE_PX || clientHeight < MIN_READABLE_PX) return;
     if (location !== undefined) this.current.location = location;
     if (typeof fraction === "number" && !Number.isNaN(fraction)) {
       this.current.fraction = Math.max(0, Math.min(1, fraction));
@@ -1211,19 +1216,57 @@ class CarolineReader {
       }
     });
 
-    view.addEventListener("relocate", ({ detail }) => {
-      const chapter = detail?.tocItem?.label?.trim?.() || "";
+    // 打开过程中引擎会先停在章节开头，再跳到上次的位置；就绪之前的上报都不是阅读位置。
+    let ready = false;
+    const record = (detail) => {
+      if (!ready || !detail) return;
+      const { range, fraction } = detail;
+      // 视口里没有完整的文字或元素（例如一张比窗口还高的图）时，引擎退回整章的 body，
+      // 此时的位置和章节名都不可信，只有比例可用。
+      if (range?.collapsed && range.startContainer?.localName === "body") {
+        this.scheduleProgressSave({ location: null, fraction });
+        return;
+      }
       this.scheduleProgressSave({
-        location: detail?.cfi || detail?.fraction,
-        fraction: detail?.fraction ?? 0,
-        chapter,
+        location: detail.cfi || null,
+        fraction: fraction ?? 0,
+        chapter: detail.tocItem?.label?.trim?.() || "",
       });
+    };
+    view.addEventListener("relocate", ({ detail }) => record(detail));
+
+    // 引擎要等滚动停下才上报，且会略过打开后的第一次滚动；此时关闭就丢掉这段阅读。
+    // 所以滚动中按视口顶部先记一次，停下后仍以引擎上报的为准。
+    const recordScroll = () => {
+      const r = view.renderer;
+      if (!ready || !r?.scrolled || !(r.viewSize > 0)) return;
+      const { doc, index } = r.getContents?.()[0] || {};
+      const body = doc?.body?.getBoundingClientRect();
+      const spans = view.getSectionFractions?.() || [];
+      if (!body || !(spans[index + 1] >= spans[index])) return;
+      const top = r.start + (parseFloat(r.getAttribute("margin")) || 0) + 1;
+      const range = doc.caretRangeFromPoint?.(body.left + body.width / 2, top);
+      if (!range || range.startContainer === doc.body) return;
+      this.scheduleProgressSave({
+        location: view.getCFI(index, range),
+        fraction: spans[index] + (r.start / r.viewSize) * (spans[index + 1] - spans[index]),
+      });
+    };
+    let scrollRaf = 0;
+    view.renderer?.addEventListener("scroll", () => {
+      cancelAnimationFrame(scrollRaf);
+      scrollRaf = requestAnimationFrame(recordScroll);
     });
 
     this.renderToc(book.toc || [], (item) => { if (item.href) view.goTo(item.href); });
     applyStyle(this.themeObj(), this.prefs);
-    await view.init({ lastLocation: bookRec.location || undefined });
+    const savedFraction = Number(bookRec.fraction) || 0;
+    await view.init({
+      lastLocation: bookRec.location || (savedFraction > 0 ? { fraction: savedFraction } : undefined),
+    });
     applyStyle(this.themeObj(), this.prefs);
+    ready = true;
+    record(view.lastLocation);
 
     const goSection = (dir) => {
       const rtl = book.dir === "rtl";
@@ -1248,7 +1291,7 @@ class CarolineReader {
       prev: () => (this.prefs.flow === "paginated" ? view.goLeft() : goSection(-1)),
       next: () => (this.prefs.flow === "paginated" ? view.goRight() : goSection(1)),
       goToFraction: (f) => view.goToFraction(f),
-      destroy: () => { ro.disconnect(); try { view.close?.(); } catch {} view.remove(); },
+      destroy: () => { ready = false; cancelAnimationFrame(scrollRaf); ro.disconnect(); try { view.close?.(); } catch {} view.remove(); },
     };
   }
 

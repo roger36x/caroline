@@ -271,6 +271,8 @@ body.toc-open .top-l { opacity: 0; pointer-events: none; }
   color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%;
 }
 .rd-pdf-text ::selection { background: rgba(114, 148, 204, .35); }
+/* pdf.js 往 body 里加的测字画布，上游样式表负责隐藏；不隐藏会占掉大半高度，把正文挤成一条。 */
+.hiddenCanvasElement { position: absolute; top: 0; left: 0; width: 0; height: 0; display: none; }
 
 /* TXT renderer */
 .txt-scroll { flex: 1; overflow-y: auto; padding: 24px clamp(24px, 6vw, 72px) 84px; }
