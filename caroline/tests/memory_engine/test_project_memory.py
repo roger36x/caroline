@@ -430,6 +430,92 @@ def test_cmd_env_overrides_pi_channel(tmp_path, mem_root, monkeypatch):
     assert called == []
 
 
+def _long_note(size, role="rollup"):
+    heads = project_memory.HEADINGS
+    pad = "字" * (size // len(heads))
+    return (f"---\nid: project-memory-risk\ntype: project\ntier: notes\nkind: judgment\n"
+            f"confidence: reported\nrole: {role}\nstatus: 正常\npending_decisions: 0\n"
+            f"pending_actions: 0\n---\n\n" + "\n\n".join(f"## {h}\n\n{pad}" for h in heads) + "\n")
+
+
+def _scripted_pi(monkeypatch, answers):
+    calls = []
+    def run(_pi, _model, prompt, _cwd, system="", timeout=0, thinking=""):
+        calls.append((prompt, system, thinking))
+        answer = answers[len(calls) - 1]
+        usage = {"input": 10, "output": 5, "cached": 0, "cache_write": None}
+        return (answer, "", "", usage) if isinstance(answer, str) else (None, *answer, usage)
+    monkeypatch.setattr(project_memory, "_run_pi", run)
+    monkeypatch.setattr(project_memory.cli_path, "which", lambda _name: "pi")
+    monkeypatch.setenv("MEMORY_ENGINE_PI_MODELS", "a/model")
+    return calls
+
+
+def _pi_refresh(tmp_path, mem_root):
+    recorded = []
+    host = Host(repo_root=str(tmp_path), mem_root=mem_root, log=lambda *_a: None,
+                record_usage=lambda *a: recorded.append(a))
+    ok, reason, detail = project_memory.run_engine(host, [("risk", {"staging": str(tmp_path / "s.md")})])
+    return ok, reason, detail, recorded
+
+
+def test_pi_overlong_output_is_shortened_by_the_same_model(tmp_path, mem_root, monkeypatch):
+    short = _long_note(4000).split("---\n\n", 1)[1]
+    calls = _scripted_pi(monkeypatch, [_long_note(8000), "好的，如下：\n" + short])
+    ok, reason, detail, recorded = _pi_refresh(tmp_path, mem_root)
+    assert ok, (reason, detail)
+    prompt, system, _thinking = calls[1]
+    assert system == project_memory.PI_SHORTEN_SYSTEM and "- 待你处理：现有" in prompt
+    assert calls[0][0] not in prompt                      # 只带上一稿，不重复附材料
+    text = open(project_memory.model_path(mem_root, "risk"), encoding="utf-8").read()
+    assert "好的，如下" not in text and "id: project-memory-risk" in text
+    assert recorded == [("memory-rebuild", "a/model",
+                         {"input": 20, "output": 10, "cached": 0, "cache_write": None}, "ok")]
+
+
+def test_pi_output_still_overlong_after_two_rounds_is_rejected(tmp_path, mem_root, monkeypatch):
+    long = _long_note(8000)
+    calls = _scripted_pi(monkeypatch, [long, long, long])
+    ok, reason, detail, recorded = _pi_refresh(tmp_path, mem_root)
+    assert not ok and reason == "invalid-output" and "超过 6000" in detail
+    assert len(calls) == 3 and recorded[0][3] == "invalid"
+    assert not os.path.exists(project_memory.model_path(mem_root, "risk"))
+
+
+def test_pi_shorten_failure_reports_the_real_reason(tmp_path, mem_root, monkeypatch):
+    _scripted_pi(monkeypatch, [_long_note(8000), ("timeout", "超过 600 秒未结束")])
+    ok, reason, detail, _recorded = _pi_refresh(tmp_path, mem_root)
+    assert not ok and reason == "timeout" and "压缩失败" in detail
+
+
+def test_pi_fixed_metadata_is_filled_but_wrong_id_is_rejected(tmp_path, mem_root, monkeypatch):
+    _scripted_pi(monkeypatch, [_long_note(400, role="summary"),
+                              _long_note(400).replace("project-memory-risk", "project-memory-other")])
+    assert _pi_refresh(tmp_path, mem_root)[0]
+    monkeypatch.setattr(project_memory, "_run_pi", lambda *_a, **_k: (
+        _long_note(400).replace("project-memory-risk", "project-memory-other"), "", "", {}))
+    ok, reason, detail, _recorded = _pi_refresh(tmp_path, mem_root)
+    assert not ok and "id 应为 project-memory-risk" in detail
+
+
+def test_pi_channel_loads_reviewed_providers_and_thinking(tmp_path, mem_root, monkeypatch):
+    seen = []
+    class Result:
+        returncode, stdout, stderr = 1, b"", b""
+    monkeypatch.setattr(project_memory, "_provider_args", lambda: ["--extension", "/x/providers.ts"])
+    monkeypatch.setattr(project_memory.subprocess, "run", lambda cmd, **_k: seen.append(cmd) or Result())
+    project_memory._run_pi("pi", "a/b", "x", str(tmp_path), thinking="low")
+    cmd = seen[0]
+    assert cmd[cmd.index("--no-extensions") + 1:][:2] == ["--extension", "/x/providers.ts"]
+    assert cmd[cmd.index("--thinking") + 1] == "low" and "--no-tools" in cmd
+    path = os.path.join(project_memory._state_dir(mem_root), project_memory.CHANNEL_FILE)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"pi_models": ["a/b"], "thinking": "loud"}, f)
+    monkeypatch.setattr(project_memory.cli_path, "which", lambda _name: "pi")
+    ok, reason, detail, _recorded = _pi_refresh(tmp_path, mem_root)
+    assert not ok and reason == "config" and "loud" in detail
+
+
 def test_clean_inline_output_restores_missing_frontmatter_close():
     raw = "前言\n---\nid: x\ncapsule: y\n\n## Project context\n\n内容"
     out = project_memory._clean_inline_output(raw)

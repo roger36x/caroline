@@ -14,7 +14,9 @@ env(MEMORY_ENGINE_* 优先，CAROLINE_* 兼容)：
   PI_MODELS 逗号分隔的 Pi 模型列表（如 openrouter/qwen/qwen3.8-27b,deepseek/deepseek-flash），
   按顺序尝试；也可写在 <状态目录>/project-memory/channel.json 的 pi_models。
   两者都未设置时使用本机 Claude Code（claude -p）。
+  PI_THINKING 指定 Pi 的思考强度；也可写在 channel.json 的 thinking。未设置时用 Pi 自己的默认值。
 
+Pi 通道只加载 Caroline 审核过的 Provider 扩展。正文超长时把上一稿按节退回压缩，最多两次。
 Pi 通道把材料内联进提示并禁用全部工具，模型读不到 sealed 或其他文件。主模型失败后改用下一个
 模型时，失败原因写入 fallbacks.jsonl，并附在本轮调度报告里；全部失败才算本轮失败。
 """
@@ -31,7 +33,7 @@ import time
 
 import cli_path
 
-from .frontmatter import read_note, write_note
+from .frontmatter import dump_note, parse_note, read_note, write_note
 
 from . import claims, event_input, layout
 
@@ -47,6 +49,7 @@ MEMO_LIMIT = 4000
 INLINE_FILE_LIMIT = 60_000
 INLINE_TOTAL_LIMIT = 240_000
 PI_TIMEOUT = 600
+PI_THINKING = ("off", "minimal", "low", "medium", "high", "xhigh")
 CHANNEL_FILE = "channel.json"
 FALLBACK_LOG = "fallbacks.jsonl"
 PI_SYSTEM = ("你是 Caroline 记忆引擎的文本生成器。只按用户消息里的输出契约输出一份完整的 Markdown 文件，"
@@ -54,11 +57,16 @@ PI_SYSTEM = ("你是 Caroline 记忆引擎的文本生成器。只按用户消�
 PI_SYSTEM_EN = ("You are the text generator of the Caroline memory engine. Output one complete Markdown "
                 "file exactly as the output contract in the user message requires; do not call "
                 "tools and do not output anything else.")
+PI_SHORTEN_SYSTEM = "你是中文编辑，只负责缩短文字，不调用工具。"
+PI_SHORTEN_SYSTEM_EN = "You are an editor. Only shorten the text; do not call tools."
 MODEL_FILE = "rollup-current.md"
 RECOVERABLE_OUTPUT_REASONS = {"invalid-output"}
 ROLE = "rollup"
 # 四节通用项目记忆的硬上限；提示里引导常规项目保持在 1,500–3,500 字，避免被逼成电报体。
 BODY_CHAR_LIMIT = 6000
+# 超长稿退回压缩的目标与次数；仍超长时按输出不合格处理，不机械截断。
+SHORTEN_GOAL = 5300
+SHORTEN_ROUNDS = 2
 TOP_RISK_CHARS = 80
 HEADINGS = ("项目概况", "待你处理", "当前进展与风险", "已定方案与长期约束")
 EN_HEADINGS = ("Project context", "Needs your input", "Progress and risks", "Decisions and constraints")
@@ -949,6 +957,87 @@ def pi_models(mem_root):
     return [m.strip() for m in value], ""
 
 
+def pi_thinking(mem_root):
+    """Pi 的思考强度；未设置返回空串，取值无效时抛 ValueError。"""
+    value = env_get("PI_THINKING", "").strip()
+    path = os.path.join(_state_dir(mem_root), CHANNEL_FILE)
+    if not value and os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            value = json.load(f).get("thinking") or ""
+    if value and value not in PI_THINKING:
+        raise ValueError(f"thinking 取值无效：{value!r}，可用 {'、'.join(PI_THINKING)}")
+    return value
+
+
+def _provider_args():
+    """只加载 Caroline 审核过的 Provider；--no-extensions 仍关闭自动发现。"""
+    from pi_extensions import provider_extension_args
+    return provider_extension_args()
+
+
+def _body_len(body):
+    return len(claims.strip_anchors(body))
+
+
+def _shorten_prompt(body, size, en=False):
+    """按节给出字数目标的压缩请求；只带上一稿，不重复附材料。"""
+    matches, rows = _section_matches(body), []
+    for i, match in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(body)
+        part = _body_len(body[match.start():end])
+        goal = part * SHORTEN_GOAL // max(size, 1)
+        rows.append(f"- {match.group(1)}: {part} characters now, at most {goal}" if en
+                    else f"- {match.group(1)}：现有 {part} 字符，压到 {goal} 以内")
+    if en:
+        return (f"The project memory body below has {size} characters; the limit is {BODY_CHAR_LIMIT}. "
+                f"Shorten it to at most {SHORTEN_GOAL}.\n\nTargets per section:\n" + "\n".join(rows) +
+                "\n\nRules: keep the second-level headings and their order; shorten sentence by sentence, "
+                "drop background, minor numbers and repetition, and merge similar items; keep the core "
+                "conclusion of every pending item and long-term constraint; keep HTML comment markers on "
+                "the items they belong to; add nothing new and use no tables. Output only the shortened "
+                "body, starting from the first \"## \".\n\n" + body)
+    return (f"下面是一份项目记忆正文，共 {size} 个字符，上限 {BODY_CHAR_LIMIT}。请缩短到 {SHORTEN_GOAL} 以内。\n\n"
+            "各节目标：\n" + "\n".join(rows) +
+            "\n\n规则：二级标题及顺序不变；逐条缩短句子，删去背景、数字细节和重复说明，同类条目合并；"
+            "待处理事项和长期约束每条的核心结论都要留下；HTML 注释形式的标记原样保留在所属条目上；"
+            "不新增内容，不用表格。只输出缩短后的正文，从第一个“## ”开始。\n\n" + body)
+
+
+def _finish_pi_output(text, call, en=False):
+    """补齐程序固定的元数据；正文超长时退回同一模型压缩。
+
+    ``call(prompt, system)`` 与 ``_run_pi`` 返回相同。返回 ``(文本或 None, 失败类别, 说明, [用量…])``。
+    frontmatter 无法解析时原样返回，由 ``_validate`` 报错。
+    """
+    try:
+        fm, body = parse_note(text, "pi-output")
+    except Exception:
+        return text, "", "", []
+    # 这五项是程序的契约常量，不是模型的判断；id 仍由 _validate 核对，防止写错工作区。
+    fm.update(type="project", tier="notes", kind="judgment", confidence="reported", role=ROLE)
+    usages = []
+    for _round in range(SHORTEN_ROUNDS):
+        size = _body_len(body)
+        if size <= BODY_CHAR_LIMIT:
+            break
+        short, reason, detail, usage = call(_shorten_prompt(body, size, en),
+                                            PI_SHORTEN_SYSTEM_EN if en else PI_SHORTEN_SYSTEM)
+        usages.append(usage)
+        if short is None:
+            return None, reason, f"正文 {size} 字符，压缩失败：{detail}", usages
+        first = re.search(r"(?m)^## ", short)
+        if not first:
+            return None, "invalid-output", f"正文 {size} 字符，压缩结果没有二级标题", usages
+        body = short[first.start():]
+    return dump_note(fm, body), "", "", usages
+
+
+def _sum_usage(rows):
+    keys = ("input", "output", "cached", "cache_write")
+    return {key: (sum(row.get(key) or 0 for row in rows)
+                  if any(row.get(key) is not None for row in rows) else None) for key in keys}
+
+
 def _clean_inline_output(text):
     """去掉模型偶尔加上的代码围栏或前言，保留从 frontmatter 开始的完整文件。"""
     text = str(text or "").strip()
@@ -987,10 +1076,16 @@ def _model_env(*, pi=False):
     return env
 
 
-def _run_pi(pi, model, prompt, cwd, system=PI_SYSTEM, timeout=PI_TIMEOUT):
+def _run_pi(pi, model, prompt, cwd, system=PI_SYSTEM, timeout=PI_TIMEOUT, thinking=""):
     """调用一次 Pi。返回 ``(正文或 None, 失败类别, 说明, 用量)``。"""
-    cmd = [pi, "-p", "--mode", "json", "--no-session", "--no-tools", "--no-extensions", "--no-skills",
-           "--no-context-files", "--model", model, "--system-prompt", system]
+    try:
+        providers = _provider_args()
+    except Exception as exc:
+        return None, "config", f"Provider 扩展不可用：{type(exc).__name__}: {exc}", {}
+    cmd = [pi, "-p", "--mode", "json", "--no-session", "--no-tools", "--no-extensions", *providers,
+           "--no-skills", "--no-context-files", "--model", model, "--system-prompt", system]
+    if thinking:
+        cmd += ["--thinking", thinking]
     t_wall, t_mono = time.time(), time.monotonic()
     try:
         # Decode in the caller, not Windows subprocess reader threads: their
@@ -1039,9 +1134,14 @@ def run_short(mem_root, prompt, system, timeout=60):
     pi = cli_path.which("pi") if models and not error else None
     if not pi:
         return None, "", ([{"model": "", "reason": "config", "detail": error, "usage": {}}] if error else []), {}
+    try:
+        thinking = pi_thinking(mem_root)
+    except (OSError, ValueError) as exc:
+        return None, "", [{"model": "", "reason": "config", "detail": str(exc), "usage": {}}], {}
     attempts = []
     for model in models:
-        text, reason, detail, usage = _run_pi(pi, model, prompt, _state_dir(mem_root), system, timeout)
+        text, reason, detail, usage = _run_pi(pi, model, prompt, _state_dir(mem_root), system, timeout,
+                                              thinking)
         if text is not None:
             return text.strip(), model, attempts, usage
         attempts.append({"model": model, "reason": reason, "detail": str(detail)[:ERR_KEEP], "usage": usage})
@@ -1092,6 +1192,10 @@ def _run_pi_engine(host, ws_items, models):
     pi = cli_path.which("pi")
     if not pi:
         return False, "no-engine", "已配置 Pi 记忆通道，但 PATH 里找不到 pi"
+    try:
+        thinking = pi_thinking(host.mem_root)
+    except (OSError, ValueError) as exc:
+        return False, "config", str(exc)
     state_dir = _state_dir(host.mem_root)
     mark = os.path.join(state_dir, "running")
     coverage = _coverage_snapshot(host.mem_root)
@@ -1107,7 +1211,14 @@ def _run_pi_engine(host, ws_items, models):
                 return False, "input", f"{ws}: 材料读取失败：{exc}"[:ERR_KEEP]
             attempts = []
             for model in models:
-                text, reason, detail, usage = _run_pi(pi, model, prompt, state_dir, _pi_system(prompt))
+                def call(text, system, model=model):
+                    return _run_pi(pi, model, text, state_dir, system, thinking=thinking)
+                text, reason, detail, usage = call(prompt, _pi_system(prompt))
+                if text is not None:
+                    text, reason, detail, more = _finish_pi_output(
+                        text, call, en=_pi_system(prompt) == PI_SYSTEM_EN)
+                    if more:
+                        usage = _sum_usage([usage, *more])
                 if text is not None:
                     os.makedirs(os.path.dirname(item["staging"]), exist_ok=True)
                     with open(item["staging"], "w", encoding="utf-8") as f:

@@ -143,7 +143,7 @@ def test_missing_style_in_both_engine_paths_never_launches_model(tmp_path, mem_r
     host = Host(repo_root=str(tmp_path), mem_root=mem_root)
     item = {"staging": str(tmp_path / "staging.md")}
     monkeypatch.setattr(pm, "STYLE_FILE", str(tmp_path / "missing.md"))
-    monkeypatch.setattr(pm, "env_get", lambda *_: "custom")
+    monkeypatch.setattr(pm, "env_get", lambda name, *_: "" if name == "PI_THINKING" else "custom")
     monkeypatch.setattr(pm, "_command", lambda: ["unused"])
     monkeypatch.setattr(pm.cli_path, "which", lambda _: "unused")
     def forbidden(*args, **kwargs):
