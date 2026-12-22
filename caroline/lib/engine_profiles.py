@@ -15,11 +15,13 @@ import oscompat  # Windows 上补齐常量；私有存储仍按 require_backend(
 from pathlib import Path
 import re
 import stat
+import time
 import uuid
 
 ENGINES = ('claude', 'codex', 'pi')
 ID = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9])?\Z')
 MAX_METADATA = 1_048_576
+LOCK_CREATE_ATTEMPTS = 10
 MISSING = object()
 
 
@@ -143,13 +145,25 @@ def replace_json(directory, name, value):
             pass
 
 
+def _open_lock(directory, name):
+    """macOS can report ENOENT when several processes first create the same file
+    through openat(O_CREAT). Retry that case only; a removed directory still fails."""
+    for remaining in reversed(range(LOCK_CREATE_ATTEMPTS)):
+        try:
+            return os.open(name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
+                           0o600, dir_fd=directory)
+        except FileNotFoundError:
+            if not remaining:
+                raise
+            time.sleep(.001)
+
+
 @contextmanager
 def metadata_lock(directory, name='.metadata-lock'):
     require_backend()
     _filename(name)
     import fcntl
-    fd = os.open(name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
-                 0o600, dir_fd=directory)
+    fd = _open_lock(directory, name)
     try:
         before = check_private(fd)
         fcntl.flock(fd, fcntl.LOCK_EX)

@@ -9,6 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
 from engine_profiles import EngineProfile, ProfileError
+import engine_profiles
 import session_ownership as ownership
 from session_ownership import OwnershipError, OwnershipRegistry
 
@@ -206,6 +207,31 @@ def test_concurrent_processes_do_not_lose_registration(fixture):
                 child.terminate()
                 child.join()
         queue.close()
+
+
+@pytest.mark.parametrize('failures,error', [(1, None), (99, FileNotFoundError), (1, PermissionError)])
+def test_lock_creation_retries_only_transient_enoent(tmp_path, monkeypatch, failures, error):
+    """macOS 上并发首次创建锁文件会误报 ENOENT；只重试它，次数用完或其他错误照常失败。"""
+    real, calls = os.open, []
+
+    def flaky(name, *args, **kwargs):
+        if name == '.metadata-lock':
+            calls.append(name)
+            if len(calls) <= failures:
+                raise (error or FileNotFoundError)(name)
+        return real(name, *args, **kwargs)
+    directory = real(tmp_path, os.O_RDONLY)
+    monkeypatch.setattr(engine_profiles.os, 'open', flaky)
+    try:
+        if error:
+            with pytest.raises(error):
+                engine_profiles._open_lock(directory, '.metadata-lock')
+        else:
+            os.close(engine_profiles._open_lock(directory, '.metadata-lock'))
+        assert len(calls) == {None: 2, FileNotFoundError: engine_profiles.LOCK_CREATE_ATTEMPTS,
+                              PermissionError: 1}[error]
+    finally:
+        os.close(directory)
 
 
 @pytest.mark.parametrize('damage', ['index', 'namespace', 'anchor'])
