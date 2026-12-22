@@ -17,7 +17,7 @@ Shepherd Mode 是独立的会话模式，不是额外的执行引擎。它保留
 - 从 Google 安装官方 `agy` 后，在「设置 → AI 引擎 → Antigravity」打开 Google 登录。登录与 `agy acp` 使用同一个 Caroline 专用 `--gemini-dir`，由官方 CLI 管理凭证；Caroline 不读取或拷贝令牌，不用 API Key 代替订阅。安装状态、登录状态和账号对应的实际模型权益分别核验：设置页通过本地 `agy acp` 的 `initialize` 与 `session/new` 探测登录态与可用模型列表，并在探测后清理临时会话文件；返回 `-32000` 判为未登录，超时或其他错误保持未核实；结果按内存缓存并支持后台刷新，打开登录或真实会话认证变化时立即刷新缓存。
 - 启动使用本地 ACP v1。普通消息由 `session/prompt` 发送；复开同一原生会话用 `session/load`，解析不了或加载失败不会另开会话重发。Caroline 保存自身消息投影，不收录在普通终端直接运行 `agy` 的历史。
 - 发出提示前要求官方进程明确回报 `default` 审批档。Caroline 只接管进程交给 ACP 客户端的单次审批；不代执行 ACP 文件或终端请求，不将此配置视为对原生工具的全面沙箱。取消和超时不会授权。只有匹配的 prompt 响应及已知 `stopReason` 才能确认终态。
-- 模型与思考强度目录取自 `agy` 会话自报的 `model` 与 `thought_level` 选项并缓存在本机 `adapter/antigravity/catalog.json`（首次打开菜单前通过空会话探测，未登录时回落占位项）；Antigravity 已接入 Shepherd 连续会话，独立普通会话预览不开放 `/compact` 与原生分支。使用不含敏感内容的新会话验收账号、真实调用、工具审批和取消后再扩大使用。
+- 模型与思考强度目录取自 `agy` 会话自报的 `model` 与 `thought_level` 选项并缓存在本机 `adapter/antigravity/catalog.json`（首次打开菜单前通过空会话探测，未登录时回落占位项）；强度档位随模型不同，有的模型没有档位，因此按模型分别记录，未知时不显示，也不借用其他模型的档位。发送前再按当前模型核对：保存的强度不受支持时，改用不高于它的最高档照常发送，提示用户并同步会话设置；所选模型已不提供时明确报错，不替换模型；Antigravity 已接入 Shepherd 连续会话，独立普通会话预览不开放 `/compact` 与原生分支。使用不含敏感内容的新会话验收账号、真实调用、工具审批和取消后再扩大使用。
 
 ## Freehand（Shepherd）
 

@@ -593,7 +593,8 @@ class Product(unittest.TestCase):
                          (self.sid, 125, ctx['ms']))
         self.assertIn('shared conversation', self.log('prompt')[0]['system'])
         models = worker.options_catalog()['models']
-        self.assertEqual([row['id'] for row in models], ['gemini-4-neon', 'claude-opus-5-5'])
+        self.assertEqual([row['id'] for row in models],
+                         ['gemini-4-neon', 'claude-opus-5-5', 'orchestrator'])
         self.assertEqual(models[0]['contextWindow'], 1048576)  # From agy's own usage report.
         error, _ = self.turn('again', {'model': 'claude-opus-5-5', 'effort': 'low'})
         self.assertIsNone(error)
@@ -601,6 +602,79 @@ class Product(unittest.TestCase):
         self.assertEqual(second['session'], first['session'])  # Model change keeps the session.
         self.assertEqual(second['config'], {'model': 'claude-opus-5-5', 'thought_level': 'low',
                                             'mode': 'default'})
+
+    def settings(self):
+        return self.adapter.saved_engine_options(self.sid, 'antigravity')
+
+    def notices(self):
+        """Distinct notices; one notice is republished as the environment changes."""
+        return {row['issueID']: row['label'] for row in self.bus.of('session.environment')
+                if row.get('stage') == 'model_options'}
+
+    def test_unsupported_effort_is_lowered_and_never_blocks_the_session(self):
+        choice = {'model': 'claude-opus-5-5', 'effort': 'xhigh'}
+        self.adapter.update_session_options(self.sid, choice, engine='antigravity')
+        error, _ = self.turn('hello', choice)
+        self.assertIsNone(error)
+        sent = self.log('prompt')[0]['config']
+        self.assertEqual((sent['model'], sent['thought_level']), ('claude-opus-5-5', 'high'))
+        self.assertEqual(self.settings()['effort'], 'high')
+        self.assertEqual(self.settings()['model'], 'claude-opus-5-5')
+        expected = ['claude-opus-5-5 不支持推理强度 xhigh，本轮改用 high']
+        self.assertEqual(list(self.notices().values()), expected)
+        error, _ = self.turn('again', self.settings())
+        self.assertIsNone(error)
+        self.assertEqual(list(self.notices().values()), expected)  # Once, not every turn.
+
+    def test_model_without_levels_still_runs(self):
+        choice = {'model': 'orchestrator', 'effort': 'high'}
+        self.adapter.update_session_options(self.sid, choice, engine='antigravity')
+        error, _ = self.turn('hello', choice)
+        self.assertIsNone(error)
+        self.assertEqual(self.log('prompt')[0]['config']['model'], 'orchestrator')
+        self.assertNotIn('thought_level', [row['configId'] for row in self.log('set_config')])
+        self.assertEqual(self.settings().get('effort'), '')
+
+    def test_newer_choice_is_not_overwritten_and_child_runs_do_not_fail(self):
+        choice = {'model': 'claude-opus-5-5', 'effort': 'xhigh'}
+        self.adapter.update_session_options(self.sid, {**choice, 'effort': 'low'}, engine='antigravity')
+        error, _ = self.turn('hello', choice)
+        self.assertIsNone(error)
+        self.assertEqual(self.settings()['effort'], 'low')
+        self.adapter.update_session_options(self.sid, choice, engine='antigravity')
+        with mock.patch.object(self.adapter, 'agent_run_child', return_value=True):
+            error, _ = self.turn('child', choice)
+        self.assertIsNone(error)
+        self.assertEqual(self.settings()['effort'], 'xhigh')
+
+    def test_unavailable_model_is_named_and_never_replaced(self):
+        from shepherd.store import Conflict
+        with self.assertRaisesRegex(Conflict, 'retired-model'):
+            error, _ = self.turn('hello', {'model': 'retired-model'})
+            raise Conflict(error or 'sent')
+        self.assertFalse(any(row['event'] == 'prompt' for row in map(json.loads,
+            (self.profile / 'fake-log.jsonl').read_text().splitlines())))
+
+    def test_catalog_keeps_levels_per_model(self):
+        import time
+        worker = self.adapter._worker('antigravity')
+        # A cache written before per-model levels must not leak its shared list.
+        worker._agy_catalog = {'models': [{'id': 'claude-opus-5-5', 'label': 'x'}],
+                               'efforts': [{'id': 'xhigh', 'label': 'Extra'}]}
+        self.profile.mkdir(mode=0o700, parents=True)  # agy profiles must be private.
+        (self.profile / 'antigravity-cli').mkdir(mode=0o700)
+        self.assertEqual(worker.options_catalog()['models'][0]['efforts'], [])
+        expected = {'gemini-4-neon': ['low', 'medium', 'high', 'xhigh'],
+                    'claude-opus-5-5': ['low', 'medium', 'high'], 'orchestrator': []}
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if set(worker._agy_catalog.get('modelEfforts') or {}) == set(expected):
+                break
+            time.sleep(.05)
+        self.assertEqual({row['id']: [item['id'] for item in row['efforts']]
+                          for row in worker.options_catalog()['models']}, expected)
+        self.assertNotIn('efforts', worker._agy_catalog)
+        self.assertFalse((self.profile / 'fake-log.jsonl').read_text().count('"prompt"'))
 
     def test_tool_card_and_approval_bridge(self):
         import time

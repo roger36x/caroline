@@ -145,7 +145,8 @@ def presentation_only(engine, args):
     if engine == 'freehand':
         return kind in ('delta', 'start', 'end', 'answer', 'compaction')
     if engine == 'antigravity':
-        return kind in ('agy_update', 'agy_config', 'agy_model', 'agy_usage', 'agy_terminal')
+        return kind in ('agy_update', 'agy_config', 'agy_effort', 'agy_model', 'agy_usage',
+                        'agy_terminal')
     return engine == 'pi' and kind in {
         'message_start', 'message_update', 'tool_execution_start',
         'tool_execution_update', 'tool_execution_end', 'turn_end',

@@ -246,7 +246,17 @@ class AntigravityAdapter(CliAdapter):
             models = self._catalog_rows(options, 'model')
             if not models:
                 return
-            value.update(models=models, efforts=self._catalog_rows(options, 'thought_level'))
+            value.pop('efforts', None)  # Older caches applied one model's levels to every model.
+            value['models'] = models
+            known = value.get('modelEfforts') if isinstance(value.get('modelEfforts'), dict) else {}
+            ids = {row['id'] for row in models}
+            known = {key: rows for key, rows in known.items() if key in ids}
+            current = next((row.get('currentValue') for row in options
+                            if isinstance(row, dict) and row.get('id') == 'model'), None)
+            if current in ids:
+                # agy reports levels for the selected model only; some models have none.
+                known[current] = self._catalog_rows(options, 'thought_level')
+            value['modelEfforts'] = known
             note_auth_state(True, [row['id'] for row in models])
         if window is not None:
             model, size = window
@@ -279,11 +289,13 @@ class AntigravityAdapter(CliAdapter):
                 value = {}
             self._agy_catalog = value if isinstance(value, dict) else {}
             value = self._agy_catalog
-        efforts = [row for row in value.get('efforts') or [] if isinstance(row, dict)]
+        known = value.get('modelEfforts') if isinstance(value.get('modelEfforts'), dict) else {}
         windows = value.get('windows') if isinstance(value.get('windows'), dict) else {}
         models = [{'id': row.get('id'), 'label': row.get('label') or row.get('id'),
                    'description': '', 'default': index == 0, 'defaultEffort': '',
-                   'efforts': efforts,
+                   # Unknown until agy reports this model; never borrowed from another.
+                   'efforts': [item for item in known.get(row.get('id')) or []
+                               if isinstance(item, dict)],
                    # Observed from agy's own usage report for this model, never assumed.
                    **({'contextWindow': windows[row.get('id')]}
                       if type(windows.get(row.get('id'))) is int else {})}
@@ -292,20 +304,19 @@ class AntigravityAdapter(CliAdapter):
             # agy only lists its models inside a session; nothing is guessed before that.
             models = [{'id': 'default', 'label': 'Antigravity 默认模型', 'default': True,
                        'description': '首次对话后可选择其他模型', 'defaultEffort': '', 'efforts': []}]
-        if not value.get('models'):
+        if not value.get('models') or any(row['id'] not in known for row in models):
             self._prefetch_catalog()
         return {**out, 'models': models,
                 'modes': [{'id': key, 'label': label} for key, label in self.MODES]}
 
     def _prefetch_catalog(self):
-        """Ask agy once for its model list so the menu is usable before the first turn.
+        """Ask agy once for its models and each model's levels, so the menu is usable early.
 
         An empty session is opened and deleted; no prompt is sent. Not being
         logged in simply leaves the placeholder model in place.
         """
         if getattr(self, '_agy_prefetch', False) or self._shutting_down:
             return
-        self._agy_prefetch = True
         executable = shutil.which(self.binary)
         if not executable:
             return
@@ -313,6 +324,7 @@ class AntigravityAdapter(CliAdapter):
         profile = profile_dir(os.path.dirname(os.path.dirname(self.dir)))
         if not os.path.isdir(os.path.join(profile, 'antigravity-cli')):
             return  # agy has never run with this profile, so nobody is logged in.
+        self._agy_prefetch = True  # Only a real attempt counts; a later login may still probe.
 
         def work():
             import tempfile
@@ -336,6 +348,16 @@ class AntigravityAdapter(CliAdapter):
                         session = setup.get('sessionId') if isinstance(setup.get('sessionId'), str) else ''
                         self._remember_catalog(setup.get('configOptions'))
                         note_auth_state(True)
+                        known = self._agy_catalog.get('modelEfforts') or {}
+                        for row in self._agy_catalog.get('models') or []:
+                            if session and row['id'] not in known:
+                                try:
+                                    chosen = conn.exchange('session/set_config_option', {
+                                        'sessionId': session, 'configId': 'model',
+                                        'value': row['id']}, timeout=15)
+                                except AcpRemoteError:
+                                    continue  # One refused model must not hide the others.
+                                self._remember_catalog(chosen.get('configOptions'))
                     finally:
                         conn.close()
             except AcpRemoteError as exc:
@@ -373,6 +395,22 @@ class AntigravityAdapter(CliAdapter):
         self.bus.publish({'type': 'session.stats', 'properties': {
             'sessionID': ctx['sid'], 'tokens': int(usage.get('total') or 0),
             'ms': elapsed, 'cost': 0}})
+
+    def _agy_effort_adjusted(self, ctx, obj):
+        """Say which level really ran, and stop offering the unsupported one again."""
+        requested, applied = str(obj.get('requested') or '')[:40], str(obj.get('applied') or '')[:40]
+        model = str(obj.get('model') or '')[:120]
+        outcome = f'本轮改用 {applied}' if applied else '本轮按模型默认方式执行'
+        details = ['消息照常发送，没有更换模型。']
+        store = getattr(self, 'owner', None)
+        # A choice made while this turn was starting wins over the adjustment, and
+        # one-shot child runs never accept setting changes.
+        if (store is not None and not store.agent_run_child(ctx['sid'])
+                and store.saved_engine_options(ctx['sid'], self.name).get('effort') == requested):
+            store.update_session_options(ctx['sid'], {'effort': applied}, engine=self.name)
+            details.append('会话的推理强度设置已同步调整。')
+        self._ctx_env_publish(ctx, {'state': 'warning', 'stage': 'model_options', 'scope': 'turn',
+            'label': f'{model} 不支持推理强度 {requested}，{outcome}', 'details': details})
 
     def _agy_tool(self, ctx, update):
         call_id = update.get('toolCallId')
@@ -447,6 +485,8 @@ class AntigravityAdapter(CliAdapter):
             self._agy_stats(ctx)
         elif kind == 'agy_config':
             self._remember_catalog(obj.get('options'))
+        elif kind == 'agy_effort':
+            self._agy_effort_adjusted(ctx, obj)
         elif kind == 'agy_model':
             model = obj.get('model')
             if isinstance(model, str) and model:

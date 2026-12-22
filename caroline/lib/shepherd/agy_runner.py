@@ -32,6 +32,7 @@ def turn_system_prompt(system_text):
 AUTH_REQUIRED = -32000
 SETUP_TIMEOUT = 90
 MODES = ('default', 'accept-edits', 'plan', 'auto')
+EFFORT_ORDER = ('off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max')
 STOP = {'end_turn': 'completed', 'max_tokens': 'completed', 'max_turn_requests': 'completed',
         'refusal': 'completed', 'cancelled': 'interrupted_confirmed'}
 _EXACT_KEYS = frozenset(('command', 'commandline', 'cwd', 'path', 'file_path'))
@@ -124,6 +125,28 @@ def _current_config(options_list):
             if isinstance(value, str):
                 out[row['id']] = value
     return out
+
+
+def _choices(options_list, name):
+    """Values agy offers now; None when it does not enumerate them."""
+    for row in options_list if isinstance(options_list, list) else ():
+        if isinstance(row, dict) and row.get('id') == name:
+            rows = row.get('options')
+            return ([item['value'] for item in rows
+                     if isinstance(item, dict) and isinstance(item.get('value'), str)]
+                    if isinstance(rows, list) else None)
+    return []
+
+
+def supported_effort(requested, offered):
+    """The highest offered level not above the request; '' keeps the native level."""
+    if offered is None or requested in offered:
+        return requested
+    if requested not in EFFORT_ORDER:
+        return ''
+    limit = EFFORT_ORDER.index(requested)
+    lower = [value for value in EFFORT_ORDER[:limit] if value in offered]
+    return lower[-1] if lower else ''
 
 
 def own_rounds(store_root, binding):
@@ -587,6 +610,11 @@ def run_agy(runner, prompt, rounds, checkpoint, dispatch, locate):
             # own UI does; the selection is therefore not part of the context key.
             model = str(options.get('_agy_model') or '')
             if model and model != 'default' and current.get('model') != model:
+                offered = _choices(config_options, 'model')
+                if offered and model not in offered:
+                    # Never substitute another model: cost and behavior are the user's choice.
+                    raise Conflict(f'Antigravity 当前不提供所选模型 {model[:120]}，'
+                                   '消息未发送；请在模型菜单中改选')
                 confirmed = call('session/set_config_option',
                                  {'sessionId': session, 'configId': 'model', 'value': model})
                 if _option(confirmed, 'model').get('currentValue') != model:
@@ -597,10 +625,20 @@ def run_agy(runner, prompt, rounds, checkpoint, dispatch, locate):
                 else:
                     current['model'] = model
                 config_dirty = True
-            effort = str(options.get('effort') or '')
+            # Levels differ per model and some models have none. A saved level the
+            # model lacks must not make every message in the session unsendable.
+            requested = str(options.get('effort') or '')
+            effort = supported_effort(requested, _choices(config_options, 'thought_level'))
+            confirmed = None
             if effort and current.get('thought_level') != effort:
-                confirmed = call('session/set_config_option',
-                                 {'sessionId': session, 'configId': 'thought_level', 'value': effort})
+                try:
+                    confirmed = call('session/set_config_option',
+                                     {'sessionId': session, 'configId': 'thought_level', 'value': effort})
+                except AcpRemote as error:
+                    if error.code == AUTH_REQUIRED:
+                        raise
+                    effort = ''  # Rejected although offered: keep the native level.
+            if confirmed is not None:
                 if _option(confirmed, 'thought_level').get('currentValue') != effort:
                     raise Conflict('Antigravity 未确认推理强度，消息未发送')
                 if isinstance(confirmed.get('configOptions'), list):
@@ -613,6 +651,9 @@ def run_agy(runner, prompt, rounds, checkpoint, dispatch, locate):
             actual = actual[:120] if isinstance(actual, str) else ''
             if runner.on_event and config_dirty and config_options:
                 runner.on_event({'type': 'agy_config', 'options': config_options})
+            if runner.on_event and requested and effort != requested:
+                runner.on_event({'type': 'agy_effort', 'model': actual, 'requested': requested,
+                                 'applied': str(current.get('thought_level') or '')})
             frame = runner.user_frame if isinstance(runner.user_frame, list) else None
             blocks = list(frame) if frame is not None else [{'type': 'text', 'text': prompt}]
             if compact:

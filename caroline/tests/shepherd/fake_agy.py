@@ -15,7 +15,10 @@ ROOT = args[2]
 SKIP_PERMISSIONS = '--dangerously-skip-permissions' in args[3:]
 assert set(args[3:]) <= {'--dangerously-skip-permissions'}, args
 LOG = os.path.join(ROOT, 'fake-log.jsonl')
-OPTIONS = {'model': ['gemini-4-neon', 'claude-opus-5-5'], 'thought_level': ['low', 'high'],
+# As observed: levels belong to the selected model and some models report none.
+LEVELS = {'gemini-4-neon': ['low', 'medium', 'high', 'xhigh'],
+          'claude-opus-5-5': ['low', 'medium', 'high'], 'orchestrator': []}
+OPTIONS = {'model': list(LEVELS), 'thought_level': [],
            'mode': ['default', 'accept-edits', 'auto', 'plan']}
 
 
@@ -44,9 +47,10 @@ def note(**row):
 
 
 def config(session):
+    options = {**OPTIONS, 'thought_level': LEVELS[session['config']['model']]}
     return [{'id': key, 'type': 'select', 'currentValue': session['config'][key],
              'options': [{'value': value, 'name': value.title()} for value in values]}
-            for key, values in OPTIONS.items()]
+            for key, values in options.items() if values]
 
 
 def update(sid, **value):
@@ -181,10 +185,15 @@ def main():
             out(id=frame['id'], result=result)
         elif method == 'session/set_config_option':
             session = load(params['sessionId'])
-            if params['value'] not in OPTIONS.get(params['configId'], ()):
+            offered = (LEVELS[session['config']['model']] if params['configId'] == 'thought_level'
+                       else OPTIONS.get(params['configId'], ()))
+            if params['value'] not in offered:
                 out(id=frame['id'], error={'code': -32602, 'message': 'bad option'})
                 continue
             session['config'][params['configId']] = params['value']
+            if (params['configId'] == 'model'
+                    and session['config']['thought_level'] not in LEVELS[params['value']]):
+                session['config']['thought_level'] = 'high'
             save(session)
             note(event='set_config', session=session['id'], configId=params['configId'],
                  value=params['value'])
