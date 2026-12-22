@@ -52,9 +52,6 @@ def test_history_batches_are_trimmed_after_pour():
     assert "hsTrimDom(v);" in function("hsPrepend")
     reconcile = (ROOT / "frontend/app-chat-reconcile.js").read_text(encoding="utf-8")
     assert "if (!v.pouring) hsTrimDom(v)" in source_function(reconcile, "hsPour")
-    remount = function("hsRemount")
-    assert "if (v.mobileTrimmed)" in remount
-    assert "hsMore(v)" in remount
     overlays = (ROOT / "frontend/app-chat-overlays.js").read_text(encoding="utf-8")
     assert 'if (!was && typeof hsTrimDom === "function") hsTrimDom(v)' in source_function(overlays, "hsSetStick")
 
@@ -64,11 +61,10 @@ def test_reopening_trimmed_phone_page_does_not_fetch_older_history():
     shown = function("hsShown")
     assert "v.domTrimmed && !v.mobileTrimmed && !v.stick" in shown
     assert "else if (v.mobileTrimmed" not in shown
-    # 明确的向上操作仍经 hsUnstick -> hsRemount -> hsMore 补回已释放历史。
+    # 已释放的历史只由手势的 pageBack 在接近顶端时取回；hsUnstick 只挂回本地回合。
     overlays = (ROOT / "frontend/app-chat-overlays.js").read_text(encoding="utf-8")
     assert "hsRemount(v);" in source_function(overlays, "hsUnstick")
-    assert "if (v.mobileTrimmed)" in function("hsRemount")
-    assert "hsMore(v)" in function("hsRemount")
+    assert "hsMore(" not in function("hsRemount")
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="需要 node 跑会话露面函数")
@@ -315,8 +311,40 @@ window.webkit.messageHandlers.result.postMessage({hidden,visible:getComputedStyl
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="需要 node 跑手机历史恢复函数")
+def test_phone_only_fetches_released_history_near_the_top():
+    """切回会话后在底部轻微上滑不取数；本地摘下的回合仍要挂回，不能留下缺口。"""
+    page_back = re.search(r"const pageBack = .*?;\n", PAGE).group()
+    script = budget_source() + function("hsRemount") + function("hsMore") + r'''
+const assert=require("node:assert/strict");
+function hsPhoneInput(){return true;} function hsHidden(v){return !!v.hidden;}
+function hsViewportChange(v,fn){fn();} function hsIndex(){} function hsTocFade(){}
+let calls=0; async function api(){calls++;return [{}];}
+function hsPrepend(v){v.turns.unshift(...Array.from({length:30},turn));}
+const document={createDocumentFragment(){return {childNodes:[],appendChild(el){this.childNodes.push(el);}};}};
+const stream={insertBefore(frag){for(const el of frag.childNodes)el.parentNode=stream;}};
+function turn(){return {el:{parentNode:stream,remove(){this.parentNode=null;}},parts:new Map()};}
+const v={sid:"s",turns:Array.from({length:40},turn),stream,body:{scrollTop:0},stick:true,hidden:true};
+hsTrimDom(v);assert.equal(v.turns.length,25);assert.equal(v.mobileTrimmed,true);
+v.hidden=false;
+for(let i=0;i<3;i++)v.turns.push(turn());
+hsTrimDom(v);assert.equal(v.turns.filter(t=>t.el.parentNode).length,25);
+''' + page_back + r'''
+const up=()=>{hsRemount(v);pageBack();return new Promise(done=>setImmediate(done));};
+(async()=>{
+  v.stick=false;v.body.scrollTop=5000;await up();
+  assert.equal(calls,0);assert.equal(v.turns.length,28);
+  assert.equal(v.turns.filter(t=>t.el.parentNode).length,28);
+  v.body.scrollTop=60;await up();
+  assert.equal(calls,1);assert.equal(v.turns.length,58);assert.equal(v.mobileTrimmed,false);
+})().catch(e=>{console.error(e);process.exitCode=1;});
+'''
+    result = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="需要 node 跑手机历史恢复函数")
 def test_phone_history_restore_can_retry_after_request_failure():
-    script = function("hsRemount") + function("hsMore") + r'''
+    script = function("hsMore") + r'''
 const assert=require("node:assert/strict");
 function hsPhoneInput(){return true;} function hsHidden(){return false;}
 function hsTocFade(){} let attempts=0, prepends=0;
@@ -325,9 +353,9 @@ function hsPrepend(){prepends++;}
 const v={sid:"s",turns:Array.from({length:25},()=>({})),mobileTrimmed:true,
   moreBusy:false,moreDone:false,busy:false,pendRest:null,historyNewer:0};
 (async()=>{
-  hsRemount(v);await new Promise(resolve=>setImmediate(resolve));
+  hsMore(v);await new Promise(resolve=>setImmediate(resolve));
   assert.equal(attempts,1);assert.equal(v.mobileTrimmed,true);assert.equal(v.moreBusy,false);
-  hsRemount(v);await new Promise(resolve=>setImmediate(resolve));
+  hsMore(v);await new Promise(resolve=>setImmediate(resolve));
   assert.equal(attempts,2);assert.equal(prepends,1);assert.equal(v.mobileTrimmed,false);
 })().catch(e=>{console.error(e);process.exitCode=1;});
 '''

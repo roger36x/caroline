@@ -586,9 +586,8 @@ function hsShown(v) {
   }
   if (v.agentLogOwed && typeof hsAgentRefreshOpen === "function") hsAgentRefreshOpen(v);
   // 桌面裁剪只摘 DOM，回合对象仍在 v.turns 里；露面时可本地挂回，否则刻度会指向
-  // 游离节点。手机后台裁剪则已释放旧回合，hsRemount 会走 hsMore 从后端再取 30 轮。
-  // 重新点开会话不是“向上翻页”的用户意图，不能在这里无提示扩窗；等滚轮、上翻键、
-  // 触摸上翻或刻度点击进入 hsUnstick 后，再按正常分页路径补回。
+  // 游离节点。手机后台裁剪已释放旧回合，本地无可挂回；重新点开会话也不是“向上翻页”，
+  // 不能在这里扩窗。等滚轮、上翻键或触摸上翻到接近顶端时，再由 pageBack 分页取回。
   if (v.domTrimmed && !v.mobileTrimmed && !v.stick) hsRemount(v);
   if (v.pendRest) hsPourRestSoon(v);
   hsEvictColdSoon(v);
@@ -743,11 +742,8 @@ function hsTrimDom(v) {
 // scrollTop 要跟着涨同样的高度,否则视线会往下跳。
 function hsRemount(v) {
   if (typeof hsPhoneInput === "function" && hsPhoneInput() && !hsHidden(v)) v.phoneHistoryOpen = true;
-  if (v.mobileTrimmed) {
-    // 手机旧回合已经真正释放，没有 detached DOM 可挂；按正常分页路径从权威记录补回。
-    v.moreDone = false; hsMore(v);
-    return;
-  }
+  // 这里只挂回本地还在的回合，不取数。手机后台释放掉的旧回合由各手势的 pageBack 在接近
+  // 顶端时分页取回；在底部轻微上滑或点刻度也会走到这里，若就此取数，刻度会凭空多出 30 条。
   if (!v.domTrimmed) return;
   v.domTrimmed = false;
   const first = v.turns.find((t) => t.el && t.el.parentNode);
