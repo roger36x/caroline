@@ -173,3 +173,24 @@ def test_local_catalog_requires_reviewed_file_and_checks_access_on_use(tmp_path,
     assert all('sourceKind' not in m for m in PiAdapter.model_options())
     path.unlink()
     assert not pi_extensions.enterprise_providers()
+
+
+@pytest.mark.parametrize('second, calls', [('listed', 2), ('unknown', 2)])
+def test_ready_provider_without_models_is_checked_once_more(monkeypatch, tmp_path, second, calls):
+    """Pi can start with an empty list although the extension reported ready."""
+    empty = {'models':[], 'current_model':'unknown/unknown', 'thinking':'low', 'unknown':False,
+             'enterprise':{PROVIDER:'ready'}}
+    good = {**empty, 'models':[ENTRY], 'current_model':ENTRY['id']}
+    answers = [empty, good if second == 'listed' else {**empty, 'unknown':True}, good]
+    once, log = Mock(side_effect=answers), Mock()
+    monkeypatch.setattr(settings, '_pi_probe_once', once)
+    monkeypatch.setattr(settings, '_pi_probe_log', log)
+    monkeypatch.setattr(settings, '_pi_catalog_path', lambda: str(tmp_path / 'c.json'))
+    monkeypatch.setattr(settings, '_PI_PROBE_CACHE', {'at':0, 'value':None})
+    got = settings._pi_probe_refresh({}, None, keep_previous=False)
+    assert once.call_count == calls and log.call_count == 1
+    assert got == (good if second == 'listed' else empty)
+    if second == 'listed':
+        once.side_effect = [good]
+        settings._pi_probe_refresh({}, None)
+        assert once.call_count == calls + 1   # a normal answer is never probed twice

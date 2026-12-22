@@ -321,8 +321,18 @@ def _pi_probe_refresh(env, since, keep_previous=True):
         frames = "\n".join(json.dumps(x) for x in (
             {"type": "get_state"}, {"type": "get_available_models"})) + "\n"
         deadline = time.monotonic() + _PI_PROBE_TOTAL_TIMEOUT
-        result = _pi_probe_once(cmd, frames, dict(env, CAROLINE_CATALOG_PROBE='1'), min(
+        probe_env = dict(env, CAROLINE_CATALOG_PROBE='1')
+        result = _pi_probe_once(cmd, frames, probe_env, min(
             _PI_PROBE_FIRST_TIMEOUT, max(.1, deadline - time.monotonic())))
+        listed = {model['provider'] for model in result['models']}
+        lost = [name for name, state in (result.get('enterprise') or {}).items()
+                if state == 'ready' and name not in listed]
+        if lost and deadline - time.monotonic() > 2:
+            # Pi 偶尔(并发实测约百分之一)在扩展已报告可用时仍列出空清单；同一次启动内不会恢复。
+            _pi_probe_log('扩展已就绪但 Pi 未列出其模型，重查一次：' + ', '.join(sorted(lost)))
+            again = _pi_probe_once(cmd, frames, probe_env, deadline - time.monotonic())
+            if not again.get('unknown'):
+                result = again
         with _PI_PROBE_LOCK:
             if generation != _PI_CACHE_GENERATION["value"]:
                 previous = _PI_PROBE_CACHE.get("value")
