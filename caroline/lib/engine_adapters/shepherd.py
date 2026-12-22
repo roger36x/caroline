@@ -2625,10 +2625,12 @@ class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRe
             self._shepherd_approvals[request_id] = slot
         self.bus.publish({'type':'permission.asked','properties':props})
         ctx = self._live.get(sid) or {}
+        withdrawn = request.get('_withdrawn')  # The owning turn ended first.
         deadline = time.monotonic() + self.PERMISSION_TIMEOUT
         while not done.wait(.1):
             proc = ctx.get('proc')
-            if (ctx.get('aborted') or (proc is not None and proc.poll() is not None)
+            if (ctx.get('aborted') or (withdrawn is not None and withdrawn.is_set())
+                    or (proc is not None and proc.poll() is not None)
                     or time.monotonic() >= deadline):
                 self.respond_permission(request_id, False, resolution='timeout')
                 break

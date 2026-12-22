@@ -765,6 +765,12 @@ class UnifiedRunner(ReceiptRunner):
         process.begin_claude_response(self._claude_dispatch_id)
         self._timed('claude.start_send', process.send, {'type':'start'})
 
+    def _permission_worker(self, process):
+        from .permission_worker import PermissionWorker
+        def progress():self.context_tracker.progress=True
+        return PermissionWorker(self.on_permission,process.send,
+                                cancelled=self.cancelled,on_request=progress)
+
     def _claude(self,prompt,rounds,checkpoint,dispatch,locate):
         self._prepare_claude_input()
         from .resident_process import ResidentProcess, acquire, drop, enabled
@@ -887,8 +893,10 @@ class UnifiedRunner(ReceiptRunner):
                 'delivered':(self._freeze_pending if self._freeze_mode == 'reused'
                              else record.get('state'))})
         terminal=None;native_anchor=None;captured_payloads=[]
+        approvals=self._permission_worker(process)
         try:
             for row in process.events():
+                approvals.check()
                 kind=row.get('type')
                 if kind=='archive':
                     entries,payloads=self._claude_archive_batch(row)
@@ -925,9 +933,7 @@ class UnifiedRunner(ReceiptRunner):
                 elif kind=='retry_budget_expired':
                     self._claude_retry_expired(row)
                 elif kind=='permission':
-                    decision=self.on_permission(row) if self.on_permission else {'allow':False}
-                    if not isinstance(decision,dict):decision={'allow':bool(decision)}
-                    process.send({'type':'permission_result','id':row['id'],**decision})
+                    approvals.submit(row)
                 elif kind=='event':
                     if self.on_event:self.on_event(row['event'])
                 elif kind=='checkpoint':self.checkpoint=row['payload']
@@ -939,6 +945,7 @@ class UnifiedRunner(ReceiptRunner):
                     process._claude_revision=row['nativeRevision']
                     break
         finally:
+            approvals.close()
             process.finish(raise_timeout=True)
         if terminal is None:raise Conflict('Unified resident Claude turn has no terminal result')
         if terminal!='completed':
@@ -1013,8 +1020,10 @@ class UnifiedRunner(ReceiptRunner):
         if self.cancelled.is_set():
             process.cancel();raise Conflict('Unified turn cancelled before dispatch')
         terminal=None;native_anchor=None;captured_payloads=[]
+        approvals=self._permission_worker(process)
         try:
             for row in process.events():
+                approvals.check()
                 kind=row.get('type')
                 if kind=='archive':
                     entries,payloads=self._claude_archive_batch(row)
@@ -1048,9 +1057,7 @@ class UnifiedRunner(ReceiptRunner):
                 elif kind=='retry_budget_expired':
                     self._claude_retry_expired(row)
                 elif kind=='permission':
-                    decision=self.on_permission(row) if self.on_permission else {'allow':False}
-                    if not isinstance(decision,dict): decision={'allow':bool(decision)}
-                    process.send({'type':'permission_result','id':row['id'],**decision})
+                    approvals.submit(row)
                 elif kind=='event':
                     if self.on_event: self.on_event(row['event'])
                 elif kind=='checkpoint': self.checkpoint=row['payload']
@@ -1059,7 +1066,9 @@ class UnifiedRunner(ReceiptRunner):
                         raise Conflict('Unified Claude duplicate terminal receipt')
                     terminal=self._claude_terminal_receipt(
                         row,native_anchor,grounding_uuid,captured_payloads)
-        finally: process.close()
+        finally:
+            approvals.close()
+            process.close()
         if terminal is None: raise Conflict('Unified Claude turn has no terminal result')
         return terminal
 
