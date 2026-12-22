@@ -84,6 +84,11 @@ class _Enterprise:
         return self._store.spec['window']
 
     @property
+    def enterprise_key(self):
+        """The provider/model name Pi records, so usage groups by model across engines."""
+        return self._store.spec['key']
+
+    @property
     def enterprise_label(self):
         return self._store.route['service_id'], self._store.route['model']
 

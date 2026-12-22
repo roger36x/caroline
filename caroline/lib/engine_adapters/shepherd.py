@@ -1693,6 +1693,10 @@ class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRe
         def record_model(sid, model, since=None, engine=worker.name):
             ctx = self._live.get(sid)
             if ctx is not None:
+                # Bridged engines report the neutral wire name; attribute the real model.
+                wire, label = ctx.get('_enterprise_model') or ('', '')
+                if wire and str(model or '').strip() == wire:
+                    model = label
                 ctx['actual_model'] = str(model or '').strip()
                 self._checkpoint_live(ctx, force=True)
             self._set_engine_model(engine, sid, model, since)
@@ -2234,6 +2238,7 @@ class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRe
                                        if '/' in ctx['_usage_model'] else ''))
             if managed_dispatch is not None and managed_dispatch.selection.route.billing == 'enterprise':
                 ctx['_usage_provider'], ctx['_usage_model'] = managed_dispatch.enterprise_label
+                ctx['_enterprise_model'] = (managed_dispatch.model, managed_dispatch.enterprise_key)
         from .shepherd_events import EventProjection
         def projection_warning(detail):
             self._ctx_env_publish(ctx, {'state':'warning', 'stage':'event_projection',

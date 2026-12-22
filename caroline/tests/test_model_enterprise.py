@@ -37,6 +37,7 @@ def catalog(tmp_path, monkeypatch):
         {'fixture':(path.name,'test',hashlib.sha256(path.read_bytes()).hexdigest())})
     cache = {'at':1,'value':{'models':[dict(ENTRY),dict(ENTRY),dict(ENTRY,provider='other')]}}
     monkeypatch.setattr(settings,'_PI_PROBE_CACHE',cache)
+    monkeypatch.setattr(settings,'_pi_installed',lambda:True)
     monkeypatch.setattr(settings,'_pi_probe_refresh',Mock(side_effect=AssertionError('unexpected login')))
     return cache
 
@@ -82,6 +83,28 @@ def test_local_catalog_and_selection(catalog, tmp_path, monkeypatch, engine):
             ad._check_send_selection(sid,engine,dict(selection_revision=1))
     finally:
         ad.shutdown()
+
+
+@pytest.mark.parametrize('engine',['claude','codex'])
+def test_wire_name_is_attributed_to_the_real_model(catalog, tmp_path, engine):
+    from threading import RLock
+    from engine_adapters import ShepherdAdapter
+    route,=ent.public_routes(engine)
+    dispatch=ent.build_dispatch('company','binding',engine,route,True)
+    assert dispatch.model.startswith('enterprise-') and dispatch.enterprise_key=='fixture/foo:1'
+    ad=object.__new__(ShepherdAdapter)
+    ctx={'_enterprise_model':(dispatch.model,dispatch.enterprise_key)}
+    ad._live,ad.index,ad._lock={'company':ctx},{},RLock()
+    for name in ('index_path','_turn_seq','_turn_prev','_msg_cache','_msg_cache_lock','_compact_state','_bg_tasks'):
+        setattr(ad,name,None)
+    ad.dir=str(tmp_path)
+    ad._checkpoint_live=ad._record_compact=lambda *a,**k:None
+    worker=SimpleNamespace(name=engine)
+    ad._bind_worker(worker)
+    worker.set_session_model('company',dispatch.model)
+    assert ctx['actual_model']=='fixture/foo:1'
+    worker.set_session_model('company','another-model')  # a real reroute stays visible
+    assert ctx['actual_model']=='another-model'
 
 
 def test_removed_or_changed_extension_is_not_a_route(catalog):
