@@ -473,12 +473,12 @@ def test_pi_overlong_output_is_shortened_by_the_same_model(tmp_path, mem_root, m
                          {"input": 20, "output": 10, "cached": 0, "cache_write": None}, "ok")]
 
 
-def test_pi_output_still_overlong_after_two_rounds_is_rejected(tmp_path, mem_root, monkeypatch):
+def test_pi_output_still_overlong_after_all_rounds_is_rejected(tmp_path, mem_root, monkeypatch):
     long = _long_note(8000)
-    calls = _scripted_pi(monkeypatch, [long, long, long])
+    calls = _scripted_pi(monkeypatch, [long] * (1 + project_memory.SHORTEN_ROUNDS))
     ok, reason, detail, recorded = _pi_refresh(tmp_path, mem_root)
     assert not ok and reason == "invalid-output" and "超过 6000" in detail
-    assert len(calls) == 3 and recorded[0][3] == "invalid"
+    assert len(calls) == 1 + project_memory.SHORTEN_ROUNDS and recorded[0][3] == "invalid"
     assert not os.path.exists(project_memory.model_path(mem_root, "risk"))
 
 

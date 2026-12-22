@@ -132,7 +132,7 @@ Pi 的普通 recap 与主回合使用同一条命令（同样的扩展、工具�
 
 两条通道的提示都内联本批流水、任务账本状态和备忘。Pi 通道另把上一版模型内联进提示，禁用全部工具和上下文文件，因此模型读不到 sealed，也无法核对代码仓；`claude -p` 通道给出上一版模型的路径，由模型自行读取。主模型退出失败、超时或输出不合格时依次改用后续模型，每次改用都追加到 `fallbacks.jsonl` 并写进本轮调度报告。全部模型失败才算本轮失败。`channel.json` 存在但无效时直接报错，不退回 `claude -p`。
 
-Pi 通道带 `--no-extensions` 关闭自动发现，只显式加载 Caroline 审核过的 Provider 扩展（与会话相同），因此可以选用企业授权的模型。`channel.json` 的 `thinking`（或 `MEMORY_ENGINE_PI_THINKING`）指定思考强度，未设置时用 Pi 的默认值。`type`、`tier`、`kind`、`confidence`、`role` 是固定值，由程序填写；`id` 仍须模型写对。正文超过 6000 字符时，只把上一稿连同各节字数目标退回同一模型压缩，最多 2 次；仍超长按输出不合格处理，不截断。配置此通道后，会话标题也由它生成。
+Pi 通道带 `--no-extensions` 关闭自动发现，只显式加载 Caroline 审核过的 Provider 扩展（与会话相同），因此可以选用企业授权的模型。`channel.json` 的 `thinking`（或 `MEMORY_ENGINE_PI_THINKING`）指定思考强度，未设置时用 Pi 的默认值。`type`、`tier`、`kind`、`confidence`、`role` 是固定值，由程序填写；`id` 仍须模型写对。正文超过 6000 字符时，只把上一稿连同各节字数目标退回同一模型压缩，最多 3 次；仍超长按输出不合格处理，不截断。配置此通道后，会话标题也由它生成。
 
 ## 故障检查
 

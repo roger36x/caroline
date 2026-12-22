@@ -16,7 +16,7 @@ env(MEMORY_ENGINE_* 优先，CAROLINE_* 兼容)：
   两者都未设置时使用本机 Claude Code（claude -p）。
   PI_THINKING 指定 Pi 的思考强度；也可写在 channel.json 的 thinking。未设置时用 Pi 自己的默认值。
 
-Pi 通道只加载 Caroline 审核过的 Provider 扩展。正文超长时把上一稿按节退回压缩，最多两次。
+Pi 通道只加载 Caroline 审核过的 Provider 扩展。正文超长时把上一稿按节退回压缩，最多三次。
 Pi 通道把材料内联进提示并禁用全部工具，模型读不到 sealed 或其他文件。主模型失败后改用下一个
 模型时，失败原因写入 fallbacks.jsonl，并附在本轮调度报告里；全部失败才算本轮失败。
 """
@@ -65,8 +65,8 @@ ROLE = "rollup"
 # 四节通用项目记忆的硬上限；提示里引导常规项目保持在 1,500–3,500 字，避免被逼成电报体。
 BODY_CHAR_LIMIT = 6000
 # 超长稿退回压缩的目标与次数；仍超长时按输出不合格处理，不机械截断。
-SHORTEN_GOAL = 5300
-SHORTEN_ROUNDS = 2
+SHORTEN_GOAL = 4500      # 模型通常压不到目标，留出余量
+SHORTEN_ROUNDS = 3
 TOP_RISK_CHARS = 80
 HEADINGS = ("项目概况", "待你处理", "当前进展与风险", "已定方案与长期约束")
 EN_HEADINGS = ("Project context", "Needs your input", "Progress and risks", "Decisions and constraints")
