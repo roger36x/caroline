@@ -49,15 +49,34 @@ await assert.rejects(()=>lost.append(key,[entries[1]]),/acknowledgement timeout/
 process.stdout.write=write;
 assert.equal(frames.length,1);
 
-// Cancellation while an archive write awaits acknowledgement must reject
-// immediately and permanently poison the host rather than waiting for timeout.
-const cancelInput=new EventEmitter();
-const cancelled=new ShepherdClaudeMemoryStore([], 'session',cancelInput,{ackTimeoutMs:30000});
-cancelled.recording=true;process.stdout.write=()=>true;
-const waiting=cancelled.append(key,[entries[1]]);
-queueMicrotask(()=>cancelInput.emit('line',JSON.stringify({type:'cancel'})));
-await assert.rejects(()=>waiting,/acknowledgement cancelled/);
-await assert.rejects(()=>cancelled.append(key,[entries[2]]),/acknowledgement cancelled/);
+// Cancellation while an archive write awaits acknowledgement must not discard
+// it: the host still acknowledges, and the interrupted turn settles normally.
+const cancelInput=new EventEmitter(),cancelFrames=[];
+const cancelled=new ShepherdClaudeMemoryStore([], 'session',cancelInput,{ackTimeoutMs:5000});
+cancelled.recording=true;
+process.stdout.write=value=>{cancelFrames.push(JSON.parse(value));return true;};
+const ackLast=()=>cancelInput.emit('line',JSON.stringify({type:'archive_ack',id:cancelFrames.at(-1).id}));
+let settled=false;
+const waiting=cancelled.append(key,[entries[1]]).then(()=>{settled=true;});
+cancelInput.emit('line',JSON.stringify({type:'cancel'}));
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(settled,false); // cancel is not an acknowledgement either
+assert.throws(()=>cancelled.seal(),/unacknowledged writes/);
+ackLast();await waiting;
+const afterCancel=cancelled.append(key,[entries[2]]);ackLast();await afterCancel;
+assert.equal(cancelFrames.length,2);cancelled.seal();
+// Without an acknowledgement, a cancelled write still fails closed.
+const silentInput=new EventEmitter();
+const silent=new ShepherdClaudeMemoryStore([], 'session',silentInput,{ackTimeoutMs:5});
+silent.recording=true;const unanswered=silent.append(key,[entries[1]]);
+silentInput.emit('line',JSON.stringify({type:'cancel'}));
+await assert.rejects(()=>unanswered,/acknowledgement timeout/);
+assert.throws(()=>silent.seal(),/acknowledgement timeout/);
+const closedInput=new EventEmitter();
+const closed=new ShepherdClaudeMemoryStore([], 'session',closedInput,{ackTimeoutMs:5000});
+closed.recording=true;const orphaned=closed.append(key,[entries[1]]);
+closedInput.emit('line',JSON.stringify({type:'cancel'}));closedInput.emit('close');
+await assert.rejects(()=>orphaned,/host disconnected/);
 process.stdout.write=write;
 
 const broken=new ShepherdClaudeMemoryStore([], 'session',new EventEmitter());broken.recording=true;

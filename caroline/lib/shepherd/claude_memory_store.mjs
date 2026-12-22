@@ -73,9 +73,10 @@ export class ShepherdClaudeMemoryStore {
       let value; try {value=JSON.parse(line);} catch {return;}
       if (value.type==='archive_ack' && this.pending.has(value.id)) {
         this.pending.get(value.id)(); this.pending.delete(value.id);
-      } else if (value.type==='cancel' && this.pending.size) {
-        poison(new Error('archive acknowledgement cancelled'));
       }
+      // Cancel interrupts the model, not the journal: the host still acknowledges
+      // in-flight writes, and the interrupted terminal needs them. A host that
+      // really stops answering is caught by the timeout, close or its own kill.
     });
     input.on('close', () => poison(new Error('archive host disconnected')));
     process.stdout.on?.('error', poison);
