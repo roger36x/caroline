@@ -240,6 +240,8 @@ class AgentRuns(Base):
         self.idle(self.parent)
         self.assertEqual(self.record(run['run_id'])['status'], 'completed')
         # Journal, titles and task projection are armed for the parent only.
+        # Arming follows the ready state, after the turn has left _live.
+        until(lambda: self.recap_arm.called)
         self.assertEqual([call.args[0] for call in self.recap_arm.call_args_list], [self.parent])
         # A restarted backend still reports the settled run.
         again = self.new_adapter()
