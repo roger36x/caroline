@@ -89,7 +89,8 @@ def _engines():
         rows.append(("antigravity", "agy", "Antigravity"))
         installs.setdefault("antigravity", AGY_INSTALL)
     rows.append(('freehand', 'freehand', 'Freehand'))
-    installs.setdefault('freehand', 'uv tool install freehand-ai')
+    # --force:旧版本把命令装到了 PATH 之外,此时普通安装只会回「已安装」而不补命令。
+    installs.setdefault('freehand', 'uv tool install --force freehand-ai')
     for key, binary, label in rows:
         c = cred.get(key) if isinstance(cred.get(key), dict) else {}
         # api_key_set 也算配好:claude/codex 两条路都能用,只认 OAuth 会把用 key 的人判成未配。

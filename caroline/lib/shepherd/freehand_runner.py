@@ -187,7 +187,7 @@ def run_freehand(runner, prompt, rounds, checkpoint, dispatch, locate):
     try:
         command = host_command(connector.binary)
     except OSError as exc:
-        raise Conflict('找不到 Freehand 的 Python 环境，请用 uv tool install freehand-ai 安装') from exc
+        raise Conflict('找不到 Freehand 的 Python 环境，请用 uv tool install --force freehand-ai 安装') from exc
     process = runner._native_process(command + [runner._payload(data)], {'type': 'cancel'},
                                      env=bridge_env(host_env(source, turn=True), model_env or source, data))
     def archive(**values):

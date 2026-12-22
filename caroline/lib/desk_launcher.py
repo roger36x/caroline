@@ -228,6 +228,10 @@ def setup_workspace():
 def engine_env():
     os.environ["XDG_CONFIG_HOME"] = ENGINE_HOME
     os.environ["XDG_DATA_HOME"] = DATA_HOME
+    # uv 按 XDG_DATA_HOME 推导命令目录，不固定会装到 PATH 之外的 <数据目录>/../bin。
+    if not oscompat.IS_WINDOWS:   # Windows 的工具环境在 APPDATA 下，不受 XDG_DATA_HOME 影响
+        os.environ["UV_TOOL_DIR"] = os.environ.get("UV_TOOL_DIR") or os.path.join(HOME, ".local", "share", "uv", "tools")
+    os.environ["UV_TOOL_BIN_DIR"] = os.environ.get("UV_TOOL_BIN_DIR") or LOCAL_BIN
     setup_workspace()
 
 

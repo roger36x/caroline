@@ -164,6 +164,9 @@ setup_workspace() {
 engine_env() {
   export XDG_CONFIG_HOME="$ENGINE_HOME"
   export XDG_DATA_HOME="$DATA_HOME"
+  # uv 按 XDG_DATA_HOME 推导工具目录，不固定会把命令装到 PATH 之外的 <数据目录>/../bin。
+  export UV_TOOL_DIR="${UV_TOOL_DIR:-$HOME/.local/share/uv/tools}"
+  export UV_TOOL_BIN_DIR="${UV_TOOL_BIN_DIR:-$HOME/.local/bin}"
   setup_workspace
 }
 

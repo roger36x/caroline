@@ -21,7 +21,7 @@ Shepherd Mode 是独立的会话模式，不是额外的执行引擎。它保留
 
 ## Freehand（Shepherd）
 
-- 可选安装 `uv tool install freehand-ai`，通过 `freehand login` 配置本机连接。使用 `freehand` 入口实际所在虚拟环境的 Python，`-I` 隔离导入。没有该解释器或原生模块不兼容时停止，不改用 ACP 或另一套 Python。原生探测只列本机当前连接默认模型和已保存清单，不把跨服务缓存当成可用模型。已配置不等于已验证线上权益。
+- 可选安装 `uv tool install --force freehand-ai`，通过 `freehand login` 配置本机连接。使用 `freehand` 入口实际所在虚拟环境的 Python，`-I` 隔离导入。没有该解释器或原生模块不兼容时停止，不改用 ACP 或另一套 Python。原生探测只列本机当前连接默认模型和已保存清单，不把跨服务缓存当成可用模型。已配置不等于已验证线上权益。
 - Caroline 的 Freehand 菜单另按服务列出 Pi 的聊天模型，内部标识为 `pi/<provider>/<model>`。不再单列原生 `gpt-6.1-sol`；默认值或旧会话指向它时，使用 `pi/openai-codex/gpt-6.1-sol`，不可用时提示重新选择，不改投其他服务。需要本机 Node、兼容的 Pi SDK 和相应服务的 Pi 登录。只复用 [Pi 模型运行时](../caroline/lib/shepherd/freehand_pi.mjs)，不创建 Pi 会话或启用 Pi 工具。普通终端 Freehand 的配置和模型清单不变。切换服务会把此次对话需要的上下文发给所选服务，请确认它有权接收。
 - [模型桥接](../caroline/lib/shepherd/freehand_pi.py)仅加载 Caroline 允许的 Provider 扩展，派发前核对模型、输入类型、窗口及档位。凭证由 Pi 在本机解析，不复制到 Freehand。服务报错不会改投其他模型。原生模型与 Pi 模型共用 Freehand 上下文、压缩和审批路径，摘要请求不声明工具。
 - Freehand 调用 Pi 时，按 Shepherd 原生会话、模型路由和用途（对话、只读摘要、手动压缩）派生稳定的 `sessionId`。同一对话的工具续答与后续回合可复用缓存；是否发送 `prompt_cache_key` 由 Pi 的服务适配器决定。原生提示用 `$FREEHAND_SESSION/transcript.json` 引用当前临时文件，避免每轮路径变化破坏缓存前缀。`cached` 只累计服务报告的读取量，不代表命中保证。
