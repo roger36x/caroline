@@ -666,6 +666,7 @@ DeskI18n.register("en", {
     "agent.scriptsRunning": { one: "{count} script running", other: "{count} scripts running" },
     "agent.running": "Running",
     "agent.returned": "Returned",
+    "agent.awaitingApproval": "Waiting for your approval",
   },
   // Chinese source text -> English, for screens translated with DeskI18n.tx().
   phrases: {

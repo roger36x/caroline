@@ -45,7 +45,7 @@ segments:
     notes: 未选择 desk_role 时不生成正文；角色变化要求重新建立静态提示边界。
 
   caroline.grounding:
-    version: 7
+    version: 8
     refresh: turn
     title: Caroline 系统约定与取用入口
     status: active

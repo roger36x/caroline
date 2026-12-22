@@ -237,6 +237,7 @@ def test_prepare_preserves_foreign_local_bin_entries_and_nonblocking_pi_subagent
     assert os.readlink(foreign_link) == str(foreign_target)
     assert os.readlink(old_caroline) == str(ROOT / 'caroline/bin/caroline-msg')
     assert (local_bin / 'caroline').is_symlink()
+    assert os.readlink(local_bin / 'caroline-agent') == str(ROOT / 'caroline/bin/caroline-agent')
     assert 'shepherd' in proc.stderr and 'caroline-task' in proc.stderr
 
 

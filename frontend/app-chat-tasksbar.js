@@ -410,6 +410,39 @@ function hsContextStatusAction(v, ev) {
   if (legacy && !legacy.hidden) legacy.click();
 }
 
+// 子代理的工具审批。按钮只在全局审批提醒里(app-approval.js),这里只读同一份账本,
+// 回答「这段会话派出去的代理里,哪一个正等着你批准」。名单行的 id 是后端给的 row_id
+// (shepherd:agent:<运行号>);运行号与子会话号一并放进键里,后端换形式时不必改这里。
+function hsAgentAsksRead(v) {
+  const asks = new Map();
+  if (typeof _apprItems === "undefined" || typeof _apprPending !== "function") return asks;
+  for (const op of _apprItems.values()) {
+    if (!op || op.kind !== "agent_tool" || !_apprPending(op)) continue;
+    if (!v.sid || String(op.parent_session_id || "") !== String(v.sid)) continue;
+    for (const key of [op.agent && op.agent.row_id, op.agent && op.agent.run_id, op.session_id]) {
+      if (key && !asks.has(String(key))) asks.set(String(key), op);
+    }
+  }
+  return asks;
+}
+
+// 账本每轮同步后由 apprSync 调一次。只有这一页的待批集合真的变了才重取名单,
+// 没派过代理的会话签名一直是空串,不会因此多发请求。
+function hsAgentAsksSync() {
+  if (typeof _hsViews === "undefined") return;
+  for (const v of _hsViews.values()) {
+    if (!v || !v.el || !v.el.isConnected) continue;
+    const asks = hsAgentAsksRead(v);
+    const sig = [...asks.values()].map((op) => op.id).sort().join("\u0001");
+    if (sig === (v.agentAskSig || "")) continue;
+    v.agentAskSig = sig;
+    v.agentAsks = asks;
+    if (typeof hsHidden === "function" && hsHidden(v)) continue;   // 露面时会主动同步
+    hsAgentsSync(v);
+    if (v.agentOpen && v.agentCurrent) hsAgentHead(v, v.agentCurrent);
+  }
+}
+
 // 子代理:每个有独立记录,边跑边写。这里只列名字与最新一步,点开才去取它的正文。
 // 主会话自己也占一条,和 TUI 一致——「谁在干活」要连主线一起看才成立。
 async function hsAgentsSync(v) {
@@ -421,6 +454,7 @@ async function hsAgentsSync(v) {
   try { list = await api(`/session/${encodeURIComponent(v.sid)}/agents`); } catch { return; }
   const btn = v.el.querySelector(".hs-agent");
   if (!btn) return;
+  if (typeof hsAgentAsksRead === "function") v.agentAsks = hsAgentAsksRead(v);
   // 名单分两拨。在跑的一律留下,不问它是哪一轮派出去的:异步派出的代理会活过派它出来的
   // 那个回合,刷新页面之后 statusT0 也会重算,按回合切会把它们全滤掉——入口于是「跑着跑着
   // 就没了」「刷新一下就没了」。已经交回的那些才按本回合切:subagents 目录只增不减,
@@ -440,13 +474,16 @@ async function hsAgentsSync(v) {
   hsAgentsWatch(v, busyAg || !!v.agentOpen || Date.now() < (v.agentWatchUntil || 0));
   // 例外是你正开着某个子代理的面板:那时先留着,免得看到一半入口自己没了。
   // 父回合还在跑的时候也留着——这一轮派出去的代理即使都交回了,那几份报告仍然是这一轮的事。
-  btn.hidden = !v.agents.length || !(busyAg || v.agentOpen || (v.busy && since));
+  // 有代理正等着批准时入口也必须在:那是此刻唯一需要人动手的事。
+  const waiting = !!(v.agentAsks && v.agentAsks.size);
+  btn.hidden = !v.agents.length || !(busyAg || waiting || v.agentOpen || (v.busy && since));
   if (btn.hidden) return;
   btn.classList.toggle("run", !!busyAg);
   // 钮上只报「有几个在跑」。摆一个具体的任务名等于在两三个字里塞一件正在发生的事,
   // 名字一长就截断,还会随着谁最后写了一行而跳来跳去。谁在做什么,点开看。
   btn.querySelector(".hs-agent-t").textContent =
-    busyAg ? DeskI18n.t("agent.runningCount", { count: live.length })
+    waiting ? DeskI18n.t("agent.awaitingApproval")
+    : busyAg ? DeskI18n.t("agent.runningCount", { count: live.length })
       : (v.agentOpen ? DeskI18n.t("agent.view") : DeskI18n.t("agent.count", { count: v.agents.length }));
   btn.onclick = (ev) => hsAgentPick(v, ev.currentTarget);
 }
@@ -622,6 +659,8 @@ function hsAgentOutcomeText(outcome) {
 
 function hsAgentState(v, a) {
   if (!hsAgentLive(v, a)) return { dot: "done", note: hsAgentOutcomeText(a.outcome) };
+  // 等人批准不是「无响应」:它安静是因为在等你,排在静默判断之前。
+  if (v.agentAsks && v.agentAsks.has(String(a.id))) return { dot: "run", note: DeskI18n.t("agent.awaitingApproval") };
   if (a.status === "running" && a.phase === "capacity") return { dot: "run", note: DeskI18n.t("agent.queued") };
   const idle = Date.now() - (a.updated || 0);
   if (idle > (a.status ? HS_AG_QUIET : HS_AG_STALE)) {
@@ -748,6 +787,24 @@ function hsAgentProcess(v, turn, key) {
   turn.process = { el, body: el.querySelector(".hs-proc-body"),
     result: el.querySelector(".hs-agv-result"), rule: el.querySelector(".hs-agv-result-rule"), count: 0 };
   return turn.process;
+}
+
+// 子会话消息里的审批记录(type: "approval"),字段与主会话历史里的同一种 part 相同。
+// 画成和主会话一样的回执(hsPaintApproval 的那张卡);那个函数要把卡片挂进主线回合的
+// 过程盒,这里没有主线回合,所以只复用它的文案与取参函数。待批的也只是一行状态,
+// 不带按钮——允许、拒绝只在全局审批提醒里,决定仍是 apprDecide 那一条路。
+function hsAgentApproval(q) {
+  const el = document.createElement("div");
+  el.className = "hs-card hs-ask hs-agv-ask";
+  el.innerHTML = '<div class="hs-ico"></div><div class="hs-card-t">'
+    + '<div class="hs-t1"></div><div class="hs-t2"></div><div class="hs-t2 hs-t3"></div></div>';
+  el.querySelector(".hs-ico").innerHTML = q.resolution === "approved" ? HS_ICONS.unlock : HS_ICONS.lock;
+  el.querySelector(".hs-t1").textContent = q.reason || `请求执行 ${hsToolLabel(q.tool)}`;
+  el.querySelector(".hs-t2").textContent = hsToolArg({ state: { input: q.input || {} } }) || "无参数";
+  const at = q.resolvedAt || q.at;
+  el.querySelector(".hs-t3").textContent = hsApprovalLabel(q.resolution)
+    + (at ? " · " + new Date(at).toLocaleString() : "");
+  return el;
 }
 
 function hsAgentResult(proc, node) {
@@ -894,6 +951,19 @@ async function hsAgentOpen(v, a) {
         };
         if (v.agentExpanded.has(key) && hsStepDetailMount(part, v)) part.el.classList.add("open");
         proc.count++;
+        if (!processes.includes(proc)) processes.push(proc);
+      } else if (q.type === "approval") {
+        // 审批是过程里的决策边界,按记录顺序与思考、工具混排;不算进「N 步」。
+        const proc = hsAgentProcess(v, turn, turnNo);
+        proc.body.appendChild(hsAgentApproval(q));
+        // 正等着批准的那一步不能藏在折叠的过程里。每条待批只主动展开一次,
+        // 之后人自己收起来,轮询重画不再替他打开。
+        const askKey = "ask:" + String(q.id || `${mi}:${pi}`);
+        if (q.resolution === "pending" && !v.agentExpanded.has(askKey)) {
+          v.agentExpanded.add(askKey);
+          v.agentExpanded.add("process:" + turnNo);
+          proc.el.classList.add("open");
+        }
         if (!processes.includes(proc)) processes.push(proc);
       }
     }

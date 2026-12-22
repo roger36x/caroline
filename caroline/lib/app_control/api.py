@@ -6,6 +6,7 @@ Agent 端只能认领用户已委托的租约并请求观察/动作；创建委�
 import hmac
 import json
 import os
+import sys
 import urllib.parse
 
 from .runtime import AppControlError, runtime
@@ -15,6 +16,9 @@ from .capability import verify as verify_session_capability
 PREFIX = "/workbench/app-control"
 HOST_HEADER = "X-Desk-App-Control-Host"
 SESSION_HEADER = "X-Desk-App-Control-Session"
+# 子代理(由 Shepherd 调度的一次性子运行)的工具审批。它不进 operations 表——那张表与
+# 浏览器租约、调度器绑在一起；这里只在接口层并进同一份待批清单、同一条决定路径。
+AGENT_APPROVAL_PREFIX = "agentask_"
 
 # 宿主令牌在本模块导入时就从进程环境里摘走,只留在这个变量里。
 # 原来 _host() 每次去 os.environ 读,而各引擎的子进程环境都是 dict(os.environ) 整份复制
@@ -66,6 +70,65 @@ def _turn_anchor(session_id):
     except Exception:
         pass
     return {}
+
+
+def _agent_adapters():
+    """提供子代理审批的适配器实例。
+
+    只看已经加载的适配器注册表,不主动 import:engine_adapters 没加载就不可能有子运行,
+    也避免本模块反过来拉起整套引擎适配器。没有 agent_approvals 的适配器直接略过。"""
+    mod = sys.modules.get("engine_adapters.persist")
+    try:
+        adapters = list(getattr(mod, "_ADAPTERS", None) or ())
+    except Exception:
+        return []
+    return [ad for ad in adapters if callable(getattr(ad, "agent_approvals", None))]
+
+
+def _agent_rows(ad):
+    try:
+        rows = ad.agent_approvals() or []
+    except Exception as exc:
+        _log("读取子代理审批失败:%s" % exc)
+        return []
+    return [row for row in rows if isinstance(row, dict)
+            and str(row.get("id") or "").startswith(AGENT_APPROVAL_PREFIX)]
+
+
+def _agent_pending():
+    """所有适配器里此刻待批的子代理审批,按创建先后。已结束的记在子会话自己的历史里。"""
+    out, seen = [], set()
+    for ad in _agent_adapters():
+        for row in _agent_rows(ad):
+            if (row["id"] in seen or row.get("status") != "waiting_user"
+                    or row.get("approval_state") != "pending"):
+                continue
+            seen.add(row["id"])
+            out.append(row)
+
+    def created(row):
+        try:
+            return float(row.get("created_at") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+    out.sort(key=created)
+    return out
+
+
+def _agent_decide(operation_id, approved):
+    for ad in _agent_adapters():
+        decide = getattr(ad, "agent_approval_decide", None)
+        if not callable(decide) or not any(row["id"] == operation_id for row in _agent_rows(ad)):
+            continue
+        try:
+            return decide(operation_id, bool(approved))
+        except AppControlError:
+            raise
+        except Exception as exc:
+            # 清单与决定之间它可能刚好超时或被取消;适配器的异常类型不属于本层契约。
+            _log("子代理审批 %s 决定失败:%s" % (operation_id, exc))
+            raise AppControlError("这条审批已经结束，无法再处理", 409)
+    raise AppControlError("这条审批不存在或已结束", 404)
 
 
 def _host(h):
@@ -252,8 +315,20 @@ def handle(h, path, query, method):
             _approval_ui(h)
             limit = (params.get("limit") or ["20"])[0]
             out = {"pending": rt.pending_all(limit)}
+            agent = _agent_pending()
+            if agent:
+                cap = int(limit)    # 负数沿用 pending_all 的语义:不设上限
+                room = max(0, cap - len(out["pending"])) if cap >= 0 else len(agent)
+                out["pending"] = out["pending"] + agent[:room]
             if (params.get("include_resolved") or [""])[0] in ("1", "true", "yes"):
                 out["approvals"] = rt.approval_history(limit)
+                if agent:
+                    # 界面靠这份清单画待批。上限与 approval_history 相同;位置不够时让出的是
+                    # 最早的历史记录,不是正等着人处理的子代理审批。
+                    cap = max(1, min(int(limit or 200), 500))
+                    mine = agent[:cap]
+                    keep = cap - len(mine)
+                    out["approvals"] = (out["approvals"][-keep:] if keep else []) + mine
             return _ok(h, out)
 
         if path == PREFIX + "/approvals/ticket" and method == "POST":
@@ -264,6 +339,12 @@ def handle(h, path, query, method):
         if path == PREFIX + "/approvals/decide" and method == "POST":
             b = _body(h)
             ticket = str(b.get("ticket") or "")
+            if str(b.get("operation_id") or "").startswith(AGENT_APPROVAL_PREFIX):
+                # 票据是飞书深链给浏览器动作用的;子代理审批只能在可信审批界面里决定。
+                if ticket:
+                    raise AppControlError("子代理审批不支持通过链接处理，请在 Caroline 里操作", 400)
+                _approval_ui(h)
+                return _ok(h, _agent_decide(str(b.get("operation_id")), bool(b.get("approved"))))
             if ticket:
                 return _ok(h, rt.approve_with_ticket(
                     str(b.get("operation_id") or ""), ticket,

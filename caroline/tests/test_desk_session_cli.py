@@ -43,3 +43,4 @@ def test_rename_requires_session_identity(capsys):
 def test_prepare_installs_desk_session():
     installer = (SOURCE.parent / "caroline").read_text(encoding="utf-8")
     assert "caroline-msg caroline-session caroline-task" in installer
+    assert "for _tool in caroline caroline-agent " in installer

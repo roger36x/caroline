@@ -666,5 +666,6 @@ DeskI18n.register("zh", {
     "agent.scriptsRunning": "{count} 个脚本运行中",
     "agent.running": "运行中",
     "agent.returned": "已交回",
+    "agent.awaitingApproval": "等待你批准",
   },
 });

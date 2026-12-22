@@ -22,6 +22,7 @@
 - [检查点与压缩](shepherd-context.md)、[上下文准入](shepherd-admission.md)及[历史检索](shepherd-history.md)
 - [进展、等待与时限](shepherd-execution.md)、[切换安全](shepherd-switch-safety.md)、[事件契约](shepherd-event-contract.md)及 [Recap 与自动标题](shepherd-recap.md)
 - [Pi 子代理](pi-subagents.md)
+- [Shepherd 调度的一次性子运行](shepherd-agent-runs.md)：`caroline-agent` 跨引擎派发
 - [Jev 判定](jev.md)
 - [WebSearch / WebFetch](web-tools.md)
 - [记忆生成与消费](knowledge-memory-management.md)

@@ -8,6 +8,7 @@ import uuid
 from .cli import CliAdapter
 from .attachment_context import request_context
 from .command_manifest import command_token
+from .shepherd_agent_runs import ShepherdAgentRunsMixin
 from .shepherd_recap import ShepherdRecapMixin
 from .shepherd_subagents import ShepherdSubagentsMixin
 from shepherd import (ClaudeConnector, ClaudeRunner, CodexFamilyConnector,
@@ -60,7 +61,7 @@ class ModelSelectionConflict(Conflict):
     code = 'model_selection_changed'
 
 
-class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
+class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
     name = 'shepherd'
     trial = False
     SESSION_ID_PREFIX = 'adp_'
@@ -212,6 +213,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         if not self.trial:
             for sid in active_ids:
                 self._schedule_storage_promotion(sid)
+        # No agent run survives a restart; close their records and orphaned children.
+        self._agent_runs_recover()
 
     def _check_namespace(self, sid):
         trial_sid = str(sid).startswith('adp_trial_')
@@ -287,10 +290,13 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
 
     def _recap_arm(self, sid, ctx):
         # Disposable native recap workers have no managed dispatch authority.
-        if not (self.index.get(sid) or {}).get('model_selections'):
+        # A one-shot agent run is not a user Conversation: no journal, title or task projection.
+        if (not (self.index.get(sid) or {}).get('model_selections')
+                and not self.agent_run_child(sid)):
             return super()._recap_arm(sid, ctx)
 
     def peer_prompt_async(self, sid, *args, **kwargs):
+        self._agent_refuse_child(sid, '问询')
         if (self.index.get(sid) or {}).get('model_selections'):
             raise Conflict('受管连接不允许通过原生账号执行后台问询')
         return super().peer_prompt_async(sid, *args, **kwargs)
@@ -299,7 +305,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         if (self.index.get(sid) or {}).get('model_selections'):
             return False
         row = self.index.get(sid) or {}
-        return not row.get('assistant_parent') and not row.get('shepherd_fork_pending')
+        return (not row.get('assistant_parent') and not row.get('shepherd_fork_pending')
+                and not row.get('agent_parent'))
 
     def rename_assistant_child(self, sid, assistant_parent, name):
         """Rename a temporary child assistant; only its sidebar/team name changes."""
@@ -317,6 +324,7 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
     def fork_session(self, sid, msg_id='', *, assistant_parent='', assistant_child_name=''):
         """Branch at a settled reply. Temporary assistants select the latest reply under the same locks."""
         from shepherd.fork import copy_history
+        self._agent_refuse_child(sid, '分支')
         self._require_execution(sid)
         with self._lock:
             guard = self._turn_locks.setdefault(sid, threading.Lock())
@@ -447,7 +455,9 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         self._rewrite_msgs(target_id, msgs=clone(messages))
 
     def list_sessions(self):
-        rows = [row for row in super().list_sessions() if not row.get('shepherd_fork_pending')]
+        # Agent-run children are hidden one-shot workers, listed under their parent's /agents.
+        rows = [row for row in super().list_sessions()
+                if not row.get('shepherd_fork_pending') and not row.get('agent_parent')]
         for row in rows:
             row['engine'] = self.selected_engine(row['id'])
             row['shepherd_mode'] = True
@@ -841,7 +851,7 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         ordering = 'time' if str(sort or '') == 'time' else 'relevance'
         try:
             found = self._history_retrieval.search_cached(
-                query, limit=20, sort=ordering, exclude=(active,))
+                query, limit=20, sort=ordering, exclude=(active, *self._agent_hidden_ids()))
         except Exception as exc:
             return {'results': [], 'indexing': building, 'progress': progress,
                     'error': str(exc)[:200]}
@@ -889,6 +899,7 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
 
     def switch_engine(self, sid, engine):
         """Persist UI selection immediately; Producer catch-up happens at send."""
+        self._agent_refuse_child(sid, '切换引擎')
         self._peer_visible_operation_admit(
             sid, "目标会话切换引擎前等待隔离问询冻结上下文")
         try:
@@ -1413,6 +1424,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
     def update_model_selection(self, sid, payload, *, registry, remote=False):
         """Serialize history snapshots and selection commits with the turn writer."""
         from model_registry import ConflictError
+        if self.agent_run_child(sid):
+            raise ConflictError('子运行是一次性的，不支持切换模型连接', code='agent_run_one_shot')
         with self._lock:
             if sid not in self.index:
                 from model_registry import RegistryError
@@ -1609,6 +1622,7 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         return self.session_options(sid, fallback, engine=self.session_engine(sid))
 
     def update_session_options(self, sid, patch, fallback=None, engine=None):
+        self._agent_refuse_child(sid, '修改设置')
         selected = engine or self.selected_engine(sid)
         worker = self._worker(selected)
         value = self._engine_options(selected, worker, {
@@ -1732,6 +1746,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
         return []
 
     def prompt_async(self, sid, text, opts=None, atts=None, **kwargs):
+        # A child accepts only the single dispatch made by agent_run_start.
+        self._agent_admit_prompt(sid, kwargs.pop('_agent_run_token', None))
         self._require_execution(sid)
         peer_request_id = str(kwargs.get('peer_request_id') or '')
         if peer_request_id:
@@ -1918,6 +1934,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
                 self._receipt_settle_failed(sid, exc)
             finally:
                 self._request_local.rid = ''
+            # A child whose only request never reached a turn must still settle its run.
+            self._agent_request_closed(sid, error)
             # super()._run_serial has released turn_guard at this point. A
             # terminal source that failed only during readback can now finish
             # without waiting for another user action.
@@ -1946,6 +1964,7 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
                 ('cancelled','preparing','started','uncertain')):
             from pi_children import cancel_session
             cancel_session(self.dir, sid, suppress_pending=True)
+            self._agent_parent_closing(sid, None, 'parent_aborted')
         if receipt and receipt['status'] == 'cancelled':
             return {'state':'ready', 'generation':self.turn_state(sid).get('generation',0),
                     'request':receipt}
@@ -2492,6 +2511,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
 
     def _finish_turn(self, sid, ctx, abnormal):
         import self_update
+        # The turn that started an agent run owns it; cancel before ready is published.
+        self._agent_parent_closing(sid, ctx, 'parent_turn_ended')
         # Native IDs belong to Bindings, never the public transcript/fork anchor.
         ctx.pop('esid', None)
         for ask in self._pending_ask(sid):
@@ -2527,6 +2548,7 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
                 and not not_started and not self._shutting_down):
             from peer_context import refresh_after_settle
             refresh_after_settle(self.shepherd_root, sid)
+        self._agent_child_finished(sid, ctx, abnormal)
         return result
 
     def _record_compact(self, ctx, props):
@@ -2678,9 +2700,11 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
                 return
         self._peer_fence_enter(sid)
         try:
-            return self._delete_session_peer_fenced(sid)
+            result = self._delete_session_peer_fenced(sid)
         finally:
             self._peer_fence_exit(sid)
+        self._agent_parent_deleted(sid)
+        return result
 
     def _delete_session_peer_fenced(self, sid):
         # Locks come first so no new prompt or switch can enter between the
@@ -2742,6 +2766,8 @@ class ShepherdAdapter(ShepherdSubagentsMixin, ShepherdRecapMixin, CliAdapter):
 
     def compact_available(self, sid):
         if (self.index.get(sid) or {}).get('model_selections') and self.selected_engine(sid) != 'freehand':
+            return False
+        if self.agent_run_child(sid):
             return False
         """Only engines with an owned, restorable compact snapshot advertise it."""
         self._check_namespace(sid)

@@ -201,6 +201,13 @@ class UiContractMixin:
             if (not re.fullmatch('[a-f0-9]{64}', proof) or not self._adapter_owning(source)
                     or not hmac.compare_digest(proof, send_proof(issue(source), sid, raw))):
                 raise SlotError('未能确认发送会话身份', 403)
+            # A one-shot agent run neither receives follow-ups nor addresses other sessions.
+            is_agent_run = lambda owner, value: bool(
+                callable(getattr(owner, 'agent_run_child', None)) and owner.agent_run_child(value))
+            if is_agent_run(ad, sid):
+                raise SlotError('子运行是一次性的，不接受留言', 409)
+            if is_agent_run(self._adapter_owning(source), source):
+                raise SlotError('子运行不能发送跨会话留言', 403)
             import self_update
             with self_update.admit_work(user_activity=False) as admitted:
                 if not admitted:
@@ -214,6 +221,70 @@ class UiContractMixin:
             return self._send_json({'error': '留言请求或信箱格式无效'}, 400)
         except OSError:
             return self._send_json({'error': '无法读写留言信箱，请核对状态'}, 503)
+
+    def _agent_runs_route(self, ad, seg, method):
+        """`caroline-agent`: runs dispatched by the calling session's running turn.
+
+        Every request carries a proof over method, path and body keyed by the capability
+        injected into that session's engine process; the adapter additionally requires
+        a running, uninterrupted turn.
+        """
+        from agent_run_auth import HEADER, request_proof
+        from app_control.capability import issue
+        from shepherd.store import Conflict
+        import hmac
+        sid = seg[2]
+        fail = lambda message, status, code='': self._send_json(
+            {'error': message, **({'code': code} if code else {})}, status)
+        try:
+            length = int(self.headers.get('Content-Length', 0) or 0)
+        except (TypeError, ValueError):
+            length = -1
+        if method not in ('GET', 'POST') or not 0 <= length <= 512 * 1024 or (method == 'GET' and length):
+            self.close_connection = True
+            return fail('子运行请求大小或方法无效', 413 if length > 512 * 1024 else 400)
+        raw = self.rfile.read(length) if length else b''
+        proof = self.headers.get(HEADER, '') or ''
+        # Session ids are public: without the proof nobody may spend this session's run slot.
+        if (not re.fullmatch(r'adp_[a-zA-Z0-9_-]{1,150}', sid) or ad is None
+                or sid not in (getattr(ad, 'index', None) or {})
+                or self._adapter_owning(sid) is not ad
+                or not re.fullmatch('[a-f0-9]{64}', proof)
+                or not hmac.compare_digest(proof, request_proof(issue(sid), method, self.path, raw))):
+            return fail('未能确认调用方会话身份', 403, 'agent_run_identity')
+        if not callable(getattr(ad, 'agent_run_start', None)):
+            return fail('子运行只支持 Shepherd 会话', 409, 'agent_run_unsupported')
+        try:
+            body = json.loads(raw) if raw else {}
+            if not isinstance(body, dict):
+                raise ValueError('body')
+            rest = seg[4:]
+            if method == 'GET' and rest == ['targets']:
+                return self._send_json({'targets': ad.agent_targets(sid)})
+            if method == 'POST' and not rest:
+                import self_update
+                with self_update.admit_work(user_activity=False) as admitted:
+                    if not admitted:
+                        return fail(self_update.admission_block_message('派发子运行'), 409)
+                    run = ad.agent_run_start(sid, body.get('target'), body.get('task'),
+                                             body.get('request_id') or '')
+                return self._send_json(run, 202)
+            if method == 'GET' and len(rest) == 1:
+                return self._send_json(ad.agent_run_status(sid, rest[0]))
+            if method == 'POST' and len(rest) == 2 and rest[1] == 'wait':
+                # Blocks this request's own thread only; no lock or work admission is held.
+                return self._send_json(ad.agent_run_wait(sid, rest[0], body.get('timeout', 90)))
+            if method == 'POST' and len(rest) == 2 and rest[1] == 'cancel':
+                return self._send_json(ad.agent_run_cancel(sid, rest[0]))
+            return fail('未知的子运行操作', 404)
+        except Conflict as exc:
+            status = getattr(exc, 'status', 409)
+            return fail(str(exc) or '子运行请求被拒绝', status if isinstance(status, int) else 409,
+                        str(getattr(exc, 'code', '') or ''))
+        except (ValueError, TypeError):
+            return fail('子运行请求格式无效', 400)
+        except Exception as exc:
+            return fail('子运行请求处理失败：' + type(exc).__name__, 500)
 
     def _adapter_route(self, method):
         p = self.path.split("?", 1)[0]
@@ -229,6 +300,8 @@ class UiContractMixin:
                 return self._send_json({"error": "trial session not found"}, 404)
         if len(seg) == 4 and seg[3] == 'notices':
             return self._notice_route(ad, seg[2], method)
+        if len(seg) >= 4 and seg[3] == 'agent-runs':
+            return self._agent_runs_route(ad, seg, method)
         if p == "/session/search" and method == "GET":
             q = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
             query = (q.get("q") or [""])[0].strip()

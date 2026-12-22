@@ -668,6 +668,8 @@ class Launcher(unittest.TestCase):
             names = sorted(os.listdir(tmp))
             self.assertIn("caroline-task", names)
             self.assertIn("caroline-task.cmd", names)
+            self.assertIn("caroline-agent", names)
+            self.assertIn("caroline-agent.cmd", names)
             self.assertIn("shepherd.cmd", names)
             sh = Path(tmp, "shepherd").read_text(encoding="utf-8")
             self.assertTrue(sh.startswith("#!/bin/sh"))

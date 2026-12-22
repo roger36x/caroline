@@ -28,7 +28,7 @@ def test_registry_compiles_all_execution_modes_and_segments():
     assert 'desk.session-name' not in ids
     versions = {row["id"]: row["version"] for row in compiled["segments"]}
     changed = {
-        "caroline.style": 4, "caroline.grounding": 7, "caroline.scene": 4, 'caroline.task-review': 3,
+        "caroline.style": 4, "caroline.grounding": 8, "caroline.scene": 4, 'caroline.task-review': 3,
         "claude.memory-boundary": 4, "claude.tool-intent": 3, "claude.bash-cwd": 3,
         "codex.channel": 4, "codex.tool-intent": 3, "codex.skill-discovery": 4,
         "pi.runtime-rules": 4,

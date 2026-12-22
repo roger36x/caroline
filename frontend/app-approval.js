@@ -6,6 +6,9 @@
 //
 // 不新写状态机:查 /workbench/app-control/approvals,批走 .../approvals/decide,
 // 后端仍复用 runtime.approve。数据只有 _apprItems 一份，决定只有 apprDecide 一条路。
+//
+// 子代理(隐藏的一次性子会话)的工具审批也走这份账本，条目 kind 为 agent_tool。它只出现在
+// 全局提醒里：子会话没有自己的页面，记录留在子代理只读视图，不落进父会话的主线过程。
 
 const _apprCards = new Map();   // operation_id → 会话过程里的审批卡/回执卡
 const _apprItems = new Map();   // operation_id → 后端审批账本里的最新状态
@@ -15,6 +18,7 @@ const _apprSeen = new Set();    // 见过的待批 id:新来的那条自动成�
 const _apprTickets = new Map(); // operation_id → 飞书深链的一次性票据；只驻留页面内存
 let _apprOpenId = null;         // null=尚未选择，""=用户明确收起全部，id=当前展开项
 let _apprHadPending = false;    // 上一帧还有待批:清空那一刻通知才显示「已处理」回执
+let _apprTailAgent = false;     // 上一帧剩下的待批全是子代理审批:回执要说对是谁可以继续
 let _apprDoneTimer = 0;
 let _apprRaf = 0;
 let _apprTick = 0;
@@ -98,7 +102,48 @@ function _apprApprovalInner() {
     + '<button type="button" class="hs-pill">允许</button></div>';
 }
 
+function _apprIsAgent(op) {
+  return !!op && op.kind === "agent_tool";
+}
+
+// 子代理审批的参数摘要与正文审批卡同一个取法(路径 / 命令 / 模式),只是这里要截断:
+// 信息卡条目和通知卡都很窄，一条几百字的命令会把允许、拒绝挤出视野。
+const _APPR_AGENT_ARG_MAX = 300;
+const _APPR_AGENT_LABEL_MAX = 40;
+
+function _apprClip(text, max) {
+  const s = String(text == null ? "" : text).replace(/\s+/g, " ").trim();
+  return s.length > max ? s.slice(0, max - 1) + "…" : s;
+}
+
+function _apprAgentArg(op) {
+  const input = (op && op.input && typeof op.input === "object") ? op.input : {};
+  let arg = "";
+  if (typeof hsToolArg === "function") arg = hsToolArg({ state: { input } });
+  else {
+    const k = ["file_path", "filePath", "path", "command"].find((x) => input[x]);
+    arg = k ? String(input[k]) : "";
+  }
+  return _apprClip(arg, _APPR_AGENT_ARG_MAX);
+}
+
+function _apprAgentDesc(op) {
+  const name = String((op && op.name) || "").trim();
+  if (!name) return "请求执行工具";
+  return "请求执行 " + (typeof hsToolLabel === "function" ? hsToolLabel(name) : name);
+}
+
+// 子代理没有页面范围可言；第一段说明是哪一个子代理(任务首行),用途仍是用户看得见的父会话。
+function _apprAgentContext(op) {
+  const agent = (op && op.agent) || {};
+  const label = _apprClip(String(agent.label || "").split("\n").find((x) => x.trim()) || "",
+    _APPR_AGENT_LABEL_MAX);
+  const purpose = _apprSessionName(op && op.parent_session_id);
+  return [label ? "子代理：" + label : "来自子代理", purpose && "用途：" + purpose].filter(Boolean).join(" · ");
+}
+
 function _apprDesc(op) {
+  if (_apprIsAgent(op)) return _apprAgentDesc(op);
   const f = _APPR_WHAT[op.name];
   return (f ? f(op) : `${op.kind} · ${op.name}`);
 }
@@ -137,6 +182,7 @@ function _apprSessionName(sid) {
 // 标题已经说明要做什么；副行只补充审批判断所需的业务上下文。
 // 页面标题是操作范围，会话名称是这次操作服务的任务；地址与执行器名不进入卡片。
 function _apprContext(op) {
+  if (_apprIsAgent(op)) return _apprAgentContext(op);
   const scope = String((op && op.page_title) || "").trim();
   const purpose = _apprSessionName(op && op.session_id);
   return [scope && "范围：" + scope, purpose && "用途：" + purpose].filter(Boolean).join(" · ");
@@ -144,6 +190,11 @@ function _apprContext(op) {
 
 // 展开详情只平铺动作参数，不预设它一定是浏览器页面；表单值只保留短摘要。
 function _apprInputText(op) {
+  if (_apprIsAgent(op)) {
+    // 标题用了引擎写好的问句时,这里补上工具名;否则标题已经是「请求执行 X」,不重复。
+    const lead = String(op.intent || "").trim() ? _apprAgentDesc(op) : "";
+    return [lead, _apprAgentArg(op)].filter(Boolean).join(" · ") || _apprAgentDesc(op);
+  }
   const i = op.input || {};
   const bits = [];
   if (String(op.intent || "").trim()) bits.push(_apprDesc(op));
@@ -299,6 +350,8 @@ function apprSync() {
       if (el) el.remove();
     }
   }
+  // 代理按钮与菜单上的「等待你批准」取自同一份账本,账本一变就跟着变。
+  if (typeof hsAgentAsksSync === "function") hsAgentAsksSync();
   apprRehost();
 }
 
@@ -632,6 +685,9 @@ function _apprRehostNow() {
   if (card || !pendingIds.length) {
     // 全部处理完:通知模式下显示完成回执 1.6s 再退出
     if (!card && _apprHadPending && !pendingIds.length) {
+      const doneText = _apprTailAgent ? "子代理可以继续执行" : "浏览器可以继续执行";
+      const doneLine = done.querySelector("span");
+      if (doneLine && doneLine.textContent !== doneText) doneLine.textContent = doneText;
       notice.hidden = false; box.hidden = false;
       body.hidden = true; done.hidden = false;
       clearTimeout(_apprDoneTimer);
@@ -649,11 +705,13 @@ function _apprRehostNow() {
     if (op) {
       noticeCard.dataset.op = op.id;
       _apprPaint(noticeCard, op);
+      _apprNoticeOrigin(noticeCard, op);
     }
     next.hidden = pendingIds.length < 2;
     next.textContent = `查看下一项 · ${at + 1}/${pendingIds.length}`;
   }
   _apprHadPending = pendingIds.length > 0;
+  if (pendingIds.length) _apprTailAgent = pendingIds.every((id) => _apprIsAgent(_apprItems.get(id)));
   if (!notice.hidden) _apprPositionNotice(notice);
   _apprSyncNativeSurface(notice);
   _apprWatch(pendingIds.length > 0 || (!!card && ids.length > 0), card);
@@ -745,8 +803,22 @@ function _apprPaint(el, op) {
   }
 }
 
+// 通知卡没有信息卡条目的那一行上下文。浏览器动作的标题与参数已经够判断;子代理审批必须
+// 另外说清是谁在请求,借用卡片里待批时空着的第三行。_apprPaint 内容变化时会把这一行收回去,
+// 所以按节点当前内容判断,不另记签名;内容没变时不写 DOM(通知每秒巡检一次)。
+function _apprNoticeOrigin(el, op) {
+  const t3 = el.querySelector(".hs-t3");
+  if (!t3 || !_apprIsAgent(op) || !_apprPending(op)) return;
+  const text = _apprContext(op);
+  if (t3.textContent !== text) t3.textContent = text;
+  if (t3.hidden !== !text) t3.hidden = !text;
+}
+
 // 会话过程里的审批卡与回执。待批时可直接决定；结束后同一节点原位收成回执。
 function apprOpen(op) {
+  // 子代理审批的 session_id 是隐藏子会话,parent_session_id 才是用户看得见的那一页。
+  // 两处都不画:它的记录属于子代理只读视图,落进父会话主线等于把子代理的动作记到主线头上。
+  if (_apprIsAgent(op)) return;
   const v = (typeof _hsViews !== "undefined") && _hsViews.get(op.session_id || "");
   if (!v || !v.el || !v.el.isConnected) return;      // 那一页没开着就不画,下一轮再来
   const old = _apprCards.get(op.id);

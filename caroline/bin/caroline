@@ -343,7 +343,7 @@ case "$cmd" in
     # 由应用内引导页调用确定性脚本完成。
     engine_env
     mkdir -p "$HOME/.local/bin"
-    for _tool in caroline caroline-artifact caroline-events caroline-msg caroline-session caroline-task desk-artifact desk-msg desk-session desk-task shepherd; do
+    for _tool in caroline caroline-agent caroline-artifact caroline-events caroline-msg caroline-session caroline-task desk-artifact desk-msg desk-session desk-task shepherd; do
       _src="$PRODUCT_LINK_ROOT/caroline/bin/$_tool"
       _source="$PROJECT_ROOT/caroline/bin/$_tool"
       _dst="$HOME/.local/bin/$_tool"

@@ -173,6 +173,8 @@ def sessions():
         for sid, rec in (idx or {}).items():
             if not isinstance(rec, dict):
                 continue
+            if rec.get("agent_parent"):
+                continue   # 一次性子运行(caroline-agent)的隐藏会话:不可寻址,也不接受留言
             out.append({
                 "data_root": root,
                 "sid": sid, "engine": "shepherd" if eng == "shepherd" else eng,
