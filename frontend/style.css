@@ -5472,15 +5472,21 @@ html[data-theme="light"] .hs-page .hs-composer { --hs-notice-bg: var(--ink-7); }
 /* 拖文件到输入框上:整框描边提示,不另画投放区 */
 .hs-page .hs-box.drop { outline: 1px dashed var(--lift-35); outline-offset: -3px; }
 .frw-composer,
-.hs-page .hs-box { --hs-box-bg: var(--ink-16);
+.hs-page .hs-box { --hs-box-bg: var(--ink-16); --hs-box-line: rgba(255,255,255,.16);
   background: var(--hs-box-bg); border-radius: var(--hs-box-radius); padding: 16px 18px 10px; }
+/* 灰白描边，深色比通用分隔线亮一档。1px 在 2/3 倍屏上占 2/3 个物理像素，偏粗；.5px 的 border
+   在 1/2/3 倍屏上都落成 1 个物理像素(WebKit 实测)，内阴影的 .5px 在 3 倍屏上仍占 2 个，故不用。
+   画在伪元素上，不改变框的尺寸和内容对齐。 */
+.frw-composer::before,
+.hs-page .hs-box::before { content: ""; position: absolute; inset: 0; border: .5px solid var(--hs-box-line);
+  border-radius: inherit; pointer-events: none; }
 /* 只有待发队列可见时才收紧输入框顶边的留白。 */
 .hs-page .hs-box:has(> .hs-queue:not([hidden])) { padding-top: 10px; }
 /* 浅色下再浅一档:--ink-16 在这套色阶里是 #f2f2f2,与白底差 13 阶,那一块灰得像禁用态。
    --ink-7(#f7f7f7)仍留 8 阶,框的边界看得出来,又不至于压过正文。深色那一侧 --ink-16 是
    #2a2a2a,比页面底 #191919 亮一档,关系是对的,不动。 */
 html[data-theme="light"] .frw-composer,
-html[data-theme="light"] .hs-page .hs-box { --hs-box-bg: var(--ink-7); }
+html[data-theme="light"] .hs-page .hs-box { --hs-box-bg: var(--ink-7); --hs-box-line: var(--border-weak-base); }
 /* 只在纵向滚。overflow-y 一旦不是 visible,横向就按规范算成 auto——正文里一个长链接、
    一段无空格的路径,甚至换行后末尾那点余量,都会让横向滚动条冒出来。明确关掉,
    并让长串自己折行,而不是把行撑宽。 */
