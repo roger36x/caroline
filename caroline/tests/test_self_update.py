@@ -112,6 +112,50 @@ class CheckAndStage(unittest.TestCase):
         self.assertEqual(Path(got["archive"]).read_bytes(), b"new")
         self.assertTrue(got["manual_install"])
 
+    def test_background_stages_new_build_but_leaves_install_to_the_user(self):
+        old = self.base / "updates" / ("11-" + "c" * 12)
+        old.mkdir(parents=True); (old / "caroline.tgz").write_bytes(b"old")
+        other = self.base / "updates" / "dev-host.keep"; other.mkdir()
+        server, url = self._serve(min_supported_build=99)
+        patches = self._patches()
+        try:
+            with patches[0], patches[1], patches[2], mock.patch.object(update, "_channel_base", return_value=url), \
+                    mock.patch.object(update, "quiet_ready", return_value=True):
+                got = update._stage_in_background()
+                applied = update.request_apply(got["staged_rev"], automatic=True)
+                self.assertEqual(update._stage_in_background()["state"], "staged")
+        finally:
+            server.shutdown(); server.server_close()
+        self.assertEqual(got["state"], "staged")
+        self.assertFalse(applied["ok"]); self.assertIn("等待用户确认", applied["error"])
+        self.assertFalse(old.exists()); self.assertTrue(other.exists())
+        self.assertTrue(Path(got["archive"]).is_file())
+
+    def test_background_does_not_repeat_a_failed_download_every_check(self):
+        update._DOWNLOAD_FAILED = (0, 0.0)
+        self.addCleanup(setattr, update, "_DOWNLOAD_FAILED", (0, 0.0))
+        available = {"state": "available", "hasUpdate": True, "reachable": True, "latest_build": 12}
+        calls = []
+
+        def check(download=False):
+            calls.append(download)
+            return {"state": "error"} if download else dict(available)
+        with mock.patch.object(update, "check_now", side_effect=check):
+            update._stage_in_background(); update._stage_in_background()
+            self.assertEqual(calls, [False, True, False])
+            available["latest_build"] = 13     # 新版本不受旧失败影响
+            update._stage_in_background()
+            self.assertEqual(calls[-2:], [False, True])
+            with mock.patch.object(update, "DOWNLOAD_RETRY_S", 0):
+                update._stage_in_background()
+            self.assertEqual(calls[-2:], [False, True])
+
+    def test_background_never_downloads_for_development_copies(self):
+        with mock.patch.object(update, "check_now", return_value={
+                "state": "dev", "hasUpdate": True, "reachable": True, "latest_build": 12}) as check:
+            update._stage_in_background()
+        check.assert_called_once_with()
+
     def test_development_copy_reports_but_never_downloads(self):
         server, url = self._serve()
         patches = self._patches(("payload:" + "c" * 64, 0, True))

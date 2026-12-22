@@ -1,4 +1,4 @@
-"""Caroline 自更新：后台检查、点击下载、确认安装；兼容旧版强制更新暂存包。
+"""Caroline 自更新：后台检查并下载、确认安装；兼容旧版强制更新暂存包。
 
 本模块不覆盖正在运行的产品目录。它只管理外部状态与暂存包；真正的目录切换由
 self_update_apply.py 在脱离 Caroline 进程树后完成。开发副本不自动下载发行包；开发壳仅可通过显式的宿主事务激活。
@@ -12,6 +12,7 @@ import os
 import platform
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -20,7 +21,8 @@ import urllib.parse
 import urllib.request
 
 
-CHECK_INTERVAL_S = 6 * 60 * 60
+CHECK_INTERVAL_S = 30 * 60
+DOWNLOAD_RETRY_S = 6 * 60 * 60   # 同一版本后台下载失败后，隔多久再试（安装包约 48 MB）
 FIRST_CHECK_DELAY_S = 5 * 60
 QUIET_AFTER_S = 10 * 60
 QUIET_CONFIRM_S = 2 * 60
@@ -30,6 +32,7 @@ _LOCK = threading.RLock()
 _CHECKING = False
 _STARTED = False
 _LAST_ACTIVITY = time.time()
+_DOWNLOAD_FAILED = (0, 0.0)     # (构建号, 失败时刻)
 _QUIET_SINCE = 0.0
 _DRAINING = False
 _ACTIVE_WORK = 0
@@ -247,11 +250,24 @@ def _download(info, state):
         raise
     state.update(state="staged", progress=100, staged_rev=info["rev"],
                  staged_build=info["build_number"], archive=final, sha256=info["sha256"])
-    return _save_state(state)
+    state = _save_state(state)
+    _drop_other_archives(key)
+    return state
+
+
+def _drop_other_archives(keep):
+    """只留当前待安装的包。后台会逐版下载，不清理的话每个版本都占约 48 MB。"""
+    try:
+        names = os.listdir(_updates_dir())
+    except OSError:
+        return
+    for name in names:
+        if name != keep and re.fullmatch(r"\d+-[0-9a-f]{12}", name):
+            shutil.rmtree(os.path.join(_updates_dir(), name), ignore_errors=True)
 
 
 def _check_claimed(download=False):
-    """检查不下载；仅显式下载请求才暂存经过校验的发行包。"""
+    """检查不下载；download=True 时暂存经过校验的发行包，安装始终等用户确认。"""
     global _CHECKING
     try:
         base = _channel_base()
@@ -946,11 +962,27 @@ def status():
     return value
 
 
+def _stage_in_background():
+    """检查一次，有新版本就下载好等用户确认安装；不安装，也不重启。"""
+    global _DOWNLOAD_FAILED
+    state = check_now()
+    if state.get("state") != "available" or not state.get("hasUpdate") or not state.get("reachable"):
+        return state
+    build = _safe_int(state.get("latest_build"))
+    failed_build, failed_at = _DOWNLOAD_FAILED
+    if build == failed_build and time.time() - failed_at < DOWNLOAD_RETRY_S:
+        return state
+    state = check_now(download=True)
+    if state.get("state") == "error":
+        _DOWNLOAD_FAILED = (build, time.time())
+    return state
+
+
 def _loop():
     if FIRST_CHECK_DELAY_S:
         time.sleep(FIRST_CHECK_DELAY_S)
     while True:
-        check_now()
+        _stage_in_background()
         end = time.time() + CHECK_INTERVAL_S
         while time.time() < end:
             state = status()

@@ -242,6 +242,7 @@ DeskI18n.register("zh", {
     "update.dev": "开发版 · 源码同步",
     "update.hostMismatch": "宿主版本不一致",
     "update.install": "安装并重启",
+    "update.ready": "重启更新",
     "update.applying": "更新中",
     "update.retryDownload": "重试下载",
     "update.recheck": "重新检查",

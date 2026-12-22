@@ -242,6 +242,7 @@ DeskI18n.register("en", {
     "update.dev": "Development build · Source sync",
     "update.hostMismatch": "Host version mismatch",
     "update.install": "Install and restart",
+    "update.ready": "Restart to update",
     "update.applying": "Updating",
     "update.retryDownload": "Retry download",
     "update.recheck": "Check again",

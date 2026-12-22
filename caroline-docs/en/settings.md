@@ -95,7 +95,7 @@ To turn it off, untick it, save, and restart Caroline; saving a disabled setting
 
 ## Updates and when changes take effect
 
-The macOS release can check for, download, and install updates on the settings page. After you confirm an in-app update on macOS, the new version is prepared first, then the native host stops the current backend and switches the payload and desktop app; if the new version fails its startup check, the old version is restored automatically. If uninterruptible external write operations are found during preparation, the update does not start.
+The macOS release checks for a new version about every 30 minutes, then downloads and verifies it in the background (about 48 MB); when it is ready, "Restart to update" appears at the bottom of the sidebar. Caroline never installs or restarts on its own. You can also check, download, and install manually on the settings page. After you confirm an in-app update on macOS, the new version is prepared first, then the native host stops the current backend and switches the payload and desktop app; if the new version fails its startup check, the old version is restored automatically. If uninterruptible external write operations are found during preparation, the update does not start.
 
 Windows does not support in-app updates yet; quit the app and run the new installer, see [First-run setup](first-run.md#windows). That installation flow does not have the full update and startup-failure rollback guarantees held by the macOS host described above.
 

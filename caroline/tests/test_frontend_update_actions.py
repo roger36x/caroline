@@ -100,3 +100,25 @@ async function click() {await context.openUpdateTUI();}
     result = subprocess.run(['node', '-e', script], cwd=ROOT, text=True,
                             capture_output=True, timeout=20)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_ready_entry_only_shows_for_a_downloaded_release():
+    script = r'''
+const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
+const source = fs.readFileSync('frontend/app-settings-sections.js', 'utf8');
+let foot = null, clicks = 0;
+const settings = {parentNode: {}, after(node) { foot = node; }};
+const context = vm.createContext({DeskI18n: {bind(node, key) { node.key = key; }},
+  document: {getElementById: id => id === 'settings-btn' ? settings : id === 'foot-update' ? foot : null,
+    createElement: () => ({remove() { foot = null; }})}});
+vm.runInContext(source.slice(source.indexOf('let _updateStatusTimer = 0;')), context);
+context.openUpdateTUI = () => { clicks++; };
+context._paintUpdateReady({state: 'available', hasUpdate: true}); assert.equal(foot, null);
+context._paintUpdateReady({state: 'staged'}); assert.equal(foot.key, 'update.ready');
+const first = foot; context._paintUpdateReady({state: 'staged'}); assert.equal(foot, first);
+foot.onclick(); assert.equal(clicks, 1);
+context._paintUpdateReady({state: 'applying'}); assert.equal(foot, null);
+context._paintUpdateReady({state: 'staged', dev: true}); assert.equal(foot, null);
+'''
+    result = subprocess.run(['node', '-e', script], cwd=ROOT, text=True, capture_output=True, timeout=20)
+    assert result.returncode == 0, result.stdout + result.stderr

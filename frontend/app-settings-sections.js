@@ -220,6 +220,20 @@ function _notifyUpdateCompletion(st) {
   }); } catch {}
 }
 
+// 新版本由后台下载并校验好；侧栏底部给一个入口，装不装、何时重启仍由用户决定。
+function _paintUpdateReady(st) {
+  const old = document.getElementById("foot-update");
+  if (st?.state !== "staged" || st.dev || st.acceptance_unknown) { old?.remove(); return; }
+  if (old) return;
+  const settings = document.getElementById("settings-btn");
+  if (!settings?.parentNode) return;
+  const button = document.createElement("button");
+  button.id = "foot-update"; button.className = "foot-be"; button.type = "button";
+  DeskI18n.bind(button, "update.ready");
+  button.onclick = () => openUpdateTUI();
+  settings.after(button);
+}
+
 async function watchUpdateCompletions() {
   clearTimeout(_updateCompletionTimer);
   if (typeof isLocalView === "function" && !isLocalView()) return;
@@ -227,6 +241,7 @@ async function watchUpdateCompletions() {
   try {
     const st = await api("/workbench/update-check");
     _notifyUpdateCompletion(st);
+    _paintUpdateReady(st);
     busy = _updateInProgress(st);
   } catch {}
   _updateCompletionTimer = setTimeout(watchUpdateCompletions, busy ? 2000 : 30000);
@@ -246,7 +261,7 @@ function _pollUpdateStatus(st) {
   }, 1000);
 }
 
-// 每次点击只执行当前阶段；下载绝不连带安装，安装仍需明确确认中断会话。
+// 后台通常已下载好；手动点击仍只执行当前阶段。下载绝不连带安装，安装需明确确认中断会话。
 async function openUpdateTUI() {
   if (_updateActionBusy) return;
   _updateActionBusy = true;
