@@ -45,4 +45,4 @@
 
 网页工具不携带登录态；Pi 搜索使用固定域名的后台 App Control 隔离标签，抓取仍走受控直连 HTTP。需要登录、JavaScript 交互、点击或截图时显式改用 App Control。内置浏览器不强制改写网页深浅，页面外观由网站自身决定。飞书设备授权依赖新版原生壳和飞书客户端；企业策略要求客户端证书时，还依赖本机具有匹配证书。代码存在不等于当前安装包已经生效。
 
-手机或其他设备访问需自行配置 `CAROLINE_REMOTE_TOKEN` 并保证网络可信。HTTPS 访问依赖用户自行安装的 Tailscale Serve（`CAROLINE_SERVE_PORT`），只在 tailnet 内可达；Caroline 不提供公网入口，也不使用 Funnel。同步代码、重启后端、安装新原生壳和发布发行包是不同步骤，均需分别验收。
+手机或其他设备访问在「设置 → 手机连接」中启用可信局域网或 Tailscale 入口，令牌自动生成；旧的 `CAROLINE_REMOTE_TOKEN` 仍有效，单独设置时监听所有网卡。HTTPS 访问依赖用户自行安装的 Tailscale Serve，只在 tailnet 内可达；Caroline 不提供公网入口，也不使用 Funnel。同步代码、重启后端、安装新原生壳和发布发行包是不同步骤，均需分别验收。

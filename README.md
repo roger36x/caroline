@@ -15,7 +15,9 @@ Caroline sits above these engines and maintains a unified project memory and ses
 - **Built-in apps** — ships with 8 desktop apps: Memo, Excalidraw, Reader, Terminal, Browser, Monaco IDE, File Browser, and TaskNote.
 - **Free web search and fetch** — Pi Agent gets built-in `web_search` and `web_fetch` with no API key. Search runs on DuckDuckGo in a throwaway anonymous tab of the desktop shell's built-in browser; fetch reads pages over direct HTTP with public-address and per-redirect checks. Neither carries your cookies or sign-in. Claude and Codex keep their own native web tools.
 - **Scheduled tasks** — set up timed or manually triggered maintenance and execution tasks.
-- **Mobile access** — connect from a phone or other device on the local network.
+- **One-shot agent runs** — from a Shepherd session, hand a standalone task to a different model with `caroline-agent` and get the final reply back in the same turn. Tasks currently run on Freehand only, and conversations using an API service connection cannot start them.
+- **API services** — connect model providers with your own API keys, next to each engine's native sign-in. The two are billed separately and never switch automatically.
+- **Mobile access** — connect from a phone over a trusted local network or your own Tailscale network by scanning a QR code.
 
 ## Status
 
@@ -27,18 +29,19 @@ Source-based setup on macOS / Linux. Requires Python ≥ 3.11, Node ≥ 22.19, n
 
 ```bash
 git clone https://github.com/roger36x/caroline.git && cd caroline
+bash caroline/bin/caroline prepare            # set up the managed runtimes and the Claude SDK for Shepherd
 bash caroline/bin/caroline deps               # check dependencies
 bash scripts/dev/build-builtin-apps.sh        # build built-in apps (requires npm)
 bash caroline/bin/caroline ui 7865            # open http://127.0.0.1:7865/ for first-run setup
 ```
 
-First launch does not depend on any external online resources. If runtimes are missing, run `bash caroline/bin/caroline prepare` first to set up the managed environment. For packaged installation and Windows entry points, see [First-run setup](caroline-docs/first-run.md).
+`prepare` and the app build download dependencies; `ui` itself downloads nothing. If you skip `prepare`, Claude is not available in Shepherd sessions. For packaged installation and Windows entry points, see [First-run setup](caroline-docs/en/first-run.md).
 
 ## Documentation
 
-- [User manual](caroline-docs/00-index.md)
-- [Feature inventory](docs/feature-inventory.md)
-- [Development & maintenance](docs/00-index.md)
+- [User manual](caroline-docs/en/00-index.md)
+- [Feature inventory](docs/feature-inventory.md) (Chinese)
+- [Development & maintenance](docs/00-index.md) (Chinese)
 
 ## Repository Structure
 
@@ -52,15 +55,17 @@ First launch does not depend on any external online resources. If runtimes are m
 
 ## Configuration
 
-Network and organization-specific addresses are provided via environment variables or `~/.config/caroline/env`, not hard-coded:
+Network and organization-specific addresses are not hard-coded. Set them as environment variables; those marked “Yes” can also go in `~/.config/caroline/env`. Restart Caroline after a change.
 
-| Variable | Purpose |
-| --- | --- |
-| `CAROLINE_REMOTE_TOKEN` | Enables LAN access and requires this token |
-| `CAROLINE_INTERNAL_DOMAINS` | Comma-separated internal domains; the web tool will not fetch these |
-| `CAROLINE_WEB_TOOLS` | Set to `0` to disable Pi's `web_search` and `web_fetch` (on by default) |
-| `CAROLINE_UPDATE_BASE` | Self-hosted update URL; unset means no update checks |
-| `CAROLINE_SETUP_PROXY` | Proxy for first-run runtime downloads if direct access fails |
+| Variable | Purpose | `env` file |
+| --- | --- | --- |
+| `CAROLINE_INTERNAL_DOMAINS` | Comma-separated internal domains; Pi's web tools will not fetch these | Yes |
+| `CAROLINE_WEB_TOOLS` | Set to `0` to disable Pi's `web_search` and `web_fetch` (on by default) | Yes |
+| `CAROLINE_REMOTE_TOKEN` | Older way to allow remote access with a token | Yes |
+| `CAROLINE_UPDATE_BASE` | Self-hosted update URL; unset means no update checks | No |
+| `CAROLINE_SETUP_PROXY` | Proxy for runtime downloads if direct access fails | No |
+
+On macOS and Windows, set up phone access in **Settings → Phone connection** rather than with `CAROLINE_REMOTE_TOKEN`: by default, that variable alone makes Caroline listen on all network interfaces over unencrypted HTTP. See [Settings](caroline-docs/en/settings.md).
 
 ## Development
 
@@ -99,7 +104,9 @@ Caroline 解决的是这个问题。它在多个引擎之上维护统一的项�
 - **内置工具**：随附 8 个桌面应用——备忘录、Excalidraw、阅读器、终端、浏览器、Monaco IDE、文件浏览器和 TaskNote。
 - **免费网页搜索与抓取**：Pi Agent 内置 `web_search` 和 `web_fetch`，无需 API key。搜索在桌面壳内置浏览器的一次性匿名标签中使用 DuckDuckGo；抓取以直连 HTTP 读取网页，并逐跳校验公网地址和重定向。两者都不携带用户 Cookie 或登录身份。Claude 和 Codex 继续使用各自原生的网页工具。
 - **定时安排**：设置定时或手动触发的维护与执行任务。
-- **手机访问**：局域网内从手机或其他设备连入工作台。
+- **跨引擎子代理**：在 Shepherd 会话中用 `caroline-agent` 把一段独立任务交给另一个模型，并在同一回合取回最终回复。目前任务只能由 Freehand 执行，使用 API 服务连接的会话不能派发。
+- **API 服务**：用自己的 API key 接入模型服务商，与各引擎的原生登录并存；两者分开计费，不会自动互换。
+- **手机访问**：通过可信局域网或自己的 Tailscale 网络，用手机扫码连入工作台。
 
 ## 状态
 
@@ -111,12 +118,13 @@ macOS／Linux 源码启动，需要 Python ≥ 3.11、Node ≥ 22.19、npm 和 G
 
 ```bash
 git clone https://github.com/roger36x/caroline.git && cd caroline
+bash caroline/bin/caroline prepare            # 准备托管运行时和 Shepherd 所需的 Claude SDK
 bash caroline/bin/caroline deps               # 检查依赖
 bash scripts/dev/build-builtin-apps.sh        # 构建内置应用（需要 npm）
 bash caroline/bin/caroline ui 7865            # 打开 http://127.0.0.1:7865/ 进入首次设置
 ```
 
-首次启动不依赖额外在线资源。缺少运行时可先运行 `bash caroline/bin/caroline prepare` 准备托管环境。发行安装与 Windows 入口见[首次设置](caroline-docs/first-run.md)。
+`prepare` 和内置应用构建需要联网下载依赖，`ui` 启动本身不下载。跳过 `prepare` 时，Shepherd 会话中无法使用 Claude。发行安装与 Windows 入口见[首次设置](caroline-docs/first-run.md)。
 
 ## 文档
 
@@ -136,15 +144,17 @@ bash caroline/bin/caroline ui 7865            # 打开 http://127.0.0.1:7865/ �
 
 ## 配置
 
-组织或网络相关的地址通过环境变量或 `~/.config/caroline/env` 提供，不写进代码：
+组织或网络相关的地址不写进代码，通过环境变量提供；标“可以”的也能写进 `~/.config/caroline/env`。修改后重启 Caroline 生效。
 
-| 变量 | 用途 |
-| --- | --- |
-| `CAROLINE_REMOTE_TOKEN` | 设置后开放局域网访问，并要求该令牌 |
-| `CAROLINE_INTERNAL_DOMAINS` | 逗号分隔的内网域名，网页工具不抓取这些域名 |
-| `CAROLINE_WEB_TOOLS` | 设为 `0` 可关闭 Pi 的 `web_search` 和 `web_fetch`（默认开启） |
-| `CAROLINE_UPDATE_BASE` | 自托管的更新地址；不设置则不检查更新 |
-| `CAROLINE_SETUP_PROXY` | 首次下载运行时失败时使用的代理 |
+| 变量 | 用途 | 写进 `env` 文件 |
+| --- | --- | --- |
+| `CAROLINE_INTERNAL_DOMAINS` | 逗号分隔的内网域名，Pi 的网页工具不抓取这些域名 | 可以 |
+| `CAROLINE_WEB_TOOLS` | 设为 `0` 可关闭 Pi 的 `web_search` 和 `web_fetch`（默认开启） | 可以 |
+| `CAROLINE_REMOTE_TOKEN` | 旧的远程访问方式，访问时须带该令牌 | 可以 |
+| `CAROLINE_UPDATE_BASE` | 自托管的更新地址；不设置则不检查更新 | 不可以 |
+| `CAROLINE_SETUP_PROXY` | 直连下载运行时失败时使用的代理 | 不可以 |
+
+macOS 和 Windows 上的手机访问请在「设置 → 手机连接」中配置，不建议使用 `CAROLINE_REMOTE_TOKEN`：默认情况下，单独设置该变量会让 Caroline 以未加密的 HTTP 监听所有网卡。详见[设置](caroline-docs/settings.md)。
 
 ## 开发
 
