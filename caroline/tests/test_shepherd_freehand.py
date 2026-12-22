@@ -6,6 +6,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
@@ -168,6 +169,18 @@ class Model(BaseHTTPRequestHandler):
         self.wfile.write(body.encode())
 
 
+def _wait_pi_refresh_idle(timeout=30):
+    """Pi 目录缓存过期后由后台线程启动 pi 刷新，它会向当前 HOME 写 .pi/agent。
+    HOME 指向用例的临时目录，要等它结束再删，否则 rmtree 会撞上新写入的文件。"""
+    import settings
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with settings._PI_PROBE_LOCK:
+            if not any(settings._PI_BACKGROUND.values()):
+                return
+        time.sleep(.05)
+
+
 @unittest.skipUnless(shutil.which('freehand'), 'optional Freehand installation required')
 class Native(unittest.TestCase):
     def setUp(self):
@@ -197,6 +210,7 @@ class Native(unittest.TestCase):
         self.adapter = ShepherdAdapter(str(root / 'data'), str(self.work), Recorder())
         self.adapter._recovery.stop()
         self.addCleanup(_wait_peer_index_idle)
+        self.addCleanup(_wait_pi_refresh_idle)
         self.addCleanup(self.adapter.shutdown)
         self.sid = self.adapter.create_session(opts={'active_engine': 'freehand'})['id']
         self.seq = 0
