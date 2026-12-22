@@ -17,6 +17,7 @@ _STARTUP = frozenset("""
     CAROLINE_AUTHOR CAROLINE_LARK_DOC_BASE CAROLINE_IM CAROLINE_RECAP
     CAROLINE_WEB_TOOLS CAROLINE_PI_HARNESS_MODELS CAROLINE_SHEPHERD_PERSIST
     CAROLINE_SHEPHERD_PERSIST_MAX PI_KV_WARMUP PI_KV_WARM_PROVIDER PI_KV_WARM_MODEL
+    CAROLINE_INTERNAL_DOMAINS
 """.split())
 # Host control, remote access and third-party credentials are never ambient
 # engine settings. Turn-specific capabilities are added by the owning adapter.
@@ -42,7 +43,8 @@ _ENGINE_EXTRA = {
     'freehand': {'FREEHAND_HOME', 'PI_CODING_AGENT_DIR'},
     'codex': {'CODEX_HOME', 'CAROLINE_NATIVE_WRITER_SESSION_ID'},
     'pi': {'PI_CODING_AGENT_DIR', 'PI_CODING_AGENT_SESSION_DIR', 'PI_OFFLINE',
-           'PI_SKIP_VERSION_CHECK', 'PI_KV_WARMUP', 'PI_KV_WARM_PROVIDER', 'PI_KV_WARM_MODEL'},
+           'PI_SKIP_VERSION_CHECK', 'PI_KV_WARMUP', 'PI_KV_WARM_PROVIDER', 'PI_KV_WARM_MODEL',
+           'CAROLINE_INTERNAL_DOMAINS'},
 }
 # The facade is not a process. Retain non-secret engine paths until it knows
 # the actual producer (including manual compaction), then filter a second time.

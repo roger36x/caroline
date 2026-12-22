@@ -101,6 +101,20 @@ def test_engine_credentials_are_opt_in_and_never_cross_providers(monkeypatch, tm
     assert {k for k, v in parent.items() if v == marker} == {'CAROLINE_HOST_CONTROL_TOKEN'}
 
 
+@pytest.mark.parametrize('source', ['environment', 'file'])
+def test_internal_domains_reach_the_pi_web_tools(tmp_path, source):
+    # The web tools read this in the Pi process. Losing it silently disables the block.
+    config = tmp_path / 'fixture'
+    config.write_text('CAROLINE_INTERNAL_DOMAINS=corp.example\n' if source == 'file' else '', encoding='utf-8')
+    host = {'CAROLINE_INTERNAL_DOMAINS': 'corp.example'} if source == 'environment' else {}
+    credstore.restrict_backend_environment(host)
+    credstore.load_startup_settings(host, config)
+    facade = credstore.secrets_env(host, engine='shepherd')
+    for parent in (host, facade):
+        assert credstore.secrets_env(parent, engine='pi')['CAROLINE_INTERNAL_DOMAINS'] == 'corp.example'
+        assert 'CAROLINE_INTERNAL_DOMAINS' not in credstore.secrets_env(parent, engine='antigravity')
+
+
 def test_launcher_does_not_evaluate_credential_file(tmp_path):
     import shutil
     import subprocess
