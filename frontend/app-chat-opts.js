@@ -22,15 +22,17 @@ const HS_MODES = [
 // 下一次换代就得改这里。CLI 帮助里列出的别名是 fable / opus / sonnet,haiku 同样认。
 // 2026-08-09 实测 fable 在本机可用,落到 claude-fable-5;2026-09-02 复测已滚到
 // claude-fable-5-1(别名机制按预期跟上,不必改传参)。2026-12-07 按官方模型表更新标签:
-// Fable 5.2、Opus 5.5、Sonnet 5.5、Haiku 5.5。这里的标签只是「点开菜单时看到什么」,
+// Fable 5.2、Opus 5.5、Sonnet 5.5、Haiku 5.5。2026-12-22 Opus 5.6 与 Sonnet 5.6 发布,
+// 标签随之更新;opus / sonnet 别名要 Claude Code 2.1.354 及以上才解析到 5.6,更早的
+// 版本仍落在 5.5。这里的标签只是「点开菜单时看到什么」,
 // 跑起来之后档位钮显示的是引擎自报的真实版本(见下面 hsOptsPaint 里 realModel 那一行),
 // 所以标签落后一版不会误导正在跑的会话——但菜单本身仍要写准,否则选之前判断不了。
 const HS_MODELS = [
   { id: "", label: "默认" }, { id: "fable", label: "Fable 5.2" },
-  { id: "opus", label: "Opus 5.5" },
+  { id: "opus", label: "Opus 5.6" },
   // 固定旧版本必须用完整 id，不能复用会随上游升级的 opus 别名。
   { id: "claude-opus-4-6", label: "Opus 4.6" },
-  { id: "sonnet", label: "Sonnet 5.5" }, { id: "haiku", label: "Haiku 5.5" },
+  { id: "sonnet", label: "Sonnet 5.6" }, { id: "haiku", label: "Haiku 5.5" },
 ];
 // 引擎报回来的真实模型 id → 好看的名字。选「默认」时显示的就是它实际跑在哪个模型上。
 function hsPrettyModel(id) {

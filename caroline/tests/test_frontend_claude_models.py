@@ -26,10 +26,10 @@ def models():
     return run(match.group(0) + '\nconsole.log(JSON.stringify(HS_MODELS));')
 
 
-def test_sonnet_55_label_preserves_native_alias():
+def test_sonnet_label_preserves_native_alias():
     entries = models()
     assert next(row for row in entries if row['id'] == 'sonnet') == {
-        'id': 'sonnet', 'label': 'Sonnet 5.5'}
+        'id': 'sonnet', 'label': 'Sonnet 5.6'}
     assert len([row for row in entries if row['id'] == 'sonnet']) == 1
 
 
@@ -43,12 +43,14 @@ def test_opus_46_uses_pinned_native_model_id():
 def test_other_claude_aliases_unchanged():
     assert [row for row in models() if row['id'] != 'claude-opus-4-6'] == [
         {'id': '', 'label': '默认'}, {'id': 'fable', 'label': 'Fable 5.2'},
-        {'id': 'opus', 'label': 'Opus 5.5'}, {'id': 'sonnet', 'label': 'Sonnet 5.5'},
+        {'id': 'opus', 'label': 'Opus 5.6'}, {'id': 'sonnet', 'label': 'Sonnet 5.6'},
         {'id': 'haiku', 'label': 'Haiku 5.5'},
     ]
 
 
 @pytest.mark.parametrize('native,expected', [
+    ('claude-opus-5-6', 'Opus 5.6'),
+    ('claude-sonnet-5-6', 'Sonnet 5.6'),
     ('claude-sonnet-5-5', 'Sonnet 5.5'),
     ('claude-sonnet-5.5', 'Sonnet 5.5'),
     ('claude-sonnet-5', 'Sonnet 5'),
