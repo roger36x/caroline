@@ -21,6 +21,8 @@ class FingerprintedCache(unittest.TestCase):
 
     def test_每次启动截断旧日志并写启动时间(self):
         self.assertIn("log.truncateFile(atOffset: 0)", SWIFT)
+        self.assertLess(SWIFT.index('toPath: "/tmp/caroline-web.prev.log"'),
+                        SWIFT.index("log.truncateFile(atOffset: 0)"))
         self.assertIn("[startup] native launch", SWIFT)
 
     def test_后端就绪由精确身份监督而非端口沉降猜测(self):

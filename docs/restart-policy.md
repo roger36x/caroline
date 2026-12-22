@@ -13,6 +13,14 @@
 
 `caroline-restart --detach --yes` 的 `--detach` 仅兼容旧调用；CLI 在 accepted 后返回。它不创建 launchd job、不扫描进程、不自行托管重启。原生 Writer 对双重 fork、脱离进程组后代的清理保障继续保留。
 
+## 查清谁停了回合
+
+每次中断在入口处记下来源：`page`（页面，附 `via` 与设备类别）、`close_session`、`clear_child`、`agent_run`、`restart`、`exit`；没有记录到的写 `unknown`。来源写入会话轨迹 `trace/<sid>.jsonl` 的 `ev=interrupt` 行和该条消息的 `interruptSource`，重启后仍可查；不保存完整 User-Agent。`via` 取 `escape`（输入框内）、`escape-page`（输入框外）、`command`、`unsend`。
+
+原生壳启动后端前把上一轮日志另存为 `caroline-web.prev.log`，只保留一份；这一项随新版原生壳生效。
+
+回归：`test_interrupt_source.py`。
+
 ## 阻断与未知回执
 
 安排、Bot 外发、App Control 写动作、后台 Bash、文件或目录切换等不可恢复工作阻断重启；未分类工作默认阻断。

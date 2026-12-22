@@ -258,6 +258,10 @@ def handle(h, p, q, method):
             if owner is not None:
                 # GUI 回合不在 PTY 表里，关闭必须通知归属适配器，保留历史供恢复。
                 try:
+                    from engine_adapters import interrupt_source
+                    interrupt_source.mark(owner, own_sid, 'close_session',
+                                          device=interrupt_source.device(
+                                              (getattr(h, 'headers', None) or {}).get('User-Agent')))
                     owner.abort(own_sid, recall=False)
                 except Exception:
                     return h._send_json({"error": "关闭会话失败，请稍后重试"}, 500)

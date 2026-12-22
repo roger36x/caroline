@@ -200,7 +200,7 @@ function hsCommandHandler(name) {
     "/fork": (v) => { const t = v.turns[v.turns.length - 1]; if (t) hsFork(v, t); },
     "/copy": (v) => { const s = hsLastReplyText(v); if (s) hsCopy(s); },
     "/task": (v, args) => hsTaskQuickAdd(v, args),
-    "/interrupt": (v) => hsInterrupt(v),
+    "/interrupt": (v) => hsInterrupt(v, false, "command"),
     "/unsend": (v) => hsUnsend(v),
     "/mode": (v) => hsPickMode(v, v.el.querySelector(".hs-mode")),
     "/plan": (v) => hsSetOpt(v, { collaboration_mode: "plan" }),
@@ -234,7 +234,7 @@ function hsUnsend(v) {
     hsErrorNotice(v, "这一轮已经开始产出，收不回来了；要停用 /interrupt", "command");
     return;
   }
-  return hsInterrupt(v);   // fresh 那一支走的就是撤回
+  return hsInterrupt(v, false, "unsend");   // fresh 那一支走的就是撤回
 }
 
 async function hsTaskQuickAdd(v, args) {

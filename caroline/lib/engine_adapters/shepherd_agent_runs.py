@@ -553,6 +553,8 @@ class ShepherdAgentRunsMixin:
                 entry['grace'] = grace
                 grace.start()
         try:
+            from . import interrupt_source
+            interrupt_source.mark(self, record['child'], 'agent_run', reason=reason)
             self.abort(record['child'])
         except Exception as exc:
             self._agent_log('子运行取消失败 %s: %s' % (record['run_id'], type(exc).__name__))

@@ -271,7 +271,10 @@ function hsBuild(el, sid, title) {
     if (ev.target && ev.target.closest && ev.target.closest(".hs-find")) return;
     // 弹窗的 Esc 用于关闭弹窗；捕获监听不能抢先中断背后的会话。
     if (ev.target && ev.target.closest && ev.target.closest('[role="dialog"], .auth-tui-back')) return;
-    hsEscape(v, ev);
+    // 侧栏搜索、改名等输入框的 Esc 是取消输入;捕获监听跑在它们前面,不放行就会顺带停掉回合。
+    if (ev.target && ev.target.closest
+        && ev.target.closest('input, textarea, [contenteditable="true"]')) return;
+    hsEscape(v, ev, "escape-page");
   };
   document.addEventListener("keydown", v.docKey, true);
   // 页面被藏起来或关掉时把欠着的那一次补上:防抖留了 300ms 的窗口,

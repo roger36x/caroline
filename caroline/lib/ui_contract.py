@@ -589,6 +589,12 @@ class UiContractMixin:
                 body = json.loads(self.rfile.read(length) or b"{}")
             except Exception:
                 body = {}
+            from engine_adapters import interrupt_source
+            via = body.get('via')
+            interrupt_source.mark(ad, seg[2], 'page',
+                via=via if via in ('escape', 'escape-page', 'command', 'unsend') else 'unspecified',
+                device=interrupt_source.device(self.headers.get('User-Agent')),
+                local=getattr(self, '_lan_local_request', lambda: False)())
             r = ad.abort(seg[2], recall=bool(body.get("recall")),
                          **({'client_request_id':str(body.get('client_request_id') or '')}
                             if hasattr(ad, 'request_status') else {}))

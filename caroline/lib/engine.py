@@ -77,9 +77,12 @@ def _cleanup(*_, reason="exit", deadline=None):
     # them. A queued request must not start while another engine is draining.
     with _adapters_lock:
         adapters = list(_adapters.values())
+    from engine_adapters import interrupt_source
+    stop_source = 'restart' if lifecycle.status()['operation_id'] else 'exit'
     for adapter in adapters:
-        for ctx in list(adapter._live.values()):
+        for sid, ctx in list(adapter._live.items()):
             ctx['_shutdown_reason'] = 'desk_exit'
+            interrupt_source.mark(adapter, sid, stop_source)
         if not callable(getattr(adapter, 'shutdown', None)):
             adapter._shutting_down = True
         # Seal hidden peer work at the same admission boundary, not later in

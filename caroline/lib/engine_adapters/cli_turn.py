@@ -1132,6 +1132,11 @@ class TurnRunnerMixin:
                 info["usage"] = usage     # 仅数值统计:供底部展示,不含正文、prompt 或工具参数
             if interrupted:
                 info["interrupted"] = True
+                # An unnamed stop is itself a finding: nobody known asked for it.
+                info["interruptSource"] = ctx.get("interrupt_source") or "unknown"
+                if not ctx.get("interrupt_source"):
+                    self._trace(sid, {"ev": "interrupt", "source": "unknown", "seq": ctx.get("seq"),
+                                      "native": native_interrupted})
             elif abnormal:
                 # Keep failure as a turn outcome, not assistant prose. Structured adapters also
                 # persist the native source/code beside the boolean, so refreshed history and

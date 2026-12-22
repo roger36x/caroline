@@ -338,6 +338,8 @@ impl Supervisor {
         let job = Job::new()?;
         let _ = fs::create_dir_all(paths::logs_dir());
         // 每次启动从干净日志开始，避免把上一轮的错误误认成本轮错误。
+        // 上一轮日志另存一份，重启后仍可排查重启前的问题。
+        let _ = fs::rename(&self.log_path, self.log_path.with_file_name("caroline-web.prev.log"));
         let log = fs::File::create(&self.log_path).map_err(|e| e.to_string())?;
         let stamp = now_epoch();
         use std::io::Write;

@@ -66,13 +66,13 @@ class TwoCommands(unittest.TestCase):
     def test_两条都在后端manifest里(self):
         self.assertIn("('/interrupt'", COMMANDS)
         self.assertIn("('/unsend'", COMMANDS)
-        self.assertIn('"/interrupt": (v) => hsInterrupt(v)', CHAT)
+        self.assertIn('"/interrupt": (v) => hsInterrupt(v, false, "command")', CHAT)
         self.assertIn('"/unsend": (v) => hsUnsend(v)', CHAT)
 
     def test_打断复用桌面那一条路(self):
         """与 Esc 走同一个函数:分档(中断还是撤回)、乐观 UI、丢帧窗口都在那儿,
         另写一份迟早漂移。"""
-        self.assertIn('"/interrupt": (v) => hsInterrupt(v)', CHAT)
+        self.assertIn('"/interrupt": (v) => hsInterrupt(v, false, "command")', CHAT)
 
     def test_撤回办不到就明说_不做一半(self):
         """后端那侧末尾不是真人发言就不摘那条消息(_pop_last_user)。硬撤的话记录里
@@ -82,7 +82,7 @@ class TwoCommands(unittest.TestCase):
         self.assertIn("收不回来", seg)
         self.assertIn("/interrupt", seg, "该给出还能做什么")
         i_guard = seg.index("if (!fresh)")
-        i_do = seg.index("return hsInterrupt(v)")
+        i_do = seg.index("return hsInterrupt(v")
         self.assertLess(i_guard, i_do, "守卫要挡在动手之前")
 
     def test_空闲时不列出来(self):

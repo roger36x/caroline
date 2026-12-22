@@ -617,7 +617,8 @@ function hsQEdit(v, index) {
 // 排队消息不被取回输入框,仍由队列自己的 × / 上键管理。
 // 中断请求返回不代表进程已经停稳；队列仍由 busy/turnReady 栅栏等到权威 ready，
 // 然后自动续发。只有请求失败、回执未知或进程重启等无法证明边界的情况才暂停。
-async function hsInterrupt(v, keepMessage = false) {
+// via 只用于事后查清是谁停的:escape 输入框内、escape-page 输入框外、command、unsend。
+async function hsInterrupt(v, keepMessage = false, via = "") {
   if (!v.busy) return false;
   if (v.interruptRequest) return true;
   if (v.interrupted && v.interruptDrop) return true;   // 已经发过中断,等后端收尾即可
@@ -641,7 +642,7 @@ async function hsInterrupt(v, keepMessage = false) {
   try {
     r = await api(`/session/${encodeURIComponent(v.sid)}/abort`, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ recall: fresh,
+      body: JSON.stringify({ recall: fresh, via,
         client_request_id: v.promptDispatch && v.promptDispatch.turn === t
           ? v.promptDispatch.id : (v.sending || {}).requestID || "" }) });
   } catch {
@@ -688,8 +689,9 @@ async function hsInterrupt(v, keepMessage = false) {
   return true;
 }
 
-function hsEscape(v, ev) {
-  if (!v || ev.isComposing) return false;
+function hsEscape(v, ev, via = "escape") {
+  // WebKit 取消候选时先发 compositionend,随后的 keydown 已不是组字态,只剩 keyCode 229。
+  if (!v || ev.isComposing || ev.keyCode === 229) return false;
   if (v.slashEl) {
     hsSlashHide(v);
     if (ev) ev.preventDefault();
@@ -697,7 +699,7 @@ function hsEscape(v, ev) {
   }
   if (!v.busy) return false;
   if (ev) ev.preventDefault();
-  hsInterrupt(v);
+  hsInterrupt(v, false, via);
   return true;
 }
 

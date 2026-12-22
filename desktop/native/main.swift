@@ -536,6 +536,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         // 不注入主页面 JS，避免同源第三方 iframe 读取后伪装成人的确认。
         env["CAROLINE_APP_CONTROL_HOST_TOKEN"] = appControlToken
         p.environment = env
+        // 保留上一轮日志:重启后仍要能查重启前发生了什么。
+        try? FileManager.default.removeItem(atPath: "/tmp/caroline-web.prev.log")
+        try? FileManager.default.moveItem(atPath: "/tmp/caroline-web.log",
+                                          toPath: "/tmp/caroline-web.prev.log")
         let log = FileHandle(forWritingAtPath: "/tmp/caroline-web.log")
             ?? { FileManager.default.createFile(atPath: "/tmp/caroline-web.log", contents: nil)
                  return FileHandle(forWritingAtPath: "/tmp/caroline-web.log") }()

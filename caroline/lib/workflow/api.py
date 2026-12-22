@@ -164,6 +164,8 @@ def _assistant_children(h, did, child, query, method):
                                      'code': 'assistant_child_busy'}, 409)
             if waiting:
                 if state.get('state') != 'cancelling':
+                    from engine_adapters import interrupt_source
+                    interrupt_source.mark(owner, child, 'clear_child')
                     owner.abort(child)
                 deadline = time.monotonic() + 5
                 while time.monotonic() < deadline:

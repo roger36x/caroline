@@ -521,7 +521,7 @@ class ProcessRendering(unittest.TestCase):
         self.assertIn("hsDispatch(v, text, atts)", seg)
 
     def test_Esc不依赖输入框焦点(self):
-        self.assertIn("function hsEscape(v, ev)", CHAT)
+        self.assertIn("function hsEscape(v, ev, via = ", CHAT)
         self.assertIn('document.addEventListener("keydown", v.docKey, true)', CHAT)
         m = re.search(r"v\.docKey = \(ev\) => \{[\s\S]+?\n  \};", CHAT)
         self.assertTrue(m)
@@ -529,7 +529,7 @@ class ProcessRendering(unittest.TestCase):
         self.assertIn('ev.key !== "Escape"', seg)
         self.assertIn("pActive && pActive.el === v.el", seg)
         self.assertIn("v.inp.contains(ev.target)", seg)
-        self.assertIn("hsEscape(v, ev)", seg)
+        self.assertIn("hsEscape(v, ev, ", seg)
 
     def test_终端里的Esc不触发会话中断(self):
         m = re.search(r"v\.docKey = \(ev\) => \{[\s\S]+?\n  \};", CHAT)
@@ -537,11 +537,11 @@ class ProcessRendering(unittest.TestCase):
         seg = m.group(0)
         guard = 'ev.target.closest(".xterm")'
         self.assertIn(guard, seg)
-        self.assertLess(seg.index(guard), seg.index("hsEscape(v, ev)"))
+        self.assertLess(seg.index(guard), seg.index("hsEscape(v, ev, "))
 
     def test_Esc按约束不取回队列只作用当前回合(self):
         self.assertNotIn("function hsQRecall(v)", CHAT)
-        m = re.search(r"async function hsInterrupt\(v, keepMessage = false\)[\s\S]+?\n}", CHAT)
+        m = re.search(r"async function hsInterrupt\(v, keepMessage = false, via = .*?\)[\s\S]+?\n}", CHAT)
         self.assertTrue(m)
         seg = m.group(0)
         self.assertGreater(seg.index("} catch {"), seg.index("await api("))
@@ -553,7 +553,7 @@ class ProcessRendering(unittest.TestCase):
         self.assertNotIn("hsQRecall", seg)
 
     def test_非撤回Esc立即显示中断但不提前发队列(self):
-        m = re.search(r"async function hsInterrupt\(v, keepMessage = false\)[\s\S]+?\n}", CHAT)
+        m = re.search(r"async function hsInterrupt\(v, keepMessage = false, via = .*?\)[\s\S]+?\n}", CHAT)
         self.assertTrue(m)
         seg = m.group(0)
         self.assertIn("if (v.interrupted && v.interruptDrop) return true", seg)

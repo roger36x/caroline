@@ -1997,7 +1997,11 @@ class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRe
         for timer in promotions:
             timer.cancel()
         contexts = list(self._live.items())
+        from . import interrupt_source
+        import lifecycle
+        stop_source = 'restart' if lifecycle.status()['operation_id'] else 'exit'
         for sid, ctx in contexts:
+            interrupt_source.mark(self, sid, stop_source)
             ctx['aborted'] = 'interrupt'
             self.abort(sid)
         deadline = time.monotonic() + timeout
