@@ -25,6 +25,10 @@ _LOCAL_PROVIDER_REPORTED = set()
 ENTERPRISE_PROVIDERS = {
 }
 
+# Setup steps shown when a provider reports that it is missing or signed out.
+ENTERPRISE_HELP = {
+}
+
 
 # Only the reviewed extension is classified. No extension code, endpoint or
 # credentials are bundled; a changed local file stays a native provider.

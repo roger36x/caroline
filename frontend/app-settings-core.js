@@ -706,6 +706,7 @@ async function _smEnterprise(section, refresh = false) {
   if (!_smCanManage() || section.dataset.loading === '1') return;
   const card = section.querySelector('.sm-card');
   section.dataset.loading = '1';
+  let unchecked = false;
   card.setAttribute('aria-busy', 'true');
   const live = document.createElement('div'); live.className = 'sm-service-foot';
   live.setAttribute('role', 'status');
@@ -717,6 +718,9 @@ async function _smEnterprise(section, refresh = false) {
     }) : await api('/workbench/model-services/catalog', {timeout:8000});
     if (!section.isConnected) return;
     if (!Array.isArray(data?.enterprise)) throw new Error('enterprise catalog unavailable');
+    // A new installation has no catalog yet. Check once instead of asking for a click.
+    unchecked = !refresh && data.enterprise.some(row => row.status === 'unchecked');
+    if (unchecked) return;
     card.replaceChildren();
     if (!data.enterprise.length) {
       _smFoot(section, _smText('enterpriseEmpty'));
@@ -744,8 +748,9 @@ async function _smEnterprise(section, refresh = false) {
         }
         details.append(heading, list); section.appendChild(details);
       }
-      if (['missing','login','denied','unavailable'].includes(row.status)) {
-        _smFoot(section, _smText('enterpriseHelp_' + row.status, {client:row.auth}));
+      if (['no_pi','missing','login','denied','unavailable'].includes(row.status)) {
+        _smFoot(section, row.help?.[DeskI18n.locale.startsWith('en') ? 'en' : 'zh']
+          || _smText('enterpriseHelp_' + row.status, {client:row.auth}));
       }
     }
     _smFoot(section, _smText('enterpriseHint'),
@@ -757,6 +762,7 @@ async function _smEnterprise(section, refresh = false) {
       _smAction(_smText('refresh'), () => _smEnterprise(section)));
   } finally {
     card.removeAttribute('aria-busy'); delete section.dataset.loading;
+    if (unchecked && section.isConnected) await _smEnterprise(section, true);
   }
 }
 

@@ -30,6 +30,7 @@ def probe(tmp_path, monkeypatch):
     run = Mock(side_effect=AssertionError('must not execute a provider without a refresh'))
     monkeypatch.setattr(settings, '_pi_probe_refresh', run)
     monkeypatch.setattr(settings, '_pi_env', lambda:{})
+    monkeypatch.setattr(settings, '_pi_installed', lambda:True)
     return run
 
 
@@ -80,6 +81,24 @@ def test_status_protocol_accepts_only_known_provider_and_enum(probe, monkeypatch
     probe.assert_called_once_with({}, None, keep_previous=False)
 
 
+def test_missing_pi_is_reported_without_a_probe(probe, monkeypatch):
+    monkeypatch.setattr(settings, '_pi_installed', lambda:False)
+    for refresh in (False, True):
+        row, = settings.enterprise_catalog(refresh=refresh)
+        assert row['status']=='no_pi' and not row['models']
+    probe.assert_not_called()
+
+
+def test_provider_receipt_counts_as_sign_in(probe, monkeypatch):
+    checks = Mock(return_value=False)
+    monkeypatch.setattr(settings, '_pi_auth_ready', checks)
+    monkeypatch.setattr(settings, '_PI_CRED_CACHE', {'at':0, 'value':None})
+    for status, expected in (('ready', True), ('login', False)):
+        monkeypatch.setattr(settings, '_pi_probe', lambda: {'models':[ENTRY], 'enterprise':{PROVIDER:status}})
+        assert settings._pi_credentials_refresh(1)['logged_in'] is expected
+    checks.assert_not_called()  # the native CLI does not know this provider
+
+
 def test_auth_not_inferred_from_cache_or_missing_receipt(probe):
     probe.side_effect=None
     for response in ({'unknown':True, 'models':[]}, {'models':[ENTRY]},
@@ -127,6 +146,7 @@ def test_local_catalog_requires_reviewed_file_and_checks_access_on_use(tmp_path,
     probe = {'models':models, 'enterprise':{PROVIDER:'ready'}}
     monkeypatch.setattr(settings, '_PI_PROBE_CACHE', {'at':1, 'value':probe})
     monkeypatch.setattr(settings, '_pi_env', lambda:{})
+    monkeypatch.setattr(settings, '_pi_installed', lambda:True)
     monkeypatch.setattr(settings, '_pi_probe_refresh', lambda *a, **k:probe)
     monkeypatch.setattr(settings, '_pi_model_catalog', lambda:models)
     monkeypatch.setattr(settings, '_pi_current_model', lambda:ENTRY['id'])

@@ -135,6 +135,10 @@ def _pi_env():
     return without_legacy_web_secrets(secrets_env(os.environ, engine='pi'))
 
 
+def _pi_installed():
+    return shutil.which('pi', path=_pi_env().get('PATH')) is not None
+
+
 def _pi_binary(env):
     return shutil.which("pi", path=(env or {}).get("PATH")) or "pi"
 
@@ -232,7 +236,7 @@ def _pi_probe_once(cmd, frames, env, timeout):
         # Only a fixed vocabulary is allowed across the subprocess boundary.
         from pi_extensions import ENTERPRISE_PROVIDERS
         for line in (getattr(proc, 'stderr', '') or '').splitlines():
-            match = re.fullmatch(r'CAROLINE_CATALOG:([a-z0-9_-]{1,64}):(ready|empty|missing|login|denied|unavailable)', line)
+            match = re.fullmatch(r'CAROLINE_CATALOG:([A-Za-z0-9_-]{1,64}):(ready|empty|missing|login|denied|unavailable)', line)
             if match and match[1] in ENTERPRISE_PROVIDERS:
                 result.setdefault('enterprise', {})[match[1]] = match[2]
         for line in (proc.stdout or "").splitlines():
@@ -352,7 +356,7 @@ def enterprise_catalog(engine=None, *, refresh=False, _include_entries=False):
     Plain reads never run the CLI. Only a successful probe with an explicit
     provider receipt can establish that the directory was reachable now.
     """
-    from pi_extensions import LOCAL_ENTERPRISE_PROVIDERS, enterprise_providers
+    from pi_extensions import ENTERPRISE_HELP, LOCAL_ENTERPRISE_PROVIDERS, enterprise_providers
     providers = enterprise_providers()
     engines = ('pi', 'freehand', 'claude', 'codex')
     if not providers or (engine and engine not in engines):
@@ -362,7 +366,9 @@ def enterprise_catalog(engine=None, *, refresh=False, _include_entries=False):
         if cached is None:
             cached_at, cached = _pi_catalog_load() or (0, {})
     probe = cached
-    if refresh:
+    # Every engine reaches enterprise models through Pi; say so instead of blaming the login.
+    no_pi = not _pi_installed()
+    if refresh and not no_pi:
         if not _PI_REFRESH_LOCK.acquire(blocking=False):
             raise BlockingIOError('model catalog refresh in progress')
         try:
@@ -370,7 +376,7 @@ def enterprise_catalog(engine=None, *, refresh=False, _include_entries=False):
         finally:
             _PI_REFRESH_LOCK.release()
     failed = bool(probe.get('unknown'))
-    if failed:
+    if failed and not no_pi:
         _pi_probe_log('企业模型目录探测失败，未确认授权状态')
     rows = []
     for provider, (name, auth) in providers.items():
@@ -397,9 +403,14 @@ def enterprise_catalog(engine=None, *, refresh=False, _include_entries=False):
             status = 'on_request' if models else 'empty'
         elif not refresh and (status == 'ready' or not status):
             status = 'cached' if models else 'unchecked'
+        if no_pi:
+            status = 'no_pi'
+            models.clear()
         rows.append({'provider': provider, 'name': name, 'auth': auth, 'engines': list(engines),
                      'status': status or 'unavailable', 'models': list(models.values()),
                      'checked_at': int(time.time() if refresh else cached_at)})
+        if status in ('missing', 'login') and provider in ENTERPRISE_HELP:
+            rows[-1]['help'] = ENTERPRISE_HELP[provider]
         if _include_entries:
             rows[-1]['entries'] = [entries[mid] for mid in models]
     return rows
@@ -447,7 +458,10 @@ def _pi_credentials_refresh(now):
         from concurrent.futures import ThreadPoolExecutor
         env = _pi_env()
         with ThreadPoolExecutor(max_workers=min(4, len(providers))) as pool:
-            checks = list(pool.map(lambda p: _pi_auth_ready(p, env), providers))
+            # `pi auth check` does not load Caroline's providers; use their own receipt.
+            receipts = probe.get('enterprise') or {}
+            checks = list(pool.map(lambda p: receipts[p] == 'ready' if p in receipts
+                                   else _pi_auth_ready(p, env), providers))
         ready = [provider for provider, ok in zip(providers, checks) if ok is True]
         unknown = unknown or all(ok is None for ok in checks)
     value = {"logged_in": bool(ready), "unknown": unknown,
