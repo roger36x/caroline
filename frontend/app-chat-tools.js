@@ -659,6 +659,7 @@ function hsProcBox(t) {
     hsViewportChange(t.view, () => {
       el.classList.toggle("open");
       hsProcOpenSave(t, el.classList.contains("open"));
+      if (el.classList.contains("open")) (t.view.procAsked ||= new Set()).add(hsProcOpenKey(t));
       // 只在外层展开/收起这一刻遍历。流式帧仍仅更新自己的 part，工具详情保持懒加载。
       for (const q of t.parts.values()) {
         if (q.type !== "reasoning") continue;

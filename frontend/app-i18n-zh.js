@@ -630,7 +630,7 @@ DeskI18n.register("zh", {
     "ret.outputFile": "输出文件 {file}",
     "ret.outputFileColon": "输出文件：{file}",
     "proc.loadingFull": "正在读取完整过程…",
-    "proc.partial": "当前仅显示部分过程，点击重试全文",
+    "proc.partial": "当前仅显示部分过程，点击查看全文",
     "proc.review": "审阅",
     "exec.agent": "子代理",
     "exec.script": "后台脚本",

@@ -224,6 +224,16 @@ function hsLeadIn(tool) {
 // 列表里工具输出是截断的(后端 LIST_OUTPUT_CAP;codex 的会话里这些输出占返回体的 99%,
 // 而它们默认折叠着)。展开这一刻才把全文取回来,取到就地补进 part,后续展开不再请求。
 // 思考正文在列表里也是截断的(textMore 标全长,见 cli_store.LIST_REASON_CAP)。展开那一刻取回。
+// 只有这一页里亲手展开过的回合才自动取。刷新后恢复的展开态、待批卡片撑开的过程区都不是
+// 「现在要看这一块」:正文揭示之后再逐块补全会反复改变高度,阅读位置跟着晃。
+function hsThinkFullAuto(v, part) {
+  if (!part.textMore) return;
+  if (v.procAsked?.has(hsProcOpenKey(part.turn))) { hsThinkFull(v, part); return; }
+  const more = part.el?.querySelector(".hs-think-more");
+  if (!more || part._fullPending) return;
+  more.hidden = false; more.disabled = false; more.textContent = DeskI18n.t("proc.partial");
+}
+
 function hsThinkFull(v, part) {
   if (!part || !part.textMore || part._fullPending || part._fullAttempted) return;
   // 一次展开最多自动请求一次。失败由明确的重试入口处理，不能随每帧文字反复打接口。
@@ -833,7 +843,7 @@ function hsPaint(v, part) {
     body.classList.add("md");
     hsStreamPaint(part, body, hsNarrativePieces(part, settled, !!part.done));
     part.paintedLen = (part.text || "").length;   // 全量重绘对齐尾巴直写的基线(hsTailNudge)
-    hsThinkFull(v, part);   // 历史预览在外层展开时取全，不再依赖隐藏的内层按钮
+    hsThinkFullAuto(v, part);   // 亲手展开时取全；恢复出来的展开态只给按钮
     return;
   }
 

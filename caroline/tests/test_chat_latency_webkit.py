@@ -109,6 +109,7 @@ def test_mobile_history_batches_and_async_reasoning_keep_viewport_intent(tmp_pat
     funcs.append(fn("hsThinkFull", detail))
     script = "\n".join(funcs) + r'''
 const body=document.querySelector("#chat"), stream=document.querySelector("#stream");
+const DeskI18n={t:key=>key};
 function hsTocSchedule(){} function hsMeasureBubbles(){} function hsRemount(){}
 function hsTrimDom(){} function hsResetNarrativeCommit(){}
 function hsFollowTarget(el){return el.scrollHeight-el.clientHeight}

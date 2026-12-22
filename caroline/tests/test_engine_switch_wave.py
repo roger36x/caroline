@@ -158,9 +158,9 @@ class ReasoningTrim(unittest.TestCase):
         self.assertEqual(len(self.ad.part(self.sid, "r1")["text"]), 5000)
 
     def test_阈值有据(self):
-        """p50 727 字的样本里截到 600 剩四成;思考默认折叠,展开才多一趟请求。"""
-        self.assertGreaterEqual(self.cap, 500)
-        self.assertLess(self.cap, ea.CliAdapter.LIST_OUTPUT_CAP)
+        """覆盖 p90(2887 字):恢复成展开的历史不必为上百块逐条补取。仍有上限,挡住超长的那几块。"""
+        self.assertGreaterEqual(self.cap, 2887)
+        self.assertLess(self.cap, 5000)
 
 
 class ReasoningLazyFrontend(unittest.TestCase):
@@ -179,8 +179,10 @@ class ReasoningLazyFrontend(unittest.TestCase):
     def test_外层展开接到全文取回而非隐藏的思考按钮(self):
         seg = fn(CHAT, "hsPaint")
         gate = seg.index('if (!part.turn.procEl?.classList.contains("open"))')
-        self.assertIn("hsThinkFull(v, part)", seg[gate:])
+        self.assertIn("hsThinkFullAuto(v, part)", seg[gate:])
+        self.assertIn("hsThinkFull(v, part)", fn(CHAT, "hsThinkFullAuto"))
         toggle = fn(CHAT, "hsProcBox")
+        self.assertIn("procAsked", toggle)
         self.assertIn('if (q.type !== "reasoning") continue', toggle)
         self.assertIn("hsPaint(t.view, q)", toggle)
 

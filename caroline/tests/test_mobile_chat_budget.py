@@ -419,7 +419,7 @@ const renderer=window.markdownit({html:false,linkify:true});
 let renders=0,chars=0; const md={render(text){renders++;chars+=text.length;return renderer.render(text);}};
 const HS_MD_MS=260, HS_ICONS={chev:""};
 function hsSetText(el,text){el.textContent=text;} function hsDur(ms){return String(ms);}
-function hsThinkFull(){} function hsLinkify(){} function hsCodePaths(){}
+function hsThinkFullAuto(){} function hsLinkify(){} function hsCodePaths(){}
 function hsProcOpenSet(){return new Set();} function hsProcOpenKey(){return "turn";}
 function hsProcOpenSave(){} function hsViewportChange(v,fn){fn();}
 (async()=>{

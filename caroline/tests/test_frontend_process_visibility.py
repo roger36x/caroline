@@ -71,7 +71,7 @@ function body(p){return p.el.querySelector(".hs-think-body");}
 def run(code):
     if not shutil.which("node"):
         pytest.skip("需要 node")
-    names = ("hsProcBox", "hsProcRepaint", "hsProcHost", "hsPaint", "hsThinkFull",
+    names = ("hsProcBox", "hsProcRepaint", "hsProcHost", "hsPaint", "hsThinkFull", "hsThinkFullAuto",
              "hsTextAttach", "hsNarrativeStamp", "hsNarrativePieces", "hsResetNarrativeCommit",
              "hsPaintLive", "hsPaintGap", "hsQueue", "hsOpenNarrative", "hsClock",
              "hsProcDone", "hsProcTrim", "hsProcInterrupted", "hsProcFailed", "hsStTxt")
@@ -191,6 +191,30 @@ assert.equal(requests.length,0);
 ''')
 
 
+def test_restored_open_process_never_backfills_until_asked():
+    """手机重开会话时，恢复的展开态若自动逐块取全文，正文揭示后会持续长高、晃动。"""
+    run(r'''
+saved.add("turn");
+const t=makeTurn(),p=add(t,"r","reasoning","预览",{textMore:100});
+assert.ok(t.procEl.classList.contains("open"));
+assert.ok(body(p).innerHTML.includes("预览"));
+for(let i=0;i<20;i++)hsPaint(t.view,p);
+assert.equal(requests.length,0);assert.equal(changes.length,0);
+const more=p.el.querySelector(".hs-think-more");
+assert.equal(more.hidden,false);assert.equal(more.disabled,false);
+more.onclick();assert.equal(requests.length,1);
+requests.shift()({text:"预览和完整历史"});
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(more.hidden,true);assert.ok(body(p).innerHTML.includes("完整历史"));
+// 收起再展开是明确要看：自动取，且对账重建后仍算数。
+const q=add(t,"q","reasoning","另一段预览",{textMore:100});
+assert.equal(requests.length,0);
+toggle(t);toggle(t);assert.equal(requests.length,1);
+const r=add(t,"r2","reasoning","重建后的预览",{textMore:100});
+assert.equal(requests.length,2);
+''')
+
+
 def test_failed_full_read_has_explicit_retry_without_per_frame_requests():
     run(r'''
 const t=makeTurn(),p=add(t,"r","reasoning","预览",{textMore:100});toggle(t);
@@ -220,7 +244,7 @@ assert.equal(p.text,"预览");assert.equal(p.buf,"新增量");
 frames.shift()();
 assert.equal(p.text,"预览新增量");assert.equal(p.buf,"");
 assert.equal(requests.length,0);
-assert.ok(p.el.querySelector(".hs-think-more").textContent.includes("重试"));
+assert.ok(p.el.querySelector(".hs-think-more").textContent.includes("仅显示部分"));
 ''')
 
 
