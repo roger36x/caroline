@@ -619,6 +619,7 @@ function _toast(msg) {
 
   const resetViewportVars = (root, clearGeo) => {
     root.style.removeProperty("--vvh");
+    root.style.removeProperty("--vvh-full");
     root.classList.remove("kb-open");
     lastW = 0;
     maxH = 0;
@@ -709,8 +710,11 @@ function _toast(msg) {
       || (layoutH >= MIN_VALID_H && effH >= layoutH - 2 && !kbOpen);
     if (useCssFull) {
       root.style.removeProperty("--vvh");
+      root.style.removeProperty("--vvh-full");
     } else {
       root.style.setProperty("--vvh", effH + "px");
+      // 键盘弹出前的高度：不该随键盘移动的内容（浏览器空白页）按它定位。
+      root.style.setProperty("--vvh-full", maxH + "px");
     }
     // 软键盘弹出时可视视口高度会比常规高度骤降 >120px；同时兼容 iOS Safari 与主屏 PWA。
     root.classList.toggle("kb-open", maxH - h > 120);

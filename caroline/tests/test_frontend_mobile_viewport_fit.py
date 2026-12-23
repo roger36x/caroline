@@ -679,3 +679,44 @@ async function run() {{
   f.remove();
 }}
 """, 1000, 900)
+
+
+def test_keyboard_publishes_full_height_and_clears_it_when_closed():
+    result = _run_node(r"""
+      state.vvHeight = 500;
+      fire(vvListeners, "resize"); flushRaf(); advance(400);
+      const open = [props.get("--vvh"), props.get("--vvh-full")];
+      state.vvHeight = 844;
+      fire(vvListeners, "resize"); flushRaf(); advance(400);
+      const closed = [props.has("--vvh"), props.has("--vvh-full")];
+      // Android：整屏高度也随键盘缩小，基准仍是弹出前的高度
+      state.vvHeight = state.innerHeight = state.clientHeight = 500;
+      fire(vvListeners, "resize"); flushRaf(); advance(400);
+      console.log(JSON.stringify({ open, closed, android: [props.get("--vvh"), props.get("--vvh-full")] }));
+    """)
+    assert result == {"open": ["500px", "844px"], "closed": [False, False], "android": ["500px", "844px"]}
+
+
+@_native_webkit
+def test_native_webkit_browser_blank_page_stays_put_when_keyboard_opens(webkit):
+    """键盘只压矮外框；空白页图标不移动，也不盖住地址栏（2026-12-23 用户要求）。"""
+    body = """<div id="app"><div id="main"><div class="browser-host" style="flex:1;min-width:0;display:flex;flex-direction:column">
+      <div class="br-bar" style="flex:none"><input class="br-url"></div>
+      <div class="br-view"><div class="br-empty"><div class="br-new-page"><div class="br-empty-mark" style="height:32px"></div>
+      <div class="br-empty-title">浏览并验证</div><div class="br-empty-desc">在上方输入网址开始浏览</div></div></div></div>
+      </div></div></div>"""
+    webkit(body, r"""
+async function run() {
+  const root = document.documentElement, full = root.clientHeight;
+  const rect = (s) => document.querySelector(s).getBoundingClientRect();
+  const before = rect(".br-empty-mark").top;
+  for (const h of [full - 300, full - 440]) {
+    root.style.setProperty("--vvh", h + "px");
+    root.style.setProperty("--vvh-full", full + "px");
+    if (Math.abs(rect("#app").height - h) > 1) throw Error("外框没有随键盘变矮");
+    const top = rect(".br-empty-mark").top;
+    if (Math.abs(top - before) > 0.5) throw Error(`图标移动 ${before} -> ${top}`);
+    if (top < rect(".br-bar").bottom) throw Error("图标盖住地址栏");
+  }
+}
+""", width=390, height=844)

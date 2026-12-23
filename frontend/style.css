@@ -6245,11 +6245,13 @@ html:not([data-theme="light"]) .hs-page .hs-text.md code:not(pre code, .hs-path)
 .br-view > iframe { width: 100%; height: 100%; border: none; display: block; }
 .br-empty {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+  /* 软键盘弹出时向下补回被压掉的高度（补出的部分在键盘后面），图标位置保持不动。 */
+  bottom: calc(var(--vvh, 0px) - var(--vvh-full, 0px));
   box-sizing: border-box; padding-top: 8px; overflow-y: auto;
   color: var(--ink-48); font-size: 13.5px; user-select: none;
 }
 .br-empty[hidden] { display: none; }
-/* 上下留白由可收缩的占位撑开：手机键盘压矮视口时先收留白，仍放不下就从顶部起滚动，
+/* 上下留白由可收缩的占位撑开：视口较矮时先收留白，仍放不下就从顶部起滚动，
    不能用普通居中，否则内容会向上溢出盖住地址栏。 */
 .br-empty::before, .br-empty::after { content: ""; flex: 1 1 0; }
 .br-empty::after { flex-basis: var(--br-empty-lift, 8vh); }
