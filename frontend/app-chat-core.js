@@ -438,7 +438,7 @@ function hsUpdateNotice(v, up) {
   v.modelVersion = {
     state: "update", stage: "version", engine: up.engine, updateKey: key,
     label: DeskI18n.t("ctx.modelVersion", { engine: up.engine, have: up.have || "?", latest: up.latest }),
-    details: up.how ? [up.how] : [],
+    details: up.how ? [up.how] : [DeskI18n.t("ctx.modelInstallUnknown")],   // 没有按钮时说明原因
     // 安装命令只供查看；后端仍按引擎名从 manifest 读取批准的命令。
     action: up.how ? { label: DeskI18n.t("ctx.modelInstall"), kind: "engine-update", engine: up.engine } : null,
   };

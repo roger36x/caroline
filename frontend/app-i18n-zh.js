@@ -509,6 +509,7 @@ DeskI18n.register("zh", {
     "ctx.modelUpdateFailed": "更新失败",
     "ctx.modelVersion": "{engine} 有新版本：{have} → {latest}",
     "ctx.modelInstall": "更新引擎",
+    "ctx.modelInstallUnknown": "无法确认安装方式，请在终端更新",
     "ctx.modelProgress": "准备中",
     "ctx.modelNoticeDismiss": "关闭提示",
     "ctx.updating": "更新中",

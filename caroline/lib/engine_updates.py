@@ -253,6 +253,21 @@ def _standalone_argv(engine):
     return None
 
 
+def _claude_data_home(real):
+    """Claude 原生安装所属的数据根；实际路径不在 claude/versions 下时返回空串。
+
+    2.1.355 起 macOS 版本入口链接到 versions/bundles/<版本>/claude.app/Contents/MacOS/claude，
+    之前程序直接放在 versions/ 下。逐级向上找，不依赖程序在其中的深度。
+    """
+    d = os.path.dirname(real)
+    while d != os.path.dirname(d):
+        parent = os.path.dirname(d)
+        if os.path.basename(d) == 'versions' and os.path.basename(parent) == 'claude':
+            return os.path.dirname(parent)
+        d = parent
+    return ''
+
+
 def _plan(cmd, engine):
     """只更新当前命中的安装。展示与执行走同一条路径，不回退到新装命令。"""
     if not cmd or engine not in NPM:
@@ -264,11 +279,11 @@ def _plan(cmd, engine):
         found = shutil.which(engine)
         if found and not _owning_prefix(engine):
             real = os.path.realpath(found)
-            versions = os.path.dirname(real)
+            home = _claude_data_home(real)
             env = dict(os.environ)
             # 原生版依据 XDG_DATA_HOME 选 versions 目录，不能继承另一个数据根。
-            if versions.endswith(os.sep + os.path.join('claude', 'versions')):
-                env['XDG_DATA_HOME'] = os.path.dirname(os.path.dirname(versions))
+            if home:
+                env['XDG_DATA_HOME'] = home
             elif os.name != 'nt' or os.path.basename(real).lower() != 'claude.exe':
                 return None
             return [found, 'update'], env

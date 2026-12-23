@@ -11,9 +11,11 @@ manifest 里 kind=engine 的几条只有 install、没有 min,连比对的对象
 """
 import os
 import sys
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 
 import _srcmap
 from unittest import mock
@@ -216,6 +218,30 @@ class Status(unittest.TestCase):
             self.assertEqual(argv, ['/other/claude/versions/2.1.1', 'update'])
             self.assertEqual(env['XDG_DATA_HOME'], '/other')
             self.assertIn('XDG_DATA_HOME=/other', eu.update_cmd(ROOT, 'claude'))
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX Claude native layout')
+    def test_claude_native_app_bundle_layout_can_update(self):
+        """2.1.355 起版本入口链接到 versions/bundles 内的 claude.app，仍属同一份原生安装。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve() / 'share'
+            versions = home / 'claude' / 'versions'
+            binary = versions / 'bundles/2.1.355@abc.def/claude.app/Contents/MacOS/claude'
+            binary.parent.mkdir(parents=True)
+            binary.write_text('')
+            (versions / '2.1.355').symlink_to(binary)
+            entry = Path(tmp) / 'claude'
+            entry.symlink_to(versions / '2.1.355')
+            with mock.patch.object(eu.shutil, 'which', return_value=str(entry)):
+                argv, env = eu._plan(eu.install_cmd(ROOT, 'claude'), 'claude')
+            self.assertEqual(argv, [str(entry), 'update'])
+            self.assertEqual(env['XDG_DATA_HOME'], str(home))
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX Claude native layout')
+    def test_claude_outside_native_versions_is_not_updated(self):
+        for path in ('/opt/claude.app/Contents/MacOS/claude', '/opt/other/versions/2.1.355',
+                     '/opt/claude/versions-old/2.1.355'):
+            with mock.patch.object(eu.shutil, 'which', return_value=path):
+                self.assertEqual(eu.update_cmd(ROOT, 'claude'), '', path)
 
     def test_cached_target_checks_active_version_before_and_after_install(self):
         with mock.patch.object(eu.shutil, 'which', return_value='/prefix/bin/pi'), \

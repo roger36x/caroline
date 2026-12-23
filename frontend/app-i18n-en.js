@@ -509,6 +509,7 @@ DeskI18n.register("en", {
     "ctx.modelUpdateFailed": "Update failed",
     "ctx.modelVersion": "{engine} update available: {have} → {latest}",
     "ctx.modelInstall": "Update engine",
+    "ctx.modelInstallUnknown": "Could not determine how this was installed. Update it in a terminal.",
     "ctx.modelProgress": "Preparing",
     "ctx.modelNoticeDismiss": "Dismiss notice",
     "ctx.updating": "Updating",

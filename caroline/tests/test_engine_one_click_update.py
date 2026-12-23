@@ -133,7 +133,7 @@ class OneClickUpdate(unittest.TestCase):
 
     def test_钮只报引擎名(self):
         self.assertIn('action: up.how ? { label: DeskI18n.t("ctx.modelInstall"), kind: "engine-update", engine: up.engine } : null,', CHAT)
-        self.assertIn('details: up.how ? [up.how] : [],', CHAT)   # 命令仍摆在详情里
+        self.assertIn('details: up.how ? [up.how] : [', CHAT)   # 命令仍摆在详情里
 
     def test_跑的期间禁掉钮(self):
         seg = re.search(r"async function hsEngineUpdate\(v, engine, btn\)[\s\S]+?\n}", CHAT).group(0)

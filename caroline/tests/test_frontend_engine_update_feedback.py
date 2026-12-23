@@ -77,6 +77,15 @@ run(async()=>{
 ''')
 
 
+def test_unknown_install_explains_why_there_is_no_button():
+    RecallUI().run_js(FUNCTIONS, HARNESS + r'''
+hsUpdateNotice(v,{...update,how:undefined});
+assert.match(title(),/有新版本/);assert.equal(button.hidden,true);
+assert.equal(detail(),'无法确认安装方式，请在终端更新');
+hsUpdateNotice(v,update);assert.equal(detail(),'npm install example');assert.equal(button.hidden,false);
+''')
+
+
 def test_failure_is_visible_with_output_and_does_not_claim_ready():
     RecallUI().run_js(FUNCTIONS, HARNESS + r'''
 async function api(){return {ok:false,out:'npm EACCES'};}
