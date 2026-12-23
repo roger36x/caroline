@@ -1203,10 +1203,14 @@ def _model_env(*, pi=False):
     return env
 
 
-def _run_pi(pi, model, prompt, cwd, system=PI_SYSTEM, timeout=PI_TIMEOUT, thinking=""):
-    """调用一次 Pi。返回 ``(正文或 None, 失败类别, 说明, 用量)``。"""
+def _run_pi(pi, model, prompt, cwd, system=PI_SYSTEM, timeout=PI_TIMEOUT, thinking="",
+            *, clean=True, env=None, providers=None, execute=None):
+    """调用一次 Pi。返回 ``(正文或 None, 失败类别, 说明, 用量)``。
+
+    ``env``、``providers`` 供受管连接使用隔离环境；``execute`` 供调用方接管进程以便取消。
+    """
     try:
-        providers = _provider_args()
+        providers = _provider_args() if providers is None else providers
     except Exception as exc:
         return None, "config", f"Provider 扩展不可用：{type(exc).__name__}: {exc}", {}
     cmd = [pi, "-p", "--mode", "json", "--no-session", "--no-tools", "--no-extensions", *providers,
@@ -1217,8 +1221,9 @@ def _run_pi(pi, model, prompt, cwd, system=PI_SYSTEM, timeout=PI_TIMEOUT, thinki
     try:
         # Decode in the caller, not Windows subprocess reader threads: their
         # UnicodeDecodeError can otherwise become only a warning plus stdout=None.
-        result = subprocess.run(cmd, input=prompt.encode("utf-8"), capture_output=True,
-                                timeout=timeout, cwd=cwd, env=_model_env(pi=True))
+        result = (execute or subprocess.run)(
+            cmd, input=prompt.encode("utf-8"), capture_output=True, timeout=timeout, cwd=cwd,
+            env=_model_env(pi=True) if env is None else env)
         stdout = result.stdout.decode("utf-8")
         stderr = result.stderr.decode("utf-8")
     except subprocess.TimeoutExpired:
@@ -1245,7 +1250,8 @@ def _run_pi(pi, model, prompt, cwd, system=PI_SYSTEM, timeout=PI_TIMEOUT, thinki
         return None, "exit", "服务端错误：" + str(message.get("errorMessage") or "")[:ERR_KEEP], usage
     text = "".join(b.get("text") or "" for b in (message.get("content") or [])
                    if isinstance(b, dict) and b.get("type") == "text")
-    text = _clean_inline_output(text)
+    if clean:
+        text = _clean_inline_output(text)
     if not text:
         return None, "invalid-output", "输出为空", usage
     return text, "", "", usage

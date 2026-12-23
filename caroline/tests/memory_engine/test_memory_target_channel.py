@@ -168,12 +168,6 @@ def test_follow_uses_the_assistants_selected_engine(monkeypatch):
     assert memory_targets.resolve("demo", "pi:a/b:c")["model"] == "a/b:c"
 
 
-def test_managed_connection_is_refused_instead_of_rerouted(monkeypatch):
-    _resolve_with(monkeypatch, _Adapter(model_selections={"antigravity": {"model": "m"}}))
-    with pytest.raises(memory_targets.TargetError, match="受管连接"):
-        memory_targets.resolve("demo")
-
-
 @pytest.mark.parametrize("bad", ["", "claude", "claude:", "other:m", "pi:a\nb"])
 def test_invalid_target_is_rejected(bad):
     with pytest.raises(memory_targets.TargetError):

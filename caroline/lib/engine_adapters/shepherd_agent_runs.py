@@ -181,9 +181,9 @@ class ShepherdAgentRunsMixin:
         check = getattr(worker, 'execution_options', None)
         return check(opts) if callable(check) else opts
 
-    def _agent_target_rows(self):
+    def _agent_target_rows(self, engines=AGENT_RUN_ENGINES):
         rows = []
-        for engine in AGENT_RUN_ENGINES:
+        for engine in engines:
             try:
                 worker = self._worker(engine)
                 catalog = worker.options_catalog() or {}

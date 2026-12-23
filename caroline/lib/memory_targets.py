@@ -84,10 +84,15 @@ def resolve(ws, choice="follow"):
             raise TargetError("Caroline 后端未运行，无法得知助理当前的引擎")
         sid, entry = _main_session(ad, ws)
         if sid:
+            import managed_text
             engine = ad.selected_engine(sid)
-            if ((ad.index.get(sid) or {}).get("model_selections") or {}).get(engine):
-                # 受管连接的授权只覆盖该会话，不能拿来跑后台任务，也不能换成个人账号代发。
-                raise TargetError("助理当前使用受管连接，不能用于后台整理，请在设置里另选整理引擎")
+            binding, saved = managed_text.current(ad, sid)
+            if saved:
+                # 用助理正在用的同一条连接整理，不换成个人账号代发。
+                if binding["engine"] != engine:
+                    raise TargetError("助理正在切换引擎，请完成一轮对话后再整理")
+                return {"engine": engine, "model": saved["model"], "managed": sid,
+                        "label": " · ".join((LABELS[engine], saved["alias"], saved["model"]))}
             model = str((ad.session_options(sid, engine=engine) or {}).get("model") or "")
         else:
             engine, model = str(entry.get("engine") or ""), str(entry.get("model") or "")
@@ -99,18 +104,30 @@ def resolve(ws, choice="follow"):
 
 
 def choices():
-    """设置页可改选的目标，只列当前可用的引擎与模型。"""
+    """设置页可改选的目标：本机已安装的各引擎及其模型。"""
     ad = adapter()
     if ad is None:
         return []
-    return [{"id": row["id"], "engine": row["engine"],
-             "engineLabel": LABELS.get(row["engine"], row["engine"]), "label": row["label"]}
-            for row in ad._agent_target_rows()]
+    import cli_path
+    installed = [e for e in ENGINES if cli_path.which("agy" if e == "antigravity" else e)]
+    out = []
+    for engine in installed:
+        rows = {row["id"]: row["label"] for row in ad._agent_target_rows((engine,))}
+        # 有的引擎不列模型（Claude Code），有的目录稍后才读到（Codex）；默认模型始终可选。
+        aliases = {"claude:opus": "Opus", "claude:sonnet": "Sonnet", "claude:haiku": "Haiku"}
+        rows = {engine + ":default": "默认模型", **(aliases if engine == "claude" else {}), **rows}
+        out += [{"id": key, "engine": engine, "engineLabel": LABELS[engine], "label": label}
+                for key, label in rows.items()]
+    return out
 
 
 def generate(target, prompt, system, _state_dir, timeout):
     """一次文本生成。返回 ``(正文或 None, 失败类别, 说明, 用量)``，与记忆引擎的 Pi 通道一致。"""
     try:
+        if target.get("managed"):
+            text, usage = _managed(target, prompt, system, timeout)
+            return (text, "", "", usage) if str(text or "").strip() else (
+                None, "engine", f"{target['label']} 没有返回正文", usage)
         # 空的临时目录：即使某个引擎仍会读取当前目录，也碰不到助理资料与本机敏感条目。
         with tempfile.TemporaryDirectory(prefix="caroline-memory-") as scratch:
             text, usage = _RUNNERS[target["engine"]](
@@ -122,6 +139,17 @@ def generate(target, prompt, system, _state_dir, timeout):
     if not str(text or "").strip():
         return None, "engine", f"{target['label']} 没有返回正文", usage
     return text, "", "", usage
+
+
+def _managed(target, prompt, system, timeout):
+    import managed_text
+    ad = adapter()
+    if ad is None:
+        raise TargetError("Caroline 后端未运行")
+    binding, saved = managed_text.current(ad, target["managed"])
+    if not saved or (binding["engine"], saved["model"]) != (target["engine"], target["model"]):
+        raise TargetError("助理的模型连接已变化，下次整理时会使用新的连接")
+    return managed_text.generate(ad.data_home, target["managed"], binding, saved, prompt, system, timeout, _Run())
 
 
 def _worker(engine):
@@ -150,12 +178,15 @@ def _env(worker, opts):
 def _claude(model, prompt, system, cwd, timeout):
     import claude_token
     env = claude_token.apply(_env(_worker("claude"), {}), log=claude_token.desk_log)
-    cmd = [_binary("claude"), "-p", "--output-format", "json", "--no-session-persistence",
+    return claude_text(_binary("claude"), model, prompt, system, cwd, timeout, env, subprocess.run)
+
+
+def claude_text(binary, model, prompt, system, cwd, timeout, env, execute):
+    cmd = [binary, "-p", "--output-format", "json", "--no-session-persistence",
            "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--system-prompt", system]
     if model != "default":
         cmd += ["--model", model]
-    result = subprocess.run(cmd, input=prompt.encode("utf-8"), capture_output=True,
-                            timeout=timeout, cwd=cwd, env=env)
+    result = execute(cmd, input=prompt.encode("utf-8"), capture_output=True, timeout=timeout, cwd=cwd, env=env)
     try:
         body = json.loads(result.stdout.decode("utf-8"))
     except ValueError:

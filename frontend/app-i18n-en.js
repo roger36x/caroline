@@ -1186,6 +1186,7 @@ DeskI18n.register("en", {
     "有助理的项目记忆未能更新，可更换整理引擎或处理后重试。": "Some project memory could not be updated. Change the memory engine, or fix the cause and retry.",
     "整理项目记忆使用的引擎": "Engine for project memory",
     "跟随助理当前引擎": "Follow each assistant's current engine",
+    "默认模型": "Default model",
     "自定义 Pi 模型：{models}": "Custom Pi models: {models}",
     "{target}（当前不可用）": "{target} (unavailable)",
     "已由环境变量指定，不能在这里修改。": "Set by an environment variable; it cannot be changed here.",

@@ -254,7 +254,7 @@ async function renderMemoryEnginePicker(box, onSaved) {
         select.appendChild(group);
         groups.set(row.engine, group);
       }
-      add(row.id, row.label, groups.get(row.engine));
+      add(row.id, row.id.endsWith(":default") ? DeskI18n.tx("默认模型") : row.label, groups.get(row.engine));
     });
     // 已选的模型可能暂时不可用；保留显示，不悄悄改成别的。
     if (![...select.options].some((option) => option.value === state.target)) {

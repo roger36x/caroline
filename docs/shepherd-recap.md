@@ -15,6 +15,8 @@ Recap 属于公开 Conversation，不属于当前 Producer。沿用公共回合�
 - Claude：SQLite backup 创建一致性副本，由托管 SDK 从副本恢复；工具和设置来源关闭，写入仅留在临时 SessionStore。统一存储的 Claude 绑定不展开全量归档：以只读方式复用正常回合的工作检查点、准入尾部和降级检查点，写入临时 SessionStore 时按不超过 8 MB 分批，单批上限仍为 16 MB。曾因整段历史一次写入而报“Claude SessionStore 批次过大”。
 - Codex：仅连接对应 Binding 的私有 HOME，使用临时 thread fork；覆写为只读沙箱和 untrusted 审批，工具请求拒绝，工具事件触发终止。
 
+受管会话不分叉原生会话：[managed_text.py](../caroline/lib/managed_text.py) 取最近约 6 万字符已校验的用户与助手正文（不含工具记录、附件和思考内容），用会话当前的受管连接做一次独立、无工具的生成。快照固定当时的连接选择，落盘前连接有变化即丢弃结果；标题随 recap 生成，不走独立的 Pi 标题通道；隔离问询仍不允许。
+
 支线不经过 ExecutionHarness，不新增 Manifest round 或来源 receipt。临时目录结束即清理；标题、journal 和任务事件仅使用公开 SID。隔离测试证明正式来源与协调状态不变，不代表真实模型的命名质量。
 
 ## 命名与取消

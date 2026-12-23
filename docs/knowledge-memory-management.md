@@ -130,7 +130,7 @@ Pi 的普通 recap 与主回合使用同一条命令（同样的扩展、工具�
 
 项目模型重建按以下顺序选择通道：设置 `MEMORY_ENGINE_CMD` 时只用该命令；否则读取 `MEMORY_ENGINE_PI_MODELS`（逗号分隔）或 `<root>/.curator/project-memory/channel.json` 的 `pi_models`，按顺序调用 Pi；两者都没有时跟随助理当前的引擎与模型。`channel.json` 的 `target` 保存设置页的选择（`follow`、`custom` 或“引擎:模型”），优先于其中的 `pi_models`；`custom` 表示继续用 `pi_models`。宿主未注入 `text_target`、`text_generate` 时才使用本机 `claude -p`。
 
-跟随或指定引擎由 [memory_targets.py](../caroline/lib/memory_targets.py) 执行：取助理主会话选定的引擎与模型，用该引擎的登录环境做一次独立的文本生成。工作目录是空的临时目录，不带会话身份；Claude、Codex、Pi 关闭全部工具，Antigravity 使用只读模式并拒绝权限请求，Freehand 使用只读宿主。受管连接不用于后台整理，直接报错。这条通道不自动改用其他引擎，失败记在 `workspace_errors` 中对应助理名下，不计入全局停机；同一材料连续失败 3 次后，输出不合格的等材料变化再试，引擎不可用的每 6 小时再试。更改设置和「立即运行」会清除失败计数。
+跟随或指定引擎由 [memory_targets.py](../caroline/lib/memory_targets.py) 执行：取助理主会话选定的引擎与模型，用该引擎的登录环境做一次独立的文本生成。工作目录是空的临时目录，不带会话身份；Claude、Codex、Pi 关闭全部工具，Antigravity 使用只读模式并拒绝权限请求，Freehand 使用只读宿主。受管连接（API 服务或企业模型）由 [managed_text.py](../caroline/lib/managed_text.py) 用会话的同一条连接生成，连接变化或停用时报错。这条通道不自动改用其他引擎，失败记在 `workspace_errors` 中对应助理名下，不计入全局停机；同一材料连续失败 3 次后，输出不合格的等材料变化再试，引擎不可用的每 6 小时再试。更改设置和「立即运行」会清除失败计数。
 
 各通道的提示都内联本批流水、任务账本状态和备忘。Pi 通道另把上一版模型内联进提示，禁用全部工具和上下文文件，因此模型读不到 sealed，也无法核对代码仓；`claude -p` 通道给出上一版模型的路径，由模型自行读取。主模型退出失败、超时或输出不合格时依次改用后续模型，每次改用都追加到 `fallbacks.jsonl` 并写进本轮调度报告。全部模型失败才算本轮失败。`channel.json` 存在但无效时直接报错，不退回其他通道。
 

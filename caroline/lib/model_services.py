@@ -263,7 +263,7 @@ class PiDispatch(_ManagedDispatch):
     def model_ref(self):
         return f'{self.provider}/{self.model}'
 
-    def configure(self, agent_dir):
+    def configure(self, agent_dir, *, max_tokens=4096):
         """Write only public protocol metadata to a fresh private agentDir; never write secrets."""
         base_url = _dispatch_base_url(self._store.check(self.selection))
         api = _PI_API_MAP.get(self.selection.route.protocol, 'openai-responses')
@@ -282,7 +282,7 @@ class PiDispatch(_ManagedDispatch):
                         'reasoning': False,
                         'input': ['text'],
                         'contextWindow': 128000,
-                        'maxTokens': 4096,
+                        'maxTokens': max_tokens,
                     }],
                 }
             }

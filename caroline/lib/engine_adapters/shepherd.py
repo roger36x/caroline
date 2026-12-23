@@ -289,10 +289,8 @@ class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRe
             raise
 
     def _recap_arm(self, sid, ctx):
-        # Disposable native recap workers have no managed dispatch authority.
         # A one-shot agent run is not a user Conversation: no journal, title or task projection.
-        if (not (self.index.get(sid) or {}).get('model_selections')
-                and not self.agent_run_child(sid)):
+        if not self.agent_run_child(sid):
             return super()._recap_arm(sid, ctx)
 
     def peer_prompt_async(self, sid, *args, **kwargs):

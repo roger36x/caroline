@@ -10,6 +10,7 @@ const assert=(ok,label)=>{if(!ok)throw Error(label);};
 const sent=[];let fail=false;
 let state={target:'follow',custom:[],forced:false,choices:[
  {id:'antigravity:g1',engine:'antigravity',engineLabel:'Antigravity',label:'<b>G1</b>'},
+ {id:'pi:default',engine:'pi',engineLabel:'Pi',label:'默认模型'},
  {id:'pi:a/b',engine:'pi',engineLabel:'Pi',label:'A · B'}]};
 async function api(url,opts={}){
  if(opts.method==='POST'){
@@ -25,7 +26,7 @@ async function run(){
  await renderMemoryEnginePicker(box,()=>{saved++;});
  const select=box.querySelector('select'),note=box.querySelector('.sm-prov-line');
  assert(select.value==='follow'&&select.options[0].textContent==='跟随助理当前引擎','default follows assistant');
- assert(select.options.length===3&&!select.querySelector('b'),'labels stay inert text');
+ assert(select.options.length===4&&!select.querySelector('b'),'labels stay inert text');
  assert(box.querySelector('label').htmlFor===select.id,'labelled control');
  const box_=box.getBoundingClientRect(),r=select.getBoundingClientRect();
  assert(r.width>0&&r.right<=box_.right+1&&r.right<=innerWidth,'control fits');

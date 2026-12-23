@@ -1531,8 +1531,12 @@ def recap_fork(thread_id, prompt, cwd=None, env=None, binary="codex", timeout=12
             forked = conn.request("thread/start", {
                 "cwd": cwd, "ephemeral": True, "approvalPolicy": "untrusted", "sandbox": "read-only",
                 **({"model": fresh["model"]} if fresh.get("model") else {}),
+                **({"modelProvider": fresh["provider"]} if fresh.get("provider") else {}),
                 **({"developerInstructions": fresh["instructions"]} if fresh.get("instructions") else {}),
             }, overall=left())
+            if fresh.get("provider") and ((forked or {}).get("modelProvider") != fresh["provider"]
+                                          or (forked or {}).get("model") != fresh["model"]):
+                raise AppServerError("Codex 未确认目标模型与连接")
         for i, variant in enumerate(variants):
             if i and variant == variants[i - 1]:
                 continue
