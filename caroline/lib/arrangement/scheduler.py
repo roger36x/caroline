@@ -13,6 +13,9 @@ from . import store
 
 KINDS = {"manual", "once", "interval", "daily", "weekdays", "weekly", "custom"}
 DEFAULT_AGENT_ID = "_desk"
+# 单次执行时限（秒）。旧声明没有 timeout 字段，按默认值执行；上限防止卡死的任务长期占用名额。
+DEFAULT_TIMEOUT = 300
+MIN_TIMEOUT, MAX_TIMEOUT = 60, 3600
 _TIME_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 _STARTED = False
 _START_LOCK = threading.Lock()
@@ -94,6 +97,13 @@ def normalize_trigger(raw):
                 raise ValueError("截止日期不能早于起始日期")
             out["end_date"] = end.isoformat()
     return out
+
+
+def normalize_timeout(value):
+    text = "" if isinstance(value, bool) else str(value)
+    if not text.isascii() or not text.isdigit() or not MIN_TIMEOUT <= int(text) <= MAX_TIMEOUT:
+        raise ValueError("最长执行时间需要是 60~3600 秒的整数")
+    return int(text)
 
 
 def _next_custom(trig, after):
@@ -186,6 +196,7 @@ def declaration(body, existing=None):
         raise ValueError("名称不能超过 80 字")
     trigger = normalize_trigger(body.get("trigger", old.get("trigger") or {}))
     enabled = bool(body.get("enabled", old.get("enabled", True)))
+    timeout = normalize_timeout(body.get("timeout", old.get("timeout", DEFAULT_TIMEOUT)))
     session_id = str(body.get("session_id", old.get("session_id") or "")).strip()
     if len(session_id) > 160:
         raise ValueError("会话标识不能超过 160 字")
@@ -197,7 +208,7 @@ def declaration(body, existing=None):
     if trigger["kind"] == "custom" and enabled and not unchanged and not due:
         raise ValueError("重复规则范围内已没有未来执行时间，请调整日期或星期")
     return {"name": name, "agent_id": agent_id, "instruction": instruction,
-            "session_id": session_id,
+            "session_id": session_id, "timeout": timeout,
             "trigger": trigger, "enabled": enabled,
             "next_at": due if enabled else 0}
 
@@ -256,13 +267,18 @@ def _execute(root, run_row, decl, running_key):
                 error, output, used = f"Agent {aid} 已停用", "", {}
             else:
                 try:
+                    timeout, metrics = decl.get("timeout") or DEFAULT_TIMEOUT, {}
                     prompt, used = context.build(root, agent, decl.get("instruction") or "",
                                                  "arrangement:" + str(decl.get("id") or rid), history=[])
                     output, error = runner.run(agent.get("engine") or "claude", prompt,
                                                cwd=agent.get("cwd") or root,
+                                               timeout=timeout, metrics=metrics,
                                                model=agent.get("model") or "", log=_desk_log,
                                                performance=(agent.get("runtime") or {}).get(
                                                    "performance") or "fast")
+                    if metrics.get("timed_out"):
+                        error = (f"运行超过 {timeout} 秒，已终止。部分操作可能已经生效，"
+                                 "请先核对实际状态（包括远端），不要直接重新运行。")
                 except Exception as ex:
                     output, error, used = "", str(ex)[:400], {}
             # 超时可能已产生部分 stdout；有输出不代表运行完成，runner 给了 error 就如实失败。
@@ -301,6 +317,7 @@ def start_run(root, decl, test=False):
             row = store.run_create(root, {
                 "arrangement_id": decl.get("id") or "", "arrangement_name": decl.get("name") or "测试安排",
                 "agent_id": decl.get("agent_id") or "", "test": bool(test), "status": "queued",
+                "timeout": decl.get("timeout") or DEFAULT_TIMEOUT,
             })
             threading.Thread(target=_execute, args=(root, row, dict(decl), key), daemon=True,
                              name="arrangement-" + row["id"][-8:]).start()

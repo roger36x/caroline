@@ -305,3 +305,64 @@ def test_interval_clock_survives_instruction_edit_and_skips_missed_runs(tmp_path
     assert len(claimed) == 1
     assert store.get(str(tmp_path), row["id"])["next_at"] == 10900
     assert store.claim_due(str(tmp_path), 10000, scheduler.next_at) == []
+
+
+def test_timeout_defaults_and_survives_edits_without_rescheduling(tmp_path):
+    root = str(tmp_path)
+    made = store.create(root, scheduler.declaration({
+        "instruction": "发布", "trigger": {"kind": "interval", "minutes": 30}}))
+    assert made["timeout"] == 300
+    legacy = {k: v for k, v in made.items() if k != "timeout"}
+    assert scheduler.declaration({}, legacy)["timeout"] == 300
+    legacy["next_at"] = 4102444800
+    longer = scheduler.declaration({"timeout": 3600}, legacy)
+    assert longer["timeout"] == 3600 and longer["next_at"] == 4102444800
+    assert scheduler.declaration({"name": "改名"}, longer)["timeout"] == 3600
+
+
+@pytest.mark.parametrize("value", [0, 59, 3601, -300, 300.5, "abc", "", None, True, "３００"])
+def test_invalid_timeout_is_rejected(value):
+    with pytest.raises(ValueError, match="60~3600"):
+        scheduler.declaration({"instruction": "x", "timeout": value})
+
+
+def _run_with(root, decl, run):
+    desk = {"id": scheduler.DEFAULT_AGENT_ID, "engine": "codex", "cwd": root, "enabled": True}
+    with mock.patch.object(scheduler, "resolve_agent", return_value=desk), \
+         mock.patch.object(scheduler.context, "build", return_value=("PROMPT", {})), \
+         mock.patch.object(scheduler.runner, "run", side_effect=run):
+        row, err = scheduler.start_run(root, decl, test=True)
+        assert not err
+        for _ in range(500):
+            got = store.run_get(root, row["id"])
+            if got["status"] not in ("queued", "running"):
+                return got
+            time.sleep(.01)
+    raise AssertionError("运行没有结束")
+
+
+@pytest.mark.parametrize("saved,expected", [({}, 300), ({"timeout": 3600}, 3600)])
+def test_saved_timeout_reaches_runner(tmp_path, saved, expected):
+    seen = {}
+
+    def run(*_args, **kwargs):
+        seen.update(kwargs)
+        return "完成", ""
+
+    got = _run_with(str(tmp_path), dict({"instruction": "发布"}, **saved), run)
+    assert seen["timeout"] == expected and got["timeout"] == expected
+    assert got["status"] == "succeeded"
+
+
+def test_timeout_error_asks_to_check_state_before_rerun(tmp_path):
+    # 真进程走完执行器的超时分支，确认提示不依赖报错文字匹配。
+    real = runner.run
+
+    def run(_engine, prompt, **kwargs):
+        with mock.patch.object(runner, "available", return_value=("/bin/sh", "")), \
+             mock.patch.object(runner, "_argv", return_value=["/bin/sh", "-c", "echo 已提交; exec sleep 30"]):
+            return real("claude", prompt, **dict(kwargs, timeout=1, check_ready=False))
+
+    got = _run_with(str(tmp_path), {"instruction": "发布", "timeout": 60}, run)
+    assert got["status"] == "failed" and got["output"] == "已提交"
+    assert "核对实际状态" in got["error"] and "不要直接重新运行" in got["error"]

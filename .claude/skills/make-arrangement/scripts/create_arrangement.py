@@ -19,6 +19,7 @@ def build_parser():
     parser.add_argument("--date", help="单次执行日期 YYYY-MM-DD")
     parser.add_argument("--minutes", type=int, help="执行间隔，1~10080 分钟")
     parser.add_argument("--weekday", type=int, choices=range(7), help="周一为 0，周日为 6")
+    parser.add_argument("--timeout", type=int, help="单次最长执行秒数，60~3600；默认 300")
     parser.add_argument("--agent-id", default="", help="可选的已有 Agent 或飞书 Bot 代号")
     parser.add_argument("--backend", default="", help="可选运行端；默认当前端")
     parser.add_argument("--disabled", action="store_true", help="创建为暂停状态")
@@ -36,6 +37,8 @@ def main():
         parser.error("interval 需要 --minutes 1..10080")
     if args.kind == "weekly" and args.weekday is None:
         parser.error("weekly 需要 --weekday 0..6")
+    if args.timeout is not None and not 60 <= args.timeout <= 3600:
+        parser.error("--timeout 需要是 60..3600 秒")
     trigger = {"kind": args.kind}
     if args.kind not in {"manual", "interval"}:
         trigger["time"] = args.time
@@ -54,6 +57,8 @@ def main():
         body["name"] = args.name.strip()
     if args.agent_id.strip():
         body["agent_id"] = args.agent_id.strip()
+    if args.timeout is not None:
+        body["timeout"] = args.timeout
     port = os.environ.get("CAROLINE_UI_PORT", "7865")
     url = f"http://127.0.0.1:{port}/workbench/arrangements"
     if args.backend.strip():
@@ -80,7 +85,7 @@ def main():
     item = result.get("item") or {}
     print(json.dumps({"ok": True, "id": item.get("id"), "name": item.get("name"),
                       "backend": item.get("backend"), "agent_id": item.get("agent_id"),
-                      "trigger": item.get("trigger")}, ensure_ascii=False))
+                      "trigger": item.get("trigger"), "timeout": item.get("timeout")}, ensure_ascii=False))
     return 0
 
 

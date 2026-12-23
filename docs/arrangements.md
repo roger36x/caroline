@@ -19,7 +19,11 @@
 
 `agent_id=_desk` 表示默认 Caroline，也可引用当前端已有 Bot。引用只复用执行配置，不创建消息触发或外发规则。
 
+`timeout` 为单次执行时限，60–3600 秒的整数，缺省 300；旧声明没有该字段，按 300 执行。修改时限不会重排 `next_at`。
+
 ## 执行与存储
+
+同时最多执行两项，其余保持 queued，排队时间不计入时限。运行中的安排会使重启请求被拒绝。超时由执行器终止进程组，保留部分输出并记为失败，提示先核对实际状态；不会自动重试。
 
 [store.py](../caroline/lib/arrangement/store.py) 原子写入 `.workbench/arrangements.json` 与 `arrangement-runs.json`。领取到期项时先推进 `next_at`，减少同一进程内重复触发。这不是跨机器分布式的 exactly-once 承诺。
 

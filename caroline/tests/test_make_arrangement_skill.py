@@ -5,6 +5,8 @@ from pathlib import Path
 import sys
 from unittest import mock
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / ".claude/skills/make-arrangement/scripts/create_arrangement.py"
@@ -75,3 +77,17 @@ def test_script_sends_once_and_interval_with_existing_bot(monkeypatch):
         body = json.loads(req.data)
         assert body["trigger"] == trigger
         assert body["agent_id"] == "demo-bot"
+
+
+def test_script_passes_timeout_and_rejects_out_of_range(monkeypatch, capsys):
+    base = [str(SCRIPT), "--instruction", "发布", "--kind", "manual", "--timeout"]
+    monkeypatch.setattr(sys, "argv", base + ["3600"])
+    reply = Response({"ok": True, "item": {"id": "arr_1", "timeout": 3600}})
+    with mock.patch.object(MODULE.urllib.request, "urlopen", return_value=reply) as send:
+        assert MODULE.main() == 0
+    assert json.loads(send.call_args.args[0].data)["timeout"] == 3600
+    assert json.loads(capsys.readouterr().out)["timeout"] == 3600
+    monkeypatch.setattr(sys, "argv", base + ["3601"])
+    with mock.patch.object(MODULE.urllib.request, "urlopen") as send, pytest.raises(SystemExit):
+        MODULE.main()
+    send.assert_not_called()

@@ -34,6 +34,8 @@ python3 .claude/skills/make-arrangement/scripts/create_arrangement.py \
   --kind weekly --weekday 4 --time 17:00
 ```
 
+Each run is limited to 300 seconds by default. For work expected to take more than 5 minutes, such as releases, deployments, or batch jobs, set `--timeout` in seconds, from 60 to 3600, and mention it when restating the schedule. A run that exceeds the limit is terminated and completed operations are not rolled back; the instruction for such work should say to check the actual state first, then decide whether to continue, and never submit twice.
+
 Times use the selected runtime's local time zone; if the user specifies another time zone, check the runtime time zone before converting. Report the name, execution mode, and schedule after success. Do not open a separate chat session for scheduled runs; results appear on the Arrangements page.
 
 ## Limits

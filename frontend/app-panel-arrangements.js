@@ -331,6 +331,11 @@ function _arrToday() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+function _arrTimeoutOptions(current) {
+  // 技能可以写入任意秒数；非预设值单独列出，避免保存时被悄悄改掉。
+  const values = [...new Set([300, 900, 1800, 3600, current])].sort((a, b) => a - b);
+  return values.map((n) => `<option value="${n}"${n === current ? " selected" : ""}>${n % 60 ? `${n} 秒` : `${n / 60} 分钟`}</option>`).join("");
+}
 function _arrEditSheet(item, options) {
   options = options || {};
   // 执行者复用已有配置；调度条件单独呈现，试运行不作为保存前置。
@@ -359,6 +364,7 @@ function _arrEditSheet(item, options) {
     + `<div class="arr-freq"><label for="arr-start-date">起始日期</label><input id="arr-start-date" name="start_date" type="date" value="${escapeHtml(trig.start_date || _arrToday())}"></div>`
     + `<div class="arr-freq arr-repeat-ending"><span>截止时间</span><label><input type="radio" name="ending" value="never"${trig.end_date ? "" : " checked"}>永不截止</label><label><input type="radio" name="ending" value="date"${trig.end_date ? " checked" : ""}>截止日期</label><input name="end_date" type="date" aria-label="截止日期（含当天）" value="${escapeHtml(trig.end_date || "")}"></div>`
     + `<p class="arr-repeat-summary" aria-live="polite"></p></fieldset>`
+    + `<div class="arr-freq"><label for="arr-timeout">最长执行时间</label><select id="arr-timeout" name="timeout">${_arrTimeoutOptions(Number(item && item.timeout) || 300)}</select></div>`
     + `<p class="arr-schedule-hint"></p><p class="arr-agent-hint" hidden>复用此 Bot 的引擎、工作目录与上下文配置。</p>`
     + `<div class="arr-test" hidden><b></b><span></span></div>`
     + `<div class="arr-form-actions"><small>结果回到安排页，不会自动外发。</small><button type="button" data-test>试运行</button><button type="button" data-cancel>取消</button><button class="arr-primary" type="submit">保存</button></div></form>`;
@@ -400,6 +406,7 @@ function _arrEditSheet(item, options) {
     const [backend, agent_id] = form.elements.agent.value.split("::");
     return { backend, agent_id, instruction: form.elements.instruction.value.trim(),
       session_id: (item && item.session_id) || options.sessionID || "",
+      timeout: Number(form.elements.timeout.value),
       trigger: _arrFormTrigger(form), enabled: editing ? item.enabled : true };
   };
   const sig = () => JSON.stringify(payload());
@@ -441,12 +448,19 @@ function _arrEditSheet(item, options) {
   setTimeout(() => form.elements.instruction.focus(), 50);
 }
 async function _arrWaitRun(id, backend) {
-  for (let i = 0; i < 120; i++) {
-    const r = await api(`/workbench/arrangements/runs/${encodeURIComponent(id)}${_arrAt(backend)}`, { timeout: 20000 });
-    if (r.run && !["queued", "running"].includes(r.run.status)) return r.run;
-    await new Promise((ok) => setTimeout(ok, 1500));
+  // 时限由后端执行；这里只等它给出结论。排队不计入时限，偶发断线也不等于运行失败。
+  let deadline = 0, misses = 0;
+  for (let i = 0; !deadline || Date.now() < deadline; i++) {
+    let run = null;
+    try {
+      run = (await api(`/workbench/arrangements/runs/${encodeURIComponent(id)}${_arrAt(backend)}`, { timeout: 20000 })).run;
+      misses = 0;
+    } catch (e) { if (++misses >= 5) throw new Error("暂时读不到运行状态，任务可能仍在执行，请稍后在安排页查看结果"); }
+    if (run && !["queued", "running"].includes(run.status)) return run;
+    if (run && run.status === "running" && !deadline) deadline = Date.now() + ((run.timeout || 300) + 60) * 1000;
+    await new Promise((ok) => setTimeout(ok, i < 120 ? 1500 : 5000));
   }
-  throw new Error("运行超时，可稍后在安排页查看结果");
+  throw new Error("尚未收到运行结果，任务可能仍在执行，请稍后在安排页查看");
 }
 async function _arrWatchRun(id, backend, toast) {
   try { const run = await _arrWaitRun(id, backend); if (toast) _deskNotice(run.status === "succeeded" ? "运行完成" : (run.error || "运行失败")); openArrangementsPage(true); } catch (e) { if (toast) _deskNotice(e.message); }
