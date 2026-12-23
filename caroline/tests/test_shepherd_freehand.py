@@ -150,6 +150,8 @@ class Model(BaseHTTPRequestHandler):
                 'function': {'name': name, 'arguments': json.dumps(args)}}]}
         else:
             delta = {'role': 'assistant', 'content': 'local reply'}
+        if getattr(self.server, 'thinking', ''):
+            delta['reasoning_content'] = self.server.thinking
         frames = [{'choices': [{'index': 0, 'delta': delta, 'finish_reason': None}]},
                   {'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'tool_calls' if tool else 'stop'}],
                    'usage': {'prompt_tokens': 20, 'completion_tokens': 5, 'total_tokens': 25}}]
@@ -497,6 +499,18 @@ class Native(unittest.TestCase):
         self.test_approval_gates_actual_shell()
         self.assertIn('tool', [m['role'] for m in self.model.calls[-1]['messages']])
         self.assertEqual(len(self.model.calls),6)
+
+    def test_pi_readable_thinking_is_shown_but_not_replayed(self):
+        self.use_pi_model()
+        self.model.thinking = 'visible thought\n\n'
+        self.set_mode('bypassPermissions')
+        self.model.tool = True
+        ctx = self.turn('show thinking')
+        kinds = [(p['type'], p.get('text')) for p in map(ctx['parts'].get, ctx['order'])]  # saved as UI history
+        self.assertEqual([k for k in kinds if k[0] == 'reasoning'], [('reasoning', 'visible thought')] * 2)
+        self.assertEqual(kinds[-1], ('text', 'local reply'))
+        self.turn('next')
+        self.assertNotIn('visible thought', json.dumps(self.model.calls[-1]['messages']))
 
     def test_managed_freehand_isolated_transport_approvals_and_history(self):
         import secrets

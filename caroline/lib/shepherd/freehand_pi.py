@@ -144,6 +144,10 @@ class Transport:
                     if frame['type'] == 'delta':
                         if not agent._summary_request:
                             agent.observe('stream', event='response.output_text.delta', data={'delta': frame['text']})
+                    elif frame['type'] == 'thinking':
+                        if not agent._summary_request:
+                            agent.observe('stream', event='response.reasoning_summary_text.delta',
+                                          data={'delta': frame['text']})
                     elif frame['type'] == 'response':
                         return {**frame['response'], '_latency_s': time.monotonic() - started}
                     elif frame['type'] == 'error':

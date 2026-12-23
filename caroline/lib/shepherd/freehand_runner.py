@@ -88,7 +88,7 @@ def recap(ad, connector, sid, run, snap):
             proc.send({'type': 'dispatch'})
             terminal = None
             for event in stream:
-                if terminal is not None or event.get('type') not in ('delta','start','end','compaction','terminal'):
+                if terminal is not None or event.get('type') not in ('delta','thinking','start','end','compaction','terminal'):
                     raise Conflict('Freehand 摘要支线协议异常')
                 if event['type'] == 'terminal':
                     terminal = event
@@ -233,7 +233,7 @@ def run_freehand(runner, prompt, rounds, checkpoint, dispatch, locate):
                 pending = None
                 runner._capture('freehand_entry', [event])
                 runner.on_event(event)
-            elif kind == 'delta' and isinstance(event.get('text'), str):
+            elif kind in ('delta', 'thinking') and isinstance(event.get('text'), str):
                 runner.on_event(event)
             elif kind == 'compaction':
                 archive(freehand_compaction=event['phase'])

@@ -110,7 +110,7 @@ def normalize(engine, args):
         for key in ('tokenUsage', 'token_usage'):
             _field(event, key, dict)
     elif engine == 'freehand':
-        if method in ('delta', 'answer'):
+        if method in ('delta', 'thinking', 'answer'):
             _field(event, 'text', str, required=True)
         if method in ('start', 'end'):
             _field(event, 'call', str, required=True)

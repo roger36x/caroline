@@ -219,13 +219,29 @@ def execute(path, data, cfg, transport=None):
         raise ValueError('unsupported runtime')
     current = None
     summary = data.get('summary')
+    gap = None  # whitespace held between visible thinking paragraphs; None before the first one
     def observe(kind, fields):
-        nonlocal current, summary
-        if kind == 'stream' and fields.get('event') == 'response.output_text.delta':
+        nonlocal current, summary, gap
+        if kind == 'stream' and fields.get('event') == 'response.reasoning_summary_text.delta':
+            delta = fields['data'].get('delta')
+            if isinstance(delta, str) and delta and not getattr(agent, '_summary_request', None):
+                value = (gap or '') + delta
+                body = value.rstrip()
+                if body:
+                    emit('thinking', text=body.lstrip() if gap is None else body)
+                    gap = value[len(body):]
+                elif gap is not None:
+                    gap = '\n\n' if value.count('\n') > 2 else value
+        elif kind == 'stream' and fields.get('event') == 'response.reasoning_summary_part.done':
+            if gap is not None:
+                gap = '\n\n'
+        elif kind == 'stream' and fields.get('event') == 'response.output_text.delta':
             delta = fields['data'].get('delta')
             if isinstance(delta, str) and delta:
+                gap = None if gap is None else '\n\n'
                 emit('delta', text=delta)
         elif kind == 'tool_start':
+            gap = None
             current = 'call_' + uuid.uuid4().hex
             name, params = fields['args'].get(file_key, (fields['name'], fields['args']))
             emit('start', call=current, name=name, args=params)

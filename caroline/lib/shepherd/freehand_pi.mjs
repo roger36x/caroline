@@ -130,10 +130,18 @@ async function main() {
     const options = {reasoning:config.effort, sessionId:config.sessionId};
     if (req.limit > 0) options.maxTokens = Math.min(req.limit, model.maxTokens || req.limit);
     const stream = runtime.streamSimple(model, ctx, options);
-    let terminal;
+    let terminal, thought = false;
     for await (const e of stream) {
       requireValid(!terminal);
       if (e.type === 'text_delta') emit({type:'delta', text:e.delta});
+      if (e.type === 'thinking_start') thought = false;
+      if (e.type === 'thinking_delta' && typeof e.delta === 'string') {
+        emit({type:'thinking', text:e.delta}); thought ||= !!e.delta.trim();
+      }
+      // Some providers return the readable text only when the block completes.
+      if (e.type === 'thinking_end' && !thought && typeof e.content === 'string' && e.content.trim())
+        emit({type:'thinking', text:e.content});
+      if (e.type === 'thinking_end') emit({type:'thinking', text:'\n\n'});
       if (e.type === 'done' || e.type === 'error') terminal = e;
     }
     requireValid(terminal);

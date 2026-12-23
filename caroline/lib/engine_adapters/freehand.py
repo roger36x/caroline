@@ -97,7 +97,13 @@ class FreehandAdapter(CliAdapter):
 
     def handle_event(self, obj, ctx):
         kind = obj['type']
-        if kind in ('delta', 'answer'):
+        if kind == 'thinking':
+            # Kept apart from the reply block, which the final answer replaces.
+            pid = ctx['msg_id'] + '_fh_think_' + str(ctx.get('_fh_block', 0))
+            part = self._ensure_part(ctx, pid, 'reasoning', text='')
+            part['text'] += obj['text']
+            self._delta(ctx, pid, 'reasoning', obj['text'])
+        elif kind in ('delta', 'answer'):
             pid = ctx['msg_id'] + '_fh_' + str(ctx.get('_fh_block', 0))
             if kind == 'delta':
                 part = self._ensure_part(ctx, pid, 'reasoning', text='')
