@@ -135,6 +135,15 @@ for (const extra of ["", "sm"]) {
         for cls in ("br-empty-mark", "br-empty-title", "br-empty-desc", "br-empty-local"):
             self.assertIn(cls, build)
 
+    def test_blank_page_never_overflows_upward_over_the_url_bar(self):
+        """手机键盘压矮视口时，普通居中会让图标向上溢出并盖住地址栏（2026-12-23 真机实见）。"""
+        empty = CSS.split("\n.br-empty {", 1)[1].split("}", 1)[0]
+        self.assertIn("overflow-y: auto", empty)
+        self.assertNotIn("justify-content: center", empty)
+        self.assertIn('.br-empty::before, .br-empty::after { content: ""; flex: 1 1 0; }', CSS)
+        for rule in CSS.split(".br-new-page {")[1:]:
+            self.assertNotIn("margin-bottom", rule.split("}", 1)[0])   # 固定留白收不回去
+
     @unittest.skipUnless(shutil.which("node"), "需要 node 运行前端函数")
     def test_entering_a_url_in_a_blank_tab_hides_the_empty_state(self):
         """标签集合不变时标签条走就地更新；空态也必须在这条路上收起。

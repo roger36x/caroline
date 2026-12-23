@@ -1790,7 +1790,8 @@ body.app-side-resizing iframe { pointer-events: none; }
 .browser-host[data-layout="compact"] .br-nav { gap: 0; }
 .browser-host[data-layout="compact"] .br-nav button { width: 30px; height: 38px; }
 .browser-host[data-layout="compact"] .br-bar > .br-url { height: 38px; padding: 0 10px; font-size: 13px; }
-.browser-host[data-layout="compact"] .br-new-page { width: calc(100% - 28px); margin-bottom: 5vh; }
+.browser-host[data-layout="compact"] .br-empty { --br-empty-lift: 5vh; }
+.browser-host[data-layout="compact"] .br-new-page { width: calc(100% - 28px); }
 .terminal-host[data-layout="compact"] .tm-pane { padding-left: 9px; }
 
 #main.app-side-full :is(#app-side, #app-side-2) {
@@ -6243,14 +6244,19 @@ html:not([data-theme="light"]) .hs-page .hs-text.md code:not(pre code, .hs-path)
 .br-view { flex: 1; min-height: 0; position: relative; background: var(--app-pane-bg); }
 .br-view > iframe { width: 100%; height: 100%; border: none; display: block; }
 .br-empty {
-  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+  box-sizing: border-box; padding-top: 8px; overflow-y: auto;
   color: var(--ink-48); font-size: 13.5px; user-select: none;
 }
 .br-empty[hidden] { display: none; }
+/* 上下留白由可收缩的占位撑开：手机键盘压矮视口时先收留白，仍放不下就从顶部起滚动，
+   不能用普通居中，否则内容会向上溢出盖住地址栏。 */
+.br-empty::before, .br-empty::after { content: ""; flex: 1 1 0; }
+.br-empty::after { flex-basis: var(--br-empty-lift, 8vh); }
 /* 空白视口参考 Claude:一个低对比度图标、一行主说明、两行以内的副说明和本地预览入口。
    不在页面中央再放地址框,所有输入统一回到上方那一枚。整体略向上,长视口不会显得坠底。 */
 .br-new-page { display: flex; flex-direction: column; align-items: center;
-  width: min(430px, calc(100% - 40px)); margin-bottom: 8vh; text-align: center; }
+  flex: none; width: min(430px, calc(100% - 40px)); text-align: center; }
 .br-empty-mark { display: flex; color: var(--ink-48); margin-bottom: 22px; }
 .br-empty-title { color: var(--ink-82); font-size: 15.5px; font-weight: 450; margin-bottom: 8px; }
 .br-empty-desc { max-width: 390px; color: var(--ink-48); font-size: 13.5px; line-height: 1.5; }
@@ -6270,7 +6276,8 @@ html:not([data-theme="light"]) .hs-page .hs-text.md code:not(pre code, .hs-path)
   .br-nav { gap: 0; }
   .br-nav button { width: 32px; height: 40px; }
   .br-bar .br-url { height: 40px; padding: 0 11px; font-size: 16px; }
-  .br-new-page { width: min(360px, calc(100% - 32px)); margin-bottom: 6vh; }
+  .br-empty { --br-empty-lift: 6vh; }
+  .br-new-page { width: min(360px, calc(100% - 32px)); }
   .br-empty-desc { max-width: 320px; }
 }
 
