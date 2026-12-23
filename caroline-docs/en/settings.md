@@ -35,7 +35,7 @@ Native sign-in and API billing are separate. Exhausted quotas and failed request
 
 Changing recipients or returning to the native engine with prior history requires local confirmation. The preview expires after two minutes or when history or the destination changes. Canceling preserves the current selection. Confirming sends no message. On the next request the managed service can receive earlier conversation text, not old tool records or attachments. Current instructions, new input and current tool results are part of model requests. Native engines can access full history again after switching back.
 
-Remote access is off by default. Keys stay in a separate local user file, not in conversation records. Managed sessions do not use native accounts for background recaps, isolated questions or forking. Recheck changed or unavailable connections. Start a new conversation if history cannot fit. Do not repeat requests whose outcome is unknown.
+Remote access is off by default. Keys stay in a separate local user file, not in conversation records. Managed sessions do not use native accounts for background recaps, isolated questions or forking. A child assistant created from a managed session keeps the parent's connection; if that connection is unavailable, creation stops until you choose a model again in the parent. Recheck changed or unavailable connections. Start a new conversation if history cannot fit. Do not repeat requests whose outcome is unknown.
 
 ### Upgrading from older versions
 

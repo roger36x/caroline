@@ -343,7 +343,7 @@ class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRe
                 source = copy.deepcopy(self.index.get(sid))
             if not source or source.get('shepherd_fork_pending'):
                 raise Conflict('Shepherd 会话不存在')
-            if source.get('model_selections'):
+            if source.get('model_selections') and not assistant_parent:
                 raise Conflict('受管会话不能将历史分支到未授权的原生账号')
             source_parent = source.get('assistant_parent') or ''
             if not assistant_parent and source_parent:
@@ -376,6 +376,7 @@ class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRe
             else:
                 raise Conflict('没有已完成并可校验的回复可用于分支')
             engine = self.selected_engine(sid)
+            managed = self._child_model_selection(source, engine)
             settings = self.session_options(sid, engine=engine)
             if assistant_parent:
                 # Preserve model preferences, not source sandbox/mode, extra roots, or native grants.
@@ -383,7 +384,7 @@ class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRe
                 if engine == 'freehand':
                     # Never inherit the last global approval mode in a child.
                     opts['mode'] = 'default'
-                if 'model' not in opts:
+                if 'model' not in opts and not managed:
                     observed = (source.get('engine_models') or {}).get(engine)
                     if observed:
                         opts['model'] = observed
@@ -400,6 +401,11 @@ class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRe
                 row = self.index[child]
                 if assistant_parent:
                     row['assistant_parent'] = assistant_parent
+                    if managed:
+                        # Bound before any history is copied: the child can only ever
+                        # send it to the recipient the parent already uses.
+                        row['model_selections'] = {engine: managed}
+                        row['selection_revision'] = 1
                     if assistant_child_name:
                         row['assistant_child_name'] = assistant_child_name
                 else:
@@ -428,6 +434,23 @@ class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRe
             if switched:
                 switch_guard.release()
             guard.release()
+
+    def _child_model_selection(self, source, engine):
+        """The parent's managed connection for a new child; never a native substitute."""
+        selections = source.get('model_selections') or {}
+        if not selections:
+            return None
+        saved = selections.get(engine)
+        if not isinstance(saved, dict) or saved.get('model_source') != 'managed':
+            raise Conflict('主助理当前引擎没有对应的模型连接，请先在主助理的模型菜单里重新选择模型，再创建子助理')
+        from model_registry import RegistryError, default_registry
+        try:
+            default_registry(self.data_home).resolve_route(
+                saved.get('route_id'), route_epoch=saved.get('route_epoch'), engine=engine)
+        except RegistryError as exc:
+            raise Conflict('主助理的模型连接当前不可用，请先在主助理的模型菜单里重新选择模型，'
+                           f'再创建子助理：{exc}') from exc
+        return copy.deepcopy(saved)
 
     def _copy_fork_messages(self, source_id, target_id, messages):
         """Keep display attachments independent of the source's lifetime too."""

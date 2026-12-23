@@ -250,6 +250,73 @@ class ForkFacade(unittest.TestCase):
         assert ad.messages(sid) == messages
         assert note.read_text() == 'untouched'
 
+    def managed_parent(self, engine):
+        """A settled parent bound to one managed connection, as chosen from the model menu."""
+        import secrets
+        from model_registry import default_registry
+        env = mock.patch.dict('os.environ', {
+            'CAROLINE_MODEL_SECRETS_PATH': str(self.root / 'vault' / 'test.json')})
+        env.start(); self.addCleanup(env.stop)
+        work = self.root / 'parent-work'; work.mkdir()
+        cwd = mock.patch('domains._ensure_domain_dir', return_value=str(work))
+        cwd.start(); self.addCleanup(cwd.stop)
+        ad = self.adapter
+        sid = self.seed(engine, 'as-parent')
+        registry = default_registry(ad.data_home)
+        service, protocol = (('anthropic', 'anthropic_messages') if engine == 'claude'
+                             else ('openai', 'responses'))
+        route = registry.create_connection(alias='one', service_id=service, engines=[engine],
+            secret=secrets.token_hex(16), protocol=protocol, models=['managed-model'])['routes'][0]
+        request = dict(operation_id='choose', engine=engine, model_source='managed',
+                       expected_revision=0, route_id=route['route_id'], route_epoch=1)
+        status, body = ad.update_model_selection(sid, request, registry=registry)
+        assert status == 409   # existing history needs the user's consent
+        status, _ = ad.update_model_selection(
+            sid, {**request, 'confirmation': body['confirmation']}, registry=registry)
+        assert status == 200
+        return sid, registry
+
+    def test_child_of_a_managed_parent_keeps_the_same_connection(self):
+        """2026-12-23 用户实见：主助理用受管模型时，新建子助理被一律拒绝。"""
+        for engine in ('claude', 'codex', 'pi'):
+            with self.subTest(engine=engine):
+                self.setUp()
+                ad = self.adapter
+                sid, _registry = self.managed_parent(engine)
+                ad.index[sid]['engine_models'] = {engine: 'managed-model'}
+                before = ad.model_selection_state(sid)
+                child = ad.fork_session(sid, assistant_parent='as-parent', assistant_child_name='开发')['id']
+                state = ad.model_selection_state(child)
+                assert state == {'selection_revision': 1,
+                                 'model_selections': {engine: before['model_selections'][engine]}}
+                assert ad.model_selection_state(sid) == before
+                saved = json.loads(Path(ad.index_path).read_text())[child]
+                assert saved['model_selections'] == state['model_selections']
+                assert not saved.get('selection_ops')
+                # The managed model name must not leak into the native preferences.
+                assert ad.session_options(child).get('model') != 'managed-model'
+                dispatch = ad._managed_turn_dispatch(child, ad.service.active(child)['binding'], True)
+                assert dispatch.model == 'managed-model'
+                assert dispatch.selection.session_id == child
+                assert [m['info']['id'] for m in ad.messages(child)] == ['user', 'assistant']
+                sibling = ad.fork_session(child, assistant_parent='as-parent')['id']
+                assert ad.model_selection_state(sibling) == state
+                with self.assertRaisesRegex(Conflict, '未授权的原生账号'):
+                    ad.fork_session(sid, 'assistant')
+                assert not ad.can_fork_session(sid)
+
+    def test_child_is_refused_when_the_parents_connection_cannot_be_kept(self):
+        sid, registry = self.managed_parent('codex')
+        ad = self.adapter
+        ids = set(ad.index)
+        with mock.patch.object(ad, 'selected_engine', return_value='pi'), \
+                self.assertRaisesRegex(Conflict, '重新选择模型'):
+            ad.fork_session(sid, assistant_parent='as-parent')
+        registry.set_status(registry.public_catalog()[0]['connection_id'], 'paused', expected_revision=1)
+        with self.assertRaisesRegex(Conflict, '连接当前不可用'):
+            ad.fork_session(sid, assistant_parent='as-parent')
+        assert set(ad.index) == ids
+
     def test_unfinished_fork_is_not_listed_and_is_purged_on_reopen(self):
         ad = self.adapter
         pending = ad.create_session(opts={'active_engine': 'claude'}, _shepherd_fork_pending=True)['id']
