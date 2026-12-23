@@ -425,6 +425,19 @@ async function assistantPatch(id, patch) {
   if (!(r && r.ok)) throw new Error((r && r.error) || "保存失败");
 }
 
+// 助理只有一段长期对话，默认引擎改了就要让这段对话一起换，否则改动永远用不上。
+// 后端只保存选择，正在进行的回合不受影响，下一轮发送时才换；已打开的会话页随广播更新。
+async function assistantSwitchSessionEngine(sid, engine) {
+  try {
+    await api(`/session/${encodeURIComponent(sid)}/engine`, {
+      method: "PUT", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ engine }), timeout: 30000 });
+  } catch (e) {
+    const reason = String((e && e.message) || e).replace(/^HTTP \d+:?\s*/, "");
+    _deskNotice(`${DeskI18n.t("assistant.engineSwitchFailed")}${reason}`);
+  }
+}
+
 async function openAssistantById(id) {
   const a = assistantList().find((d) => d.id === id);
   if (!a) return;
@@ -528,6 +541,7 @@ async function openAssistantDialog(editId) {
   el.name.value = cur?.name || "";
   el.role.value = cur?.role || "";
   el.engine.value = cur?.engine || engines[0]?.id || "claude";
+  const initialEngine = el.engine.value;   // 老助理可能没存过引擎，要和界面初值比，不能和 cur.engine 比
   const err = form.querySelector(".asst-err");
   const showErr = (msg, invalidName = false) => {
     err.textContent = msg;
@@ -577,6 +591,8 @@ async function openAssistantDialog(editId) {
       return;
     }
     m.close();
+    if (editId && cur?.session && payload.engine !== initialEngine)
+      await assistantSwitchSessionEngine(cur.session, payload.engine);
     await reloadDomains();
     if (!editId) await openAssistantById(id);
     else refreshAssistantSessionTitle(cur?.session);

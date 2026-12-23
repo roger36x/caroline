@@ -21,13 +21,19 @@ const escapeHtml = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;
 const domains = [];
 const engineInfo = { available: { claude: true, pi: true, agy: true, codex: true } };
 let submitted = null, opened = null, reloaded = 0;
+let switches = [], switchError = '', notices = [], editSession = 'adp_existing', editEngine = 'pi';
 const api = async (path, opts) => {
   if (!opts && path.endsWith('/assistant')) {
     return {
       id: 'as-edit', name: '周报与纪要',
       role: '第一行\n第二行\n第三行\n第四行\n第五行\n第六行\n第七行\n第八行',
-      engine: 'pi', session: 'adp_existing',
+      engine: editEngine, session: editSession,
     };
+  }
+  if (opts.method === 'PUT') {
+    switches.push({ path, body: JSON.parse(opts.body) });
+    if (switchError) throw Error(switchError);
+    return { ok: true };
   }
   submitted = { path, body: JSON.parse(opts.body) };
   return { ok: true };
@@ -35,7 +41,7 @@ const api = async (path, opts) => {
 const reloadDomains = async () => { reloaded++; };
 openAssistantById = async (id) => { opened = id; };
 refreshAssistantSessionTitle = () => {};
-const _deskNotice = () => {};
+const _deskNotice = (message) => { notices.push(message); };
 
 async function run() {
   await openAssistantDialog();
@@ -96,11 +102,47 @@ async function run() {
   if (!editModal) throw Error('edit dialog did not open');
   const editRole = editModal.querySelector('textarea[name="role"]');
   const editHint = editModal.querySelector('#asst-engine-hint');
-  if (!editHint || editHint.textContent !== '仅对之后新开的会话生效')
+  if (!editHint || editHint.textContent !== '修改后，当前对话从下一轮起使用新引擎')
     throw Error('edit engine hint missing or wrong');
   const h = parseFloat(getComputedStyle(editRole).height);
   if (h < 128 || h > 240) throw Error('auto-grow height out of bounds: ' + h);
   editModal.close();
+  if (switches.length) throw Error('creating or viewing must not switch an engine');
+
+  // 助理只有一段长期对话：改默认引擎要带着它一起换，其余编辑不碰会话。
+  const save = async (change) => {
+    switches = []; notices = []; submitted = null;
+    await openAssistantDialog('as-edit');
+    const dialog = $('.asst-modal[open]');
+    change(dialog.querySelector('form').elements);
+    dialog.querySelector('form').requestSubmit();
+    await new Promise(r => setTimeout(r, 20));
+    if ($('.asst-modal[open]')) throw Error('dialog stayed open after save');
+    if (!submitted) throw Error('assistant settings were not saved');
+  };
+  await save((el) => { el.name.value = '新名称'; el.role.value = '新说明'; });
+  if (switches.length) throw Error('name or role edit switched the engine');
+
+  await save((el) => { el.engine.value = 'codex'; });
+  if (switches.length !== 1 || switches[0].path !== '/session/adp_existing/engine'
+      || switches[0].body.engine !== 'codex' || submitted.body.engine !== 'codex' || notices.length)
+    throw Error('engine edit did not switch the conversation: ' + JSON.stringify({ switches, notices }));
+
+  switchError = 'HTTP 409: 会话正忙';
+  const before = reloaded;
+  await save((el) => { el.engine.value = 'codex'; });
+  if (notices.length !== 1 || !notices[0].startsWith('默认引擎已保存，但当前对话没有切换')
+      || !notices[0].endsWith('会话正忙') || notices[0].includes('HTTP') || reloaded !== before + 1)
+    throw Error('switch failure was not reported: ' + JSON.stringify(notices));
+  switchError = '';
+
+  editEngine = '';   // 没存过引擎的老助理：下拉显示首项，不算用户修改
+  await save((el) => { el.name.value = '老助理'; });
+  if (switches.length) throw Error('unset engine was treated as a change');
+
+  editEngine = 'pi'; editSession = '';
+  await save((el) => { el.engine.value = 'codex'; });
+  if (switches.length || notices.length) throw Error('assistant without a conversation tried to switch');
 }
 ''',
         ]),
