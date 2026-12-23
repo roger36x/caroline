@@ -102,6 +102,28 @@ def test_memory_follows_the_managed_connection(world, monkeypatch):
         run.assert_called_once()
 
 
+def test_follow_never_reads_the_trial_adapter(world, monkeypatch):
+    """2026-12-23：取到同名的试用适配器后，静默退回登记的 Claude 账号。"""
+    from engine_adapters import persist
+    from engine_adapters.shepherd import ShepherdTrialAdapter
+    sid, _registry = world.managed_parent('codex')
+    trial = ShepherdTrialAdapter(str(world.root / 'trial'), str(world.root / 'work'), mock.Mock())
+    entry = {'session': sid, 'engine': 'claude', 'model': 'opus'}
+    try:
+        for order in ([trial, world.adapter], [world.adapter, trial]):
+            monkeypatch.setattr(persist, '_ADAPTERS', order)
+            with mock.patch('domains._domain_entry', return_value=entry):
+                assert memory_targets.resolve('as-parent')['managed'] == sid
+        monkeypatch.setattr(persist, '_ADAPTERS', [trial])
+        assert memory_targets.adapter() is None
+    finally:
+        trial.shutdown()
+    monkeypatch.setattr(persist, '_ADAPTERS', [world.adapter])
+    with mock.patch('domains._domain_entry', return_value={**entry, 'session': 'adp_gone'}), \
+            pytest.raises(memory_targets.TargetError, match='主会话'):
+        memory_targets.resolve('as-parent')
+
+
 def test_paused_connection_fails_closed(world):
     sid, registry = world.managed_parent('codex')
     ad = world.adapter

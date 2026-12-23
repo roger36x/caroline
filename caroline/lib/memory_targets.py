@@ -45,10 +45,14 @@ class _Run:
 
 
 def adapter():
-    """后端进程里已加载的统一会话适配器；命令行等独立进程中没有。"""
+    """后端进程里已加载的正式会话适配器；命令行等独立进程中没有。
+
+    试用存储的适配器同样叫 shepherd，但没有助理的会话，取到它会误判助理的引擎。
+    """
     mod = sys.modules.get("engine_adapters.persist")
     for ad in list(getattr(mod, "_ADAPTERS", ()) or ()):
-        if getattr(ad, "name", "") == "shepherd" and callable(getattr(ad, "selected_engine", None)):
+        if (getattr(ad, "name", "") == "shepherd" and not getattr(ad, "trial", False)
+                and callable(getattr(ad, "selected_engine", None))):
             return ad
     return None
 
@@ -58,7 +62,10 @@ def _main_session(ad, ws):
     import domains
     entry = domains._domain_entry(ws) or {}
     sid = str(entry.get("session") or "")
-    if sid and sid in ad.index:
+    if sid:
+        if sid not in ad.index:
+            # 不能退回登记的默认引擎：主会话可能正用着另一条连接。
+            raise TargetError("找不到助理的主会话，无法得知当前的引擎")
         return sid, entry
     rows = [(int(((row.get("time") or {}).get("updated")) or 0), key)
             for key, row in list(ad.index.items())
