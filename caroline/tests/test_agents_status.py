@@ -85,7 +85,7 @@ def test_project_memory_missing_state(tmp_path):
     """状态文件缺失(从没跑过):给空壳不炸。"""
     _mk_dream(str(tmp_path))
     jd = ags.memory_engine_status(str(tmp_path))["project_memory"]
-    assert jd == {"fails": 0, "stopped": False, "ws_done": 0, "last_ok": 0, "last_error": {}}
+    assert jd == {"fails": 0, "stopped": False, "ws_done": 0, "last_ok": 0, "last_error": {}, "failed": []}
 
 
 def test_memory_engine_status_empty_root(tmp_path):
@@ -175,3 +175,11 @@ def _newest_like_core(home, skip):
             newest = max(newest, int(os.stat(os.path.join(dp, name)).st_mtime))
     return newest
 
+
+def test_project_memory_failures_are_listed_per_assistant(tmp_path):
+    _mk_dream(str(tmp_path), pmstate={"last_run_ws": {}, "fails": 0, "workspace_errors": {
+        "demo": {"fails": 1, "reason": "engine", "detail": "Codex：未登录", "target": "Codex"}}})
+    jd = ags.memory_engine_status(str(tmp_path))["project_memory"]
+    assert jd["stopped"] is False
+    assert jd["failed"] == [{"ws": "demo", "name": "demo", "fails": 1, "reason": "engine",
+                             "detail": "Codex：未登录", "target": "Codex"}]

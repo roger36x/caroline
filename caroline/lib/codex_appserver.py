@@ -1407,16 +1407,17 @@ def _fork_from_normalized_rollout(conn, thread_id, variant, overall):
 
 def recap_fork(thread_id, prompt, cwd=None, env=None, binary="codex", timeout=120,
                cancel_run=None, read_only=False, require_ephemeral=False, no_tools=False,
-               on_forked=None):
+               on_forked=None, fresh=None):
     """在源 thread 的临时分支上跑一轮纯文本 recap,返回最后一条助手正文。
 
     `ephemeral` 让 Codex 不把支线物化到会话记录；普通 recap 在旧版协议不认识
     该字段时退到普通 fork 并立刻 thread/delete。peer ask 传 `require_ephemeral=True`，不允许
     产生连清理都可能失败的持久支线，并以 `no_tools=True` 在 app-server 初始化前关闭原生、
     MCP 和应用工具。历史仍继承源 thread，使新增问话位于可复用缓存前缀之后。
+    ``fresh={"model", "instructions"}`` 不分叉任何会话，直接用一条临时 thread 生成（项目记忆整理）。
     """
     thread_id = str(thread_id or "").strip()
-    if not thread_id:
+    if not thread_id and fresh is None:
         return ""
     conn = None
     fork_id = ""
@@ -1525,6 +1526,13 @@ def recap_fork(thread_id, prompt, cwd=None, env=None, binary="codex", timeout=12
             variants = [{**v, "approvalPolicy":"untrusted", "sandbox":"read-only"}
                         for v in variants]
         forked = None
+        if fresh is not None:
+            variants = []
+            forked = conn.request("thread/start", {
+                "cwd": cwd, "ephemeral": True, "approvalPolicy": "untrusted", "sandbox": "read-only",
+                **({"model": fresh["model"]} if fresh.get("model") else {}),
+                **({"developerInstructions": fresh["instructions"]} if fresh.get("instructions") else {}),
+            }, overall=left())
         for i, variant in enumerate(variants):
             if i and variant == variants[i - 1]:
                 continue

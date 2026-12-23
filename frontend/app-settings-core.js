@@ -1902,6 +1902,12 @@ function _paintSystemArrangementsSettings(section, status, detailKind = "") {
     if (!item) return;
     node.querySelector(".arr-sys-head").onclick = () => _paintSystemArrangementsSettings(section, status, item.kind);
   });
+  if (items.length) {
+    const picker = document.createElement("div");
+    picker.className = "sm-field sm-memory-engine";
+    card.appendChild(picker);
+    renderMemoryEnginePicker(picker, () => renderSystemArrangementsSettings(section));
+  }
 }
 
 async function renderSystemArrangementsSettings(section, detailKind = "") {

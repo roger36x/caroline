@@ -703,6 +703,15 @@ async function hsSituationSyncMemory(v, force = false) {
       host.innerHTML = '<div class="hs-sit-muted"></div>';
       DeskI18n.bind(host.firstChild, 'sit.noMemory');
       open.hidden = true;
+      if (result.failure) {
+        // 整理失败和从未有过记忆是两回事：说明原因，并给出改选引擎的入口。
+        DeskI18n.bind(host.firstChild, 'sit.memoryFailed', { detail: result.failure.detail || result.failure.reason });
+        const go = document.createElement('button');
+        go.type = 'button'; go.className = 'hs-sit-memory-retry';
+        DeskI18n.bind(go, 'sit.memoryEngine');
+        go.onclick = () => { _smActiveView = 'system-arrangements'; openSettings(); };
+        host.appendChild(go);
+      }
     } else {
       const text = await api('/workbench/memory?name=' + encodeURIComponent(item.path), { timeout: 30000 });
       if (!current()) return;

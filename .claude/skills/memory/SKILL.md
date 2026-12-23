@@ -31,11 +31,11 @@ caroline-events claims --workflow <助理 id>      # 项目记忆中各事项的
 python3 .claude/skills/journal/scripts/journal_append.py --request
 ```
 
-该命令只发出请求，正文不由当前会话编写。
+该命令只发出请求，正文不由当前会话编写。用户说“记住”“沉淀到记忆”时，指的都是这一步，不是写入 `_sealed`。请求发出后，项目记忆要等后台整理完才会更新，不要说“已写入项目记忆”。命令报错时，如实说明没有立即保存，不要改用下面的命令代替。
 
 ## 保存本机敏感内容
 
-只有必须长期留在本机的敏感信息或禁止事项，才用以下命令写入：
+只有必须长期留在本机的敏感信息或禁止事项，才用以下命令写入。`_sealed` 不显示在「项目记忆」中，也不会自动带入以后的对话；项目背景、方案和进展不要写到这里：
 
 ```bash
 python3 .claude/skills/memory/scripts/mem_add.py \

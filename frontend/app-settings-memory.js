@@ -230,3 +230,63 @@ async function openWorkflowMemory(p) {
     } catch { button.disabled = false; }
   });
 }
+
+// 整理项目记忆用哪个引擎。默认跟随各助理当前的引擎；改选后所有助理统一用所选模型。
+async function renderMemoryEnginePicker(box, onSaved) {
+  box.innerHTML = '<label class="sm-flabel" for="sm-memory-engine">' + DeskI18n.txh("整理项目记忆使用的引擎") + '</label>'
+    + '<select class="sm-select" id="sm-memory-engine" disabled><option>' + DeskI18n.txh("读取中…") + '</option></select>'
+    + '<div class="sm-prov-line" role="status" aria-live="polite"></div>';
+  const select = box.querySelector("select"), note = box.querySelector(".sm-prov-line");
+  const paint = (state) => {
+    select.replaceChildren();
+    const add = (value, text, parent = select) => {
+      const option = document.createElement("option");
+      option.value = value; option.textContent = text;
+      parent.appendChild(option);
+    };
+    add("follow", DeskI18n.tx("跟随助理当前引擎"));
+    if (state.custom.length) add("custom", DeskI18n.tx("自定义 Pi 模型：{models}", { models: state.custom.join("、") }));
+    const groups = new Map();
+    state.choices.forEach((row) => {
+      if (!groups.has(row.engine)) {
+        const group = document.createElement("optgroup");
+        group.label = row.engineLabel;
+        select.appendChild(group);
+        groups.set(row.engine, group);
+      }
+      add(row.id, row.label, groups.get(row.engine));
+    });
+    // 已选的模型可能暂时不可用；保留显示，不悄悄改成别的。
+    if (![...select.options].some((option) => option.value === state.target)) {
+      add(state.target, DeskI18n.tx("{target}（当前不可用）", { target: state.target }));
+    }
+    select.value = state.target;
+    select.disabled = !!state.forced;
+    note.textContent = state.forced ? DeskI18n.tx("已由环境变量指定，不能在这里修改。")
+      : state.target === "follow" ? DeskI18n.tx("每个助理用自己当前的引擎和模型整理，会消耗该引擎的额度。")
+        : DeskI18n.tx("所有助理的对话要点都会发给这个模型整理。");
+  };
+  let state;
+  try { state = await api("/workbench/memory-engine", { timeout: 30000 }); }
+  catch (error) { note.textContent = DeskI18n.tx("读取失败：{error}", { error: error.message }); return; }
+  if (!box.isConnected) return;
+  paint(state);
+  select.onchange = async () => {
+    const target = select.value;
+    select.disabled = true;
+    note.textContent = DeskI18n.tx("保存中…");
+    try {
+      state = await api("/workbench/memory-engine", { method: "POST",
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ target }), timeout: 30000 });
+    } catch (error) {
+      if (!box.isConnected) return;
+      paint(state);
+      note.textContent = DeskI18n.tx("保存失败：{error}", { error: error.message });
+      return;
+    }
+    // 立即用新选择整理一轮，不必等下一次定时。
+    try { await api("/workbench/agents/run-once", { method: "POST",
+      headers: { "content-type": "application/json" }, body: JSON.stringify({ agent: "memory" }) }); } catch {}
+    if (box.isConnected) onSaved ? onSaved() : paint(state);
+  };
+}

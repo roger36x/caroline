@@ -128,9 +128,11 @@ Pi 的普通 recap 与主回合使用同一条命令（同样的扩展、工具�
 
 普通 Pi 与 Shepherd Pi recap 共用结果校验，只接受正常结束、无工具调用、无服务端错误且有正文的助手完成帧。带正文的工具调用、取消或截断帧也不能作为成功摘要。配置了 Pi 通道时，会话标题改由该通道根据开头的用户消息单独生成。recap、标题和项目模型重建的用量写入用量库的 `sidecar` 表，只存数字。
 
-项目模型重建按以下顺序选择通道：设置 `MEMORY_ENGINE_CMD` 时只用该命令；否则读取 `MEMORY_ENGINE_PI_MODELS`（逗号分隔）或 `<root>/.curator/project-memory/channel.json` 的 `pi_models`，按顺序调用 Pi；两者都没有时使用本机 `claude -p`。
+项目模型重建按以下顺序选择通道：设置 `MEMORY_ENGINE_CMD` 时只用该命令；否则读取 `MEMORY_ENGINE_PI_MODELS`（逗号分隔）或 `<root>/.curator/project-memory/channel.json` 的 `pi_models`，按顺序调用 Pi；两者都没有时跟随助理当前的引擎与模型。`channel.json` 的 `target` 保存设置页的选择（`follow`、`custom` 或“引擎:模型”），优先于其中的 `pi_models`；`custom` 表示继续用 `pi_models`。宿主未注入 `text_target`、`text_generate` 时才使用本机 `claude -p`。
 
-两条通道的提示都内联本批流水、任务账本状态和备忘。Pi 通道另把上一版模型内联进提示，禁用全部工具和上下文文件，因此模型读不到 sealed，也无法核对代码仓；`claude -p` 通道给出上一版模型的路径，由模型自行读取。主模型退出失败、超时或输出不合格时依次改用后续模型，每次改用都追加到 `fallbacks.jsonl` 并写进本轮调度报告。全部模型失败才算本轮失败。`channel.json` 存在但无效时直接报错，不退回 `claude -p`。
+跟随或指定引擎由 [memory_targets.py](../caroline/lib/memory_targets.py) 执行：取助理主会话选定的引擎与模型，用该引擎的登录环境做一次独立的文本生成。工作目录是空的临时目录，不带会话身份；Claude、Codex、Pi 关闭全部工具，Antigravity 使用只读模式并拒绝权限请求，Freehand 使用只读宿主。受管连接不用于后台整理，直接报错。这条通道不自动改用其他引擎，失败记在 `workspace_errors` 中对应助理名下，不计入全局停机；同一材料连续失败 3 次后，输出不合格的等材料变化再试，引擎不可用的每 6 小时再试。更改设置和「立即运行」会清除失败计数。
+
+各通道的提示都内联本批流水、任务账本状态和备忘。Pi 通道另把上一版模型内联进提示，禁用全部工具和上下文文件，因此模型读不到 sealed，也无法核对代码仓；`claude -p` 通道给出上一版模型的路径，由模型自行读取。主模型退出失败、超时或输出不合格时依次改用后续模型，每次改用都追加到 `fallbacks.jsonl` 并写进本轮调度报告。全部模型失败才算本轮失败。`channel.json` 存在但无效时直接报错，不退回其他通道。
 
 Pi 通道带 `--no-extensions` 关闭自动发现，只显式加载 Caroline 审核过的 Provider 扩展（与会话相同），因此可以选用企业授权的模型。`channel.json` 的 `thinking`（或 `MEMORY_ENGINE_PI_THINKING`）指定思考强度，未设置时用 Pi 的默认值。`type`、`tier`、`kind`、`confidence`、`role` 是固定值，由程序填写；`id` 仍须模型写对。正文超过 8,000 字符时，只把上一稿连同各节字数目标退回同一模型压缩；长度合格但待办被并条、列表被改成长段时，说明问题后退回重写。两种退回合计最多 3 次，仍不合格则保留上一版，不截断。
 

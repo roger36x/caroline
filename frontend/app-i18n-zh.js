@@ -323,6 +323,8 @@ DeskI18n.register("zh", {
     "sit.memory": "项目记忆",
     "sit.memoryOpen": "完整阅读",
     "sit.noMemory": "当前助理尚无项目记忆",
+    "sit.memoryFailed": "项目记忆整理失败：{detail}",
+    "sit.memoryEngine": "更换整理引擎",
     "sit.noMemoryOverview": "项目记忆暂无项目概况，可点击「完整阅读」查看全文",
     "sit.memoryUnavailable": "读取记忆失败，点击重试",
     "time.justNow": "刚刚",

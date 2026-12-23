@@ -32,6 +32,11 @@ class Host:
     # 当前事实来源：ws -> {workspace_dir, repos, description}。生成项目模型时，代码、任务与
     # 工作区说明优先于历史记忆，避免把旧 notes 里的“待重启/尚未实现”继续带到下一版。
     workspace_context: object = None
+    # 整理所用的引擎：(ws, choice) -> {engine, model, label}，choice 为 follow 或“引擎:模型”；
+    # 无法确定时抛异常，说明会显示给用户。未注入时沿用本机 claude -p。
+    text_target: object = None
+    # 一次性文本生成：(target, prompt, system, state_dir, timeout) -> (正文或 None, 失败类别, 说明, 用量)。
+    text_generate: object = None
     # 旁路模型调用的用量记账：(kind, model, {input, output, cached, cache_write}, outcome) -> None。
     # 只传数字；未注入时不记录。
     record_usage: object = None

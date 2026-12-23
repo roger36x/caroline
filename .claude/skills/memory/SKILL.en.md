@@ -31,11 +31,11 @@ Routine recording happens automatically after each turn. Run the following only 
 python3 .claude/skills/journal/scripts/journal_append.py --request
 ```
 
-The command only issues a request; the current session does not write the entry.
+The command only issues a request; the current session does not write the entry. When the user says "remember this" or "save this to memory", this is the step they mean, not `_sealed`. After the request, project memory updates only once the background rewrite finishes, so do not claim it is already saved there. If the command fails, say plainly that nothing was saved immediately; do not substitute the commands below.
 
 ## Saving sensitive content on this machine
 
-Use these commands only for sensitive information or prohibitions that must stay on this machine long term:
+Use these commands only for sensitive information or prohibitions that must stay on this machine long term. `_sealed` is not shown under Project memory and is not carried into later conversations; do not put project background, plans, or progress here:
 
 ```bash
 python3 .claude/skills/memory/scripts/mem_add.py \

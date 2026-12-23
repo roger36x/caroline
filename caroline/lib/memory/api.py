@@ -23,7 +23,30 @@ def _live(dom):
 
 def owns(p, method):
     return p in ("/workbench/memory", "/workbench/memory/edit",
-                 "/workbench/project-memory", "/workbench/project-memory/claim", "/workbench/notepad")
+                 "/workbench/project-memory", "/workbench/project-memory/claim", "/workbench/notepad",
+                 "/workbench/memory-engine")
+
+
+def _failure(dom):
+    """最近一次整理失败的原因，供没有正文时说明；读不到时返回 None。"""
+    try:
+        from memory_engine import project_memory
+        from memory_store import _memory_root
+        return project_memory.failure(_memory_root(), dom)
+    except Exception:
+        return None
+
+
+def _engine_state():
+    """设置页的整理引擎选择：当前值、可改选的目标、是否有用户自己写的 Pi 模型列表。"""
+    import memory_targets
+    from memory_engine import project_memory
+    from memory_store import _memory_root
+    config = project_memory.channel_config(_memory_root())
+    models = config.get("pi_models") if isinstance(config.get("pi_models"), list) else []
+    forced = bool(project_memory.env_get("CMD") or project_memory.env_get("PI_MODELS"))
+    return {"target": str(config.get("target") or ("custom" if models else "follow")),
+            "custom": [str(m) for m in models], "forced": forced, "choices": memory_targets.choices()}
 
 
 def handle(h, p, q, method):
@@ -55,7 +78,23 @@ def handle(h, p, q, method):
         items = _project_memory(dom)
         if items:
             items[0]["live"] = _live(dom)
-        return h._send_json({"items": items})
+        return h._send_json({"items": items, "failure": _failure(dom) if dom else None})
+    if p == "/workbench/memory-engine" and method in ("GET", "POST"):
+        import memory_targets
+        from memory_engine import project_memory
+        from memory_store import _memory_root
+        try:
+            if method == "POST":
+                body = json.loads(h.rfile.read(int(h.headers.get("Content-Length", 0))) or b"{}")
+                target = str(body.get("target") or "") if isinstance(body, dict) else ""
+                if target not in ("follow", "custom"):
+                    memory_targets.split(target)
+                    if target not in {row["id"] for row in memory_targets.choices()}:
+                        return h._send_json({"error": "这个引擎或模型当前不可用，请重新选择"}, 422)
+                project_memory.set_target(_memory_root(), target)
+            return h._send_json(_engine_state())
+        except (ValueError, memory_targets.TargetError) as exc:
+            return h._send_json({"error": str(exc)}, 422)
     if p == "/workbench/project-memory/claim" and method == "POST":
         # 用户对一个事项的确认：重开或确认办结。只追加一条记录，不改正文和流水。
         ln = int(h.headers.get("Content-Length", 0))

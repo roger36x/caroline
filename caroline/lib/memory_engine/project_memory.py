@@ -13,7 +13,9 @@ env(MEMORY_ENGINE_* 优先，CAROLINE_* 兼容)：
   CMD 指定无头模型命令（从 stdin 读 prompt）；设置后只用这一条通道。
   PI_MODELS 逗号分隔的 Pi 模型列表（如 openrouter/qwen/qwen3.8-27b,deepseek/deepseek-flash），
   按顺序尝试；也可写在 <状态目录>/project-memory/channel.json 的 pi_models。
-  两者都未设置时使用本机 Claude Code（claude -p）。
+  两者都未设置时跟随助理当前的引擎与模型（由宿主注入 text_target、text_generate）；
+  宿主未注入时使用本机 Claude Code（claude -p）。
+  channel.json 的 target 是用户在设置里的选择：follow 或“引擎:模型”，优先于 pi_models。
   PI_THINKING 指定 Pi 的思考强度；也可写在 channel.json 的 thinking。未设置时用 Pi 自己的默认值。
 
 Pi 通道只加载 Caroline 审核过的 Provider 扩展。正文超长或待办被并条时把上一稿退回重写，合计最多三次。
@@ -42,6 +44,7 @@ MAX_WS = 2
 TIMEOUT = 900
 SPAWN_RETRY = 2
 FAIL_STOP = 3
+ENGINE_RETRY_S = 6 * 3600   # 某个助理的引擎连续失败后，隔这么久再自动试一次
 MIN_GAP_S = 5 * 60
 SLEEP_SLACK = 60
 ERR_KEEP = 500
@@ -953,7 +956,8 @@ def _mark_workspace_error(state, due, reason, detail):
         fingerprint = item.get("fingerprint")
         previous = int(old.get("fails") or 0) if old.get("fingerprint") == fingerprint else 0
         errors[ws] = {"fails": previous + 1, "fingerprint": fingerprint,
-                      "reason": reason, "detail": str(detail or "")[:ERR_KEEP], "ts": now}
+                      "reason": reason, "detail": str(detail or "")[:ERR_KEEP], "ts": now,
+                      **({"target": item["target"]} if item.get("target") else {})}
 
 
 def _clear_workspace_errors(state, due):
@@ -997,6 +1001,62 @@ def pi_models(mem_root):
     if not isinstance(value, list) or not value or not all(isinstance(m, str) and m.strip() for m in value):
         return [], f"{path} 的 pi_models 必须是非空字符串列表"
     return [m.strip() for m in value], ""
+
+
+def channel_config(mem_root):
+    """通道配置；文件不存在时为空。存在但无效时抛 ValueError，不悄悄退回其他通道。"""
+    path = os.path.join(_state_dir(mem_root), CHANNEL_FILE)
+    try:
+        with open(path, encoding="utf-8") as f:
+            value = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except Exception as exc:
+        raise ValueError(f"{path} 无法解析：{exc}") from None
+    if not isinstance(value, dict):
+        raise ValueError(f"{path} 必须是 JSON 对象")
+    return value
+
+
+def host_choice(host):
+    """返回宿主通道的选择（``follow`` 或“引擎:模型”）；不走宿主通道时返回空串。
+
+    顺序：``CMD``、``PI_MODELS`` 环境变量 → 设置里的选择 → 已有的 Pi 模型列表 → 跟随助理当前引擎。
+    """
+    if (env_get("CMD") or env_get("PI_MODELS", "").strip()
+            or not callable(getattr(host, "text_generate", None))):
+        return ""
+    config = channel_config(host.mem_root)
+    target = config.get("target")
+    if target is not None and (not isinstance(target, str) or not target.strip()):
+        raise ValueError("channel.json 的 target 必须是 follow 或“引擎:模型”")
+    if target and target != "custom":
+        return target.strip()
+    return "" if "pi_models" in config else "follow"
+
+
+def set_target(mem_root, target):
+    """保存设置里的选择，并解除此前的失败暂停；不改动用户自己写的 pi_models。"""
+    config = channel_config(mem_root)
+    if target == "custom" and "pi_models" not in config:
+        raise ValueError("没有自定义的 Pi 模型列表")
+    config["target"] = target
+    path = os.path.join(_state_dir(mem_root), CHANNEL_FILE)
+    tmp = f"{path}.tmp-{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(config, f, ensure_ascii=False)
+    os.replace(tmp, path)
+    clear_failures(mem_root)
+
+
+def clear_failures(mem_root):
+    """用户改了设置或点“立即运行”时，解除失败暂停；游标和已有正文不变。"""
+    path = state_path(mem_root)
+    state = load_state(path)
+    if state.get("fails") or state.get("workspace_errors"):
+        state["fails"] = 0
+        state.pop("workspace_errors", None)
+        save_state(path, state)
 
 
 def pi_thinking(mem_root):
@@ -1215,12 +1275,12 @@ def run_short(mem_root, prompt, system, timeout=60):
     return None, "", attempts, {}
 
 
-def _record_usage(host, model, usage, outcome):
+def _record_usage(host, model, usage, outcome, engine="pi"):
     recorder = getattr(host, "record_usage", None)
     if not callable(recorder) or not any(usage.values()):
         return
     try:
-        recorder("memory-rebuild", model, usage, outcome)
+        recorder("memory-rebuild", model, usage, outcome, **({} if engine == "pi" else {"engine": engine}))
     except Exception:
         pass
 
@@ -1318,8 +1378,73 @@ def _run_pi_engine(host, ws_items, models):
             pass
 
 
+def _run_host_engine(host, ws, item, choice):
+    """用助理当前或用户选定的引擎整理一个工作区；失败时不改用其他引擎。"""
+    try:
+        target = host.text_target(ws, choice)
+    except Exception as exc:
+        return False, "target", str(exc)[:ERR_KEEP]
+    item["target"] = target["label"]
+    state_dir = _state_dir(host.mem_root)
+    mark = os.path.join(state_dir, "running")
+    _remove_staging([(ws, item)])
+    try:
+        with open(mark, "w", encoding="utf-8") as f:
+            f.write(f"{int(time.time())} ws={ws} channel=host\n")
+        try:
+            prompt = build_inline_prompt(host, ws, item)
+        except Exception as exc:
+            return False, "input", f"材料读取失败：{exc}"[:ERR_KEEP]
+
+        def call(text, system):
+            t_wall, t_mono = time.time(), time.monotonic()
+            out, reason, detail, usage = host.text_generate(target, text, system, state_dir, TIMEOUT)
+            if out is None:
+                return None, _tag(reason, t_wall, t_mono), detail, usage
+            return out, "", "", usage
+
+        system = _pi_system(prompt)
+        text, reason, detail, usage = call(prompt, system)
+        if text is not None:
+            text, reason, detail, more = _finish_pi_output(
+                _clean_inline_output(text), call, en=system == PI_SYSTEM_EN, item=item)
+            usage = _sum_usage([usage, *more]) if more else usage
+        if text is not None:
+            os.makedirs(os.path.dirname(item["staging"]), exist_ok=True)
+            with open(item["staging"], "w", encoding="utf-8") as f:
+                f.write(text)
+            ok, why = _validate(item["staging"], ws, item)
+            if ok:
+                _record_usage(host, target["model"], usage, "ok", target["engine"])
+                final = model_path(host.mem_root, ws)
+                os.makedirs(os.path.dirname(final), exist_ok=True)
+                _stamp(item["staging"], final, item)
+                os.replace(item["staging"], final)
+                return True, "", ""
+            reason, detail = "invalid-output", f"{target['label']}：{why}"
+        _record_usage(host, target["model"], usage,
+                      "invalid" if reason == "invalid-output" else "failed", target["engine"])
+        return False, reason, str(detail)[:ERR_KEEP]
+    finally:
+        _remove_staging([(ws, item)])
+        try:
+            os.remove(mark)
+        except OSError:
+            pass
+
+
 def run_engine(host, ws_items):
     """运行一次无头记忆引擎，验证 staging 后原子替换成品。"""
+    try:
+        choice = host_choice(host)
+    except ValueError as exc:
+        return False, "config", str(exc)
+    if choice:
+        for ws, item in ws_items:
+            ok, reason, detail = _run_host_engine(host, ws, item, choice)
+            if not ok:
+                return False, reason, detail
+        return True, "", ""
     if not env_get("CMD"):
         models, error = pi_models(host.mem_root)
         if error:
@@ -1472,8 +1597,9 @@ def _drain(host, sp, done):
         if not ok:
             state["last_error"] = {"ts": int(time.time()), "reason": reason, "detail": str(detail)[:ERR_KEEP],
                                    "ws": [ws for ws, _ in due]}
-            if _recoverable_output_reason(reason):
-                _mark_workspace_error(state, due, reason, detail)
+            if _recoverable_output_reason(reason) or _per_workspace(host):
+                if not str(reason).startswith("host-slept"):
+                    _mark_workspace_error(state, due, reason, detail)
             elif not str(reason).startswith("host-slept"):
                 state["fails"] = int(state.get("fails") or 0) + 1
             save_state(sp, state)
@@ -1498,12 +1624,54 @@ def refresh(host, workspaces=None, force=False, reset_legacy=False):
     return line
 
 
+def _per_workspace(host):
+    """宿主通道下各助理可能用不同的引擎，失败只记在该助理名下。配置无效仍按全局失败处理。"""
+    try:
+        return bool(host_choice(host))
+    except ValueError:
+        return False
+
+
+def _refresh_each(host, sp, due, reset_legacy=False):
+    """逐个助理整理：一个助理的引擎不可用，不影响其他助理。"""
+    done, failed, tail = [], [], ""
+    for one in due:
+        ws = one[0]
+        ok, reason, detail = run_engine(host, [one])
+        state = load_state(sp)
+        if ok:
+            _record_success(host, state, [one], reset_legacy=reset_legacy)
+            done.append(ws)
+            tail += _drain(host, sp, [one])
+            continue
+        failed.append(f"{ws}（{reason}）")
+        state["last_error"] = {"ts": int(time.time()), "reason": reason,
+                               "detail": str(detail)[:ERR_KEEP], "ws": [ws]}
+        state["fails"] = 0
+        if not str(reason).startswith("host-slept"):
+            _mark_workspace_error(state, [one], reason, detail)
+        save_state(sp, state)
+    parts = ([f"已更新 {len(done)} 个工作区（{'、'.join(done)}）"] if done else []) + (
+        [f"{len(failed)} 个工作区失败：{'、'.join(failed)}"] if failed else [])
+    return "记忆引擎：" + "；".join(parts) + tail
+
+
+def _paused(error, item, now):
+    """连续失败后暂停。材料变化后重试；引擎类失败可能因登录或网络恢复而好转，隔一段时间再试。"""
+    if (int((error or {}).get("fails") or 0) < FAIL_STOP
+            or error.get("fingerprint") != item["fingerprint"]):
+        return False
+    return (_recoverable_output_reason(error.get("reason"))
+            or now - int(error.get("ts") or 0) < ENGINE_RETRY_S)
+
+
 def _refresh(host, workspaces=None, force=False, reset_legacy=False):
     if not force and not enabled():
         return "记忆引擎：off(MEMORY_ENGINE_PROJECT_MEMORY/CAROLINE_PROJECT_MEMORY)"
     sp = state_path(host.mem_root)
     state = load_state(sp)
-    if (not force and int(state.get("fails") or 0) >= FAIL_STOP
+    each = _per_workspace(host)
+    if (not force and not each and int(state.get("fails") or 0) >= FAIL_STOP
             and not _recoverable_output_reason((state.get("last_error") or {}).get("reason"))):
         return f"记忆引擎：连续 {state['fails']} 轮失败已停；修复后把 {sp} 的 fails 置 0"
     if _recoverable_output_reason((state.get("last_error") or {}).get("reason")) and int(state.get("fails") or 0):
@@ -1522,14 +1690,15 @@ def _refresh(host, workspaces=None, force=False, reset_legacy=False):
         errors = state.get("workspace_errors") if isinstance(state.get("workspace_errors"), dict) else {}
         # 失败预算绑定当时的输入；规范或材料已修复时允许自动重试。
         skipped = [(ws, item) for ws, item in due
-                   if int((errors.get(ws) or {}).get("fails") or 0) >= FAIL_STOP
-                   and (errors.get(ws) or {}).get("fingerprint") == item["fingerprint"]]
+                   if _paused(errors.get(ws), item, now)]
         due = [(ws, item) for ws, item in due if ws not in {sws for sws, _ in skipped}]
         if skipped and not due:
             return "记忆引擎：工作区输出连续失败已暂停（" + "、".join(ws for ws, _ in skipped) + "）；修复输入或 force 后重试"
     due = due[:MAX_WS]
     if not due:
         return "记忆引擎：项目记忆已是最新"
+    if each:
+        return _refresh_each(host, sp, due, reset_legacy=reset_legacy)
     ok, reason, detail = run_engine(host, due)
     if ok:
         _record_success(host, state, due, reset_legacy=reset_legacy)
@@ -1625,6 +1794,20 @@ def freshness(mem_root, ws, fm, rows=None):
         if out["processing"] == "idle":
             out["processing"] = "failed"
     return out
+
+
+def failure(mem_root, ws):
+    """某个助理最近一次整理失败：``{ts, reason, detail, target}``；之后已成功或没失败过时为 None。"""
+    state = load_state(state_path(mem_root))
+    row = _state_map(state, "workspace_errors").get(ws)
+    last = state.get("last_error") if isinstance(state.get("last_error"), dict) else None
+    if not isinstance(row, dict) and last and ws in (last.get("ws") or [ws]):
+        row = last
+    if (not isinstance(row, dict)
+            or int(row.get("ts") or 0) <= int(_state_map(state, "last_run_ws").get(ws) or 0)):
+        return None
+    return {"ts": int(row.get("ts") or 0), "reason": str(row.get("reason") or ""),
+            "detail": str(row.get("detail") or "")[:200], "target": str(row.get("target") or "")}
 
 
 def open_items(mem_root, ws, rows, tasks=None):

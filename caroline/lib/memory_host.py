@@ -86,11 +86,14 @@ def build_host():
             "repos": repos,
         }
 
-    def _record_usage(kind, model, usage, outcome):
+    def _record_usage(kind, model, usage, outcome, engine="pi"):
         from usage_stats import record_sidecar
-        record_sidecar(DATA_HOME, kind, engine="pi", model=model, usage=usage, outcome=outcome)
+        record_sidecar(DATA_HOME, kind, engine=engine, model=model, usage=usage, outcome=outcome)
 
+    import memory_targets
     return Host(
+        text_target=memory_targets.resolve,
+        text_generate=memory_targets.generate,
         repo_root=REPO_ROOT,
         mem_root=_memory_root(),
         knowledge_root=os.path.join(REPO_ROOT, "knowledge"),

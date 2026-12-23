@@ -14,7 +14,7 @@ The settings page brings together this machine's environment and management entr
 | Phone connection | Connect to Caroline over trusted Wi-Fi or Tailscale by scanning a code or copying a link |
 | Work tools | Installation and login status of tools such as lark-cli |
 | Deleted assistants | Restore deleted assistants or permanently remove their sessions, working directories, and memory |
-| System arrangements | Background jobs that run with Caroline and their status |
+| System arrangements | Background jobs that run with Caroline, their status, and the engine used for project memory |
 | First-run setup | Rerun the environment and login checks |
 | Token usage | Local model usage by date, assistant, and session |
 | Task statistics | Statistics on task states |

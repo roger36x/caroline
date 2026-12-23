@@ -86,9 +86,12 @@ function _arrSysCards(st) {
     const sep = DeskI18n.tx("、");
     // 停机通知按「先报真错、再报环境噪声」排:host-slept 类失败不推停机线,只作提示
     const notices = [];
-    if (pm.stopped) notices.push(T("记忆引擎连续 {count} 轮失败已停机{reason}，清 engine-state.json 的 fails 恢复。",
+    if (pm.stopped) notices.push(T("记忆引擎连续 {count} 轮失败已停机{reason}。处理后点「立即运行」恢复。",
       { count: pm.fails, reason: jerr.reason ? `(${jerr.reason})` : "" }));
     else if (jerr.reason && String(jerr.reason).startsWith("host-slept")) notices.push(T("记忆引擎上轮因宿主睡眠中断，未计停机线，醒后自动重试。"));
+    const memFailed = pm.failed || [];
+    memFailed.forEach((row) => notices.push(T("{name} 的项目记忆整理失败：{detail}。",
+      { name: row.name, detail: row.detail || row.reason })));
     // 带上各引擎最近一次的失败原因:只有引擎名的话,限流、断网、会话找不着看起来一个样。
     const recapWhy = recapBad.map((n) => {
       const d = ((recap.engines || {})[n] || {}).last_error || {};
@@ -98,9 +101,10 @@ function _arrSysCards(st) {
     const jStatus = pm.stopped ? T("连败停机 {count}/3", { count: pm.fails })
       : (jerr.reason ? T("上轮 {reason}", { reason: String(jerr.reason).split("/").pop() })
                      : (m.project_memory_pending ? T("待刷新 {count} 区", { count: m.project_memory_pending }) : T("已是最新")));
-    const memoryWarn = pm.stopped || recapBad.length;
+    const memoryWarn = pm.stopped || recapBad.length || memFailed.length;
     const memLead = pm.stopped
       ? T("记忆沉淀已停止，需要处理后才能继续。")
+      : memFailed.length ? T("有助理的项目记忆未能更新，可更换整理引擎或处理后重试。")
       : (recapBad.length ? T("会话捕获在 {list} 上失败，项目记忆仍会消费已有流水。", { list: recapBad.join(sep) })
       : (m.candidates ? T("最近一轮已完成，有 {count} 项候选等待查阅。", { count: m.candidates })
                       : T("最近一轮已完成，没有需要你处理的问题。")));

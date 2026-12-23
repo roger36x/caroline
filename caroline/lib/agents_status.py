@@ -48,10 +48,30 @@ def memory_engine_status(repo_root, data_home=None):
         "last_error": {"ts": int(p_err.get("ts") or 0),
                        "reason": str(p_err.get("reason") or ""),
                        "detail": str(p_err.get("detail") or "")[:200]} if p_err else {},
+        "failed": _project_memory_failed(pm),
     }
     report = _read(os.path.join(dream, "latest.md"))
     out["report_tail"] = [l for l in report.splitlines() if l.strip()][-12:]
     out["project_memory_pending"] = _project_memory_pending(report)
+    return out
+
+
+def _project_memory_failed(state):
+    """各助理名下未恢复的整理失败。各助理可能用不同的引擎，逐个列出。"""
+    rows = state.get("workspace_errors") if isinstance(state.get("workspace_errors"), dict) else {}
+    out = []
+    for ws, row in sorted(rows.items()):
+        if not isinstance(row, dict):
+            continue
+        name = ws
+        try:
+            import domains
+            name = str((domains._domain_entry(ws) or {}).get("name") or ws)
+        except Exception:
+            pass
+        out.append({"ws": ws, "name": name, "fails": int(row.get("fails") or 0),
+                    "reason": str(row.get("reason") or ""), "detail": str(row.get("detail") or "")[:200],
+                    "target": str(row.get("target") or "")})
     return out
 
 

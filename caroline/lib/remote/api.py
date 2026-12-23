@@ -27,6 +27,9 @@ def handle(h, p, q, method):
         def _mem_once():
             try:
                 import memory_scheduler
+                from memory_engine import project_memory
+                from memory_store import _memory_root
+                project_memory.clear_failures(_memory_root())   # 手动运行时不受失败暂停限制
                 memory_scheduler.dream_tick()
             except Exception as exc:
                 deskcfg.log("agents", f"记忆引擎手动运行失败:{str(exc)[:160]}")

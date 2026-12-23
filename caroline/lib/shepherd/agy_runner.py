@@ -233,7 +233,7 @@ def _open_session(call, caps, session, params):
 
 
 def run_sidecar(*, binary, profile, cwd, env, system, session, history, prompt, timeout, run,
-                on_timeout=None, on_forked=None):
+                on_timeout=None, on_forked=None, model=''):
     """One read-only side question (recap, title, peer) that never touches the Binding.
 
     A fork of the native session answers with the real context; without one, the
@@ -300,6 +300,11 @@ def run_sidecar(*, binary, profile, cwd, env, system, session, history, prompt, 
                          {'sessionId': side, 'configId': 'mode', 'value': 'plan'})
         if _option(confirmed, 'mode').get('currentValue') != 'plan':
             raise Conflict('Antigravity 未确认只读模式，支线未发送')
+        if model:
+            confirmed = call('session/set_config_option',
+                             {'sessionId': side, 'configId': 'model', 'value': model})
+            if _option(confirmed, 'model').get('currentValue') != model:
+                raise Conflict('Antigravity 未确认所选模型，支线未发送')
         if history and (not isinstance(caps.get('promptCapabilities'), dict)
                         or caps['promptCapabilities'].get('embeddedContext') is not True):
             raise Conflict('Antigravity 未声明支持附带历史，支线未发送')

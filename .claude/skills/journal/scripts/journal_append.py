@@ -39,7 +39,8 @@ def main():
         return
 
     if a.request:
-        ap.error("当前不在受管 Caroline 会话中，无法请求会话 recap")
+        ap.error("当前会话没有立即记录的通道，本次没有立即保存。请如实告诉用户：本轮要点仍会在"
+                 "对话空闲后自动记录；不要改写到 _sealed，也不要自行追加 journal")
     if not a.note:
         ap.error("外部维护环境直接追加时必须提供 --note")
 
