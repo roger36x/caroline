@@ -1,5 +1,4 @@
 """No enterprise login, external network, or user Pi configuration in these tests."""
-import hashlib
 import json
 from pathlib import Path
 import sys
@@ -34,7 +33,7 @@ def catalog(tmp_path, monkeypatch):
     path.write_text(EXTENSION.replace("FIXTURE_FOLDER",json.dumps(str(folder))))
     path.chmod(0o600)
     monkeypatch.setattr(pi_extensions,'LOCAL_ENTERPRISE_PROVIDERS',
-        {'fixture':(path.name,'test',hashlib.sha256(path.read_bytes()).hexdigest())})
+        {'fixture':(path.name,'test')})
     cache = {'at':1,'value':{'models':[dict(ENTRY),dict(ENTRY),dict(ENTRY,provider='other')]}}
     monkeypatch.setattr(settings,'_PI_PROBE_CACHE',cache)
     monkeypatch.setattr(settings,'_pi_installed',lambda:True)
@@ -107,15 +106,20 @@ def test_wire_name_is_attributed_to_the_real_model(catalog, tmp_path, engine):
     assert ctx['actual_model']=='another-model'
 
 
-def test_removed_or_changed_extension_is_not_a_route(catalog):
+def test_updated_extension_stays_a_route_until_removed(catalog):
     route, = ent.public_routes('codex')
     with pytest.raises(ConflictError):
         ent.resolve(route['route_id'], route['route_epoch'], 'claude', False)
     catalog['value']['models']=[dict(ENTRY,context_window=20000)]
     with pytest.raises(ConflictError):
         ent.resolve(route['route_id'],route['route_epoch'],'codex',False)
-    (pi_extensions.local_provider_dir()/'fixture.ts').write_text('// changed')
+    path = pi_extensions.local_provider_dir()/'fixture.ts'
+    path.write_text('// changed')
+    assert ent.public_routes('codex') and ent._extension('fixture') == path
+    path.unlink()
     assert not ent.public_routes('codex')
+    with pytest.raises(SelectionConflict):
+        ent._extension('fixture')
 
 
 # A synthetic provider loaded through the real extension loader. No network implementation.

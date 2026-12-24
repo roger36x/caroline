@@ -30,36 +30,23 @@ ENTERPRISE_HELP = {
 }
 
 
-# Only the reviewed extension is classified. No extension code, endpoint or
-# credentials are bundled; a changed local file stays a native provider.
+# Fixed provider key and filename of a machine-owned enterprise extension. Its content
+# is not pinned: the owner may update it freely, and local_provider_extensions() still
+# rejects links and files that belong to, or can be written by, someone else.
 LOCAL_ENTERPRISE_PROVIDERS = {
 }
 
 
-def _matches_local_extension(path, digest):
-    import hashlib
-    try:
-        info = path.lstat()
-        if not stat.S_ISREG(info.st_mode) or not _owner_only_writable(info) or info.st_size > 262144:
-            return False
-        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
-            if not os.path.samestat(info, os.fstat(stream.fileno())):
-                return False
-            return hashlib.sha256(stream.read(262145)).hexdigest() == digest
-    except OSError:
-        return False
-
-
 def enterprise_providers():
-    """Allow only bundled providers without overrides and reviewed local extensions."""
+    """Bundled providers without overrides, plus the known local extensions that load."""
     if sys.platform not in ('darwin', 'linux'):
         return {}
     loaded, _ = local_provider_extensions()
-    paths = {Path(path).name: Path(path) for path in loaded}
+    names = {Path(path).name for path in loaded}
     providers = {key: (name, auth) for key, (name, auth, flag, override) in ENTERPRISE_PROVIDERS.items()
-                 if override not in paths and os.environ.get(flag) != '0'}
-    for key, (filename, auth, digest) in LOCAL_ENTERPRISE_PROVIDERS.items():
-        if filename in paths and _matches_local_extension(paths[filename], digest):
+                 if override not in names and os.environ.get(flag) != '0'}
+    for key, (filename, auth) in LOCAL_ENTERPRISE_PROVIDERS.items():
+        if filename in names:
             providers[key] = (key, auth)
     return providers
 

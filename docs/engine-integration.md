@@ -39,7 +39,7 @@ Shepherd Mode 是独立的会话模式，不是额外的执行引擎。它保留
 
 ## Pi 模型目录
 
-Pi 始终以 `--no-extensions` 启动，只显式加载 Caroline 自带的 `pi_providers.ts`，以及本机私有 Provider 目录 `$CAROLINE_DATA_HOME/pi-providers/`（默认 `~/.local/share/caroline/data/pi-providers/`）顶层的 `*.ts`。该目录用于内网网关等不能进入仓库的 Provider，由机器所有者自行放置，不随发行包分发。目录和文件必须属于当前用户、不可被组或其他用户写入，符号链接一律拒绝；被拒绝的条目写入后端日志。子目录只放扩展自身的配置与辅助脚本，不会被加载。会话、模型探测、recap 和 Pi 子代理使用同一份筛选结果。
+Pi 始终以 `--no-extensions` 启动，只显式加载 Caroline 自带的 `pi_providers.ts`，以及本机私有 Provider 目录 `$CAROLINE_DATA_HOME/pi-providers/`（默认 `~/.local/share/caroline/data/pi-providers/`）顶层的 `*.ts`。该目录用于内网网关等不能进入仓库的 Provider，由机器所有者自行放置，不随发行包分发。目录和文件必须属于当前用户、不可被组或其他用户写入，符号链接一律拒绝；被拒绝的条目写入后端日志。子目录只放扩展自身的配置与辅助脚本，不会被加载。会话、模型探测、recap 和 Pi 子代理使用同一份筛选结果。企业目录和跨引擎转接按固定的文件名与 Provider ID 识别其中的企业扩展，不锁定文件内容，扩展更新后无需修改源码。
 
 本机 Provider 扩展可以用 `ctx.ui.notify` 向宿主发控制通知，消息体为“前缀 + JSON”。宿主在 Pi 进程环境里设置 `CAROLINE_PROVIDER_NOTICES=1` 表示认识这些通知；扩展没见到该变量时不应发出，否则旧宿主会把它们显示成普通警告或报错。负载可带 `provider`（`[A-Za-z0-9_.:-]{1,64}`）标明来源，缺省时取当前回合的 Provider。
 

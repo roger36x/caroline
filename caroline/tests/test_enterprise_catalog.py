@@ -130,18 +130,16 @@ def test_refresh_local_only_and_enterprise_is_not_api_route(probe):
 
 
 @pytest.mark.skipif(not hasattr(os, 'O_NOFOLLOW'), reason='POSIX extension checks')
-def test_local_catalog_requires_reviewed_file_and_checks_access_on_use(tmp_path, monkeypatch):
-    import hashlib
+def test_local_catalog_survives_extension_updates_and_checks_access_on_use(tmp_path, monkeypatch):
     monkeypatch.setenv('CAROLINE_DATA_HOME', str(tmp_path))
     root = pi_extensions.local_provider_dir()
     root.mkdir(mode=0o700)
     path = root / 'example.ts'
-    path.write_text('// reviewed extension')
+    path.write_text('// first version')
     path.chmod(0o600)
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
     monkeypatch.setattr(pi_extensions, 'ENTERPRISE_PROVIDERS', {})
     monkeypatch.setattr(pi_extensions, 'LOCAL_ENTERPRISE_PROVIDERS',
-                        {PROVIDER:(path.name, 'test-cli', digest)})
+                        {PROVIDER:(path.name, 'test-cli')})
     models = [ENTRY, dict(ENTRY, id=PROVIDER + '/second', name='Second')]
     probe = {'models':models, 'enterprise':{PROVIDER:'ready'}}
     monkeypatch.setattr(settings, '_PI_PROBE_CACHE', {'at':1, 'value':probe})
@@ -168,11 +166,17 @@ def test_local_catalog_requires_reviewed_file_and_checks_access_on_use(tmp_path,
     path.chmod(0o666)
     assert not settings.enterprise_catalog()
     path.chmod(0o600)
-    path.write_text('// unreviewed override')
-    assert not settings.enterprise_catalog()
-    assert all('sourceKind' not in m for m in PiAdapter.model_options())
-    path.unlink()
+    path.write_text('// updated by its owner')
+    assert settings.enterprise_catalog('claude')[0]['status'] == 'on_request'
+    assert all(m.get('sourceKind') == 'enterprise' for m in PiAdapter.model_options())
+    real = root / 'elsewhere'
+    path.rename(real)
+    path.symlink_to(real)
     assert not pi_extensions.enterprise_providers()
+    path.unlink()
+    real.rename(root / 'other.ts')
+    assert not pi_extensions.enterprise_providers()
+    assert all('sourceKind' not in m for m in PiAdapter.model_options())
 
 
 @pytest.mark.parametrize('second, calls', [('listed', 2), ('unknown', 2)])
