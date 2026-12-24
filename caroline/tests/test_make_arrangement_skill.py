@@ -29,65 +29,40 @@ class Response:
         return self.data
 
 
-def test_script_omits_agent_to_use_desk_and_preserves_schedule(monkeypatch, capsys):
-    monkeypatch.delenv("CAROLINE_SESSION_ID", raising=False)
-    captured = {}
-
-    def open_request(request, timeout):
-        captured["url"] = request.full_url
-        captured["body"] = json.loads(request.data)
-        captured["timeout"] = timeout
-        return Response({"ok": True, "item": {"id": "arr_1", "name": "晨报",
-                                                       "backend": "desktop", "agent_id": "_desk",
-                                                       "trigger": {"kind": "daily", "time": "09:00"}}})
-
-    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--name", "晨报", "--instruction",
-                                        "汇总昨天的变化", "--kind", "daily", "--time", "09:00"])
-    with mock.patch.object(MODULE.urllib.request, "urlopen", side_effect=open_request):
+def send(monkeypatch, *flags, item=None):
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--instruction", "检查", *flags])
+    reply = Response({"ok": True, "item": item or {}})
+    with mock.patch.object(MODULE.urllib.request, "urlopen", return_value=reply) as call:
         assert MODULE.main() == 0
-    assert captured == {
-        "url": "http://127.0.0.1:7865/workbench/arrangements",
-        "body": {"name": "晨报", "instruction": "汇总昨天的变化",
-                 "trigger": {"kind": "daily", "time": "09:00"}, "enabled": True},
-        "timeout": 20,
-    }
-    assert json.loads(capsys.readouterr().out)["agent_id"] == "_desk"
+    return call.call_args.args[0]
 
 
-def test_script_associates_arrangement_with_current_session(monkeypatch):
+def test_defaults_to_the_current_conversation_and_reports_confirmation(monkeypatch, capsys):
     monkeypatch.setenv("CAROLINE_SESSION_ID", "adp_current")
-    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--instruction", "检查", "--kind", "manual"])
-    with mock.patch.object(MODULE.urllib.request, "urlopen", return_value=Response({"ok": True})) as send:
-        assert MODULE.main() == 0
-    assert json.loads(send.call_args.args[0].data)["session_id"] == "adp_current"
+    request = send(monkeypatch, "--kind", "daily", "--time", "09:00", item={"id": "arr_1", "confirmed": False})
+    assert request.full_url == "http://127.0.0.1:7865/workbench/arrangements"
+    assert json.loads(request.data) == {
+        "instruction": "检查", "enabled": True, "expire_minutes": 0,
+        "trigger": {"kind": "daily", "time": "09:00"},
+        "target": {"mode": "session", "session_id": "adp_current"}}
+    assert json.loads(capsys.readouterr().out)["confirmed"] is False
 
 
-def test_script_sends_once_and_interval_with_existing_bot(monkeypatch):
-    for flags, trigger in [
-        (["--kind", "once", "--date", "2030-09-08", "--time", "14:35"],
-         {"kind": "once", "date": "2030-09-08", "time": "14:35"}),
-        (["--kind", "interval", "--minutes", "30"], {"kind": "interval", "minutes": 30}),
-    ]:
-        monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--instruction", "检查",
-                                            "--agent-id", "demo-bot", "--backend", "server", *flags])
-        with mock.patch.object(MODULE.urllib.request, "urlopen", return_value=Response({"ok": True})) as send:
-            assert MODULE.main() == 0
-        req = send.call_args.args[0]
-        assert req.full_url.endswith("?backend=server")
-        body = json.loads(req.data)
-        assert body["trigger"] == trigger
-        assert body["agent_id"] == "demo-bot"
+@pytest.mark.parametrize("flags,target", [
+    (["--session", "adp_monica"], {"mode": "session", "session_id": "adp_monica"}),
+    (["--new-session-in", "as-1"], {"mode": "new", "domain": "as-1"}),
+    (["--new-session-in", ""], {"mode": "new", "domain": ""})])
+def test_explicit_target_wins(monkeypatch, flags, target):
+    monkeypatch.setenv("CAROLINE_SESSION_ID", "adp_current")
+    body = json.loads(send(monkeypatch, "--kind", "interval", "--minutes", "30", *flags).data)
+    assert body["target"] == target and body["trigger"] == {"kind": "interval", "minutes": 30}
 
 
-def test_script_passes_timeout_and_rejects_out_of_range(monkeypatch, capsys):
-    base = [str(SCRIPT), "--instruction", "发布", "--kind", "manual", "--timeout"]
-    monkeypatch.setattr(sys, "argv", base + ["3600"])
-    reply = Response({"ok": True, "item": {"id": "arr_1", "timeout": 3600}})
-    with mock.patch.object(MODULE.urllib.request, "urlopen", return_value=reply) as send:
-        assert MODULE.main() == 0
-    assert json.loads(send.call_args.args[0].data)["timeout"] == 3600
-    assert json.loads(capsys.readouterr().out)["timeout"] == 3600
-    monkeypatch.setattr(sys, "argv", base + ["3601"])
-    with mock.patch.object(MODULE.urllib.request, "urlopen") as send, pytest.raises(SystemExit):
+@pytest.mark.parametrize("flags", [[], ["--session", "adp_1", "--expire-minutes", "10081"],
+                                   ["--session", "adp_1", "--new-session-in", "as-1"]])
+def test_missing_or_conflicting_arguments_send_nothing(monkeypatch, flags):
+    monkeypatch.delenv("CAROLINE_SESSION_ID", raising=False)
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--instruction", "检查", "--kind", "manual", *flags])
+    with mock.patch.object(MODULE.urllib.request, "urlopen") as call, pytest.raises(SystemExit):
         MODULE.main()
-    send.assert_not_called()
+    call.assert_not_called()

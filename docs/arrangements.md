@@ -1,10 +1,10 @@
 # 安排调度
 
-安排声明、调度领取与运行记录分别维护。配置和运行结果保存在本机。
+安排是定时留言：到点把一条指令发给一个会话。执行、权限、审批、重启续接和历史都归该会话，安排不另起执行进程。
 
 ## 声明
 
-[API](../caroline/lib/arrangement/api.py) 提供 `/workbench/arrangements` 的增改删、test、run、toggle 及运行记录查询。声明由 [scheduler.py](../caroline/lib/arrangement/scheduler.py) 校验。
+[API](../caroline/lib/arrangement/api.py) 提供 `/workbench/arrangements` 的增改删、confirm、run、toggle 及记录查询。声明由 [scheduler.py](../caroline/lib/arrangement/scheduler.py) 校验。
 
 | kind | 主要字段 |
 | --- | --- |
@@ -17,18 +17,26 @@
 
 时间格式 HH:MM，日期 YYYY-MM-DD；计算使用本机时区。这里不是任意 cron 表达式接口。
 
-`agent_id=_desk` 表示默认 Caroline，也可引用当前端已有 Bot。引用只复用执行配置，不创建消息触发或外发规则。
+`target` 为 `{mode: session, session_id}` 或 `{mode: new, domain}`，只支持 Shepherd 会话。`expire_minutes` 为等待上限，0 表示一直等。
 
-`timeout` 为单次执行时限，60–3600 秒的整数，缺省 300；旧声明没有该字段，按 300 执行。修改时限不会重排 `next_at`。
+## 用户身份与确认
 
-## 执行与存储
+到点的指令作为普通用户消息进入会话，显示为用户气泡，不带跨会话留言的边界说明。因此只有 `confirmed` 的安排会触发：
 
-同时最多执行两项，其余保持 queued，排队时间不计入时限。运行中的安排会使重启请求被拒绝。超时由执行器终止进程组，保留部分输出并记为失败，提示先核对实际状态；不会自动重试。
+- 页面请求带 `X-Caroline-Settings: 1` 且同源，创建和修改即视为用户确认。
+- 脚本与助理的请求不带该标记，创建后等待确认；它们改动指令、目标或时间会撤销已有确认。排队中的留言在发送前再次核对。
+- 其他网站的写请求被拒绝。
 
-[store.py](../caroline/lib/arrangement/store.py) 原子写入 `.workbench/arrangements.json` 与 `arrangement-runs.json`。领取到期项时先推进 `next_at`，减少同一进程内重复触发。这不是跨机器分布式的 exactly-once 承诺。
+该标记不能防御同一系统账号下刻意伪造请求的本机进程，这类进程本来就能直接调用发消息接口。
 
-执行记录保存 queued、running 和结束状态，当前上限 200 条。重启后悬空的 queued/running 记录改记为中断。试运行使用临时声明，不持久化安排本身。单次日期过期或自定义规则已结束时，启用操作明确拒绝。
+## 投递与状态
 
-系统安排通过各自维护模块呈现，不能将其与普通时间调度记录视为同一数据源。调度变更应覆盖暂停、过期、并发、重启中断与错误结果，不只验证下一次时间计算。
+到点先推进 `next_at` 再写入一条 `waiting` 记录。同一安排最多一条等待中的记录，再次到点只累计 `skipped`。会话空闲且用户没有待发消息时才发送，判断与跨会话留言共用 [peer_slots.py](../caroline/lib/peer_slots.py) 的 `idle`。
 
-依据：[scheduler 回归](../caroline/tests/test_arrangement_scheduler.py)、[API 回归](../caroline/tests/test_arrangement_api.py)、[前端入口](../caroline/tests/test_frontend_arrangements.py)。
+请求编号固定为 `schedule_<记录号>`，由会话的持久回执去重；发送后、落盘前退出，重启后只跟进结果，不会再发一次。状态只取自回执：`running` 为已送达，`succeeded` 仅对应正常完成，`unknown` 为结果待核对。计划内重启打断的回合由[重启续接](restart-policy.md)继续，对应记录仍为未完成。
+
+[store.py](../caroline/lib/arrangement/store.py) 原子写入 `.workbench/arrangements.json` 与 `arrangement-runs.json`，后者上限 200 条。没有 `target` 的旧安排在启动时移入 `arrangements-legacy.json`，不再触发。
+
+系统安排通过各自维护模块呈现，不能将其与普通时间调度记录视为同一数据源。
+
+依据：[投递回归](../caroline/tests/test_scheduled_messages.py)、[时间规则回归](../caroline/tests/test_arrangement_scheduler.py)、[API 回归](../caroline/tests/test_arrangement_api.py)、[前端入口](../caroline/tests/test_frontend_arrangements.py)。

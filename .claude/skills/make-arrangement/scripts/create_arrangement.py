@@ -5,7 +5,6 @@ import json
 import os
 import sys
 import urllib.error
-import urllib.parse
 import urllib.request
 
 
@@ -19,9 +18,10 @@ def build_parser():
     parser.add_argument("--date", help="单次执行日期 YYYY-MM-DD")
     parser.add_argument("--minutes", type=int, help="执行间隔，1~10080 分钟")
     parser.add_argument("--weekday", type=int, choices=range(7), help="周一为 0，周日为 6")
-    parser.add_argument("--timeout", type=int, help="单次最长执行秒数，60~3600；默认 300")
-    parser.add_argument("--agent-id", default="", help="可选的已有 Agent 或飞书 Bot 代号")
-    parser.add_argument("--backend", default="", help="可选运行端；默认当前端")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--session", default="", help="接收指令的会话号；默认当前会话")
+    target.add_argument("--new-session-in", metavar="助理标识", help="每次在该助理下新开会话；空字符串为桌面")
+    parser.add_argument("--expire-minutes", type=int, default=0, help="会话忙时最多等待的分钟数，超时作废；0 为一直等")
     parser.add_argument("--disabled", action="store_true", help="创建为暂停状态")
     return parser
 
@@ -37,8 +37,11 @@ def main():
         parser.error("interval 需要 --minutes 1..10080")
     if args.kind == "weekly" and args.weekday is None:
         parser.error("weekly 需要 --weekday 0..6")
-    if args.timeout is not None and not 60 <= args.timeout <= 3600:
-        parser.error("--timeout 需要是 60..3600 秒")
+    if not 0 <= args.expire_minutes <= 10080:
+        parser.error("--expire-minutes 需要是 0..10080")
+    session_id = args.session.strip() or os.environ.get("CAROLINE_SESSION_ID", "").strip()
+    if args.new_session_in is None and not session_id:
+        parser.error("请用 --session 或 --new-session-in 指定接收方")
     trigger = {"kind": args.kind}
     if args.kind not in {"manual", "interval"}:
         trigger["time"] = args.time
@@ -49,20 +52,13 @@ def main():
     if args.kind == "weekly":
         trigger["weekday"] = args.weekday
     body = {"instruction": args.instruction.strip(), "trigger": trigger,
-            "enabled": not args.disabled}
-    session_id = os.environ.get("CAROLINE_SESSION_ID", "").strip()
-    if session_id:
-        body["session_id"] = session_id
+            "enabled": not args.disabled, "expire_minutes": args.expire_minutes,
+            "target": ({"mode": "session", "session_id": session_id} if args.new_session_in is None
+                       else {"mode": "new", "domain": args.new_session_in.strip()})}
     if args.name.strip():
         body["name"] = args.name.strip()
-    if args.agent_id.strip():
-        body["agent_id"] = args.agent_id.strip()
-    if args.timeout is not None:
-        body["timeout"] = args.timeout
     port = os.environ.get("CAROLINE_UI_PORT", "7865")
     url = f"http://127.0.0.1:{port}/workbench/arrangements"
-    if args.backend.strip():
-        url += "?backend=" + urllib.parse.quote(args.backend.strip())
     request = urllib.request.Request(
         url, data=json.dumps(body, ensure_ascii=False).encode(),
         headers={"content-type": "application/json"}, method="POST")
@@ -84,8 +80,8 @@ def main():
         return 1
     item = result.get("item") or {}
     print(json.dumps({"ok": True, "id": item.get("id"), "name": item.get("name"),
-                      "backend": item.get("backend"), "agent_id": item.get("agent_id"),
-                      "trigger": item.get("trigger"), "timeout": item.get("timeout")}, ensure_ascii=False))
+                      "target": item.get("target"), "trigger": item.get("trigger"),
+                      "confirmed": item.get("confirmed")}, ensure_ascii=False))
     return 0
 
 

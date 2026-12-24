@@ -502,9 +502,6 @@ def _work_is_quiet():
         from app_control.runtime import runtime
         if runtime().pending_all(1):
             return False
-        from arrangement import scheduler
-        if scheduler.has_running():
-            return False
         return True
     except Exception:
         return False

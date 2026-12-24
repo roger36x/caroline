@@ -149,7 +149,6 @@ def mark_error(operation_id, message):
 def _system_blockers():
     rows = []
     probes = (
-        ("arrangement", lambda: __import__("arrangement.scheduler", fromlist=["has_running"]).has_running()),
         ("larkbot", lambda: __import__("larkbot.runner", fromlist=["active_count"]).active_count()),
         ("app_control", lambda: __import__("app_control.runtime", fromlist=["runtime"]).runtime().lifecycle_critical_count()),
         ("tool_terminal", lambda: len(__import__("term")._term_list())),

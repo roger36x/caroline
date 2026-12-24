@@ -21,8 +21,8 @@ HOP_HEADER = "X-Desk-Peer-Hop"
 
 #: 允许转发的路径前缀。写死,不接受调用方传任意路径。安排与 Bot 声明一样按机器归属，
 #: 管理页需要从一侧查看、操作另一侧，但仍只开放这两个明确的管理面。
-ALLOW_PATHS = {"/workbench/arrangements"}
-ALLOW_PREFIXES = ("/workbench/lark-bot/", "/workbench/arrangements/")
+ALLOW_PATHS = set()
+ALLOW_PREFIXES = ("/workbench/lark-bot/",)
 
 CONF = os.path.expanduser("~/.config/caroline/backends.json")
 

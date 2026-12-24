@@ -35,9 +35,8 @@ def test_navigation_replays_arrangements_and_keeps_legacy_tasks_internal():
 
 def test_page_unifies_user_schedules_and_workshop_system_agents():
     assert 'api("/workbench/arrangements"' in PAGE
-    assert 'api("/workbench/lark-bot/agents"' in PAGE
+    assert '/workbench/lark-bot/agents' not in PAGE
     assert 'api("/workbench/agents/status"' in PAGE
-    assert 'row_kind: "schedule"' in PAGE
     assert '_arrSysCards(_arrCache.system || {})' in PAGE
     assert "matchingSystem.map(_arrSysCard)" in PAGE
     assert "_arrSysRenderResource" in PAGE
@@ -66,47 +65,15 @@ def test_search_waits_for_ime_composition():
     assert "!e.isComposing" in PAGE
 
 
-def test_user_agent_avatar_is_used_in_arrangement_rows():
-    assert "avatars[key] = a.avatar || \"\"" in PAGE
-    assert "agent_avatar: avatars" in PAGE
-    assert "function _arrIconHtml(x)" in PAGE
-    assert "const avatar = x.agent_avatar" in PAGE
-    assert "has-avatar" in PAGE
-    assert ".arr-icon img" in CSS
-    assert ".arr-icon.has-avatar svg { display: none; }" in CSS
-
-
-def test_existing_schedule_form_is_three_things_and_save_is_not_gated_by_a_test_run():
-    """参照 Claude 桌面版 scheduled task 收敛(2026-09-05 用户反馈:要填的太多、保存是灰的不知为何)。
-    做什么、谁来做、多久一次;试运行是次要按钮,结果就地显示,不再解锁保存。"""
-    form = PAGE[PAGE.index("function _arrEditSheet("):PAGE.index("async function _arrWaitRun(")]
+def test_schedule_form_is_message_target_and_time():
+    form = PAGE[PAGE.index("function _arrEditSheet("):]
     assert '<button class="arr-primary" type="submit">保存</button>' in form
-    assert "保存前先试一次" not in form
-    assert "arr-fixed" not in form                                            # 不可改的假字段不再占一行
-    assert "先试一次，确认 Agent、目录与权限都符合预期" not in form
-    assert 'class="arr-compose-foot"' in form and 'name="agent"' in form      # 执行者内嵌在指令框脚条
+    assert 'class="arr-compose-foot"' in form and 'name="target" required' in form
     assert '<label for="arr-kind">频率</label>' in form
-    assert 'const editing = !!item;' in form
-    assert 'const trig = (item && item.trigger) || { kind: "manual" };' in form
-    assert '<div class="arr-test" hidden>' in form                            # 结果卡默认收起
-    assert ">试运行</button>" in form and "/workbench/arrangements/test" in form
-    assert "结果回到安排页，不会自动外发。" in form
-    # 保存前仍要有指令,但由提交时校验,不靠灰按钮让人猜
-    assert form.count('_deskNotice("先写清楚每次要做什么")') == 2
-
-
-def test_schedule_form_creates_and_configures_arrangements():
-    form = PAGE[PAGE.index("function _arrEditSheet("):PAGE.index("async function _arrWaitRun(")]
-    assert "为此安排创建 Agent" not in PAGE
-    assert 'name="agent_name"' not in form
-    assert "new_agent" not in form
-    assert 'editing ? "配置安排" : "新建安排"' in form
-    assert 'editing ? "PUT" : "POST"' in form
-    assert '先在代理页创建一个 Agent' not in form
-    assert 'const defaultBackend = _ARR_ENVIRONMENTS[_arrSection]?.backend || _arrCache.backend || "desktop"' in form
-    assert ': `${defaultBackend}::${_ARR_DEFAULT_AGENT}`' in form
-    assert '_arrEditSheet(item)' in PAGE
-    assert '_arrEditSheet()' in PAGE
+    assert 'editing ? "配置安排" : "新建安排"' in form and 'editing ? "PUT" : "POST"' in form
+    assert "到点以你的身份发送" in form
+    for retired in ("试运行", "最长执行时间", 'name="agent"', "/workbench/arrangements/test"):
+        assert retired not in PAGE
 
 
 def test_new_schedule_has_desk_assisted_and_manual_entries():
@@ -114,24 +81,19 @@ def test_new_schedule_has_desk_assisted_and_manual_entries():
     assert 'label: "手动设置"' in PAGE
     assert 'newHtmlSessionWithPrompt({ domain: DESKTOP }, `${_ARR_CREATE_PROMPT}' in PAGE
     assert 'task: true' not in PAGE[PAGE.index("async function _arrCreateWithDesk"):
-                                   PAGE.index("function _arrAgentOptions")]
+                                   PAGE.index("function _arrTargetOptions")]
     assert 'make-arrangement skill' in PAGE
 
 
-def test_new_schedule_offers_existing_bots_alongside_desk_and_agents():
-    assert 'const _ARR_DEFAULT_AGENT = "_desk"' in PAGE
-    assert "Caroline · ${escapeHtml(backend)}" in PAGE
-    assert '<optgroup label="Caroline（默认）">' in PAGE
-    assert '<optgroup label="我的 Agent（可选）">' in PAGE
-    assert '<optgroup label="已有飞书 Bot">' in PAGE
-    assert '.filter((a) => a.kind === "agent")' in PAGE
-    assert "被 @ 或话题消息" not in PAGE
-    assert 'DEFAULT_AGENT_ID = "_desk"' in SCHEDULER
-    assert "return bool(agent)" in API
+def test_only_the_page_marks_requests_as_the_user():
+    script = (ROOT / ".claude/skills/make-arrangement/scripts/create_arrangement.py").read_text(encoding="utf-8")
+    assert '"X-Caroline-Settings": "1"' in PAGE
+    assert "X-Caroline-Settings" not in script
+    assert 'data-act="confirm">确认并启用' in PAGE
 
 
 def test_runtime_actions_are_wired_without_popup_windows():
-    for action in ('/run${at}', '/toggle${at}', "_arrResultSheet", 'method: "DELETE"'):
+    for action in ('/run${at}', '/toggle${at}', '/confirm${at}', 'method: "DELETE"'):
         assert action in PAGE
     assert "window.open" not in PAGE
     assert 'aria-label="关闭"' in PAGE
@@ -198,5 +160,4 @@ def test_custom_repeat_hidden_fields_do_not_block_other_frequencies():
 def test_frontend_bundle_and_backend_router_include_arrangements():
     assert '"app-panel-arrangements.js"' in BUNDLE
     assert "arrangement_api" in BOOT
-    assert 'ALLOW_PATHS = {"/workbench/arrangements"}' in PEERS
-    assert '"/workbench/arrangements/"' in PEERS
+    assert "/workbench/arrangements" not in PEERS     # 目标是本机会话，不跨端转发

@@ -5,7 +5,7 @@ description: Create a scheduled or manual arrangement in Caroline. Confirm what 
 
 # Create an arrangement
 
-Arrangements run directly on Caroline's current engine by default; no separate Agent is required first.
+An arrangement is a scheduled message: at the set time it is sent to a conversation as the user, and that conversation carries it out. Arrangements you create do not trigger until the user confirms them on the Arrangements page.
 
 ## Steps
 
@@ -18,7 +18,7 @@ Arrangements run directly on Caroline's current engine by default; no separate A
    - `weekdays`: runs on weekdays at local time `HH:MM`.
    - `weekly`: runs weekly on weekday `0` to `6` (`0` = Monday) at local time `HH:MM`.
 3. Restate the task and schedule in one sentence and ask for confirmation before creating. If the user already supplied all details and asked to create it now in the same turn, proceed directly.
-4. Run the script. Omit `--agent-id` by default so Caroline executes it:
+4. Choose the recipient. The default is the current conversation; `--session <id>` sends to another one (check the id with `caroline-msg list`); `--new-session-in <assistant id>` starts a new conversation under that assistant each time, for work that needs no earlier context. Then run the script:
 
 ```bash
 python3 .claude/skills/make-arrangement/scripts/create_arrangement.py \
@@ -34,12 +34,14 @@ python3 .claude/skills/make-arrangement/scripts/create_arrangement.py \
   --kind weekly --weekday 4 --time 17:00
 ```
 
-Each run is limited to 300 seconds by default. For work expected to take more than 5 minutes, such as releases, deployments, or batch jobs, set `--timeout` in seconds, from 60 to 3600, and mention it when restating the schedule. A run that exceeds the limit is terminated and completed operations are not rolled back; the instruction for such work should say to check the actual state first, then decide whether to continue, and never submit twice.
+If the conversation is busy, the message waits, and only one per arrangement is kept. For time-sensitive work, set `--expire-minutes` to limit the wait; after that it is dropped.
 
-Times use the selected runtime's local time zone; if the user specifies another time zone, check the runtime time zone before converting. Report the name, execution mode, and schedule after success. Do not open a separate chat session for scheduled runs; results appear on the Arrangements page.
+The instruction must make sense on its own: say what to do, where to look, and when to stop. For releases, deployments, and similar work, say to check the actual state first and never submit twice.
+
+Times use this machine's time zone; convert if the user specifies another. After creating, report the name, recipient, and schedule, and ask the user to open Arrangements → Local and choose "确认并启用" (confirm and enable). Do not say the arrangement is active before that.
 
 ## Limits
 
-- Pass `--agent-id` only when the user explicitly names an existing Agent or Feishu Bot. Check the id and runtime via `/workbench/lark-bot/agents`; never guess ids or create Agents on the user's behalf.
-- Binding a Feishu Bot reuses its engine, directory, and context settings, while results return only to the Arrangements page and are not posted to Feishu automatically.
-- Only the local Caroline API is supported currently; `--backend` selects a connected runtime.
+- Never stand in for the user's confirmation, with the page request marker or by any other means.
+- Editing a confirmed arrangement requires the user to confirm it again.
+- Do not guess conversation or assistant ids; ask when they are ambiguous.

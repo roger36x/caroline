@@ -293,7 +293,7 @@ async function hsArrangementsSync(v) {
   if (!list || v.el.querySelector(".hs-context")?.hidden) return;
   let data = null;
   try { data = await api("/workbench/arrangements", { timeout: 20000 }); } catch { return; }
-  const items = (data.items || []).filter((item) => item.session_id === v.sid);
+  const items = (data.items || []).filter((item) => item.target?.session_id === v.sid);
   v.sessionArrangements = items;
   const enabled = items.filter((item) => item.enabled);
   const next = enabled.map((item) => Number(item.next_at || 0)).filter(Boolean).sort((a, b) => a - b)[0];
@@ -309,7 +309,7 @@ async function hsArrangementsSync(v) {
     const row = document.createElement("button"); row.type = "button"; row.className = "hs-arrangement-row";
     row.innerHTML = '<span></span><small></small>';
     row.querySelector("span").textContent = item.name || item.instruction || DeskI18n.t("arr.unnamed");
-    row.querySelector("small").textContent = item.enabled ? _arrNext(item.next_at) : DeskI18n.t("arr.paused");
+    row.querySelector("small").textContent = !item.confirmed ? "待你确认" : item.enabled ? _arrNext(item.next_at) : DeskI18n.t("arr.paused");
     row.onclick = (ev) => { ev.stopPropagation(); _arrEditSheet(item, { sessionID: v.sid, onSaved: () => hsArrangementsSync(v) }); };
     list.appendChild(row);
   }

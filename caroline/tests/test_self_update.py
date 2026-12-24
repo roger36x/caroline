@@ -438,10 +438,8 @@ class MandatoryQuietWindow(unittest.TestCase):
         fake_term._agents_targets.return_value = []
         fake_runtime = mock.Mock()
         fake_runtime.runtime.return_value.pending_all.return_value = []
-        fake_scheduler = mock.Mock()
-        fake_scheduler.has_running.return_value = False
         with mock.patch.dict(sys.modules, {"term": fake_term,
-                "app_control.runtime": fake_runtime, "arrangement.scheduler": fake_scheduler}):
+                "app_control.runtime": fake_runtime}):
             with update.tracked_work() as admitted:
                 self.assertTrue(admitted)
                 self.assertFalse(update._work_is_quiet())
@@ -1834,7 +1832,6 @@ class Wiring(unittest.TestCase):
         scheduler = (LIB / "arrangement" / "scheduler.py").read_text(encoding="utf-8")
         self.assertGreaterEqual(contract.count("self_update.admit_work"), 2)
         self.assertIn("self_update.admit_work", scheduler)
-        self.assertIn("def has_running():", scheduler)
         handler = (LIB / "larkbot" / "handler.py").read_text(encoding="utf-8")
         self.assertIn("self_update.tracked_work", handler)
         session_api = (LIB / "session" / "api.py").read_text(encoding="utf-8")

@@ -84,7 +84,7 @@ class ArrangementSystemCache(unittest.TestCase):
         self.panel = _read("frontend", "app-panel.js")
 
     def test_缓存在安排模块级(self):
-        self.assertIn('let _arrCache = { items: [], peers: [], agents: null, system: null, backend: "desktop", error: "" };', self.panel)
+        self.assertIn('let _arrCache = { items: [], peers: [], sessions: [], system: null, backend: "desktop", error: "" };', self.panel)
 
     def test_从缓存起手(self):
         self.assertIn("_arrSysCards(_arrCache.system || {})", self.panel)

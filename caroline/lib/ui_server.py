@@ -639,7 +639,7 @@ except Exception as _e:
 # 用户安排与 Bot Agent 在同一台机器执行。调度线程只领取本机声明；多端页面通过受控
 # 管理面聚合，不把运行责任搬来搬去。
 try:
-    __import__("arrangement.scheduler", fromlist=["start_background"]).start_background(deskcfg.REPO_ROOT)
+    __import__("arrangement.scheduler", fromlist=["start_background"]).start_background(deskcfg.REPO_ROOT, _bus.peer_slots)
 except Exception as _e:
     deskcfg.log("arrangements", f"调度器未启动:{str(_e)[:120]}")
 # 自更新只在后台检查与暂存。普通更新一定等用户确认；必须下线的版本也只有连续满足

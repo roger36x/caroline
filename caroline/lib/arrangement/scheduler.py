@@ -1,27 +1,19 @@
-"""轻量时间调度与单轮执行；Caroline 是默认身份，已有 Agent 可选。"""
+"""定时留言：到点把用户写好的指令发给一个会话，执行、权限和续接都归会话。"""
 import datetime as dt
 import calendar
 import re
 import threading
 import time
 
-from larkbot import context, runner
-from larkbot import store as agent_store
-
 from . import store
 
 
 KINDS = {"manual", "once", "interval", "daily", "weekdays", "weekly", "custom"}
-DEFAULT_AGENT_ID = "_desk"
-# 单次执行时限（秒）。旧声明没有 timeout 字段，按默认值执行；上限防止卡死的任务长期占用名额。
-DEFAULT_TIMEOUT = 300
-MIN_TIMEOUT, MAX_TIMEOUT = 60, 3600
+MAX_EXPIRE = 10080
+_SID_RE = re.compile(r"adp_[A-Za-z0-9_-]{1,150}")
 _TIME_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 _STARTED = False
 _START_LOCK = threading.Lock()
-_RUNNING = set()
-_RUN_LOCK = threading.Lock()
-_SLOTS = threading.Semaphore(2)
 
 
 def _desk_log(area, message):
@@ -99,10 +91,28 @@ def normalize_trigger(raw):
     return out
 
 
-def normalize_timeout(value):
+def normalize_target(raw):
+    """发给一个现有会话，或每次在某个助理下新开会话。"""
+    raw = raw if isinstance(raw, dict) else {}
+    mode = raw.get("mode")
+    if mode == "session":
+        sid = str(raw.get("session_id") or "").strip()
+        if not _SID_RE.fullmatch(sid):
+            raise ValueError("请选择接收指令的会话")
+        return {"mode": "session", "session_id": sid}
+    if mode == "new":
+        domain = str(raw.get("domain") or "").strip()
+        if len(domain) > 160:
+            raise ValueError("助理标识不能超过 160 字")
+        return {"mode": "new", "domain": domain}
+    raise ValueError("请选择发给现有会话，或每次新开会话")
+
+
+def normalize_expire(value):
+    """等待超过这么多分钟仍未送达就作废；0 表示一直等。"""
     text = "" if isinstance(value, bool) else str(value)
-    if not text.isascii() or not text.isdigit() or not MIN_TIMEOUT <= int(text) <= MAX_TIMEOUT:
-        raise ValueError("最长执行时间需要是 60~3600 秒的整数")
+    if not text.isascii() or not text.isdigit() or int(text) > MAX_EXPIRE:
+        raise ValueError("等待时限需要是 0~10080 分钟的整数")
     return int(text)
 
 
@@ -176,7 +186,8 @@ def next_at(trigger, after=None):
     return 0
 
 
-def declaration(body, existing=None):
+def declaration(body, existing=None, *, by_user=False):
+    """by_user 只由页面请求给出。到点后指令以用户本人身份发出，未经确认的内容不得触发。"""
     body = dict(body or {})
     old = dict(existing or {})
     instruction = str(body.get("instruction", old.get("instruction") or "")).strip()
@@ -184,11 +195,8 @@ def declaration(body, existing=None):
         raise ValueError("请写清每次要做什么")
     if len(instruction) > 8000:
         raise ValueError("运行指令不能超过 8000 字")
-    # 安排本身只需要一个可执行引擎。没有显式 Agent 时使用 Caroline 通用身份；飞书 Bot
-    # 是可选的上下文模板与触发入口，不能成为创建定时任务的前置条件。
-    agent_id = str(body.get("agent_id", old.get("agent_id") or DEFAULT_AGENT_ID)).strip()
-    if not agent_id:
-        agent_id = DEFAULT_AGENT_ID
+    target = normalize_target(body.get("target", old.get("target")))
+    expire = normalize_expire(body.get("expire_minutes", old.get("expire_minutes", 0)))
     name = str(body.get("name", old.get("name") or "")).strip()
     if not name:
         name = re.split(r"[，。,.\n]", instruction, maxsplit=1)[0].strip()[:40] or "新安排"
@@ -196,10 +204,6 @@ def declaration(body, existing=None):
         raise ValueError("名称不能超过 80 字")
     trigger = normalize_trigger(body.get("trigger", old.get("trigger") or {}))
     enabled = bool(body.get("enabled", old.get("enabled", True)))
-    timeout = normalize_timeout(body.get("timeout", old.get("timeout", DEFAULT_TIMEOUT)))
-    session_id = str(body.get("session_id", old.get("session_id") or "")).strip()
-    if len(session_id) > 160:
-        raise ValueError("会话标识不能超过 160 字")
     # 修改指令或绑定身份不推迟下一次运行，也不让已领取的单次安排再次入队。
     unchanged = trigger == old.get("trigger") and enabled == old.get("enabled", True)
     due = old["next_at"] if unchanged and "next_at" in old else next_at(trigger)
@@ -207,8 +211,12 @@ def declaration(body, existing=None):
         raise ValueError("单次执行时间必须晚于当前时间（按运行端本地时间）")
     if trigger["kind"] == "custom" and enabled and not unchanged and not due:
         raise ValueError("重复规则范围内已没有未来执行时间，请调整日期或星期")
-    return {"name": name, "agent_id": agent_id, "instruction": instruction,
-            "session_id": session_id, "timeout": timeout,
+    # 确认的是具体内容：非页面来源改动指令、目标或时间后，必须由用户重新确认。
+    same = all(new == old.get(key) for key, new in
+               (("instruction", instruction), ("target", target), ("trigger", trigger)))
+    confirmed = bool(by_user or (old.get("confirmed") and same))
+    return {"name": name, "instruction": instruction, "target": target,
+            "expire_minutes": expire, "confirmed": confirmed,
             "trigger": trigger, "enabled": enabled,
             "next_at": due if enabled else 0}
 
@@ -217,7 +225,7 @@ def public_items(root):
     latest = {}
     for run in store.runs(root):
         aid = run.get("arrangement_id")
-        if aid and aid not in latest and not run.get("test"):
+        if aid and aid not in latest:
             latest[aid] = run
     out = []
     for item in store.list_all(root):
@@ -233,140 +241,143 @@ def public_items(root):
     return out
 
 
-def resolve_agent(root, aid):
-    """把安排的执行身份解析成 runner 配置；默认身份不依赖飞书 Bot 声明。"""
-    if not aid or aid == DEFAULT_AGENT_ID:
+def enqueue(root, item, now=None):
+    """记一条待投递。同一安排只保留一条等待中的记录，再次到点只计数，不叠加。"""
+    return store.run_enqueue(root, {
+        "arrangement_id": item["id"], "arrangement_name": item.get("name") or "",
+        "instruction": item["instruction"], "target": item["target"],
+        "session_id": item["target"].get("session_id") or "",
+        "expire_minutes": item.get("expire_minutes") or 0,
+        "status": "waiting", "created_at": int(now if now is not None else time.time())})
+
+
+def _new_session(domain):
+    from engine import _shepherd
+    from workbench import _engine_pref, _wb_state_read
+    from deskcfg import SHEPHERD_ENGINES
+    engine = _wb_state_read().get("shepherd_engine") or _engine_pref()
+    if engine not in SHEPHERD_ENGINES:
+        engine = SHEPHERD_ENGINES[0]
+    row = _shepherd().create_session(domain, opts={"shepherd_mode": True, "active_engine": engine})
+    return row.get("id") or row.get("sessionID")
+
+
+def _options(ad, sid):
+    from workbench import _wb_state_read
+    legacy = _wb_state_read().get("engine_opts", {}).get(ad.session_engine(sid), {})
+    return ad.execution_options(sid, legacy)
+
+
+def _settle(root, run, receipt):
+    """状态只取自会话的持久回执；送达不等于完成，结果不明也不当成失败。"""
+    status, reason = receipt.get("status"), str(receipt.get("reason") or "")
+    now = int(time.time())
+    if status in ("accepted", "preparing", "started", "dispatched"):
+        changes = {"status": "running", "started_at": run.get("started_at") or now}
+    elif status == "uncertain":
+        changes = {"status": "unknown", "error": "会话尚未确认这次执行的结果，请到会话中核对"}
+    elif status == "finished" and reason == "completed":
+        changes = {"status": "succeeded", "finished_at": now, "error": ""}
+    elif status in ("finished", "rejected", "cancelled"):
+        label = {"interrupted": "执行被中断", "conversation_deleted": "目标会话已删除"}.get(reason, reason)
+        changes = {"status": "failed", "finished_at": now, "error": (label or "没有执行完成")[:1000]}
+    else:
+        return False
+    if any(run.get(k) != v for k, v in changes.items() if k != "finished_at"):
+        store.run_update(root, run["id"], changes)
+    return True
+
+
+def _deliver(root, run, slots):
+    fail = lambda text: store.run_update(root, run["id"], {
+        "status": "failed", "finished_at": int(time.time()), "error": text})
+    # 确认可能在排队期间被撤回，或安排已删除、暂停；此时不再以用户身份发出。
+    item = store.get(root, run["arrangement_id"])
+    if not item or not item.get("confirmed"):
+        return fail("安排已删除或尚未确认，未发送")
+    expire = run.get("expire_minutes") or 0
+    if expire and time.time() > run["created_at"] + expire * 60:
+        return fail("等待超过设定时限，未发送")
+    sid = run.get("session_id")
+    if not sid:
         try:
-            from workbench import _engine_pref
-            engine = _engine_pref()
-        except Exception:
-            engine = "claude"
-        return {
-            "id": DEFAULT_AGENT_ID,
-            "name": "Caroline",
-            "engine": engine,
-            "cwd": root,
-            "enabled": True,
-            # 不注入 larkbot.context 里的飞书交互身份；记忆与知识仍按任务检索。
-            "context": {"routing": False, "memory": True, "knowledge": True,
-                        "history": 0, "memory_max": 20, "knowledge_max": 10},
-        }
-    return agent_store.load(root, aid)
-
-
-def _execute(root, run_row, decl, running_key):
-    rid = run_row["id"]
-    aid = decl.get("agent_id") or ""
+            sid = _new_session(run["target"].get("domain") or "")
+        except Exception as exc:
+            return fail("未能新开会话：" + str(exc)[:300])
+        # 先落盘再发送：重启后沿用同一会话，不会再建一个。
+        run = store.run_update(root, run["id"], {"session_id": sid})
+    ad = slots.owner(sid)
+    if not ad or sid not in ad.index:
+        return fail("目标会话不存在或已删除，未发送")
+    if ad.name != "shepherd":
+        return fail("目标会话不支持定时留言，未发送")
+    if not slots.idle(sid):
+        return None
+    rid = "schedule_" + run["id"]
     try:
-        with _SLOTS:
-            store.run_update(root, rid, {"status": "running", "started_at": int(time.time())})
-            agent = resolve_agent(root, aid)
-            if not agent:
-                error, output, used = f"找不到 Agent {aid}", "", {}
-            elif not agent.get("enabled", True):
-                error, output, used = f"Agent {aid} 已停用", "", {}
-            else:
-                try:
-                    timeout, metrics = decl.get("timeout") or DEFAULT_TIMEOUT, {}
-                    prompt, used = context.build(root, agent, decl.get("instruction") or "",
-                                                 "arrangement:" + str(decl.get("id") or rid), history=[])
-                    output, error = runner.run(agent.get("engine") or "claude", prompt,
-                                               cwd=agent.get("cwd") or root,
-                                               timeout=timeout, metrics=metrics,
-                                               model=agent.get("model") or "", log=_desk_log,
-                                               performance=(agent.get("runtime") or {}).get(
-                                                   "performance") or "fast")
-                    if metrics.get("timed_out"):
-                        error = (f"运行超过 {timeout} 秒，已终止。部分操作可能已经生效，"
-                                 "请先核对实际状态（包括远端），不要直接重新运行。")
-                except Exception as ex:
-                    output, error, used = "", str(ex)[:400], {}
-            # 超时可能已产生部分 stdout；有输出不代表运行完成，runner 给了 error 就如实失败。
-            status = "failed" if error else "succeeded"
-            changes = {"status": status, "finished_at": int(time.time()),
-                       "output": str(output or "")[:50000], "error": str(error or "")[:1000],
-                       "used": used or {}}
-            store.run_update(root, rid, changes)
-            if decl.get("id"):
-                store.update(root, decl["id"], {"last_run_id": rid,
-                                                 "last_status": status,
-                                                 "last_finished_at": changes["finished_at"]})
-            _desk_log("arrangements", f"{decl.get('name') or rid} {status}"
-                      + (f":{changes['error'][:120]}" if changes["error"] else ""))
-    finally:
-        with _RUN_LOCK:
-            _RUNNING.discard(running_key)
-        import lifecycle
-        lifecycle.finish(critical="arrangement")
+        receipt = ad.prompt_async(sid, run["instruction"], _options(ad, sid), [],
+                                  refresh_opts=lambda: _options(ad, sid), client_request_id=rid)
+    except Exception as exc:
+        if getattr(exc, "code", "") in ("request_pending", "session_busy"):
+            return None
+        receipt = ad.request_status(sid, rid)
+        if receipt.get("status") not in ("accepted", "preparing", "started", "uncertain", "finished"):
+            return fail("未能发送：" + str(exc)[:300])
+    _settle(root, run, receipt)
 
 
-def start_run(root, decl, test=False):
-    key = str(decl.get("id") or "test:" + str(time.time_ns()))
+def pump(root, slots):
+    """投递等待中的留言，并跟进已送达的执行结果。编号固定，重启后重试不会重复发送。"""
     import self_update
-    with self_update.admit_work() as admitted:
-        if not admitted:
-            return None, self_update.admission_block_message("启动新安排")
-        with _RUN_LOCK:
-            if not test and key in _RUNNING:
-                return None, "这项安排正在运行"
-            import lifecycle
-            if not lifecycle.begin(critical="arrangement"):
-                return None, "Caroline 正在重启，暂不启动新安排"
-            _RUNNING.add(key)
+    for run in reversed(store.runs(root)):
         try:
-            row = store.run_create(root, {
-                "arrangement_id": decl.get("id") or "", "arrangement_name": decl.get("name") or "测试安排",
-                "agent_id": decl.get("agent_id") or "", "test": bool(test), "status": "queued",
-                "timeout": decl.get("timeout") or DEFAULT_TIMEOUT,
-            })
-            threading.Thread(target=_execute, args=(root, row, dict(decl), key), daemon=True,
-                             name="arrangement-" + row["id"][-8:]).start()
-        except Exception:
-            with _RUN_LOCK:
-                _RUNNING.discard(key)
-            lifecycle.finish(critical="arrangement")
-            raise
-    return row, ""
-
-
-def has_running():
-    with _RUN_LOCK:
-        return bool(_RUNNING)
+            rid, sid = "schedule_" + run["id"], run.get("session_id")
+            if run.get("status") in ("running", "unknown"):
+                ad = slots.owner(sid)
+                _settle(root, run, ad.request_status(sid, rid) if ad and sid in ad.index
+                        else {"status": "rejected", "reason": "conversation_deleted"})
+            elif run.get("status") == "waiting":
+                ad = slots.owner(sid) if sid else None
+                # 发送后、落盘前退出：回执已存在，只跟进结果。
+                if ad and sid in ad.index and _settle(root, run, ad.request_status(sid, rid)):
+                    continue
+                with self_update.admit_work(user_activity=False) as admitted:
+                    if admitted:
+                        _deliver(root, run, slots)
+        except Exception as ex:
+            _desk_log("arrangements", f"投递 {run.get('id')} 失败:{type(ex).__name__} {str(ex)[:120]}")
 
 
 def tick(root, now=None):
     now = int(now if now is not None else time.time())
-    import self_update
-    with self_update.admit_work() as admitted:
-        if not admitted:
-            return 0
-        claimed = store.claim_due(root, now, next_at)
-        # 机器离线跨过截止日期后，不补跑已过期的重复安排。
-        today = dt.datetime.fromtimestamp(now).date().isoformat()
-        claimed = [item for item in claimed if not (
-            item.get("trigger", {}).get("kind") == "custom"
-            and item["trigger"].get("end_date")
-            and today > item["trigger"]["end_date"])]
-        for item in claimed:
-            start_run(root, item)
+    claimed = store.claim_due(root, now, next_at)
+    # 机器离线跨过截止日期后，不补发已过期的重复安排。
+    today = dt.datetime.fromtimestamp(now).date().isoformat()
+    claimed = [item for item in claimed if not (
+        item.get("trigger", {}).get("kind") == "custom"
+        and item["trigger"].get("end_date")
+        and today > item["trigger"]["end_date"])]
+    for item in claimed:
+        enqueue(root, item, now)
     return len(claimed)
 
 
-def start_background(root):
+def start_background(root, slots):
     global _STARTED
     with _START_LOCK:
         if _STARTED:
             return False
         _STARTED = True
-    store.recover_interrupted(root)
+    store.retire_legacy(root)
 
     def loop():
         while True:
             try:
                 tick(root)
+                pump(root, slots)
             except Exception as ex:
                 _desk_log("arrangements", "调度轮失败:" + str(ex)[:160])
-            time.sleep(15)
+            time.sleep(5)
 
     threading.Thread(target=loop, daemon=True, name="arrangements-scheduler").start()
     return True

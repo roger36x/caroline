@@ -1,10 +1,7 @@
-"""安排管理面：声明、测试、启停、立即运行与运行记录。"""
+"""安排管理面：声明、确认、启停、立即发送与记录。"""
 import json
-import urllib.parse
 
-from deskcfg import REPO_ROOT, UI_PORT
-from larkbot import peers
-from larkbot import store as agent_store
+from deskcfg import REPO_ROOT
 
 from . import scheduler, store
 
@@ -33,78 +30,30 @@ def _me():
         return "desktop"
 
 
-def _query(q, key):
-    return (urllib.parse.parse_qs(q or "").get(key) or [""])[0].strip()
+def _by_user(h):
+    """页面请求才能代表用户。脚本和助理调用不带此标记，创建后等用户确认。"""
+    return (h.headers.get("X-Caroline-Settings") == "1"
+            and h.headers.get("Sec-Fetch-Site") in (None, "same-origin"))
 
 
-def _forward(h, p, q, method):
-    want = _query(q, "backend")
-    if not want or want == _me() or peers.is_hop(h.headers):
-        return False
-    peer, err = peers.find(want, f"http://127.0.0.1:{UI_PORT}", _me())
-    if err:
-        h._send_json({"ok": False, "error": err}, 404)
-        return True
-    body = _body(h) if method in ("POST", "PUT", "PATCH") else None
-    data, err = peers.call(peer, p, method, body, timeout=360)
-    if err:
-        h._send_json({"ok": False, "error": f"{want}:{err}"}, 502)
-    else:
-        h._send_json(data if isinstance(data, dict) else {"ok": True})
-    return True
-
-
-def _local_list():
-    return [dict(x, backend=_me()) for x in scheduler.public_items(REPO_ROOT)]
-
-
-def _agent_available(aid):
-    if aid == scheduler.DEFAULT_AGENT_ID:
-        return True
-    agent = agent_store.load(REPO_ROOT, aid)
-    # 已有飞书 Bot 也可提供执行配置；绑定不会建立消息触发或外发结果。
-    return bool(agent)
+def _public(row):
+    return dict(row, backend=_me())
 
 
 def handle(h, p, q, method):
-    if _forward(h, p, q, method):
-        return
-
     rest = p[len(PREFIX):].strip("/")
+    if method != "GET" and h.headers.get("Sec-Fetch-Site") == "cross-site":
+        return h._send_json({"ok": False, "error": "不接受其他网站的请求"}, 403)
     if not rest and method == "GET":
-        out = {"items": _local_list(), "backend": _me(), "peers": []}
-        if not peers.is_hop(h.headers):
-            for peer in peers.others(f"http://127.0.0.1:{UI_PORT}", _me()):
-                data, err = peers.call(peer, PREFIX)
-                if err or not isinstance(data, dict):
-                    out["peers"].append({"name": peer["name"], "ok": False, "error": err or "返回异常"})
-                    continue
-                out["peers"].append({"name": peer["name"], "ok": True,
-                                     "count": len(data.get("items") or [])})
-                out["items"] += [dict(x, backend=peer["name"]) for x in (data.get("items") or [])]
-        return h._send_json(out)
+        return h._send_json({"items": [_public(x) for x in scheduler.public_items(REPO_ROOT)],
+                             "backend": _me(), "peers": []})
 
     if not rest and method == "POST":
-        body = _body(h)
         try:
-            decl = scheduler.declaration(body)
+            decl = scheduler.declaration(_body(h), by_user=_by_user(h))
         except ValueError as ex:
             return h._send_json({"ok": False, "error": str(ex)}, 422)
-        if not _agent_available(decl["agent_id"]):
-            return h._send_json({"ok": False, "error": "当前运行端没有这个 Agent"}, 422)
-        row = store.create(REPO_ROOT, decl)
-        return h._send_json({"ok": True, "item": dict(row, backend=_me())})
-
-    if rest == "test" and method == "POST":
-        body = _body(h)
-        try:
-            decl = scheduler.declaration(dict(body, trigger={"kind": "manual"}))
-        except ValueError as ex:
-            return h._send_json({"ok": False, "error": str(ex)}, 422)
-        if not _agent_available(decl["agent_id"]):
-            return h._send_json({"ok": False, "error": "当前运行端没有这个 Agent"}, 422)
-        run, err = scheduler.start_run(REPO_ROOT, decl, test=True)
-        return h._send_json({"ok": not err, "run": run, "error": err}, 202 if not err else 409)
+        return h._send_json({"ok": True, "item": _public(store.create(REPO_ROOT, decl))})
 
     if rest.startswith("runs/") and method == "GET":
         rid = rest.split("/", 1)[1]
@@ -121,20 +70,30 @@ def handle(h, p, q, method):
     if not action and method == "PUT":
         body = _body(h)
         try:
-            changes = scheduler.declaration(body, item)
+            changes = scheduler.declaration(body, item, by_user=_by_user(h))
         except ValueError as ex:
             return h._send_json({"ok": False, "error": str(ex)}, 422)
-        if not _agent_available(changes["agent_id"]):
-            return h._send_json({"ok": False, "error": "当前运行端没有这个 Agent"}, 422)
         row = store.update(REPO_ROOT, aid, changes)
-        return h._send_json({"ok": True, "item": dict(row, backend=_me())})
+        return h._send_json({"ok": True, "item": _public(row)})
 
     if not action and method == "DELETE":
         return h._send_json({"ok": store.delete(REPO_ROOT, aid)})
 
     if action == "run" and method == "POST":
-        run, err = scheduler.start_run(REPO_ROOT, item)
-        return h._send_json({"ok": not err, "run": run, "error": err}, 202 if not err else 409)
+        if not item.get("confirmed"):
+            return h._send_json({"ok": False, "error": "请先确认这项安排"}, 409)
+        run, fresh = scheduler.enqueue(REPO_ROOT, item)
+        return h._send_json({"ok": fresh, "run": run,
+                             "error": "" if fresh else "上一次还在等待发送"}, 202 if fresh else 409)
+
+    if action == "confirm" and method == "POST":
+        if not _by_user(h):
+            return h._send_json({"ok": False, "error": "只能由用户在页面上确认"}, 403)
+        due = scheduler.next_at(item.get("trigger")) if item.get("enabled", True) else 0
+        if item.get("trigger", {}).get("kind") == "once" and item.get("enabled", True) and not due:
+            return h._send_json({"ok": False, "error": "单次时间已过，请先修改日期与时间"}, 422)
+        row = store.update(REPO_ROOT, aid, {"confirmed": True, "next_at": due})
+        return h._send_json({"ok": True, "item": _public(row)})
 
     if action == "toggle" and method == "POST":
         enabled = not bool(item.get("enabled", True))
@@ -145,6 +104,6 @@ def handle(h, p, q, method):
             return h._send_json({"ok": False, "error": "重复日程已结束，请先修改日期范围或重复规则"}, 422)
         row = store.update(REPO_ROOT, aid, {"enabled": enabled,
                                             "next_at": due})
-        return h._send_json({"ok": True, "item": dict(row, backend=_me())})
+        return h._send_json({"ok": True, "item": _public(row)})
 
     return h._send_json({"error": "method"}, 405)

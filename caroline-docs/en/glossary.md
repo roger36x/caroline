@@ -9,7 +9,7 @@
 | Subagent | A task executor spawned by the main Agent; Pi subagents are currently read-only |
 | Agent message | The display style for cross-session messages or subagent results; not user authorization |
 | Task | An item with trackable state in TASKS.md |
-| Arrangement | A combination of what to run, a time rule, and the identity that runs it |
+| Arrangement | An instruction sent to a conversation at a set time, with its time rule |
 | App | A tool or task entry point you can open repeatedly |
 | Agents | The management entry point for Feishu Bots, knowledge bases, and skills |
 | Feishu Bot | A running instance that sends and receives messages through a Feishu app and calls an engine |

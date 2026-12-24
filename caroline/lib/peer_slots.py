@@ -269,6 +269,11 @@ class PeerSlots:
             return False
         return True
 
+    def idle(self, sid):
+        """Same readiness rule for scheduled messages: never overtake the user's own input."""
+        ad = self.owner(sid)
+        return bool(ad and self._ready(ad, sid) and not self._user_waiting(sid))
+
     def _settle(self, sid, rid, status):
         # Only a definitive refusal can produce another dispatch. A crash between
         # slot claim and HTTP admission is not proof the prompt never ran.

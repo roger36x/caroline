@@ -100,7 +100,7 @@ def claim_due(root, now, next_fn):
         changed = False
         for row in rows:
             due = int(row.get("next_at") or 0)
-            if not row.get("enabled", True) or not due or due > now:
+            if not row.get("enabled", True) or not row.get("confirmed") or not due or due > now:
                 continue
             row["next_at"] = int(next_fn(row.get("trigger") or {}, now) or 0)
             row["last_scheduled_at"] = due
@@ -148,15 +148,31 @@ def run_update(root, rid, changes):
         return hit
 
 
-def recover_interrupted(root):
-    """进程退出不会等待普通安排；重启后把悬空运行如实记成中断。"""
-    now = int(time.time())
+def run_enqueue(root, row):
+    """同一安排已有等待中的留言时只累计次数；检查与写入在同一把锁内。"""
     with _LOCK:
         rows = _read(runs_path(root), "runs")
-        changed = False
-        for row in rows:
-            if row.get("status") in ("queued", "running"):
-                row.update(status="failed", finished_at=now, error="Caroline 进程在运行期间退出")
-                changed = True
-        if changed:
-            _write(runs_path(root), "runs", rows[-MAX_RUNS:])
+        for old in rows:
+            if old.get("arrangement_id") == row["arrangement_id"] and old.get("status") == "waiting":
+                old["skipped"] = int(old.get("skipped") or 0) + 1
+                _write(runs_path(root), "runs", rows)
+                return copy.deepcopy(old), False
+        return run_create(root, row), True
+
+
+def retire_legacy(root):
+    """旧安排由独立进程执行，没有目标会话；移到备份文件，不再触发，也不静默删除。"""
+    with _LOCK:
+        rows = _read(path(root), "items")
+        old = [x for x in rows if not isinstance(x.get("target"), dict)]
+        if not old:
+            return 0
+        backup = os.path.join(_dir(root), "arrangements-legacy.json")
+        _write(backup, "items", _read(backup, "items") + old)
+        _write(path(root), "items", [x for x in rows if isinstance(x.get("target"), dict)])
+        runs_ = _read(runs_path(root), "runs")
+        for row in runs_:
+            if row.get("status") in ("queued", "running") and not row.get("target"):
+                row.update(status="failed", finished_at=int(time.time()), error="旧执行方式已停用")
+        _write(runs_path(root), "runs", runs_)
+        return len(old)

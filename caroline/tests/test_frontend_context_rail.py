@@ -117,8 +117,8 @@ def test_task_section_replaces_the_composer_popover():
 
 
 def test_arrangements_are_scoped_to_the_current_session():
-    assert "item.session_id === v.sid" in BAR
-    assert "session_id: (item && item.session_id) || options.sessionID" in (ROOT / "frontend/app-panel-arrangements.js").read_text(encoding="utf-8")
+    assert "item.target?.session_id === v.sid" in BAR
+    assert "session_id: options.sessionID" in (ROOT / "frontend/app-panel-arrangements.js").read_text(encoding="utf-8")
     assert 'os.environ.get("CAROLINE_SESSION_ID"' in CREATE
     assert "hsArrangementsManage(v)" in PAGE
     assert 'class="hs-arrangements-empty"' in BAR

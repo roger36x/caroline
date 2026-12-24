@@ -1,21 +1,32 @@
 # Arrangements
 
-The Arrangements sidebar has two sections, "Local" and "System". "Local" manages execution rules created by the user; "System" shows Caroline's background maintenance jobs. An arrangement decides when something runs, and the results are stored on this machine.
+An arrangement is a scheduled message: at the set time, Caroline sends the instruction you wrote to a conversation, which carries it out. The sidebar has two sections. "Local" manages the arrangements you create; "System" shows Caroline's background maintenance jobs.
 
-## Creating and running
+## Creating
 
-In "Arrangements → Local", choose New; Caroline can help you create it, or you can set it up by hand. Describe what to run, choose the identity that runs it, then set the time. The default identity is Caroline; you can also use the execution settings of an existing Feishu Bot.
+In "Arrangements → Local", choose New, write the message, then choose the conversation and the time.
 
-Supported schedules are manual only, a specific date and time, a fixed interval in minutes, daily, working days, weekly, and custom repetition. Custom repetition sets an interval in days, weeks, or months and a date range. Times are calculated in this machine's time zone.
+- **Send to an existing conversation**: for ongoing work that needs earlier context, such as having an assistant check feedback regularly.
+- **Start a new conversation each time**: for independent work such as a daily report. The conversation is created under the assistant you choose.
 
-"最长执行时间" (maximum run time) limits a single run. It defaults to 5 minutes and can be set to at most 60 minutes. Raise it before scheduling long work such as a release. At most two arrangements run at the same time and the rest wait in a queue; Caroline cannot restart while an arrangement is running.
+Supported schedules are manual only, a specific date and time, a fixed interval in minutes, daily, working days, weekly, and custom repetition. Times are calculated in this machine's time zone. After saving you can send it now, pause, resume, or delete it.
 
-You can do a trial run before saving; after saving you can run it immediately, pause, resume, or delete it. A trial run does not create a permanent arrangement for the user. A one-time arrangement that has expired needs a new date before it can be enabled again.
+## Sent as you
+
+An arrangement you create or edit on the page counts as a message from you. It appears as your own bubble and runs with the conversation's current permissions.
+
+An arrangement that an assistant creates or edits waits for your confirmation. It does not trigger until you review it on the Arrangements page and choose "确认并启用" (confirm and enable).
+
+## When the conversation is busy
+
+If the conversation is running, or you have a message waiting to be sent, the arrangement waits. It neither interrupts nor jumps ahead. Only one message per arrangement waits at a time; further due times are not sent again. For time-sensitive work, set how long it may wait; after that it is dropped.
 
 ## Results and failures
 
-View the status, result, and errors of each run. A run that exceeds the maximum run time is terminated and recorded as failed, and completed operations are not rolled back; check the actual state before running it again. Binding a Bot only reuses its execution settings; it does not set up triggering by Feishu messages, and it does not send results to Feishu automatically.
+The work and its results stay in the conversation; the Arrangements page shows the status and opens the conversation. Sent does not mean finished. If the result needs checking, look in the conversation instead of sending it again.
 
-Arrangements are scheduled by the local Caroline process. They cannot trigger normally while the process is not running; records still marked as running after a restart are recorded as interrupted. The latest 200 runs are kept, and this is not a permanent audit store.
+Arrangements are scheduled by the local Caroline process and do not trigger while it is not running. The latest 200 records are kept.
+
+Arrangements from earlier versions ran in a separate process, which has been retired. Their content is kept on this machine in `.workbench/arrangements-legacy.json` and no longer triggers; create them again if needed.
 
 System arrangements each have their own maintenance purpose and controls; do not infer their behavior from the time rules of ordinary arrangements. For memory maintenance, see [Knowledge, skills, and memory](knowledge-memory.md).

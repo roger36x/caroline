@@ -1,5 +1,5 @@
 // “安排”是 Caroline 定时调度的统一入口。它不聚合工作流 TASKS.md，也不镜像飞书消息触发：
-// 已有飞书 Bot 可作为执行配置绑定；结果仍回到安排。系统任务展示记忆引擎的运行状态和详情。
+// 到点把指令作为用户消息发给一个会话，执行过程和结果都留在会话里。系统任务展示记忆引擎的运行状态和详情。
 const _ARR_ICONS = {
   down: "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\" width=\"12\" height=\"12\" class=\"desk-reviewed-icon\" data-desk-icon=\"_ARR_ICONS.down\" aria-hidden=\"true\"><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m6.8 11.8 8.3 8.8a1.25 1.25 0 0 0 1.8 0l8.3-8.8\" /></g></svg>",
   search: "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"desk-reviewed-icon\" data-desk-icon=\"_ARR_ICONS.search\" aria-hidden=\"true\"><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"13.7\" cy=\"13.7\" r=\"8.7\" /><path d=\"m20.1 20.1 6.7 6.7\" /></g></svg>",
@@ -8,13 +8,14 @@ const _ARR_ICONS = {
   close: "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"desk-reviewed-icon\" data-desk-icon=\"_ARR_ICONS.close\" aria-hidden=\"true\"><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m7.2 7.2 17.6 17.6M24.8 7.2 7.2 24.8\" /></g></svg>",
   who: "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"desk-reviewed-icon\" data-desk-icon=\"_ARR_ICONS.who\" aria-hidden=\"true\"><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"16\" cy=\"10.1\" r=\"5.2\" /><path d=\"M5.7 27v-1.2a8 8 0 0 1 8-8h4.6a8 8 0 0 1 8 8V27\" /></g></svg>",
 };
-const _ARR_DEFAULT_AGENT = "_desk";
-const _ARR_CREATE_PROMPT = "帮我创建一个安排。请使用 make-arrangement skill：先通过对话确认每次要做什么、何时执行；信息不足时继续问我，确认后再创建。默认由 Caroline 执行，不需要先创建 Agent。";
-let _arrCache = { items: [], peers: [], agents: null, system: null, backend: "desktop", error: "" };
+const _ARR_CREATE_PROMPT = "帮我创建一个安排。请使用 make-arrangement skill：先通过对话确认每次要做什么、何时执行；信息不足时继续问我。创建后由我在安排页确认才会生效。";
+// 只有页面请求带此标记，后端据此区分用户本人与脚本、助理的调用。
+const _ARR_HEADERS = { "content-type": "application/json", "X-Caroline-Settings": "1" };
+let _arrCache = { items: [], peers: [], sessions: [], system: null, backend: "desktop", error: "" };
 let _arrFilter = "all", _arrQuery = "", _arrSeq = 0, _arrTimer = 0, _arrSystemKind = "";
 const _arrOpen = new Set();
 const _ARR_ENVIRONMENTS = {
-  local: { label: "本地", backend: "desktop", description: "在本地电脑执行的安排。", empty: "还没有本地安排" },
+  local: { label: "本地", backend: "desktop", description: "到点把你的指令发给指定会话，由它执行。", empty: "还没有本地安排" },
 };
 let _arrSection = "local";
 const _arrSections = Object.fromEntries(["local", "system"].map((key) => [key, { query: "", filter: "all", top: 0 }]));
@@ -70,51 +71,47 @@ function _arrTrigger(t) {
   if (t.kind === "weekly") return `每周${"一二三四五六日"[Number(t.weekday) || 0]} ${t.time}`;
   return "仅手动";
 }
-function _arrUsed(used) {
-  const parts = [];
-  for (const [k, v] of Object.entries(used || {})) {
-    if (Array.isArray(v) && v.length) parts.push(`${k} ${v.length} 条`);
-    else if (typeof v === "number" && v) parts.push(`${k} ${v} 条`);
-  }
-  return parts.length ? `读取 ${parts.join("、")}` : "未记录知识读取";
+function _arrSessionName(row) {
+  if (!row) return "会话已删除";
+  const home = domains.find((d) => d.id === row.domain);
+  const owner = row.assistant_child_name || (home && home.name) || "";
+  return [owner, row.title || "未命名会话"].filter(Boolean).join(" · ");
 }
+function _arrTarget(target) {
+  if (target?.mode === "new") {
+    const home = domains.find((d) => d.id === target.domain);
+    return `${home ? home.name : "桌面"} · 每次新开会话`;
+  }
+  const row = _arrCache.sessions.find((x) => x.id === target?.session_id);
+  return row || _arrCache.sessionsReady ? _arrSessionName(row) : "";
+}
+const _ARR_RUN_TEXT = { waiting: "等待会话空闲", running: "已发送，正在执行", succeeded: "上次完成", failed: "上次未完成", unknown: "结果待核对" };
+function _arrAttention(x) { return !x.confirmed || ["failed", "unknown"].includes(x.last_run?.status); }
 function _arrRows() {
-  const b = _arrCache.agents;
-  const names = {}, avatars = {};
-  for (const a of ((b && b.items) || [])) {
-    const key = `${a.backend || "desktop"}/${a.id}`;
-    names[key] = a.name || a.id;
-    avatars[key] = a.avatar || "";
-  }
-  const schedules = (_arrCache.items || []).map((x) => ({ ...x, row_kind: "schedule",
-    agent_name: (x.agent_id || _ARR_DEFAULT_AGENT) === _ARR_DEFAULT_AGENT
-      ? "Caroline" : (names[`${x.backend || "desktop"}/${x.agent_id}`] || x.agent_id),
-    agent_avatar: avatars[`${x.backend || "desktop"}/${x.agent_id}`] || "" }));
-  return schedules;
+  return (_arrCache.items || []).map((x) => ({ ...x, target_name: _arrTarget(x.target) }));
 }
-function _arrIconHtml(x) {
-  const fallback = _ARR_ICONS.calendar;
-  const avatar = x.agent_avatar;
-  if (!avatar) return `<span class="arr-icon">${fallback}</span>`;
-  return `<span class="arr-icon has-avatar"><img src="${escapeHtml(avatar)}" alt="" loading="lazy" onerror="this.parentElement.classList.remove('has-avatar');this.remove()">${fallback}</span>`;
-}
+function _arrIconHtml() { return `<span class="arr-icon">${_ARR_ICONS.calendar}</span>`; }
 function _arrRowHtml(x) {
   const key = `arr:${x.backend || "desktop"}:${x.id}`;
   const open = _arrOpen.has(key);
   const last = x.last_run || {};
-  const failed = last.status === "failed";
   const paused = !x.enabled;
-  const attention = failed;
-  const lead = paused ? "已暂停" : (failed ? "需处理"
+  const attention = _arrAttention(x);
+  const lead = !x.confirmed ? "待你确认" : paused ? "已暂停" : (attention ? "需处理"
     : (["once", "custom"].includes(x.trigger?.kind) && !x.next_at ? "定时已结束" : _arrNext(x.next_at)));
-  const sub = `${x.agent_name || x.agent_id} · ${_arrTrigger(x.trigger)}`;
-  const status = last.status === "running" || last.status === "queued" ? "正在运行"
-    : last.status ? `${last.status === "succeeded" ? "上次成功" : "上次失败"} · ${_arrAgo(last.finished_at || last.started_at)}` : "等待首次运行";
-  const search = `${x.name || x.id} ${x.agent_id || ""} ${sub}`.toLowerCase();
+  const sub = [x.target_name, _arrTrigger(x.trigger)].filter(Boolean).join(" · ");
+  const ended = last.finished_at || last.started_at;
+  const status = last.status ? `${_ARR_RUN_TEXT[last.status] || "上次未完成"}${ended && !["waiting", "running"].includes(last.status) ? ` · ${_arrAgo(ended)}` : ""}` : "等待首次发送";
+  const search = `${x.name || x.id} ${sub}`.toLowerCase();
   const hidden = (_arrQuery && !search.includes(_arrQuery))
     || (_arrFilter === "attention" && !attention)
     || (_arrFilter === "paused" && !paused);
-  const detail = `<div class="arr-detail-grid"><div><span>每次运行</span><b>${escapeHtml(x.instruction || "")}</b></div><div><span>运行位置</span><b>${escapeHtml(x.backend || "desktop")} · ${escapeHtml(x.agent_id || "")}</b></div><div><span>触发</span><b>${escapeHtml(_arrTrigger(x.trigger))}</b></div><div><span>结果</span><b>回到安排，不自动外发</b></div></div>${last.id ? `<div class="arr-result"><span>最近一次</span><b>${escapeHtml(last.error || last.output || _arrUsed(last.used))}</b></div>` : ""}<div class="arr-actions"><button data-act="run">立即运行</button><button data-act="toggle">${paused ? "恢复" : "暂停"}</button><button data-act="edit">配置</button>${last.id ? '<button data-act="result">查看结果</button>' : ""}<button class="danger" data-act="delete">删除</button></div>`;
+  const wait = x.expire_minutes ? `超过 ${x.expire_minutes} 分钟未送达就作废` : "一直等到会话空闲";
+  const notes = [last.error, last.skipped ? `等待期间又到点 ${last.skipped} 次，未重复发送` : ""].filter(Boolean).join("；");
+  const detail = `<div class="arr-detail-grid"><div><span>发送内容</span><b>${escapeHtml(x.instruction || "")}</b></div><div><span>发给</span><b>${escapeHtml(x.target_name)}</b></div><div><span>触发</span><b>${escapeHtml(_arrTrigger(x.trigger))}</b></div><div><span>会话忙时</span><b>${escapeHtml(wait)}</b></div></div>`
+    + (x.confirmed ? "" : `<div class="arr-result"><span>待确认</span><b>这项安排由助理创建或修改。确认后，到点会以你的身份发送以上内容。</b></div>`)
+    + (notes ? `<div class="arr-result"><span>最近一次</span><b>${escapeHtml(notes)}</b></div>` : "")
+    + `<div class="arr-actions">${x.confirmed ? '<button data-act="run">立即发送</button>' : '<button class="arr-primary" data-act="confirm">确认并启用</button>'}<button data-act="toggle">${paused ? "恢复" : "暂停"}</button><button data-act="edit">配置</button>${last.session_id ? '<button data-act="result">打开会话</button>' : ""}<button class="danger" data-act="delete">删除</button></div>`;
   return `<article class="arr-row${open ? " open" : ""}${attention ? " attention" : ""}" data-key="${escapeHtml(key)}" data-id="${escapeHtml(x.id)}" data-backend="${escapeHtml(x.backend || "")}"${hidden ? " hidden" : ""}><div class="arr-main" role="button" tabindex="0" aria-expanded="${open}">${_arrIconHtml(x)}<span class="arr-copy"><b>${escapeHtml(x.name)}</b><span>${escapeHtml(sub)}</span></span><span class="arr-when"><b>${escapeHtml(lead)}</b><span>${escapeHtml(status)}</span></span><span class="arr-chev">${_ARR_ICONS.chev}</span></div><div class="arr-detail">${detail}</div></article>`;
 }
 function _arrPaint() {
@@ -143,16 +140,15 @@ function _arrPaint() {
   }
   body.className = "md wf-page arrangements-page";
   const visible = rows.filter((x) => {
-    const last = x.last_run || {};
-    const attention = last.status === "failed";
+    const attention = _arrAttention(x);
     const paused = !x.enabled;
-    const search = `${x.name || x.id} ${x.agent_id || ""} ${_arrTrigger(x.trigger)}`.toLowerCase();
+    const search = `${x.name || x.id} ${x.target_name} ${_arrTrigger(x.trigger)}`.toLowerCase();
     return (!_arrQuery || search.includes(_arrQuery)) && (_arrFilter === "all" || (_arrFilter === "attention" && attention) || (_arrFilter === "paused" && paused));
   });
-  const nexts = rows.filter((x) => x.enabled && x.next_at).map((x) => x.next_at);
+  const nexts = rows.filter((x) => x.enabled && x.confirmed && x.next_at).map((x) => x.next_at);
   const summary = _arrCache.error ? `读取失败：${_arrCache.error}`
     : environmentError ? environmentError
-    : `${rows.length} 个安排${nexts.length ? ` · 下次运行 ${_arrNext(Math.min(...nexts))}` : ""}`;
+    : `${rows.length} 个安排${nexts.length ? ` · 下次发送 ${_arrNext(Math.min(...nexts))}` : ""}`;
   const running = systemCards.filter((c) => c.running).length;
   const matchingSystem = systemCards.filter((c) => (!_arrQuery || JSON.stringify(c).toLowerCase().includes(_arrQuery))
     && (_arrFilter === "all" || (_arrFilter === "attention" && c.stateClass === "warn") || (_arrFilter === "paused" && !c.running)));
@@ -171,7 +167,7 @@ function _arrPaint() {
   const newBtn = body.querySelector("[data-new]");
   if (newBtn) newBtn.onclick = () => openAddMenu(newBtn, [
     { label: "用 Caroline 创建", desc: "在聊天中说明需求，由 Caroline 帮你设置", fn: _arrCreateWithDesk },
-    { label: "手动设置", desc: "直接填写执行内容与时间", fn: () => _arrEditSheet() },
+    { label: "手动设置", desc: "直接填写发送内容、会话与时间", fn: () => _arrEditSheet() },
   ]);
   const inp = body.querySelector(".arr-search input");
   let composing = false;
@@ -199,7 +195,7 @@ async function _arrReloadSystem() {
 async function _arrLoad(seq) {
   const results = await Promise.allSettled([
     api("/workbench/arrangements", { timeout: 20000 }),
-    api("/workbench/lark-bot/agents", { timeout: 20000 }),
+    api("/session", { timeout: 20000 }),
     api("/workbench/agents/status", { timeout: 20000 }),
   ]);
   if (seq !== _arrSeq) return;
@@ -211,8 +207,8 @@ async function _arrLoad(seq) {
   }
   else _arrCache.error = results[0].reason.message || "取不到安排";
   if (results[1].status === "fulfilled") {
-    const data = results[1].value;
-    _arrCache.agents = data;
+    _arrCache.sessions = (results[1].value || []).filter((x) => x.shepherd_mode && !x.shepherd_trial);
+    _arrCache.sessionsReady = true;
   }
   if (results[2].status === "fulfilled") {
     _arrCache.system = results[2].value;
@@ -240,18 +236,22 @@ async function _arrAction(act, row) {
   try {
     if (act === "edit") { _arrEditSheet(item); return; }
     if (act === "delete") {
-      if (!confirm(`删除“${item.name}”？运行记录会保留。`)) return;
+      if (!confirm(`删除“${item.name}”？会话中的内容会保留。`)) return;
       await api(`/workbench/arrangements/${encodeURIComponent(item.id)}${at}`, { method: "DELETE" });
       _deskNotice("安排已删除");
     } else if (act === "toggle") {
-      await api(`/workbench/arrangements/${encodeURIComponent(item.id)}/toggle${at}`, { method: "POST" });
+      await api(`/workbench/arrangements/${encodeURIComponent(item.id)}/toggle${at}`, { method: "POST", headers: _ARR_HEADERS });
       _deskNotice(item.enabled ? "安排已暂停" : "安排已恢复");
     } else if (act === "run") {
-      const r = await api(`/workbench/arrangements/${encodeURIComponent(item.id)}/run${at}`, { method: "POST", timeout: 20000 });
-      _deskNotice("已开始运行，结果会回到这里");
-      if (r.run) _arrWatchRun(r.run.id, item.backend, true);
-    } else if (act === "result" && item.last_run) {
-      _arrResultSheet(item.last_run.id, item.backend, item.name);
+      await api(`/workbench/arrangements/${encodeURIComponent(item.id)}/run${at}`, { method: "POST", headers: _ARR_HEADERS, timeout: 20000 });
+      _deskNotice("已提交，会话空闲后发送");
+    } else if (act === "confirm") {
+      await api(`/workbench/arrangements/${encodeURIComponent(item.id)}/confirm${at}`, { method: "POST", headers: _ARR_HEADERS });
+      _deskNotice("安排已确认");
+    } else if (act === "result" && item.last_run?.session_id) {
+      const sid = item.last_run.session_id;
+      const session = _arrCache.sessions.find((x) => x.id === sid);
+      await openHtmlSession(sid, session?.title || "对话", true, { domain: session?.domain || "" });
       return;
     }
     openArrangementsPage(true);
@@ -278,36 +278,19 @@ async function _arrCreateWithDesk() {
   if (!_arrEnvironmentAvailable()) return;
   const env = _ARR_ENVIRONMENTS[_arrSection];
   try {
-    const made = await newHtmlSessionWithPrompt({ domain: DESKTOP }, `${_ARR_CREATE_PROMPT}\n执行环境为${env.label}，目标运行端为 ${env.backend}，请在该端创建安排。`);
+    const made = await newHtmlSessionWithPrompt({ domain: DESKTOP }, `${_ARR_CREATE_PROMPT}\n执行环境为${env.label}。`);
     if (!made) _deskNotice("没有创建会话");
   } catch (e) { _deskNotice(e.message || "创建会话失败"); }
 }
-function _arrAgentOptions(selected, onlyBackend) {
-  const source = _arrCache.agents || {};
-  const backends = new Set([onlyBackend || source.backend || "desktop"]);
-  if (!onlyBackend) {
-    for (const peer of (source.peers || [])) if (peer.ok && peer.name) backends.add(peer.name);
-    for (const item of (source.items || [])) backends.add(item.backend || "desktop");
-    for (const item of (_arrCache.items || [])) backends.add(item.backend || "desktop");
-  }
-  const defaults = [...backends].map((backend) => {
-    const key = `${backend}::${_ARR_DEFAULT_AGENT}`;
-    return `<option value="${escapeHtml(key)}"${key === selected ? " selected" : ""}>Caroline · ${escapeHtml(backend)}</option>`;
-  }).join("");
-  const items = (source.items || [])
-    .filter((a) => !onlyBackend || (a.backend || "desktop") === onlyBackend);
-  const options = (rows) => rows.map((a) => {
-    const key = `${a.backend || "desktop"}::${a.id}`;
-    return `<option value="${escapeHtml(key)}"${key === selected ? " selected" : ""}${a.enabled === false ? " disabled" : ""}>${escapeHtml(a.name || a.id)} · ${escapeHtml(a.backend || "desktop")}${a.enabled === false ? "（已停用）" : ""}</option>`;
-  }).join("");
-  const agents = options(items.filter((a) => a.kind === "agent"));
-  const bots = options(items.filter((a) => a.kind !== "agent"));
-  const missing = selected && ![...backends].some((b) => `${b}::${_ARR_DEFAULT_AGENT}` === selected)
-    && !items.some((a) => `${a.backend || "desktop"}::${a.id}` === selected);
-  return `<optgroup label="Caroline（默认）">${defaults}</optgroup>`
-    + (agents ? `<optgroup label="我的 Agent（可选）">${agents}</optgroup>` : "")
-    + (bots ? `<optgroup label="已有飞书 Bot">${bots}</optgroup>` : "")
-    + (missing ? `<option value="${escapeHtml(selected)}" selected disabled>原执行者不可用 · ${escapeHtml(selected)}</option>` : "");
+function _arrTargetOptions(selected) {
+  const option = (value, label) => `<option value="${escapeHtml(value)}"${value === selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
+  const sessions = [..._arrCache.sessions].sort((a, b) => (b.time?.updated || 0) - (a.time?.updated || 0));
+  const homes = [{ id: "", name: "桌面" }, ...domains.filter((d) => d.id !== DESKTOP)];
+  const known = !selected || sessions.some((x) => `session::${x.id}` === selected) || homes.some((d) => `new::${d.id}` === selected);
+  return `<option value="" disabled${selected ? "" : " selected"}>选择会话</option>`
+    + (known ? "" : `<option value="${escapeHtml(selected)}" selected disabled>原会话不可用</option>`)
+    + `<optgroup label="发给现有会话">${sessions.map((x) => option(`session::${x.id}`, _arrSessionName(x))).join("")}</optgroup>`
+    + `<optgroup label="每次新开会话">${homes.map((d) => option(`new::${d.id}`, d.name || d.id)).join("")}</optgroup>`;
 }
 function _arrFormTrigger(form) {
   const kind = form.elements.kind.value;
@@ -331,27 +314,24 @@ function _arrToday() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-function _arrTimeoutOptions(current) {
-  // 技能可以写入任意秒数；非预设值单独列出，避免保存时被悄悄改掉。
-  const values = [...new Set([300, 900, 1800, 3600, current])].sort((a, b) => a - b);
-  return values.map((n) => `<option value="${n}"${n === current ? " selected" : ""}>${n % 60 ? `${n} 秒` : `${n / 60} 分钟`}</option>`).join("");
+function _arrExpireOptions(current) {
+  // 技能可以写入任意分钟数；非预设值单独列出，避免保存时被悄悄改掉。
+  const values = [...new Set([0, 30, 60, 240, 1440, current])].sort((a, b) => a - b);
+  return values.map((n) => `<option value="${n}"${n === current ? " selected" : ""}>${!n ? "一直等到空闲" : `最多等 ${n % 60 ? `${n} 分钟` : `${n / 60} 小时`}`}</option>`).join("");
 }
 function _arrEditSheet(item, options) {
   options = options || {};
-  // 执行者复用已有配置；调度条件单独呈现，试运行不作为保存前置。
   const editing = !!item;
   if (!editing && !_arrEnvironmentAvailable()) return;
-  const defaultBackend = _ARR_ENVIRONMENTS[_arrSection]?.backend || _arrCache.backend || "desktop";
-  const selected = editing
-    ? `${item.backend || "desktop"}::${item.agent_id || _ARR_DEFAULT_AGENT}`
-    : `${defaultBackend}::${_ARR_DEFAULT_AGENT}`;
+  const target = item?.target || (options.sessionID ? { mode: "session", session_id: options.sessionID } : null);
+  const selected = !target ? "" : target.mode === "new" ? `new::${target.domain || ""}` : `session::${target.session_id}`;
   const trig = (item && item.trigger) || { kind: "manual" };
   const m = _arrSheet(editing ? "配置安排" : "新建安排");
   const host = m.querySelector(".arr-sheet-body");
   host.innerHTML = `<form class="arr-form">`
     + `<div class="arr-field full"><label for="arr-instruction">要做什么</label>`
     + `<div class="arr-compose"><textarea id="arr-instruction" name="instruction" required placeholder="例如：汇总我的日程与未读消息，标出需要处理的。">${escapeHtml((item && item.instruction) || "")}</textarea>`
-    + `<div class="arr-compose-foot"><label class="arr-chip">${_ARR_ICONS.who}<select name="agent" aria-label="谁来做">${_arrAgentOptions(selected, editing ? (item.backend || "desktop") : defaultBackend)}</select></label></div></div></div>`
+    + `<div class="arr-compose-foot"><label class="arr-chip">${_ARR_ICONS.who}<select name="target" required aria-label="发给谁">${_arrTargetOptions(selected)}</select></label></div></div></div>`
     + `<div class="arr-freq"><label for="arr-kind">频率</label><select id="arr-kind" name="kind"><option value="manual">仅手动</option><option value="once">指定日期，仅一次</option><option value="daily">每天</option><option value="weekdays">工作日</option><option value="weekly">每周</option><option value="interval">每隔一段时间</option><option value="custom">自定义重复</option></select></div>`
     + `<div class="arr-freq arr-timing"><span>执行时间</span>`
     + `<input name="date" type="date" aria-label="执行日期" value="${escapeHtml(trig.date || "")}">`
@@ -364,11 +344,10 @@ function _arrEditSheet(item, options) {
     + `<div class="arr-freq"><label for="arr-start-date">起始日期</label><input id="arr-start-date" name="start_date" type="date" value="${escapeHtml(trig.start_date || _arrToday())}"></div>`
     + `<div class="arr-freq arr-repeat-ending"><span>截止时间</span><label><input type="radio" name="ending" value="never"${trig.end_date ? "" : " checked"}>永不截止</label><label><input type="radio" name="ending" value="date"${trig.end_date ? " checked" : ""}>截止日期</label><input name="end_date" type="date" aria-label="截止日期（含当天）" value="${escapeHtml(trig.end_date || "")}"></div>`
     + `<p class="arr-repeat-summary" aria-live="polite"></p></fieldset>`
-    + `<div class="arr-freq"><label for="arr-timeout">最长执行时间</label><select id="arr-timeout" name="timeout">${_arrTimeoutOptions(Number(item && item.timeout) || 300)}</select></div>`
-    + `<p class="arr-schedule-hint"></p><p class="arr-agent-hint" hidden>复用此 Bot 的引擎、工作目录与上下文配置。</p>`
-    + `<div class="arr-test" hidden><b></b><span></span></div>`
-    + `<div class="arr-form-actions"><small>结果回到安排页，不会自动外发。</small><button type="button" data-test>试运行</button><button type="button" data-cancel>取消</button><button class="arr-primary" type="submit">保存</button></div></form>`;
-  const form = host.querySelector("form"), save = form.querySelector("[type=submit]"), test = form.querySelector("[data-test]"), card = form.querySelector(".arr-test");
+    + `<div class="arr-freq"><label for="arr-expire">会话忙时</label><select id="arr-expire" name="expire">${_arrExpireOptions(Number(item && item.expire_minutes) || 0)}</select></div>`
+    + `<p class="arr-schedule-hint"></p>`
+    + `<div class="arr-form-actions"><small>到点以你的身份发送，按会话当前的权限执行。</small><button type="button" data-cancel>取消</button><button class="arr-primary" type="submit">保存</button></div></form>`;
+  const form = host.querySelector("form"), save = form.querySelector("[type=submit]");
   form.elements.kind.value = trig.kind || "manual";
   form.elements.repeat_unit.value = trig.unit || "week";
   const reveal = () => {
@@ -395,83 +374,39 @@ function _arrEditSheet(item, options) {
       field.hidden = !visible; field.disabled = !visible; field.required = visible;
     }
     form.querySelector(".arr-interval-unit").hidden = kind !== "interval";
-    const [backend, id] = form.elements.agent.value.split("::");
-    const agent = (_arrCache.agents?.items || []).find((a) => a.id === id && (a.backend || "desktop") === backend);
-    form.querySelector(".arr-agent-hint").hidden = !agent || agent.kind === "agent";
-    form.querySelector(".arr-schedule-hint").textContent = kind === "manual" ? "保存后，点击「立即运行」时执行。"
+    form.querySelector(".arr-schedule-hint").textContent = kind === "manual" ? "保存后，点击「立即发送」时发送。"
       : kind === "interval" ? "从保存或恢复起计时；修改执行内容不会重置倒计时。"
-      : `按 ${backend || "desktop"} 的本地时间执行${kind === "once" ? "，仅触发一次" : ""}。`;
+      : `按本机时间发送${kind === "once" ? "，仅触发一次" : ""}。`;
   };
   const payload = () => {
-    const [backend, agent_id] = form.elements.agent.value.split("::");
-    return { backend, agent_id, instruction: form.elements.instruction.value.trim(),
-      session_id: (item && item.session_id) || options.sessionID || "",
-      timeout: Number(form.elements.timeout.value),
+    const [mode, id] = form.elements.target.value.split("::");
+    return { instruction: form.elements.instruction.value.trim(),
+      target: mode === "new" ? { mode, domain: id } : { mode, session_id: id },
+      expire_minutes: Number(form.elements.expire.value),
       trigger: _arrFormTrigger(form), enabled: editing ? item.enabled : true };
   };
-  const sig = () => JSON.stringify(payload());
-  let testedSig = "";
-  const say = (cls, head, body) => { card.hidden = false; card.className = "arr-test " + cls; card.querySelector("b").textContent = head; card.querySelector("span").textContent = body; };
-  // 改动之后上一次试运行的结果就不作数了,收起来;保存不受影响
-  const dirty = () => { if (testedSig && testedSig !== sig()) { testedSig = ""; card.hidden = true; } reveal(); };
-  form.oninput = dirty; form.onchange = dirty; reveal();
+  form.oninput = reveal; form.onchange = reveal; reveal();
+  if (!_arrCache.sessionsReady) api("/session", { timeout: 20000 }).then((rows) => {
+    // 从会话右卡直接打开时，安排页尚未载入会话清单。
+    _arrCache.sessions = (rows || []).filter((x) => x.shepherd_mode && !x.shepherd_trial); _arrCache.sessionsReady = true;
+    if (form.isConnected) form.elements.target.innerHTML = _arrTargetOptions(form.elements.target.value || selected);
+  }).catch(() => _deskNotice("取不到会话清单，请稍后重试"));
   form.querySelector("[data-cancel]").onclick = () => _arrCloseSheet(m);
-  test.onclick = async () => {
-    const p = payload();
-    if (!p.instruction) { form.elements.instruction.focus(); _deskNotice("先写清楚每次要做什么"); return; }
-    if (!form.elements.agent.selectedOptions[0] || form.elements.agent.selectedOptions[0].disabled) { _deskNotice("请选择可用的执行者"); return; }
-    test.disabled = true; say("testing", "正在试运行", "使用所选执行者运行一次，结果只回到这里。");
-    try {
-      const r = await api(`/workbench/arrangements/test${_arrAt(p.backend)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(p), timeout: 20000 });
-      const run = await _arrWaitRun(r.run.id, p.backend);
-      if (run.status !== "succeeded") throw new Error(run.error || "试运行没有完成");
-      testedSig = sig(); say("passed", "试运行通过", (run.output || _arrUsed(run.used)).slice(0, 160));
-    } catch (e) { say("failed", "试运行未通过", e.message || "运行失败"); }
-    test.disabled = false;
-  };
   form.onsubmit = async (e) => {
     e.preventDefault();
     const p = payload();
     if (!p.instruction) { form.elements.instruction.focus(); _deskNotice("先写清楚每次要做什么"); return; }
-    if (!form.elements.agent.selectedOptions[0] || form.elements.agent.selectedOptions[0].disabled) { _deskNotice("请选择可用的执行者"); return; }
+    if (!form.elements.target.value || form.elements.target.selectedOptions[0]?.disabled) { _deskNotice("请选择接收指令的会话"); return; }
     if (!form.reportValidity()) return;
-    const at = _arrAt(p.backend);
+    const at = _arrAt(item?.backend);
     const path = editing ? `/workbench/arrangements/${encodeURIComponent(item.id)}${at}` : `/workbench/arrangements${at}`;
     save.disabled = true;
     try {
-      await api(path, { method: editing ? "PUT" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(p), timeout: 20000 });
+      await api(path, { method: editing ? "PUT" : "POST", headers: _ARR_HEADERS, body: JSON.stringify(p), timeout: 20000 });
       _arrCloseSheet(m); _deskNotice(editing ? "安排已更新" : "安排已保存");
       if (typeof options.onSaved === "function") options.onSaved();
       else openArrangementsPage(true);
     } catch (err) { _deskNotice(err.message || "保存失败"); save.disabled = false; }
   };
   setTimeout(() => form.elements.instruction.focus(), 50);
-}
-async function _arrWaitRun(id, backend) {
-  // 时限由后端执行；这里只等它给出结论。排队不计入时限，偶发断线也不等于运行失败。
-  let deadline = 0, misses = 0;
-  for (let i = 0; !deadline || Date.now() < deadline; i++) {
-    let run = null;
-    try {
-      run = (await api(`/workbench/arrangements/runs/${encodeURIComponent(id)}${_arrAt(backend)}`, { timeout: 20000 })).run;
-      misses = 0;
-    } catch (e) { if (++misses >= 5) throw new Error("暂时读不到运行状态，任务可能仍在执行，请稍后在安排页查看结果"); }
-    if (run && !["queued", "running"].includes(run.status)) return run;
-    if (run && run.status === "running" && !deadline) deadline = Date.now() + ((run.timeout || 300) + 60) * 1000;
-    await new Promise((ok) => setTimeout(ok, i < 120 ? 1500 : 5000));
-  }
-  throw new Error("尚未收到运行结果，任务可能仍在执行，请稍后在安排页查看");
-}
-async function _arrWatchRun(id, backend, toast) {
-  try { const run = await _arrWaitRun(id, backend); if (toast) _deskNotice(run.status === "succeeded" ? "运行完成" : (run.error || "运行失败")); openArrangementsPage(true); } catch (e) { if (toast) _deskNotice(e.message); }
-}
-async function _arrResultSheet(id, backend, title) {
-  const m = _arrSheet(title || "运行结果", "最近一次运行");
-  const host = m.querySelector(".arr-sheet-body");
-  host.innerHTML = '<div class="arr-result-full">读取中…</div>';
-  try {
-    const r = await api(`/workbench/arrangements/runs/${encodeURIComponent(id)}${_arrAt(backend)}`, { timeout: 20000 });
-    const run = r.run || {};
-    host.innerHTML = `<div class="arr-run-meta"><span>${escapeHtml(run.status === "succeeded" ? "运行成功" : run.status === "failed" ? "运行失败" : "正在运行")}</span><span>${escapeHtml(_arrAgo(run.finished_at || run.started_at))}</span><span>${escapeHtml(_arrUsed(run.used))}</span></div>${run.error ? `<div class="arr-run-error">${escapeHtml(run.error)}</div>` : ""}<pre class="arr-result-full">${escapeHtml(run.output || "暂无输出")}</pre>`;
-  } catch (e) { host.innerHTML = `<div class="arr-run-error">${escapeHtml(e.message || "读取失败")}</div>`; }
 }
