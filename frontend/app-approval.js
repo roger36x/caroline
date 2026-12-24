@@ -17,8 +17,7 @@ const _apprNodes = new Map();   // operation_id → 信息卡里的审批条目
 const _apprSeen = new Set();    // 见过的待批 id:新来的那条自动成为当前项
 const _apprTickets = new Map(); // operation_id → 飞书深链的一次性票据；只驻留页面内存
 let _apprOpenId = null;         // null=尚未选择，""=用户明确收起全部，id=当前展开项
-let _apprHadPending = false;    // 上一帧还有待批:清空那一刻通知才显示「已处理」回执
-let _apprTailAgent = false;     // 上一帧剩下的待批全是子代理审批:回执要说对是谁可以继续
+let _apprHadPending = false;    // 上一帧还有待批:清空那一刻通知才显示结果
 let _apprDoneTimer = 0;
 let _apprRaf = 0;
 let _apprTick = 0;
@@ -633,7 +632,6 @@ function _apprNoticeHost() {
     + _apprApprovalInner() + '</div>'
     + '<button type="button" class="appr-notice-next" hidden></button>'
     + '</div>'
-    + '<div class="appr-notice-done" hidden><b>审批已处理</b><span>浏览器可以继续执行</span></div>'
     + '</section>';
   const card = host.querySelector(".appr-notice-card");
   card.querySelector(".hs-lnk").onclick = () => apprDecide(card.dataset.op, false);
@@ -792,27 +790,22 @@ function _apprRehostNow() {
     }
   });
   // 右上通知
-  const box = notice.querySelector(".appr-notice");
   const noticeCard = notice.querySelector(".appr-notice-card");
-  const done = notice.querySelector(".appr-notice-done");
-  const body = notice.querySelector(".appr-notice-body");
   if (card || !pendingIds.length) {
-    // 全部处理完:通知模式下显示完成回执 1.6s 再退出
-    if (!card && _apprHadPending && !pendingIds.length) {
-      const doneText = _apprTailAgent ? "子代理可以继续执行" : "浏览器可以继续执行";
-      const doneLine = done.querySelector("span");
-      if (doneLine && doneLine.textContent !== doneText) doneLine.textContent = doneText;
-      notice.hidden = false; box.hidden = false;
-      body.hidden = true; done.hidden = false;
+    // 全部处理完:结果就写在刚才那张卡片里,停 1.6s 再退出。换成另一个盒子会让尺寸在点击后跳一下。
+    const op = _apprItems.get(noticeCard.dataset.op);
+    if (!card && _apprHadPending && !notice.hidden && op) {
+      _apprPaint(noticeCard, op);
+      notice.querySelector(".appr-notice-next").hidden = true;
       clearTimeout(_apprDoneTimer);
-      _apprDoneTimer = setTimeout(() => { done.hidden = true; body.hidden = false; notice.hidden = true; }, 1600);
-    } else if (done.hidden) {
+      _apprDoneTimer = setTimeout(() => { _apprDoneTimer = 0; apprRehost(true); }, 1600);
+    } else if (card || !_apprDoneTimer) {
+      clearTimeout(_apprDoneTimer); _apprDoneTimer = 0;
       notice.hidden = true;
     }
   } else {
-    clearTimeout(_apprDoneTimer); done.hidden = true; body.hidden = false;
+    clearTimeout(_apprDoneTimer); _apprDoneTimer = 0;
     notice.hidden = false;
-    box.hidden = false;
     const next = notice.querySelector(".appr-notice-next");
     const at = Math.max(0, pendingIds.indexOf(_apprOpenId));
     const op = _apprItems.get(pendingIds[at]);
@@ -832,7 +825,6 @@ function _apprRehostNow() {
   apprBrowsingPaint();
   if (typeof browserRenderAgentTip === "function") browserRenderAgentTip();
   _apprHadPending = pendingIds.length > 0;
-  if (pendingIds.length) _apprTailAgent = pendingIds.every((id) => _apprIsAgent(_apprItems.get(id)));
   if (!notice.hidden) _apprPositionNotice(notice);
   _apprSyncNativeSurface(notice);
   _apprWatch(pendingIds.length > 0 || (!!card && ids.length > 0), card);
@@ -934,9 +926,9 @@ function _apprPaint(el, op) {
 function _apprNoticeOrigin(el, op) {
   const t3 = el.querySelector(".hs-t3");
   if (!t3 || !_apprIsAgent(op) || !_apprPending(op)) return;
+  // 没有上下文可写时保留原来的状态文字:这一行空着,处理后就会变高。
   const text = _apprContext(op);
-  if (t3.textContent !== text) t3.textContent = text;
-  if (t3.hidden !== !text) t3.hidden = !text;
+  if (text && t3.textContent !== text) t3.textContent = text;
 }
 
 // 会话过程里的审批卡与回执。待批时可直接决定；结束后同一节点原位收成回执。

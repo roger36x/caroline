@@ -135,3 +135,31 @@ async function run() {
   assert(_apprCardText({...op, name: 'navigate', input: {url: 'https://x.test/'}}).includes('https://x.test/'), 'address visible');
 }
 ''', 900, 800, 'dark')
+
+
+@pytest.mark.desktop
+@pytest.mark.parametrize('allow,agent,width', [(True, False, 1000), (False, False, 390), (True, True, 1000)])
+def test_corner_notice_shows_the_result_without_changing_size(webkit, allow, agent, width):
+    """2026-12-24 用户反馈：右上角卡片点击后尺寸会变。结果应写在原卡片里，不换成另一个盒子。"""
+    webkit(BODY % (width - 60), STUBS + APPROVAL + BROWSER + r'''
+async function run() {
+  const allow = %s;
+  if (%s) Object.assign(op, {kind: 'agent_tool', app_id: '', resource_id: ''});
+  await apprPoll(); await settle();
+  const notice = $('#appr-notice'), box = notice.querySelector('.appr-notice');
+  const size = () => [box.offsetWidth, box.offsetHeight].join();   // 不受入场动画的缩放影响
+  const before = size(), title = notice.querySelector('.hs-t1').textContent;
+  assert(!notice.hidden && box.getBoundingClientRect().height > 40, 'shown');
+  const state = allow ? 'approved:ui_user' : 'rejected:ui_user';
+  Object.assign(op, {status: allow ? 'queued' : 'rejected', approval_state: state, updated_at: now()});
+  await apprPoll(); await settle();
+  assert(!notice.hidden && size() === before, 'size ' + before + ' -> ' + size());
+  assert(notice.querySelector('.hs-t1').textContent === title, 'same card');
+  assert(notice.innerText.includes(allow ? '已允许' : '已拒绝'), 'result: ' + notice.innerText);
+  assert(!notice.innerText.includes('可以继续'), 'a rejection must not claim it can continue');
+  apprRehost(true);
+  assert(!notice.hidden, 'a later refresh does not cut the result short');
+  await new Promise(ok => setTimeout(ok, 1700));
+  assert(notice.hidden, 'leaves on its own');
+}
+''' % ('true' if allow else 'false', 'true' if agent else 'false'), width, 800, 'dark')

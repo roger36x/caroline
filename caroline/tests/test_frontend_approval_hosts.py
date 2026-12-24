@@ -279,8 +279,8 @@ console.log(JSON.stringify(values));
 
     def test_全部处理后显示回执再退出(self):
         seg = fn("_apprRehostNow")
-        self.assertIn("_apprHadPending && !pendingIds.length", seg)
-        self.assertIn("}, 1600);", seg)
+        self.assertIn("!card && _apprHadPending && !notice.hidden && op", seg)
+        self.assertIn("apprRehost(true); }, 1600);", seg)
 
     def test_通知层级(self):
         m = re.search(r"\.appr-notice-host \{([^}]*)\}", CSS)

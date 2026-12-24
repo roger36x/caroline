@@ -8267,10 +8267,6 @@ html[data-theme="light"] .hs-sit-artifact-count { background: rgba(0,0,0,.06); c
   border-radius: 7px; background: transparent; color: #8c8c8c;
   font: inherit; font-size: 10.5px; cursor: pointer; }
 .appr-notice-next:hover { background: var(--surface-hover); color: #c4c4c4; }
-.appr-notice-done { display: grid; gap: 3px; padding: 14px; border: 1px solid rgba(255,255,255,.13);
-  border-radius: 12px; background: var(--surface-card); }
-.appr-notice-done b { color: #ededed; font-size: 13px; font-weight: 500; }
-.appr-notice-done span { color: #9a9a9a; font-size: 11px; }
 @keyframes appr-notice-in { from { transform: translateY(-7px) scale(.985); } }
 @media (max-width: 820px), (hover: none) and (pointer: coarse) {
   .appr-notice-host { --appr-top: max(calc(54px + env(safe-area-inset-top)), calc(var(--appr-title-bottom, 0px) + 10px)); right: 20px;
@@ -8283,8 +8279,6 @@ html[data-theme="light"] .hs-sit-artifact-count { background: rgba(0,0,0,.06); c
 }
 html[data-theme="light"] .appr-notice { color: var(--ink-66);
   box-shadow: 0 18px 44px rgba(20,20,20,.16), 0 3px 10px rgba(20,20,20,.08); }
-html[data-theme="light"] .appr-notice-done { border-color: rgba(0,0,0,.14); }
-html[data-theme="light"] .appr-notice-done b,
 html[data-theme="light"] .appr-notice-card .hs-t1 { color: #252525; }
 
 /* iOS 会在聚焦小于 16px 的可编辑控件时自动放大页面。只在窄屏触控设备抬高编辑字号，
@@ -8490,7 +8484,6 @@ html[data-theme="light"] .tu-host { --tu-a0: #eff2f5; --tu-a1: #aceebb; --tu-a2:
 :where(html.os-windows) .appr-copy b { font-weight: 500; }
 :where(html.os-windows) .appr-item.decided .appr-state { font-weight: 600; }
 :where(html.os-windows) .hs-sit-approval-clear { font-weight: 400; }
-:where(html.os-windows) .appr-notice-done b { font-weight: 550; }
 :where(html.os-windows) .hs-activity { font-weight: normal; }
 :where(html.os-windows) .tu-card h3 { font-weight: 620; }
 :where(html.os-windows) .tu-crumbs b { font-weight: 620; }
@@ -8772,8 +8765,6 @@ html[data-theme="light"] .asst-modal::backdrop { background: rgba(22, 22, 20, .1
   }
   html:not(.os-windows) .wf-memory-view .hs-text.md :is(p, li) { font-weight: 400; }
   html:not(.os-windows) #asset-body > .asset-reading { font-size: var(--phone-reading); line-height: 24px; }
-  html:not(.os-windows) .appr-notice-done b { font-size: var(--phone-list); }
-  html:not(.os-windows) .appr-notice-done span { font-size: var(--phone-meta); }
   html:not(.os-windows) .wf-task-markdown .md { font-size: var(--phone-reading); line-height: 1.5; }
   html:not(.os-windows) .wf-task-markdown .md h2 { font-size: 18px; }
   html:not(.os-windows) .wf-task-markdown .md h3 { font-size: var(--phone-control); }

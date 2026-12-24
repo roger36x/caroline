@@ -302,36 +302,31 @@ assert.equal(t3.hidden, false);
 assert.equal(t3.textContent, "需要你的确认");
 """)
 
-    def test_完成回执按刚处理完的是谁来说(self):
-        out = self.run_js("""
-const texts = [];
-function settle(ops) {
-  _apprItems.clear();
-  for (const id of [..._apprNodes.keys()]) { _apprNodes.get(id).remove(); _apprNodes.delete(id); }
-  ops.forEach((op) => _apprItems.set(op.id, op));
+    def test_处理结果写在刚处理的那张通知卡里(self):
+        self.run_js("""
+const third = () => {
+  const notice = document.getElementById("appr-notice");
+  return notice.hidden ? "" : notice.querySelector(".hs-t3").textContent.split(" · ")[0];
+};
+function decide(op, allow) {
+  Object.assign(op, { status: allow ? "queued" : "rejected",
+                      approval_state: (allow ? "approved" : "rejected") + ":ui_user" });
   apprSync();
 }
-function doneLine() {
-  const notice = document.getElementById("appr-notice");
-  const done = notice.querySelector(".appr-notice-done");
-  return done.hidden ? "" : done.querySelector("b").textContent + "|" + done.querySelector("span").textContent;
-}
-settle([agentOp()]); assert.equal(doneLine(), "");
-settle([]); texts.push(doneLine());
-settle([browserOp()]); assert.equal(doneLine(), "");
-settle([]); texts.push(doneLine());
-// 两类并存:先处理浏览器那条,最后剩下并处理的是子代理。
-settle([browserOp(), agentOp()]); settle([agentOp()]); settle([]); texts.push(doneLine());
-// 反过来:最后处理的是浏览器。
-settle([browserOp(), agentOp()]); settle([browserOp()]); settle([]); texts.push(doneLine());
-console.log(JSON.stringify(texts));
+const a = agentOp(), b = browserOp();
+_apprItems.set(b.id, b); _apprItems.set(a.id, a); apprSync();
+const card = document.getElementById("appr-notice").querySelector(".appr-notice-card");
+decide(a, true);
+assert.equal(card.dataset.op, b.id);                   // 还有待批:换到下一张,不插回执
+assert.equal(third(), "需要你的确认");
+decide(b, false);
+assert.equal(card.dataset.op, b.id);
+assert.equal(third(), "已拒绝");                       // 拒绝不能说成可以继续
+const c = agentOp({ id: "op_c" });
+_apprItems.set(c.id, c); apprSync(); decide(c, true);
+assert.equal(card.dataset.op, c.id);
+assert.equal(third(), "已允许");
 """)
-        self.assertEqual(json.loads(out), [
-            "审批已处理|子代理可以继续执行",
-            "审批已处理|浏览器可以继续执行",
-            "审批已处理|子代理可以继续执行",
-            "审批已处理|浏览器可以继续执行",
-        ])
 
     def test_不画进任何会话的主线过程_父会话与子会话开着也不画(self):
         self.run_js("""
@@ -402,9 +397,9 @@ assert.ok(!apiCalls.some((c) => c.url.includes("/permission")), "不走会话自
 assert.equal(_apprItems.get(op.id).approval_state, "approved:ui_user");
 assert.equal(_apprPending(_apprItems.get(op.id)), false);
 assert.equal(_apprNodes.get(op.id).querySelector(".appr-state").textContent, "已允许");
-const done = document.getElementById("appr-notice").querySelector(".appr-notice-done");
-assert.equal(done.hidden, false);
-assert.equal(done.querySelector("span").textContent, "子代理可以继续执行");
+const settled = document.getElementById("appr-notice");
+assert.equal(settled.hidden, false);
+assert.match(settled.querySelector(".hs-t3").textContent, /^已允许/);
 
 // 原生壳:同一个 decide 动作,只是经固定能力桥代发。
 const sent = [];
