@@ -30,6 +30,7 @@ let _apprLoaded = false;
 let _apprLoadError = "";
 let _apprPolling = false;
 let _apprPollPromise = null;
+let _apprBrowsing = [];         // 各会话最近在操作的浏览器标签,随审批账本一起取回
 const _apprNativePending = new Map();
 window.__approvalNativeResult = (message) => {
   const pending = _apprNativePending.get(String(message?.requestId || ""));
@@ -210,6 +211,118 @@ function _apprInputText(op) {
   return bits.join(" · ") || _apprDesc(op);
 }
 
+// 会话卡与通知的第二行:在哪一页上、会带来什么。节点编号这类内部定位只在悬停与信息卡详情里
+// 给出;将要写进页面的内容、要去的地址必须留在明面上——那正是人要判断的东西。
+// 确认前后是同一行字,卡片因此不会在点下去之后换说法。
+const _APPR_PAGE_MAX = 40;
+function _apprCardText(op) {
+  const page = _apprIsAgent(op) ? "" : _apprClip(op.page_title, _APPR_PAGE_MAX);
+  if (!page) return _apprInputText(op);
+  const { node_id, selector, ...input } = op.input || {};
+  const rest = _apprInputText({ ...op, input, intent: "" });
+  return rest === _apprDesc(op) ? page : page + " · " + rest;
+}
+
+// ---- 查看页面 --------------------------------------------------------------
+// 助理默认在后台操作自己打开的标签。入口只在这台电脑的浏览器里真有这张标签时给出:
+// 手机与普通浏览器看不到那一页,open 这类动作在确认之前标签也还不存在。
+function _apprTab(op) {
+  return op && op.app_id === "browser" && typeof browserNativeTab === "function"
+    ? browserNativeTab(op.resource_id) : null;
+}
+
+// 第三行:确认之前是入口或状态,之后是结果与时间。两种状态都占一行,卡片高度不变。
+function _apprThird(op) {
+  if (_apprReplying.has(op.id)) return { text: "处理中…" };
+  const tab = _apprTab(op);
+  if (!tab) return { text: "需要你的确认" };
+  return browserTabShown(tab.id) ? { text: "页面已打开" } : { text: "查看页面", view: true };
+}
+
+function _apprLook(id, op) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "hs-look";
+  b.textContent = "查看页面";
+  b.onclick = (event) => { event.stopPropagation(); apprViewPage(id, op); };
+  return b;
+}
+
+function apprViewPage(id, op) {
+  if (typeof browserViewTab !== "function" || !browserViewTab(id)) return;
+  apprRehost(true);
+  if (!op || !_apprPending(op)) return;
+  // 看页面需要时间:后端从此刻起把等待放宽一次。没放宽成功也不拦着看,提示条上的剩余时间
+  // 始终取后端给的那个值。
+  api("/workbench/app-control/approvals/viewed", {
+    method: "POST", headers: { "X-Desk-Approval-UI": "1", "content-type": "application/json" },
+    credentials: "same-origin", timeout: 10000, body: JSON.stringify({ operation_id: op.id }),
+  }).then((r) => {
+    const now = _apprItems.get(op.id);
+    if (now && r && r.approval_expires_at) now.approval_expires_at = r.approval_expires_at;
+    apprRehost();
+  }).catch((e) => {
+    if (typeof deskLog === "function") deskLog("[approval] 查看后延长等待失败:", (e && e.message) || e);
+  });
+}
+
+// 这段会话此刻正在操作的那张标签;没有在跑、这一轮还没碰过网页、或正等着人确认,都不算。
+function _apprOperating(v) {
+  if (!v || !v.busy) return null;
+  const row = _apprBrowsing.find((x) => x.session_id === v.sid);
+  const tab = row && typeof browserNativeTab === "function" ? browserNativeTab(row.resource_id) : null;
+  const turn = v.turns && v.turns[v.turns.length - 1];
+  if (!tab || !turn || Number(row.at || 0) * 1000 < Number(turn.uat || 0)) return null;
+  for (const op of _apprItems.values()) {
+    if (op.session_id === v.sid && _apprPending(op) && !_apprIsAgent(op)) return null;
+  }
+  return { id: tab.id, turn, name: _apprClip(row.page_title, _APPR_PAGE_MAX) || browserTabName(tab) };
+}
+
+// 过程区顶行下面的「正在操作:某页 查看页面」。等待确认时入口在卡片里,不重复给。
+function apprBrowsingPaint() {
+  if (typeof _hsViews === "undefined") return;
+  for (const v of _hsViews.values()) {
+    const act = _apprOperating(v);
+    const box = act && act.turn.procEl && act.turn.holder.contains(act.turn.procEl) ? act.turn.procEl : null;
+    const old = v.browsingEl;
+    const sig = box ? [act.id, act.name, browserTabShown(act.id) ? 1 : 0].join("\u0001") : "";
+    if (old && old.isConnected && old.parentNode === box && old._sig === sig) continue;
+    if (!old && !box) continue;
+    const change = () => {
+      if (old) old.remove();
+      v.browsingEl = null;
+      if (!box) return;
+      const el = document.createElement("div");
+      el.className = "hs-browsing";
+      el._sig = sig;
+      const name = document.createElement("span");
+      name.textContent = "正在操作：" + act.name;
+      el.appendChild(name);
+      if (!browserTabShown(act.id)) el.appendChild(_apprLook(act.id));
+      box.insertBefore(el, box.querySelector(".hs-proc-body"));
+      v.browsingEl = el;
+    };
+    if (typeof hsViewportChange === "function") hsViewportChange(v, change, false, "browsing");
+    else change();
+  }
+}
+
+// 浏览器页上方那行提示要的状态。只说能确定的:在等确认(还剩多久),或会话正在跑且用着这一页。
+function apprTabInfo(id) {
+  for (const op of _apprItems.values()) {
+    if (op.resource_id !== id || op.app_id !== "browser" || !_apprPending(op)) continue;
+    const left = Number(op.approval_expires_at || 0) - Date.now() / 1000;
+    return { pending: true, left: op.approval_expires_at ? Math.max(0, Math.floor(left)) : null };
+  }
+  if (typeof _hsViews === "undefined") return null;
+  for (const v of _hsViews.values()) {
+    const act = _apprOperating(v);
+    if (act && act.id === id) return { operating: true };
+  }
+  return null;
+}
+
 // 从飞书通知点进来的:fragment 带 operation id 与一次性票据。立刻查一次,不等下一轮轮询——
 // 人是特意点进来处理它的,再等五秒就成了「点了没反应」。
 // 参数用完即清:留着的话刷新一次又会跳一遍,而那条多半已经决定过了。
@@ -285,6 +398,7 @@ async function apprPoll() {
       const r = await (_apprHasNative() ? _apprNative("list") : _apprBrowser("list"));
       list = (r && (r.approvals || r.pending)) || [];
       if (!Array.isArray(list) || !r || (!r.approvals && !r.pending)) throw new Error("审批返回格式异常");
+      _apprBrowsing = Array.isArray(r.browsing) ? r.browsing : [];
       _apprLoaded = true;
       _apprLoadError = "";
     } catch (e) {
@@ -484,7 +598,7 @@ async function apprDecide(id, allow) {
     }
     if (card) {
       _apprPaint(card, op);
-      card.querySelector(".hs-t2").textContent = "提交失败：" + (e && e.message ? e.message : e);
+      card.querySelector(".hs-t3").textContent = "提交失败：" + (e && e.message ? e.message : e);
     }
   } finally {
     _apprReplying.delete(id);
@@ -710,6 +824,13 @@ function _apprRehostNow() {
     next.hidden = pendingIds.length < 2;
     next.textContent = `查看下一项 · ${at + 1}/${pendingIds.length}`;
   }
+  // 页面打开、关闭或切走都没有事件,第三行跟着巡检走;_apprPaint 内容不变时不动 DOM。
+  pendingIds.forEach((id) => {
+    const el = _apprCards.get(id);
+    if (el && el.isConnected) _apprPaint(el, _apprItems.get(id));
+  });
+  apprBrowsingPaint();
+  if (typeof browserRenderAgentTip === "function") browserRenderAgentTip();
   _apprHadPending = pendingIds.length > 0;
   if (pendingIds.length) _apprTailAgent = pendingIds.every((id) => _apprIsAgent(_apprItems.get(id)));
   if (!notice.hidden) _apprPositionNotice(notice);
@@ -772,9 +893,10 @@ function _apprPaint(el, op) {
   const busy = _apprReplying.has(op.id);
   const approved = String((op && op.approval_state) || "").startsWith("approved:");
   const title = _apprTitle(op);
-  const sub = pending && busy ? "处理中…" : _apprInputText(op);
+  const sub = _apprCardText(op);
+  const third = pending ? _apprThird(op) : null;
   const rawAt = pending ? 0 : Number((op && (op.updated_at || op.finished_at || op.created_at)) || 0);
-  const res = pending ? "" : _apprStateText(op)
+  const res = pending ? third.text : _apprStateText(op)
     + (rawAt > 0 ? " · " + new Date(rawAt > 1e11 ? rawAt : rawAt * 1000).toLocaleString() : "");
   // 五秒一轮的账本同步会把每张过程卡都重画一遍:换图标节点、换文本节点、重设 hidden。
   // 内容没变时这些都是空转,却让 WebKit 桌面端的滚动容器每轮往上跳一段再被贴底逻辑拉回
@@ -787,11 +909,14 @@ function _apprPaint(el, op) {
   el.classList.toggle("busy", busy);
   el.querySelector(".hs-ico").innerHTML = approved ? HS_ICONS.unlock : HS_ICONS.lock;
   el.querySelector(".hs-t1").textContent = title;
-  el.querySelector(".hs-t2").textContent = sub;
+  const t2 = el.querySelector(".hs-t2");
+  t2.textContent = sub;
+  t2.title = _apprInputText(op);
   const t3 = el.querySelector(".hs-t3");
   if (t3) {
-    t3.hidden = pending;
-    t3.textContent = res;
+    t3.hidden = false;
+    t3.textContent = third && third.view ? "" : res;
+    if (third && third.view) t3.appendChild(_apprLook(op.resource_id, op));
   }
   const acts = el.querySelector(".hs-acts");
   if (acts) {
@@ -804,7 +929,7 @@ function _apprPaint(el, op) {
 }
 
 // 通知卡没有信息卡条目的那一行上下文。浏览器动作的标题与参数已经够判断;子代理审批必须
-// 另外说清是谁在请求,借用卡片里待批时空着的第三行。_apprPaint 内容变化时会把这一行收回去,
+// 另外说清是谁在请求,它没有页面可看,第三行就用来写这个。_apprPaint 内容变化时会改写这一行,
 // 所以按节点当前内容判断,不另记签名;内容没变时不写 DOM(通知每秒巡检一次)。
 function _apprNoticeOrigin(el, op) {
   const t3 = el.querySelector(".hs-t3");

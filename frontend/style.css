@@ -6239,6 +6239,15 @@ html:not([data-theme="light"]) .hs-page .hs-text.md code:not(pre code, .hs-path)
   display: flex; align-items: center; justify-content: center;
 }
 .br-new:hover, .fa-new:hover { background: var(--lift-08); color: var(--text-strong); }
+/* 助理正在用这一页时的提示。网页是盖在上面的原生面板,提示只能占它上方的一行。 */
+.br-agent-tip { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; padding: 8px 14px;
+  border-bottom: 1px solid var(--lift-08); background: var(--lift-05); color: var(--ink-66); font-size: 12.5px; }
+.br-agent-tip[hidden], .br-agent-tip [hidden] { display: none; }
+.br-agent-tip p { flex: 1; min-width: 0; margin: 0; }
+.br-agent-tip b { margin-right: 8px; color: var(--ink-91); font-weight: 550; }
+.br-agent-tip.paused b { color: #f5a524; }
+html[data-theme="light"] .br-agent-tip.paused b { color: #a86400; }
+.br-agent-tip time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 网页视口:原生壳里这块是空的,WKWebView 面板按它的矩形盖上来(见 browserRect);
    无原生桥时里面放 iframe。 */
 .br-view { flex: 1; min-height: 0; position: relative; background: var(--app-pane-bg); }
@@ -8116,6 +8125,25 @@ html[data-theme="light"] .sm-pm-badge[data-status="active"] { color: #16794b; }
 .hs-page .hs-approval.busy { opacity: .72; }
 .hs-page .hs-approval .hs-lnk { padding: 0; border: 0; background: transparent; font-family: inherit; }
 .hs-page .hs-approval .hs-lnk:disabled { opacity: .55; cursor: default; }
+/* 第三行在确认前是「查看页面」或状态,确认后是结果与时间。行高写死,两种状态同高。 */
+.hs-page .hs-approval { position: relative; container-type: inline-size; }
+.hs-page .hs-approval .hs-t3 { height: 20px; line-height: 20px; }
+/* 查看入口:卡片里只有「允许」用蓝色,这里用亮灰白配一条很细的灰色下划线。 */
+.hs-look { padding: 0; border: 0; background: transparent; color: var(--ink-85);
+  font: inherit; white-space: nowrap; cursor: pointer; text-decoration: underline;
+  text-decoration-color: var(--ink-42); text-decoration-thickness: .5px; text-underline-offset: 3px; }
+.hs-look:hover { color: var(--ink-100); text-decoration-color: var(--ink-66); }
+.hs-browsing { display: flex; align-items: baseline; gap: 10px; margin: 6px 0 2px 14px;
+  font-size: 13px; color: var(--ink-66); }
+.hs-browsing > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 放不下一整行时按钮落到第三行右侧,标题用满宽度,最多两行。 */
+@container (max-width: 460px) {
+  .hs-page .hs-approval .hs-t1 { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2; }
+  .hs-page .hs-approval .hs-t3 { height: 26px; line-height: 26px; }
+  .hs-page .hs-approval:not(.resolved) .hs-t3 { padding-right: 92px; }
+  .hs-page .hs-approval .hs-acts { position: absolute; right: 12px; bottom: 10px; height: 26px; }
+}
 
 /* 信息卡里的紧凑审批条目。右上通知直接复用会话审批卡，不使用这套列表样式。 */
 .appr-item { border-radius: 10px; background: rgba(0,0,0,.13); overflow: hidden;

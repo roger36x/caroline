@@ -298,8 +298,8 @@ const b = browserOp();
 _apprItems.set(b.id, b);
 apprSync();
 assert.equal(card.dataset.op, b.id);
-assert.equal(t3.hidden, true);
-assert.equal(t3.textContent, "");
+assert.equal(t3.hidden, false);
+assert.equal(t3.textContent, "需要你的确认");
 """)
 
     def test_完成回执按刚处理完的是谁来说(self):

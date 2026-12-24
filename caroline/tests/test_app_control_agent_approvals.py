@@ -147,7 +147,7 @@ class AgentApprovalApi(unittest.TestCase):
 
     def test_没有适配器或适配器没有这两个方法时当作没有子代理审批(self):
         self.adapters.append(Plain())
-        self.assertEqual(self.listing(), {"pending": [], "approvals": []})
+        self.assertEqual(self.listing(), {"pending": [], "approvals": [], "browsing": []})
         self.assertEqual(self.call(api.PREFIX + "/approvals")[1], {"pending": []})
         code, _ = self.call(api.PREFIX + "/approvals/decide", "POST",
                             {"operation_id": "agentask_1", "approved": True})
@@ -246,7 +246,7 @@ class AgentApprovalApi(unittest.TestCase):
                          (200, "rejected", "rejected:ui_user"))
         self.assertEqual(fake.decided, [("agentask_1", True), ("agentask_2", False)])
         # 决定后不再留在账本里:记录在子会话自己的历史中。
-        self.assertEqual(self.listing(), {"pending": [], "approvals": []})
+        self.assertEqual(self.listing(), {"pending": [], "approvals": [], "browsing": []})
         with self.rt._lock:
             count = self.rt.db.execute("SELECT COUNT(*) c FROM operations").fetchone()["c"]
         self.assertEqual(count, 0, "子代理审批不写 operations 表")
@@ -341,6 +341,27 @@ class AgentApprovalApi(unittest.TestCase):
             self.assertEqual(fake.decided, [])
             self.assertEqual(decide(good), 200)
         self.assertEqual(fake.decided, [("agentask_1", True)])
+
+    def test_查看后延长等待只要求同源且不返回账本(self):
+        """桌面主页面没有审批 Cookie,原生桥又只认固定几种动作;这条只放宽一次等待时间。"""
+        op = self.browser_op(1)
+        good = {"X-Desk-Approval-UI": "1", "Host": "127.0.0.1:7777",
+                "Origin": "http://127.0.0.1:7777", "Sec-Fetch-Site": "same-origin"}
+
+        def viewed(headers):
+            h = Handler({"operation_id": op["id"]})
+            h.headers.update(headers)
+            api.handle(h, api.PREFIX + "/approvals/viewed", "", "POST")
+            return h.code, h.result
+
+        before = self.rt.pending_all()[0]["approval_expires_at"]
+        for bad in ({}, dict(good, Origin="http://evil.example"), dict(good, **{"Sec-Fetch-Site": "cross-site"})):
+            self.assertEqual(viewed(bad)[0], 403)
+        self.assertEqual(self.rt.pending_all()[0]["approval_expires_at"], before)
+        code, result = viewed(good)
+        self.assertEqual((code, list(result)), (200, ["approval_expires_at"]))
+        self.assertGreater(result["approval_expires_at"], before)
+        self.assertEqual(self.rt.pending_all()[0]["approval_state"], "pending")
 
     def test_带票据时拒绝_子代理审批不支持飞书深链(self):
         fake = FakeShepherd([ask(1)])

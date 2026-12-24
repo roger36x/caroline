@@ -214,7 +214,8 @@ function hsAsk(v, p) {
   v.awaitAsk = true;
   el._host = hsProcHost(t);
   el.innerHTML = '<div class="hs-ico">' + HS_ICONS.lock + "</div>"
-    + '<div class="hs-card-t"><div class="hs-t1"></div><div class="hs-t2"></div></div>'
+    + '<div class="hs-card-t"><div class="hs-t1"></div><div class="hs-t2"></div>'
+    + '<div class="hs-t2 hs-t3">需要你的确认</div></div>'   // 决定后同一行换成结果,卡片高度不变
     + '<div class="hs-acts"><span class="hs-lnk">拒绝</span><button class="hs-pill">允许</button></div>';
   // reason 是引擎自己写好的那句问话(codex 家族给,如「是否允许在 X 中创建 a.txt?」)。
   // 有就用它:比「请求执行 Bash」加一串参数更接近人要判断的那件事。
@@ -238,14 +239,14 @@ function hsAsk(v, p) {
       } else {
         actions.remove();
         if (allow) el.querySelector(".hs-ico").innerHTML = HS_ICONS.unlock;
-        el.querySelector(".hs-t2").textContent = allow ? "已允许" : "已拒绝";
+        el.querySelector(".hs-t3").textContent = allow ? "已允许" : "已拒绝";
       }
       hsStatus(v, "working", "处理中");
     } catch (error) {
       if (v.ask?.id === p.id) {
         v.ask.submitting = false;
         for (const button of actions.querySelectorAll("button")) button.disabled = false;
-        el.querySelector(".hs-t2").textContent = "审批提交失败：" + (error.message || "请重试");
+        el.querySelector(".hs-t3").textContent = "审批提交失败：" + (error.message || "请重试");
       }
     }
     // 回应之后核一次状态。等待期间到过的收尾帧被那道 awaitAsk 闸挡下了,而它不会重来
@@ -1168,4 +1169,5 @@ function hsBusy(v, on) {
   if (v.stick) hsViewportSchedule(v);
   v.el.classList.toggle("hs-busy", !!on);
   if (typeof paintAssistantActivity === "function") paintAssistantActivity();
+  if (typeof apprBrowsingPaint === "function") apprBrowsingPaint();
 }

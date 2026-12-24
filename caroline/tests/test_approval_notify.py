@@ -199,7 +199,9 @@ class FocusFromLink(unittest.TestCase):
         self.assertIn("NOTIFIED_TTL_S = 900", src)
         # 两档写在同一条查询里,免得两次扫描之间被通知的落进错的那一档
         seg = src[src.index("stale = self.db.execute"):]
-        seg = seg[:seg.index(").fetchall()")]
+        self.assertIn("self._APPROVAL_DEADLINE", seg[:seg.index(").fetchall()")])
+        seg = src[src.index("    _APPROVAL_DEADLINE = ("):]
+        seg = seg[:seg.index("@staticmethod")]
         self.assertIn("COALESCE(notified_at,0)>0", seg)
         self.assertIn("NOTIFIED_TTL_S, APPROVAL_TTL_S", seg)
 

@@ -1465,7 +1465,7 @@ function hsApply(v, type, p) {
         if (p.resolution === "approved") {
           const icon = ask.el.querySelector(".hs-ico"); if (icon) icon.innerHTML = HS_ICONS.unlock;
         }
-        const line = ask.el.querySelector(".hs-t2"); if (line) line.textContent = label;
+        const line = ask.el.querySelector(".hs-t3"); if (line) line.textContent = label;
       }
       hsStatus(v, "working", "处理中");
     }

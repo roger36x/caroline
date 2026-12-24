@@ -322,6 +322,7 @@ def handle(h, path, query, method):
                 out["pending"] = out["pending"] + agent[:room]
             if (params.get("include_resolved") or [""])[0] in ("1", "true", "yes"):
                 out["approvals"] = rt.approval_history(limit)
+                out["browsing"] = rt.browsing()
                 if agent:
                     # 界面靠这份清单画待批。上限与 approval_history 相同;位置不够时让出的是
                     # 最早的历史记录,不是正等着人处理的子代理审批。
@@ -354,6 +355,14 @@ def handle(h, path, query, method):
             # 要看得出这一次是谁在哪儿点的。
             return _ok(h, rt.approve(str(b.get("operation_id") or ""),
                                      bool(b.get("approved")), "ui_user", b.get("anchor")))
+
+        if path == PREFIX + "/approvals/viewed" and method == "POST":
+            # 只把等待时间放宽一次(上限见 VIEWED_TTL_S),既不返回账本也不影响决定,
+            # 所以只要求同源;走原生桥就得改两端的壳,不值得。
+            from .browser_auth import require_same_origin
+            require_same_origin(h)
+            op = rt.approval_viewed(str(_body(h).get("operation_id") or ""))
+            return _ok(h, {"approval_expires_at": op["approval_expires_at"]})
 
         if path == PREFIX + "/approvals/clear" and method == "POST":
             _approval_ui(h)

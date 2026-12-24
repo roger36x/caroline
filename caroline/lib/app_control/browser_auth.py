@@ -18,10 +18,13 @@ def _origin(value):
         return None
 
 
-def require_browser(h):
-    import remote_auth
+_FAIL = "审批身份验证失败，请从已登录的 Caroline 页面重新打开"
+
+
+def require_same_origin(h):
+    """只证明请求来自 Caroline 页面本身,不证明是谁。不得用于读取账本或作出决定。"""
     headers = h.headers
-    fail = AppControlError("审批身份验证失败，请从已登录的 Caroline 页面重新打开", 403)
+    fail = AppControlError(_FAIL, 403)
     if headers.get("X-Desk-Approval-UI") != "1":
         raise fail
     # 新浏览器的 Fetch Metadata 和旧 WebView 的 Origin/Referer 均须同源。
@@ -31,7 +34,13 @@ def require_browser(h):
     source = _origin(str(headers.get("Origin") or headers.get("Referer") or ""))
     if not source or source != _origin(source[0] + "://" + str(headers.get("Host") or "")):
         raise fail
-    cookie = remote_auth._cookie_of(headers.get("Cookie"), remote_auth.COOKIE)
+
+
+def require_browser(h):
+    import remote_auth
+    require_same_origin(h)
+    fail = AppControlError(_FAIL, 403)
+    cookie = remote_auth._cookie_of(h.headers.get("Cookie"), remote_auth.COOKIE)
     if not cookie:
         raise fail
     own = remote_auth.token()

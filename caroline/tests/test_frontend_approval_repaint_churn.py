@@ -26,6 +26,8 @@ const HS_ICONS = { lock: "<svg>lock</svg>", unlock: "<svg>unlock</svg>" };
 const _apprReplying = new Set();
 function _apprTitle(op) { return "title " + op.id; }
 function _apprInputText(op) { return "input " + op.id; }
+const _apprCardText = _apprInputText;
+function _apprThird() { return { text: "需要你的确认" }; }
 function _apprStateText(op) { return op.approval_state.startsWith("approved:") ? "已允许" : "已结束"; }
 let writes = 0;
 function node(cls) {
@@ -75,17 +77,19 @@ console.log(first > 0 && writes === first ? "ok" : "churn " + first + " -> " + w
 const el = card();
 _apprPaint(el, { id: "op1", approval_state: "pending", status: "waiting_user" });
 const hiddenWhilePending = el.parts[".hs-acts"].hidden;
+const resPending = [el.parts[".hs-t3"].hidden, el.parts[".hs-t3"].textContent];
 const before = writes;
 _apprPaint(el, { id: "op1", approval_state: "approved:user", status: "done", updated_at: 1700000000 });
 console.log(JSON.stringify({ hiddenWhilePending, repainted: writes > before,
   hiddenAfter: el.parts[".hs-acts"].hidden, icon: el.parts[".hs-ico"].innerHTML,
   subAfter: el.parts[".hs-t2"].textContent, resAfter: el.parts[".hs-t3"].textContent,
   resHiddenAfter: el.parts[".hs-t3"].hidden,
-  resolved: el.classList.contains("resolved") }));
+  resPending, resolved: el.classList.contains("resolved") }));
 """)
         import json
         got = json.loads(out)
         self.assertFalse(got["hiddenWhilePending"])
+        self.assertEqual(got["resPending"], [False, "需要你的确认"])   # 前后都占一行
         self.assertTrue(got["repainted"])
         self.assertTrue(got["hiddenAfter"])
         self.assertIn("unlock", got["icon"])

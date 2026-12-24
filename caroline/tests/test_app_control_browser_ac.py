@@ -96,8 +96,47 @@ class SessionIsolation(Base):
         self.assertEqual(self.rt.trace(old['id'], 's1')['page']['title'], '')
         self.assertEqual(self.rt.receipt(old['id'], 's1')['output']['title'], '发布管理')
         approval = next(a for a in self.rt.approval_history() if a['id'] == click['id'])
-        self.assertEqual((approval['page_title'], approval['page_url']), ('', ''))
+        # 显示它自己当时的页面,不是下一位使用者的 second。
+        self.assertEqual((approval['page_title'], approval['page_url']),
+                         ('发布管理', 'https://preview.test/release'))
         self.assertEqual(self.rt.resources('s2')[0]['title'], 'second')
+
+    def test_viewing_the_page_extends_the_wait_once(self):
+        self.observe()
+        op = self.rt.act(self.lease, 's1', 'click', {'selector': '#go'}, '1:7', 'first')
+        expires = lambda: self.rt.pending_all()[0]['approval_expires_at']
+        self.assertEqual(expires(), 1000 + 180)
+        self.now[0] = 1100
+        self.assertEqual(self.rt.approval_viewed(op['id'])['approval_expires_at'], 1100 + 600)
+        self.now[0] = 1500
+        self.rt.approval_viewed(op['id'])
+        self.assertEqual(expires(), 1700)           # 反复查看不会一直往后推
+        self.now[0] = 1699
+        self.assertEqual(len(self.rt.pending_all()), 1)
+        self.now[0] = 1700
+        self.assertEqual(self.rt.pending_all(), [])
+        self.assertEqual(self.rt.approval_history()[0]['approval_state'], 'timeout')
+        for target, status in ((op['id'], 409), ('op_missing', 404)):
+            with self.assertRaises(AppControlError) as caught:
+                self.rt.approval_viewed(target)
+            self.assertEqual(caught.exception.code, status)
+
+    def test_receipt_keeps_the_page_that_was_confirmed(self):
+        self.observe()
+        op = self.rt.act(self.lease, 's1', 'click', {'selector': '#go'}, '1:7', 'first')
+        self.run_op(op, version='1:8')
+        self.run_op(self.rt.inspect(self.lease, 's1'),
+                    output={'title': '下一页', 'url': 'https://preview.test/next'}, version='1:8')
+        self.assertEqual(self.rt.approval_history()[0]['page_title'], '发布管理')
+
+    def test_browsing_names_the_latest_tab_of_each_session(self):
+        self.assertEqual(self.rt.browsing(), [])    # 只有委托,还没有动作
+        self.observe()
+        self.now[0] += 5
+        opened = self.rt.open_tab('s1', 'browser', 'https://a.test/', True)
+        rows = self.rt.browsing()
+        self.assertEqual([(r['session_id'], r['resource_id'], r['at']) for r in rows],
+                         [('s1', opened['resource_id'], 1005.0)])
 
     def test_missing_session_never_authorizes_lease_operations(self):
         # Both the transport and the Runtime must enforce the caller binding.

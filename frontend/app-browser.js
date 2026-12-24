@@ -64,6 +64,27 @@ function browserHandlesUrl(url) {
   try { return new URL(s, location.href).origin !== location.origin; } catch { return false; }
 }
 
+// 由原生面板承载的那张标签。没有原生壳时助理的标签不在这台设备上,一律当作没有。
+function browserNativeTab(id) {
+  return (NATIVE_BROWSER && browserTabs.find((t) => t.id === id && (t.curUrl || t.url))) || null;
+}
+function browserTabShown(id) { return browserActiveId === id && browserVisible(); }
+function browserTabName(t) {
+  const title = String(t.title || "");
+  return title && !/^Agent( · 新页)?$/.test(title) ? title : _browserHost(t.curUrl || t.url) || "网页";
+}
+// 在右侧打开助理正在操作的那张标签。与人点标签同一个口径:只看不会打断它。
+// 主区放不下并排时由 showAppSide 自己铺满,提示条里给「返回对话」。
+function browserViewTab(id) {
+  if (!browserNativeTab(id)) return false;
+  const p = browserEnsurePage(false);
+  if (!p) return false;
+  browserActivateTab(id, false);
+  if (!browserVisible()) showAppSide(p);
+  browserRenderAgentTip();
+  return browserTabShown(id);
+}
+
 // ---- 应用页宿主 ----
 function browserEnsurePage(show = true) {
   let p = browserPage();
@@ -174,6 +195,8 @@ function _browserBuild(host) {
     '<input class="ov-url br-url" spellcheck="false" autocomplete="off" placeholder="输入网址或搜索">' +
     '<div class="br-progress" role="progressbar" aria-label="网页加载进度" aria-hidden="true"><span></span></div>' +
     '</div>' +
+    '<div class="br-agent-tip" hidden><p><b></b><span></span></p><time></time>' +
+    '<button type="button" class="hs-look">返回对话</button></div>' +
     '<div class="br-view"><div class="br-empty">'
       + '<div class="br-new-page">'
       + `<div class="br-empty-mark">${_BR_ICON_GLOBE}</div>`
@@ -191,6 +214,7 @@ function _browserBuild(host) {
   const agentButton = host.querySelector(".br-agent");
   agentButton.style.width = "auto"; agentButton.style.minWidth = "34px"; agentButton.style.padding = "0 8px";
   agentButton.onclick = () => browserToggleAgentControl();
+  host.querySelector(".br-agent-tip .hs-look").onclick = () => hideAppSide(browserPage());
   const u = host.querySelector(".br-url");
   let selGuard = false;   // 鼠标聚焦时,focus 后的 mouseup 会把全选打回光标,吃掉这一次 mouseup
   u.onfocus = () => { const t = browserActiveTab(); u._editingTab = ""; if (t) { u.value = t.curUrl || t.url; } selGuard = true; u.select(); };
@@ -544,7 +568,36 @@ function browserSubmitUrl(raw) {
 }
 
 // ---- Agent 控制权：用户显式委托，任何手动切页/导航都收回 ----
+// 网页正文是原生面板,提示只能放在它上方。点击、滚动、按键都会被原生壳当成真人接管,
+// 等待中的确认随之取消,所以要在人动手之前说明。
+function browserRenderAgentTip() {
+  const p = browserPage(), tip = p && p.el && p.el.querySelector(".br-agent-tip");
+  if (!tip) return;
+  const t = browserActiveTab(), state = t && browserControlState.get(t.id);
+  const info = t && typeof apprTabInfo === "function" ? apprTabInfo(t.id) : null;
+  const paused = !!(state && state.status === "paused");
+  let lead = "", rest = "", time = "";
+  if (paused) {
+    lead = "助理已暂停"; rest = "停手几秒后，它会重新读取页面再继续。";
+  } else if (info && info.pending) {
+    lead = "助理在等你确认"; rest = "可以放心查看；在页面里点击、滚动或输入会暂停它，这次确认也会作废。";
+    if (info.left !== null) time = `剩余 ${Math.floor(info.left / 60)}:${String(info.left % 60).padStart(2, "0")}`;
+  } else if (info && info.operating) {
+    lead = "助理正在操作"; rest = "在页面里点击、滚动或输入会暂停它。";
+  }
+  const alone = appPageInSide(p) && !!$("#main")?.classList.contains("app-side-full");
+  const sig = [lead, rest, time, alone].join("\u0001");
+  if (tip._sig === sig) return;
+  tip._sig = sig;
+  tip.hidden = !lead;
+  tip.classList.toggle("paused", paused);
+  tip.querySelector("b").textContent = lead;
+  tip.querySelector("span").textContent = rest;
+  tip.querySelector("time").textContent = time;
+  tip.querySelector(".hs-look").hidden = !alone;
+}
 function browserRenderAgentControl() {
+  browserRenderAgentTip();
   const p = browserPage(), button = p && p.el && p.el.querySelector(".br-agent");
   if (!button) return;
   const t = browserActiveTab(), state = t && browserControlState.get(t.id);

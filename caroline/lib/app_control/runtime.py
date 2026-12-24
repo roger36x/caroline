@@ -34,6 +34,9 @@ APPROVAL_TTL_S = 180
 # 延后 25 秒才发(见 NOTIFY_DELAY_S),人还要解锁手机、点开链接、等 Caroline 加载,余量所剩
 # 无几——赶到时看到的常是一张已超时的死卡,比不通知更让人无从判断。
 NOTIFIED_TTL_S = 900
+# 人点了「查看页面」:从那一刻起至少再留这么久。只认第一次查看,反复点不会无限延长;
+# 最晚落在创建后 APPROVAL_TTL_S + VIEWED_TTL_S,仍短于租约与 CLI 等待的 900 秒。
+VIEWED_TTL_S = 600
 HOST_ONLINE_TTL_S = 5
 DESKTOP_STATUS_TTL_S = 30
 DESKTOP_PROTOCOL = "desk.desktop-control/v1alpha1"
@@ -299,6 +302,9 @@ class AppControlRuntime(NativeL1Mixin):
                               ("wait_deadline", "REAL"),
                               ("poll_after", "REAL NOT NULL DEFAULT 0"),
                               ("approval_guard_json", "TEXT NOT NULL DEFAULT ''"),
+                              ("approval_viewed_at", "REAL"),
+                              ("page_title", "TEXT NOT NULL DEFAULT ''"),
+                              ("page_url", "TEXT NOT NULL DEFAULT ''"),
                               ("dispatch_id", "TEXT NOT NULL DEFAULT ''"),
                               ("observe_after_json", "TEXT NOT NULL DEFAULT ''"),
                               ("intent", "TEXT NOT NULL DEFAULT ''"),
@@ -845,8 +851,7 @@ class AppControlRuntime(NativeL1Mixin):
         # 之间又有动作被通知,落进错的那一档。
         stale = self.db.execute(
             "SELECT id,app_id,resource_id,lease_id FROM operations WHERE status='waiting_user' "
-            "AND created_at + (CASE WHEN COALESCE(notified_at,0)>0 THEN ? ELSE ? END) <= ?",
-            (NOTIFIED_TTL_S, APPROVAL_TTL_S, now)
+            "AND " + self._APPROVAL_DEADLINE + " <= ?", (now,)
         ).fetchall()
         for row in stale:
             self.db.execute(
@@ -880,6 +885,11 @@ class AppControlRuntime(NativeL1Mixin):
     @staticmethod
     def _lease_dict(row):
         return dict(row) if row else None
+
+    _APPROVAL_DEADLINE = (
+        "MAX(created_at + (CASE WHEN COALESCE(notified_at,0)>0 THEN %d ELSE %d END),"
+        " COALESCE(approval_viewed_at,-%d) + %d)"
+        % (NOTIFIED_TTL_S, APPROVAL_TTL_S, VIEWED_TTL_S, VIEWED_TTL_S))
 
     @staticmethod
     def _operation_dict(row):
@@ -1622,6 +1632,11 @@ class AppControlRuntime(NativeL1Mixin):
                         and snapshot.get('observation_version') == expected_version):
                     self.db.execute('UPDATE operations SET approval_guard_json=? WHERE id=?',
                                     (_json(guard), operation_id))
+            if needs_approval:
+                # 记下确认当时的页面。回执若现查最近一次观察,跳页之后会显示成后来那一页。
+                seen = self._page_of(lease["app_id"], lease["resource_id"], lease["id"])
+                self.db.execute("UPDATE operations SET page_title=?,page_url=? WHERE id=?",
+                                (*seen, operation_id))
             self._event("waiting_user" if needs_approval else "changed", lease["app_id"],
                         lease["resource_id"], lease_id, operation_id,
                         {"status": status, "name": name, "effect": effect})
@@ -1998,16 +2013,56 @@ class AppControlRuntime(NativeL1Mixin):
         没有这两项,人看到的是「点击页面元素」却不知道点的是哪个站。"""
         cache = {}
         for op in ops:
+            if op.get("status") == "waiting_user":
+                op["approval_expires_at"] = self.db.execute(
+                    "SELECT " + self._APPROVAL_DEADLINE + " t FROM operations WHERE id=?",
+                    (op["id"],)).fetchone()["t"]
+            if op.get("page_title") or op.get("page_url"):
+                continue                # 入队时已经记下;旧记录没有这两项,才现查
             key = (op.get("app_id"), op.get("resource_id"), op.get('lease_id'))
             if key not in cache:
-                row = self.db.execute(
-                    "SELECT value_json FROM observations WHERE app_id=? AND resource_id=? AND lease_id=?", key
-                ).fetchone()
-                value = _loads(row["value_json"], {}) if row else {}
-                value = value if isinstance(value, dict) else {}
-                cache[key] = (str(value.get("title") or ""), str(value.get("url") or ""))
+                cache[key] = self._page_of(*key)
             op["page_title"], op["page_url"] = cache[key]
         return ops
+
+    def _page_of(self, app_id, resource_id, lease_id):
+        """最近一次 document 观察里的页面标题与地址;没有观察过就是空。"""
+        row = self.db.execute(
+            "SELECT value_json FROM observations WHERE app_id=? AND resource_id=? AND lease_id=?",
+            (app_id, resource_id, lease_id)).fetchone()
+        value = _loads(row["value_json"], {}) if row else {}
+        value = value if isinstance(value, dict) else {}
+        return str(value.get("title") or ""), str(value.get("url") or "")
+
+    def approval_viewed(self, operation_id):
+        """人打开了待确认动作所在的页面:给他看完再决定的时间。不改变审批结果。"""
+        now = self.clock()
+        with self._lock, self.db:
+            self._expire()
+            self.db.execute(
+                "UPDATE operations SET approval_viewed_at=? "
+                "WHERE id=? AND status='waiting_user' AND approval_viewed_at IS NULL",
+                (now, operation_id))
+            row = self.db.execute("SELECT * FROM operations WHERE id=?", (operation_id,)).fetchone()
+            if not row:
+                raise AppControlError("动作不存在", 404)
+            if row["status"] != "waiting_user":
+                raise AppControlError("动作当前不等待确认", 409)
+            return self._with_page([self._operation_dict(row)])[0]
+
+    def browsing(self):
+        """每段会话最近在操作哪一张浏览器标签。界面据此给出「查看页面」的入口。"""
+        with self._lock, self.db:
+            self._expire()
+            rows = self.db.execute(
+                "SELECT l.id,l.session_id,l.resource_id,MAX(o.created_at) at "
+                "FROM leases l JOIN operations o ON o.lease_id=l.id "
+                "WHERE l.app_id='browser' AND l.status IN ('active','paused') "
+                "GROUP BY l.id ORDER BY at").fetchall()
+            latest = {row["session_id"]: row for row in rows if row["session_id"]}
+            return [{"session_id": sid, "resource_id": row["resource_id"], "at": row["at"],
+                     "page_title": self._page_of("browser", row["resource_id"], row["id"])[0]}
+                    for sid, row in latest.items()]
 
     def approval_history(self, limit=200):
         """近期审批账本。决定后仍返回，供会话正文刷新或跨端重建时恢复回执。"""

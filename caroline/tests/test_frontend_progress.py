@@ -268,7 +268,7 @@ const v={sid:'s',turns:[{holder:{insertBefore(){}},parts:new Map()}]};
 hsAsk(v,{id:'approval',tool:'Bash',reason:'Allow?'});
 (async()=>{await fields['.hs-pill'].onclick();assert.equal(actionsRemoved,0);
 assert.equal(v.awaitAsk,true);assert.equal(v.ask.submitting,false);assert.equal(button.disabled,false);
-assert.match(fields['.hs-t2'].textContent,/审批提交失败/);
+assert.match(fields['.hs-t3'].textContent,/审批提交失败/);
 })().catch(e=>{console.error(e);process.exitCode=1});
 ''')
 
