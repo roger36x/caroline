@@ -218,6 +218,80 @@ function hsTasksWire(v) {
   box.querySelector(".hs-sit-task-add").onclick = () => hsOpenTaskCreateDialog(v);
 }
 
+// ---- 信息栏「安排」 ---------------------------------------------------------
+// 只列与当前会话或助理有关的；待确认的不论发给谁都列在最前，否则它不会生效也没人看见。
+function hsSituationArrangementItems(v, items) {
+  const dom = v.arrangementsDom || DESKTOP;
+  const mine = (x) => x.target?.mode === "new" ? (x.target.domain || DESKTOP) === dom : x.target?.session_id === v.sid;
+  return (items || []).filter((x) => !x.confirmed || mine(x))
+    .sort((a, b) => Number(!!a.confirmed) - Number(!!b.confirmed));
+}
+
+function hsSituationArrangementState(x) {
+  const last = x.last_run?.status;
+  if (!x.confirmed) return "arr.needConfirm";
+  if (last === "waiting") return "arr.waiting";
+  if (last === "running") return "arr.running";
+  if (!x.enabled) return "arr.paused";
+  if (last === "failed" || last === "unknown") return "arr.attention";
+  return ["once", "custom"].includes(x.trigger?.kind) && !x.next_at ? "arr.ended" : "";
+}
+
+function hsSituationArrangementsOpen(item) {
+  if (item) {
+    _arrFilter = "all"; _arrQuery = "";
+    _arrOpen.add(`arr:${item.backend || "desktop"}:${item.id}`);
+  }
+  openArrangementsPage();
+}
+
+function hsSituationArrangementsPaint(v, all) {
+  const box = v?.el?.querySelector(".hs-sit-arrangements");
+  if (!box) return;
+  const items = hsSituationArrangementItems(v, all);
+  const pending = items.filter((x) => !x.confirmed).length;
+  const count = box.querySelector(".hs-sit-tasks-count");
+  count.hidden = !items.length;
+  if (items.length) DeskI18n.bind(count, pending ? "sit.arrangementsPending" : "ctx.arrangementCount", { count: pending || items.length });
+  hsTasksStatus(box, items.length ? "" : "sit.noArrangements");
+  const list = box.querySelector(".hs-sit-task-list");
+  list.replaceChildren(...items.map((x) => {
+    const row = document.createElement("button");
+    row.type = "button"; row.className = "hs-sit-task-row";
+    row.innerHTML = '<span class="hs-sit-task-dot" aria-hidden="true"></span><span class="hs-task-t"></span><span class="hs-sit-task-meta"></span>';
+    row.querySelector(".hs-task-t").textContent = x.name || x.instruction;
+    const meta = row.querySelector(".hs-sit-task-meta"), state = hsSituationArrangementState(x);
+    if (state) DeskI18n.bind(meta, state); else meta.textContent = _arrNext(x.next_at);
+    row.onclick = () => hsSituationArrangementsOpen(x);
+    return row;
+  }));
+  list.hidden = !items.length;
+}
+
+async function hsSituationArrangementsSync(v) {
+  const box = v?.el?.querySelector(".hs-sit-arrangements");
+  if (!box || !hsSituationVisible(v)) return;
+  const load = v.arrangementsLoad = (v.arrangementsLoad || 0) + 1;
+  // 归属决定列哪些；取不到归属时按桌面处理，仍能看到发给本会话和待确认的。
+  if (!v.ephemeral) v.arrangementsDom = await hsSessionDomain(v) || "";
+  let data;
+  try { data = await api("/workbench/arrangements", { timeout: 20000 }); }
+  catch { if (load === v.arrangementsLoad && v.el.isConnected) hsTasksStatus(box, "sit.arrangementsUnavailable"); return; }
+  if (load === v.arrangementsLoad && v.el.isConnected) hsSituationArrangementsPaint(v, data.items);
+}
+
+function hsSituationArrangementsWire(v) {
+  const box = v.el.querySelector(".hs-sit-arrangements");
+  const head = box.querySelector(".hs-sit-tasks-head"), body = box.querySelector(".hs-sit-tasks-body");
+  head.onclick = () => {
+    body.hidden = !body.hidden;
+    head.setAttribute("aria-expanded", String(!body.hidden));
+  };
+  box.querySelector(".hs-sit-task-add").onclick = () => _arrEditSheet(null, {
+    sessionID: v.ephemeral ? "" : v.sid, onSaved: () => hsSituationArrangementsSync(v) });
+  box.querySelector(".hs-sit-arrangements-all").onclick = () => hsSituationArrangementsOpen();
+}
+
 function hsOpenTaskCreateDialog(v) {
   const dom = v.taskDom;
   if (!dom || document.querySelector(".hs-task-create[open]")) return;

@@ -11,8 +11,8 @@ Caroline brings AI sessions, project materials, and reusable tools into one work
 | Dispatch read-only subtasks | Subagents in Pi sessions | Status details, result messages, unified time limits, and interruption/cancellation |
 | Keep a project moving | Assistants and their sessions | Project background, code repository references, tasks, and conversations |
 | Track to-dos | Assistant tasks, the Tasks page | Status and details from the same TASKS.md |
-| Repeat work | Arrangements → Local | The message, the receiving conversation, and time rules |
-| See background maintenance | Arrangements → System | Status of system jobs and their controls |
+| Repeat work | Information panel → Schedules | The message, the receiving conversation, and time rules |
+| See background maintenance | Settings → System schedules | Status of system jobs and their controls |
 | Use tools | Apps → All / Official / Local | Tools and apps you can open repeatedly |
 | Connect Feishu messages | Agents → Feishu Bot | Bot connection, execution settings, and conversation records |
 | Use knowledge and skills | Agents → Knowledge / Skills | Mount status, install source, version, and usage records |

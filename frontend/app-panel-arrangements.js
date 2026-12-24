@@ -8,7 +8,7 @@ const _ARR_ICONS = {
   close: "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"desk-reviewed-icon\" data-desk-icon=\"_ARR_ICONS.close\" aria-hidden=\"true\"><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m7.2 7.2 17.6 17.6M24.8 7.2 7.2 24.8\" /></g></svg>",
   who: "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"desk-reviewed-icon\" data-desk-icon=\"_ARR_ICONS.who\" aria-hidden=\"true\"><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"16\" cy=\"10.1\" r=\"5.2\" /><path d=\"M5.7 27v-1.2a8 8 0 0 1 8-8h4.6a8 8 0 0 1 8 8V27\" /></g></svg>",
 };
-const _ARR_CREATE_PROMPT = "帮我创建一个安排。请使用 make-arrangement skill：先通过对话确认每次要做什么、何时执行；信息不足时继续问我。创建后由我在安排页确认才会生效。";
+const _ARR_CREATE_PROMPT = "帮我创建一个安排。请使用 make-arrangement skill：先通过对话确认每次要做什么、何时执行；信息不足时继续问我。创建后由我在右侧信息栏的「安排」里确认才会生效。";
 // 只有页面请求带此标记，后端据此区分用户本人与脚本、助理的调用。
 const _ARR_HEADERS = { "content-type": "application/json", "X-Caroline-Settings": "1" };
 let _arrCache = { items: [], peers: [], sessions: [], system: null, backend: "desktop", error: "" };
@@ -204,6 +204,8 @@ async function _arrLoad(seq) {
     _arrCache.items = results[0].value.items || [];
     _arrCache.backend = results[0].value.backend || "desktop";
     _arrCache.peers = results[0].value.peers || [];
+    // 在管理页确认、暂停或删除后，信息栏同步更新。
+    hsSituationArrangementsPaint(hsSituationCurrentView(), _arrCache.items);
   }
   else _arrCache.error = results[0].reason.message || "取不到安排";
   if (results[1].status === "fulfilled") {

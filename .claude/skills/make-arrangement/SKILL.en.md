@@ -38,7 +38,7 @@ If the conversation is busy, the message waits, and only one per arrangement is 
 
 The instruction must make sense on its own: say what to do, where to look, and when to stop. For releases, deployments, and similar work, say to check the actual state first and never submit twice.
 
-Times use this machine's time zone; convert if the user specifies another. After creating, report the name, recipient, and schedule, and ask the user to open Arrangements → Local and choose "确认并启用" (confirm and enable). Do not say the arrangement is active before that.
+Times use this machine's time zone; convert if the user specifies another. After creating, report the name, recipient, and schedule, and ask the user to open it from "Schedules" in the information panel to the right of the conversation and choose "确认并启用" (confirm and enable). Do not say the arrangement is active before that.
 
 ## Limits
 

@@ -49,6 +49,19 @@ function hsSituationMarkup() {
       + '<p class="hs-sit-task-status hs-sit-muted" role="status" hidden></p>'
       + '<div class="hs-sit-tasks-body" hidden><div class="hs-sit-task-list" hidden></div></div>'
     + '</section>'
+    // 与任务分区同一套样式；侧栏不显示安排，这里是它的固定入口，没有安排时也保留。
+    + '<section class="hs-sit-sec hs-sit-arrangements hs-sit-tasks">'
+      + '<div class="hs-sit-tasks-bar">'
+        + '<button type="button" class="hs-sit-head hs-sit-tasks-head" aria-expanded="false">'
+          + '<h2>安排</h2><span class="hs-sit-tasks-count" hidden></span>'
+          + '<svg class="hs-sit-action-icon appr-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>'
+        + '</button>'
+        + '<button type="button" class="hs-sit-task-add" aria-label="新建安排" aria-haspopup="dialog">' + addIcon + '</button>'
+      + '</div>'
+      + '<p class="hs-sit-task-status hs-sit-muted" role="status" hidden></p>'
+      + '<div class="hs-sit-tasks-body" hidden><div class="hs-sit-task-list" hidden></div>'
+        + '<button type="button" class="hs-sit-project-more hs-sit-arrangements-all"></button></div>'
+    + '</section>'
     + '<section class="hs-sit-sec hs-sit-records">'
       + '<h2 class="hs-sit-records-title">项目与记录</h2>'
       + '<section class="hs-sit-sec hs-sit-projects">'
@@ -129,6 +142,9 @@ function hsSituationI18n(el) {
   bind('.hs-sit-approval-clear', 'sit.clear');
   bind('.hs-sit-tasks-head h2', 'ctx.task');
   bind('.hs-sit-task-add', 'sit.newTask', 'aria-label');
+  bind('.hs-sit-arrangements h2', 'nav.arrangements');
+  bind('.hs-sit-arrangements .hs-sit-task-add', 'arr.new', 'aria-label');
+  bind('.hs-sit-arrangements-all', 'sit.allArrangements');
   bind('.hs-sit-projects .hs-sit-head h2', 'sit.projects');
   bind('.hs-sit-artifact-head h2', 'sit.artifacts');
   bind('.hs-sit-artifact-filter', 'sit.filterArtifacts', 'placeholder');
@@ -747,6 +763,7 @@ async function hsSituationSync(v, force = false) {
   // 收起时不取。任务独立加载，不等项目 Git 探测或制品请求完成。
   if (!force && !hsSituationVisible(v)) return;
   hsTasksSync(v);
+  hsSituationArrangementsSync(v);
   if (v.situationBusy) return;
   v.situationBusy = true;
   try {
@@ -787,6 +804,7 @@ function hsSituationWire(v) {
   if (!el.querySelector('.hs-sit')) return;
   hsSituationI18n(el);
   hsTasksWire(v);
+  hsSituationArrangementsWire(v);
   el.classList.toggle('hs-sit-open', hsSituationPrefOpen());
   const projects = el.querySelector('.hs-sit-projects');
   const projectAdd = el.querySelector('.hs-sit-project-add');

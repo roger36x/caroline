@@ -1,13 +1,15 @@
 # Arrangements
 
-An arrangement is a scheduled message: at the set time, Caroline sends the instruction you wrote to a conversation, which carries it out. The sidebar has two sections. "Local" manages the arrangements you create; "System" shows Caroline's background maintenance jobs.
+An arrangement is a scheduled message: at the set time, Caroline sends the instruction you wrote to a conversation, which carries it out. Open it from the "Schedules" section in the information panel to the right of a conversation. Caroline's background maintenance jobs are in "Settings → System schedules".
 
 ## Creating
 
-In "Arrangements → Local", choose New, write the message, then choose the conversation and the time.
+Choose the plus button beside "Schedules", write the message, then choose the conversation and the time.
 
 - **Send to an existing conversation**: for ongoing work that needs earlier context, such as having an assistant check feedback regularly.
 - **Start a new conversation each time**: for independent work such as a daily report. The conversation is created under the assistant you choose.
+
+Expand the section to see arrangements related to this conversation or assistant, and every one waiting for your confirmation. "All schedules" opens the management page.
 
 Supported schedules are manual only, a specific date and time, a fixed interval in minutes, daily, working days, weekly, and custom repetition. Times are calculated in this machine's time zone. After saving you can send it now, pause, resume, or delete it.
 

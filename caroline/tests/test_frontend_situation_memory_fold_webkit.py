@@ -16,7 +16,7 @@ const prefs=new Map(),localStorage={getItem:key=>prefs.get(key)||null,setItem:(k
 const _hsViews=new Map(),calls=[],readers=[];
 function hsSituationArtifactsFolded(){return false;}
 function hsSituationPrefOpen(){return true;}
-function hsSituationI18n(){} function hsSituationTipBind(){} function hsSituationPaintChanges(){} function hsTasksWire(){}
+function hsSituationI18n(){} function hsSituationTipBind(){} function hsSituationPaintChanges(){} function hsTasksWire(){} function hsSituationArrangementsWire(){}
 function hsHidden(){return true;}
 function projectMemoryBodyHtml(){return '<h2>项目概况</h2><p>Synthetic overview.</p>';}
 function openWorkflowMemory(p){readers.push(p);}

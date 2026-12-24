@@ -29,7 +29,7 @@ class SessionSituationCard(unittest.TestCase):
             + block[block.index("hs-sit-recap"):block.index("hs-sit-approvals")]
         self.assertNotIn("chev", rest)
         self.assertNotIn("svg", rest)
-        self.assertEqual(block.count("appr-chev"), 4)
+        self.assertEqual(block.count("appr-chev"), 5)
 
     def test_项目默认三条且可展开收起(self):
         self.assertIn("HS_SIT_PROJECT_LIMIT = 3", CHAT)
