@@ -124,6 +124,29 @@ def test_follow_never_reads_the_trial_adapter(world, monkeypatch):
         memory_targets.resolve('as-parent')
 
 
+@pytest.mark.parametrize('saved,label', [({'model': 'opus'}, 'Claude Code · opus'), ({}, 'Claude Code')])
+def test_memory_follows_a_main_session_from_before_shepherd(world, monkeypatch, saved, label):
+    """2026-12-24：440049f 之后，旧对话的助理整理记忆会直接报错。"""
+    import engine
+    from engine_adapters import ClaudeAdapter, persist
+    native = ClaudeAdapter(str(world.root / 'native'), str(world.root / 'work'), mock.Mock())
+    sid = native.create_session('as-parent', opts=saved)['id']
+    monkeypatch.setattr(persist, '_ADAPTERS', [world.adapter])
+    def load(name):
+        if name != 'claude':
+            raise RuntimeError('engine unavailable')
+        return native
+    monkeypatch.setattr(engine, '_adapter', load)
+    # The registered default differs: the conversation decides, not the registry.
+    entry = {'session': sid, 'engine': 'codex', 'model': 'gpt'}
+    with mock.patch('domains._domain_entry', return_value=entry):
+        assert memory_targets.resolve('as-parent') == {
+            'engine': 'claude', 'model': saved.get('model', 'default'), 'label': label}
+        native.index.pop(sid)
+        with pytest.raises(memory_targets.TargetError, match='主会话'):
+            memory_targets.resolve('as-parent')
+
+
 def test_paused_connection_fails_closed(world):
     sid, registry = world.managed_parent('codex')
     ad = world.adapter

@@ -57,15 +57,27 @@ def adapter():
     return None
 
 
+def _native_session(sid):
+    """统一使用 Shepherd 之前建的主会话仍由原引擎持有；返回 ``(引擎, 模型)``，没有则为 None。"""
+    import engine as host
+    from workbench import _wb_state_read
+    for name in host.GUI_ENGINES:
+        try:
+            native = host._adapter(name)
+        except Exception:
+            continue   # 某个引擎不可用时继续找；都找不到由调用方报错
+        if sid in native.index:
+            saved = (_wb_state_read().get("engine_opts") or {}).get(name) or {}
+            return name, str((native.session_options(sid, saved) or {}).get("model") or "")
+    return None
+
+
 def _main_session(ad, ws):
     """助理的主会话；普通工作区没有登记主会话时，取其中最近活动的一段。"""
     import domains
     entry = domains._domain_entry(ws) or {}
     sid = str(entry.get("session") or "")
     if sid:
-        if sid not in ad.index:
-            # 不能退回登记的默认引擎：主会话可能正用着另一条连接。
-            raise TargetError("找不到助理的主会话，无法得知当前的引擎")
         return sid, entry
     rows = [(int(((row.get("time") or {}).get("updated")) or 0), key)
             for key, row in list(ad.index.items())
@@ -90,7 +102,13 @@ def resolve(ws, choice="follow"):
         if ad is None:
             raise TargetError("Caroline 后端未运行，无法得知助理当前的引擎")
         sid, entry = _main_session(ad, ws)
-        if sid:
+        if sid and sid not in ad.index:
+            native = _native_session(sid)
+            if native is None:
+                # 不能退回登记的默认引擎：主会话可能正用着另一条连接。
+                raise TargetError("找不到助理的主会话，无法得知当前的引擎")
+            engine, model = native
+        elif sid:
             import managed_text
             engine = ad.selected_engine(sid)
             binding, saved = managed_text.current(ad, sid)
