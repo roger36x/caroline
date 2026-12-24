@@ -154,7 +154,7 @@ class 前端(unittest.TestCase):
 
     def test_待批与回执都按锚点落在过程区(self):
         """过程卡由审批账本重建，待批可操作，决定后在原位变成回执。"""
-        self.assertIn("hsProcPlace(t, el, at)", JS)
+        self.assertIn("hsProcPlace(t, el, _apprAt(t, op))", JS)
         self.assertIn("hsProcHost(t)", JS)
         self.assertIn("hsProcReveal(t)", JS)
         self.assertNotIn("auth-tui-back", JS)
@@ -174,7 +174,8 @@ class 前端(unittest.TestCase):
     def test_审批按锚点与过程步骤混排且重复同步不搬节点(self):
         """两张连续审批应留在前后工具之间；五秒轮询不能反复移动已正确落位的卡。"""
         place = re.search(r"function hsProcPlace\(t, el, at\) \{[\s\S]+?\n\}", DETAIL).group(0)
-        appr_place = re.search(r"function _apprPlace\(t, el, op\) \{[\s\S]+?\n\}", JS).group(0)
+        appr_place = "".join(re.search(r"function " + name + r"\([^)]*\) \{[\s\S]+?\n\}", JS).group(0)
+                             for name in ("_apprAt", "_apprPlace"))
         script = r'''
 const assert = require("node:assert/strict");
 let moves = 0;

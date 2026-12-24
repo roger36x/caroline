@@ -8,6 +8,7 @@ from frontend_context_webkit import ROOT, function, pytestmark, webkit  # noqa: 
 APPROVAL = (ROOT / 'frontend/app-approval.js').read_text(encoding='utf-8')
 BROWSER = '\n'.join(function('app-browser.js', name) for name in (
     'browserNativeTab', 'browserTabShown', 'browserViewTab', 'browserRenderAgentTip'))
+PLACE = function('app-chat-detail.js', 'hsProcPlace')
 ASK = function('app-chat-overlays.js', 'hsAsk')
 BODY = '''<main id="main" style="display:block;width:%dpx"><div class="hs-page"><div id="turn"><div class="hs-proc open has-steps">
 <div class="hs-proc-bar">处理中</div><div class="hs-proc-body"></div></div></div></div></main>
@@ -33,8 +34,7 @@ const turn = {seq: 1, uat: Date.now() - 1000, parts: new Map(), procEl: proc, ho
 const view = {sid: 's1', busy: true, turns: [turn], el: $('.hs-page')};
 const _hsViews = new Map([['s1', view]]);
 const hsProcHost = () => proc.querySelector('.hs-proc-body');
-const hsProcPlace = (t, el) => hsProcHost().appendChild(el);
-const hsProcReveal = () => {};
+const hsProcReveal = () => {}, hsProcBox = () => proc;
 const now = () => Date.now() / 1000, calls = [];
 const op = {id: 'op1', app_id: 'browser', resource_id: 'tab-1', session_id: 's1', turn_seq: 1, name: 'click',
   kind: 'act', intent: '选择 Create component 进入创建表单', input: {node_id: '4:n54'}, effect: 'external_write',
@@ -48,7 +48,7 @@ async function api(path, opts) {
 }
 const card = () => $('#turn .hs-approval'), height = el => el.getBoundingClientRect().height;
 const settle = () => new Promise(ok => setTimeout(ok, 60));
-'''
+''' + PLACE
 
 
 @pytest.mark.desktop
@@ -83,10 +83,42 @@ async function run() {
   assert(line('.hs-t3').textContent.startsWith('已允许 · ') && height(c) === before, 'same height after the decision');
   assert(line('.hs-t2').textContent === '示例平台 · 选择组件类型 · 这会写入外部系统', 'second line unchanged');
   assert(tip.textContent.includes('助理正在操作'), 'tip follows the run');
+  assert(!line('.hs-t3 .hs-look'), 'no entry while the page is already open');
+  visible = false; apprRehost(true);
+  const again = line('.hs-t3 .hs-look');
+  assert(again && line('.hs-t3').textContent.startsWith('已允许 · ') && height(c) === before, 'entry stays after the decision');
+  assert(again.getBoundingClientRect().right <= c.getBoundingClientRect().right, 'entry fits');
+  const asked = calls.filter(([p]) => p.endsWith('/viewed')).length;
+  again.click(); await settle();
+  assert(side === 2 && !line('.hs-t3 .hs-look'), 'opens again');
+  assert(calls.filter(([p]) => p.endsWith('/viewed')).length === asked, 'nothing left to extend');
+  view.busy = false; visible = false; apprRehost(true);
+  assert(line('.hs-t3 .hs-look'), 'still there after the turn');
+  browserTabs.length = 0; apprRehost(true);
+  assert(!line('.hs-t3 .hs-look'), 'gone with the tab');
+  browserTabs.push({id: 'tab-1', url: 'https://cloud.test/new', agent: true}); view.busy = visible = true; apprRehost(true);
   browserControlState.set('tab-1', {status: 'paused'}); browserRenderAgentTip();
   assert(tip.textContent.includes('助理已暂停'), 'pause explained');
 }
 ''', width + 60, 800, theme)
+
+
+@pytest.mark.desktop
+def test_a_page_already_open_also_gets_more_time(webkit):
+    """2026-12-24 实测：页面先开着、确认后到时没有「查看页面」可点，等待时间就没有延长。"""
+    webkit(BODY % 720, STUBS + APPROVAL + BROWSER + r'''
+const asked = () => calls.filter(([p]) => p.endsWith('/viewed')).length;
+async function run() {
+  browserActiveId = 'other'; visible = true;
+  await apprPoll(); await settle();
+  assert(asked() === 0, 'another tab is not this page');
+  browserActiveId = 'tab-1'; apprRehost(true); await settle();
+  assert(asked() === 1, 'extended without a click');
+  assert(/^剩余 (10:00|9:5\d)$/.test($('.br-agent-tip time').textContent), 'time from the backend');
+  apprRehost(true); await apprPoll(); await settle();
+  assert(asked() === 1, 'only once');
+}
+''', 900, 800, 'dark')
 
 
 @pytest.mark.desktop
@@ -106,6 +138,32 @@ async function run() {
   assert(!$('.hs-browsing'), 'gone when the turn ends');
   view.busy = true; turn.uat = Date.now() + 5000; apprBrowsingPaint();
   assert(!$('.hs-browsing'), 'a page used by an earlier turn does not count');
+}
+''', 900, 800, 'dark')
+
+
+@pytest.mark.desktop
+def test_running_line_sits_at_the_step_that_used_the_page(webkit):
+    """2026-12-24 用户反馈：「正在操作」应按顺序排在对应步骤后，不应一直置顶。"""
+    webkit(BODY % 720, STUBS + APPROVAL + BROWSER + r'''
+const step = id => { const el = document.createElement('div'); el.id = id; el.textContent = id;
+  turn.parts.set(id, {id, el}); hsProcHost().appendChild(el); };
+const order = () => [...hsProcHost().children].map(el => el.id || 'row').join();
+async function run() {
+  Object.assign(op, {status: 'succeeded', approval_state: 'not_required'});
+  ledger.approvals = []; step('p1'); step('p2');
+  Object.assign(ledger.browsing[0], {after_part_id: 'p1', after_part_index: 1});
+  await apprPoll(); await settle();
+  assert(order() === 'p1,row,p2', 'after its step: ' + order());
+  const row = $('.hs-browsing');
+  step('p3'); apprRehost(true);
+  assert(order() === 'p1,row,p2,p3' && $('.hs-browsing') === row, 'later steps follow it: ' + order());
+  ledger.browsing[0].after_part_id = 'p3'; await apprPoll(); await settle();
+  assert(order() === 'p1,p2,p3,row' && document.querySelectorAll('.hs-browsing').length === 1, 'moves with the page: ' + order());
+  proc.classList.remove('open'); apprBrowsingPaint();
+  assert($('.hs-proc > .hs-browsing') && order() === 'p1,p2,p3', 'reachable while steps are folded');
+  proc.classList.add('open'); apprBrowsingPaint();
+  assert(order() === 'p1,p2,p3,row', 'back in place: ' + order());
 }
 ''', 900, 800, 'dark')
 

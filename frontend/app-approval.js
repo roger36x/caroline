@@ -230,29 +230,41 @@ function _apprTab(op) {
     ? browserNativeTab(op.resource_id) : null;
 }
 
-// 第三行:确认之前是入口或状态,之后是结果与时间。两种状态都占一行,卡片高度不变。
+// 第三行:确认之前是入口或状态,之后是结果与时间,那张标签还在就继续给入口。都占一行,卡片高度不变。
 function _apprThird(op) {
   if (_apprReplying.has(op.id)) return { text: "处理中…" };
   const tab = _apprTab(op);
+  if (!_apprPending(op)) {
+    const at = Number(op.updated_at || op.finished_at || op.created_at || 0);
+    return { text: _apprStateText(op)
+      + (at > 0 ? " · " + new Date(at > 1e11 ? at : at * 1000).toLocaleString() : ""),
+      view: !!tab && !browserTabShown(tab.id) };
+  }
   if (!tab) return { text: "需要你的确认" };
-  return browserTabShown(tab.id) ? { text: "页面已打开" } : { text: "查看页面", view: true };
+  return browserTabShown(tab.id) ? { text: "页面已打开" } : { text: "", view: true };
 }
 
-function _apprLook(id, op) {
+function _apprLook(id) {
   const b = document.createElement("button");
   b.type = "button";
   b.className = "hs-look";
   b.textContent = "查看页面";
-  b.onclick = (event) => { event.stopPropagation(); apprViewPage(id, op); };
+  b.onclick = (event) => { event.stopPropagation(); apprViewPage(id); };
   return b;
 }
 
-function apprViewPage(id, op) {
+function apprViewPage(id) {
   if (typeof browserViewTab !== "function" || !browserViewTab(id)) return;
   apprRehost(true);
-  if (!op || !_apprPending(op)) return;
-  // 看页面需要时间:后端从此刻起把等待放宽一次。没放宽成功也不拦着看,提示条上的剩余时间
-  // 始终取后端给的那个值。
+}
+
+// 看页面需要时间:待确认的那一页显示在右侧时,请后端把等待放宽一次。不问页面是从哪里打开的,
+// 确认到来之前就开着也算。每项只请求一次;没放宽成功也不拦着看,提示条上的剩余时间始终取后端给的值。
+const _apprViewed = new Set();
+function _apprExtend(op) {
+  const tab = _apprPending(op) && !_apprViewed.has(op.id) ? _apprTab(op) : null;
+  if (!tab || !browserTabShown(tab.id)) return;
+  _apprViewed.add(op.id);
   api("/workbench/app-control/approvals/viewed", {
     method: "POST", headers: { "X-Desk-Approval-UI": "1", "content-type": "application/json" },
     credentials: "same-origin", timeout: 10000, body: JSON.stringify({ operation_id: op.id }),
@@ -275,18 +287,20 @@ function _apprOperating(v) {
   for (const op of _apprItems.values()) {
     if (op.session_id === v.sid && _apprPending(op) && !_apprIsAgent(op)) return null;
   }
-  return { id: tab.id, turn, name: _apprClip(row.page_title, _APPR_PAGE_MAX) || browserTabName(tab) };
+  return { id: tab.id, turn, row, name: _apprClip(row.page_title, _APPR_PAGE_MAX) || browserTabName(tab) };
 }
 
-// 过程区顶行下面的「正在操作:某页 查看页面」。等待确认时入口在卡片里,不重复给。
+// 「正在操作:某页 查看页面」。过程展开时按最近一次网页动作的位置排在步骤之间;收起时步骤都看不见,
+// 放在顶行下面;动作没有记下位置时也放那里,不猜。等待确认时入口在卡片里,不重复给。
 function apprBrowsingPaint() {
   if (typeof _hsViews === "undefined") return;
   for (const v of _hsViews.values()) {
     const act = _apprOperating(v);
     const box = act && act.turn.procEl && act.turn.holder.contains(act.turn.procEl) ? act.turn.procEl : null;
     const old = v.browsingEl;
-    const sig = box ? [act.id, act.name, browserTabShown(act.id) ? 1 : 0].join("\u0001") : "";
-    if (old && old.isConnected && old.parentNode === box && old._sig === sig) continue;
+    const at = box && box.classList.contains("open") ? _apprAt(act.turn, act.row) : 0;
+    const sig = box ? [act.id, act.name, browserTabShown(act.id) ? 1 : 0, at].join("\u0001") : "";
+    if (old && old.isConnected && box && box.contains(old) && old._sig === sig) continue;
     if (!old && !box) continue;
     const change = () => {
       if (old) old.remove();
@@ -299,7 +313,8 @@ function apprBrowsingPaint() {
       name.textContent = "正在操作：" + act.name;
       el.appendChild(name);
       if (!browserTabShown(act.id)) el.appendChild(_apprLook(act.id));
-      box.insertBefore(el, box.querySelector(".hs-proc-body"));
+      if (at) hsProcPlace(act.turn, el, at);
+      else box.insertBefore(el, box.querySelector(".hs-proc-body"));
       v.browsingEl = el;
     };
     if (typeof hsViewportChange === "function") hsViewportChange(v, change, false, "browsing");
@@ -818,10 +833,11 @@ function _apprRehostNow() {
     next.textContent = `查看下一项 · ${at + 1}/${pendingIds.length}`;
   }
   // 页面打开、关闭或切走都没有事件,第三行跟着巡检走;_apprPaint 内容不变时不动 DOM。
-  pendingIds.forEach((id) => {
+  ids.forEach((id) => {
     const el = _apprCards.get(id);
     if (el && el.isConnected) _apprPaint(el, _apprItems.get(id));
   });
+  pendingIds.forEach((id) => _apprExtend(_apprItems.get(id)));
   apprBrowsingPaint();
   if (typeof browserRenderAgentTip === "function") browserRenderAgentTip();
   _apprHadPending = pendingIds.length > 0;
@@ -871,13 +887,17 @@ function _apprTurn(v, op) {
   return timed;
 }
 
-function _apprPlace(t, el, op) {
+// 账本里的动作排在这一轮的第几块之后。
+function _apprAt(t, op) {
   const parts = [...t.parts.values()];
-  let at = parts.findIndex((p) => op.after_part_id && p.id === op.after_part_id) + 1;
-  if (!at && op.after_part_index) at = Math.min(Number(op.after_part_index), parts.length);
+  const at = parts.findIndex((p) => op.after_part_id && p.id === op.after_part_id) + 1;
+  return at || Math.min(Number(op.after_part_index || 0), parts.length);
+}
+
+function _apprPlace(t, el, op) {
   // 审批是执行过程中的决策边界，按保存的 part 锚点与思考、工具混排。旧实现虽然计算了
   // part 位置，却只寻找正文节点，过程节点全被跳过；连续审批因而集中堆到正文里。
-  hsProcPlace(t, el, at);
+  hsProcPlace(t, el, _apprAt(t, op));
 }
 
 function _apprPaint(el, op) {
@@ -886,15 +906,12 @@ function _apprPaint(el, op) {
   const approved = String((op && op.approval_state) || "").startsWith("approved:");
   const title = _apprTitle(op);
   const sub = _apprCardText(op);
-  const third = pending ? _apprThird(op) : null;
-  const rawAt = pending ? 0 : Number((op && (op.updated_at || op.finished_at || op.created_at)) || 0);
-  const res = pending ? third.text : _apprStateText(op)
-    + (rawAt > 0 ? " · " + new Date(rawAt > 1e11 ? rawAt : rawAt * 1000).toLocaleString() : "");
+  const third = _apprThird(op);
   // 五秒一轮的账本同步会把每张过程卡都重画一遍:换图标节点、换文本节点、重设 hidden。
   // 内容没变时这些都是空转,却让 WebKit 桌面端的滚动容器每轮往上跳一段再被贴底逻辑拉回
   // (2026-09-07 视口取证:上跳与轮询同相位,前一批 DOM 变动正是这几处;手机端没有原生桥,
   // 轮询在第一步就退出,所以不跳)。同一状态只画一次,变化才动 DOM。
-  const sig = [op.id, pending ? 1 : 0, busy ? 1 : 0, approved ? 1 : 0, title, sub, res].join("\u0001");
+  const sig = [op.id, pending ? 1 : 0, busy ? 1 : 0, approved ? 1 : 0, title, sub, third.text, third.view ? 1 : 0].join("\u0001");
   if (el._apprSig === sig) return;
   el._apprSig = sig;
   el.classList.toggle("resolved", !pending);
@@ -907,8 +924,8 @@ function _apprPaint(el, op) {
   const t3 = el.querySelector(".hs-t3");
   if (t3) {
     t3.hidden = false;
-    t3.textContent = third && third.view ? "" : res;
-    if (third && third.view) t3.appendChild(_apprLook(op.resource_id, op));
+    t3.textContent = third.text;
+    if (third.view) t3.appendChild(_apprLook(op.resource_id));
   }
   const acts = el.querySelector(".hs-acts");
   if (acts) {

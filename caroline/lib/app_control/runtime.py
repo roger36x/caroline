@@ -2055,12 +2055,13 @@ class AppControlRuntime(NativeL1Mixin):
         with self._lock, self.db:
             self._expire()
             rows = self.db.execute(
-                "SELECT l.id,l.session_id,l.resource_id,MAX(o.created_at) at "
+                "SELECT l.id,l.session_id,l.resource_id,o.after_part_id,o.after_part_index,MAX(o.created_at) at "
                 "FROM leases l JOIN operations o ON o.lease_id=l.id "
                 "WHERE l.app_id='browser' AND l.status IN ('active','paused') "
                 "GROUP BY l.id ORDER BY at").fetchall()
             latest = {row["session_id"]: row for row in rows if row["session_id"]}
             return [{"session_id": sid, "resource_id": row["resource_id"], "at": row["at"],
+                     "after_part_id": row["after_part_id"], "after_part_index": row["after_part_index"],
                      "page_title": self._page_of("browser", row["resource_id"], row["id"])[0]}
                     for sid, row in latest.items()]
 

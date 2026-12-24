@@ -667,6 +667,7 @@ function hsProcBox(t) {
         hsPaint(t.view, q);
       }
     }, false, "process-toggle");
+    if (typeof apprBrowsingPaint === "function") apprBrowsingPaint();   // 展开与收起时位置不同
   };
   el.classList.add("has-body");
   if (old) {

@@ -27,7 +27,7 @@ const _apprReplying = new Set();
 function _apprTitle(op) { return "title " + op.id; }
 function _apprInputText(op) { return "input " + op.id; }
 const _apprCardText = _apprInputText;
-function _apprThird() { return { text: "需要你的确认" }; }
+function _apprTab() { return null; }
 function _apprStateText(op) { return op.approval_state.startsWith("approved:") ? "已允许" : "已结束"; }
 let writes = 0;
 function node(cls) {
@@ -57,7 +57,7 @@ function card() {
 @unittest.skipUnless(shutil.which("node"), "需要 node 跑前端函数")
 class 同状态不重绘(unittest.TestCase):
     def run_js(self, body):
-        code = fn("_apprPending") + fn("_apprPaint") + HARNESS + body
+        code = fn("_apprPending") + fn("_apprThird") + fn("_apprPaint") + HARNESS + body
         r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.strip()

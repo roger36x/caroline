@@ -134,9 +134,12 @@ class SessionIsolation(Base):
         self.observe()
         self.now[0] += 5
         opened = self.rt.open_tab('s1', 'browser', 'https://a.test/', True)
+        self.rt.db.execute("UPDATE operations SET after_part_id='p3',after_part_index=3 WHERE resource_id=?",
+                           (opened['resource_id'],))
         rows = self.rt.browsing()
         self.assertEqual([(r['session_id'], r['resource_id'], r['at']) for r in rows],
                          [('s1', opened['resource_id'], 1005.0)])
+        self.assertEqual((rows[0]['after_part_id'], rows[0]['after_part_index']), ('p3', 3))
 
     def test_missing_session_never_authorizes_lease_operations(self):
         # Both the transport and the Runtime must enforce the caller binding.
