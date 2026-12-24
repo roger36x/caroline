@@ -60,15 +60,13 @@ def adapter():
 def _native_session(sid):
     """统一使用 Shepherd 之前建的主会话仍由原引擎持有；返回 ``(引擎, 模型)``，没有则为 None。"""
     import engine as host
-    from workbench import _wb_state_read
     for name in host.GUI_ENGINES:
         try:
             native = host._adapter(name)
         except Exception:
             continue   # 某个引擎不可用时继续找；都找不到由调用方报错
         if sid in native.index:
-            saved = (_wb_state_read().get("engine_opts") or {}).get(name) or {}
-            return name, str((native.session_options(sid, saved) or {}).get("model") or "")
+            return name, str(native.effective_options(sid).get("model") or "")
     return None
 
 

@@ -98,13 +98,8 @@ def _child_name_body(h, *, allow_source=False):
     return name, source, None
 
 
-def _assistant_session_unusable(h, did, sid, owner):
-    """说明主会话为什么不能分支。登记丢失时列出名下的对话由用户选择，不替用户猜是哪一段。"""
-    if owner is not None:
-        # 统一使用 Shepherd 之前建的助理，主会话仍是引擎自己的会话，没有可校验的历史可供分支。
-        deskcfg.log('assistant', '%s 的主会话是旧模式会话，归属=%s' % (did, getattr(owner, 'name', None)))
-        return h._send_json({'error': '这个助理的对话是旧版本创建的，不支持新建子助理。请新建一个助理，再在它下面创建。',
-                             'code': 'assistant_session_legacy'}, 409)
+def _assistant_session_missing(h, did, sid):
+    """找不到主助理登记的对话。列出它名下的对话由用户选择，不替用户猜是哪一段。"""
     from memory_targets import adapter
     ad = adapter()
     rows = [r for r in (ad.list_sessions() if ad else [])
@@ -152,13 +147,16 @@ def _assistant_children(h, did, child, query, method):
         else:
             sid = parent.get('session') or ''
             owner = h._adapter_owning(sid) if sid else None
-            if getattr(owner, 'name', None) != 'shepherd':
-                return _assistant_session_unusable(h, did, sid, owner)
+            if owner is None:
+                return _assistant_session_missing(h, did, sid)
         try:
             with self_update.tracked_work(user_activity=True) as admitted:
                 if not admitted:
                     return h._send_json({'error': 'Caroline 正在准备更新，请稍后创建'}, 409)
-                row = owner.fork_session(sid, assistant_parent=did, assistant_child_name=name)
+                # 子助理都是 Shepherd 会话；主对话可以仍由原来的引擎持有，只读取，不转换。
+                import engine
+                facade = owner if owner.name == 'shepherd' else engine._shepherd()
+                row = facade.fork_session(sid, owner=owner, assistant_parent=did, assistant_child_name=name)
         except (Conflict, InvalidState) as exc:
             return h._send_json({'error': str(exc), 'code': 'fork_unavailable'}, 409)
         resp = {k: row[k] for k in ('id', 'assistant_parent', 'assistant_child_name', 'domain',

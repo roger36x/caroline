@@ -596,6 +596,11 @@ class SessionStoreMixin:
                 out["desk_role"] = role
         return out
 
+    def effective_options(self, sid):
+        """会话实际使用的选项：会话自己保存的优先，其余取本机保存的该引擎默认。"""
+        from workbench import _wb_state_read
+        return self.session_options(sid, (_wb_state_read().get("engine_opts") or {}).get(self.name) or {})
+
     def normalize_options(self, opts):
         """适配器可覆写的会话选项白名单。
 

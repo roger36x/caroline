@@ -389,7 +389,7 @@ const termById = sid => _termsList.find(r => r.id === sid);
 const _applyTermsList = rows => { _termsList = rows; };
 const navPush = () => {}, attachTerminal = id => { opened = id; };
 const _deskNotice = msg => { throw Error(msg); };
-let failPatch = true, legacy = false, sessions = [{id:'adp_old', title:'<b>原对话</b>', updated:1}, {id:'adp_2', title:'', updated:2}];
+let failPatch = true, sessions = [{id:'adp_old', title:'<b>原对话</b>', updated:1}, {id:'adp_2', title:'', updated:2}];
 async function api(path, opts) {
   const body = JSON.parse(opts.body);
   calls.push([path.split('/').pop(), body]);
@@ -397,7 +397,6 @@ async function api(path, opts) {
     if (failPatch) throw Object.assign(Error('x'), {status:500, detail:'写入失败'});
     return {ok:true};
   }
-  if (legacy) throw Object.assign(Error('x'), {status:409, detail:'后端说明', code:'assistant_session_legacy'});
   if (!domains[0].session) throw Object.assign(Error('x'), {status:409, detail:'后端说明',
     code:'assistant_session_missing', data:{sessions}});
   return {id:'adp_child', assistant_parent:'as-main', assistant_child_name:body.name, engine:'pi', time:{created:1}};
@@ -435,9 +434,5 @@ async function run() {
   await again.onsubmit(new Event('submit'));
   if (again.querySelector('[role=alert]').textContent !== T('sessionNone')
       || again.querySelector('.asst-relink').getClientRects().length) throw Error('empty list needs its own hint');
-  legacy = true;
-  await again.onsubmit(new Event('submit'));
-  if (again.querySelector('[role=alert]').textContent !== T('sessionLegacy')
-      || again.querySelector('.asst-relink').getClientRects().length) throw Error('older conversation needs its own reason');
 }
 """]), width, 800, theme)

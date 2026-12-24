@@ -319,119 +319,78 @@ class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRe
         self.bus.publish({'type': 'session.updated', 'properties': {'sessionID': sid}})
         return True
 
-    def fork_session(self, sid, msg_id='', *, assistant_parent='', assistant_child_name=''):
-        """Branch at a settled reply. Temporary assistants select the latest reply under the same locks."""
+    def fork_session(self, sid, msg_id='', *, owner=None, assistant_parent='', assistant_child_name=''):
+        """Branch at a settled reply; a sub-assistant takes the latest one under the same guards.
+
+        *owner* is the adapter holding *sid* when that is not this facade.
+        """
         from shepherd.fork import copy_history
-        self._agent_refuse_child(sid, '分支')
-        self._require_execution(sid)
-        with self._lock:
-            guard = self._turn_locks.setdefault(sid, threading.Lock())
-            switch_guard = self._requested_switch_locks.setdefault(sid, threading.Lock())
-        if not guard.acquire(blocking=False):
-            raise Conflict('当前回合尚未结束，请稍后分支')
-        switched = False
+        from .branch_source import branch_source
+        if not assistant_parent and not msg_id:
+            raise Conflict('只能从已完成并校验的回复创建分支')
+        source = branch_source(self, sid, owner)
         child = None
         child_guard = threading.Lock()
-        child_guard.acquire()
-        try:
-            switched = switch_guard.acquire(blocking=False)
-            if not switched:
-                raise Conflict('正在切换引擎，请稍后分支')
-            with self._lock:
-                source = copy.deepcopy(self.index.get(sid))
-            if not source or source.get('shepherd_fork_pending'):
-                raise Conflict('Shepherd 会话不存在')
-            if source.get('model_selections') and not assistant_parent:
-                raise Conflict('受管会话不能将历史分支到未授权的原生账号')
-            source_parent = source.get('assistant_parent') or ''
-            if not assistant_parent and source_parent:
-                raise Conflict('临时子助理不能继续分支')
-            if assistant_parent and (
-                source.get('domain') != assistant_parent
-                or source.get('task')
-                or (source_parent and source_parent != assistant_parent)
-            ):
+        with source.held(), child_guard:
+            source.allow(assistant_parent)
+            row = source.row
+            if assistant_parent and (row.get('domain') != assistant_parent or row.get('task')
+                    or row.get('assistant_parent') not in (None, '', assistant_parent)):
                 raise Conflict('当前会话不属于指定主助理')
-            state = self.service.store.load_raw(sid)
-            if (not state or state.get('active_turn') or state.get('pending_switch')
-                    or state.get('legacy_recoveries') or (assistant_parent and self.requests.blocking(sid))):
-                raise Conflict('会话仍在执行、切换或恢复，请稍后分支')
-            messages = self.messages(sid)
-            boundaries = {r.get('attempt_id', '').split(':', 1)[0]: r for r in state['turns']}
-            for index in range(len(messages) - 1, -1, -1):
-                info = messages[index].get('info') or {}
-                if info.get('role') != 'assistant' or not info.get('id'):
-                    continue
-                if not assistant_parent and info['id'] != msg_id:
-                    continue
-                boundary = boundaries.get('attempt_' + str(info.get('seq') or ''))
-                if (boundary and boundary['outcome'] == 'completed'
-                        and (not assistant_parent or boundary['history_state'] == 'available')):
-                    msg_id = info['id']
-                    break
-                if not assistant_parent:
-                    raise Conflict('只能从已完成并校验的回复创建分支')
-            else:
-                raise Conflict('没有已完成并可校验的回复可用于分支')
-            engine = self.selected_engine(sid)
-            managed = self._child_model_selection(source, engine)
-            settings = self.session_options(sid, engine=engine)
+            msg_id, through_seq, messages = source.cut('' if assistant_parent else msg_id)
+            engine = source.engine
+            managed = source.selection()
+            settings, observed = source.options()
             if assistant_parent:
                 # Preserve model preferences, not source sandbox/mode, extra roots, or native grants.
                 opts = {k: settings[k] for k in ('model', 'effort', 'autocompact') if k in settings}
                 if engine == 'freehand':
                     # Never inherit the last global approval mode in a child.
                     opts['mode'] = 'default'
-                if 'model' not in opts and not managed:
-                    observed = (source.get('engine_models') or {}).get(engine)
-                    if observed:
-                        opts['model'] = observed
+                if 'model' not in opts and not managed and observed:
+                    opts['model'] = observed
             else:
-                opts = {**copy.deepcopy(source.get('opts') or {}), **settings}
+                opts = {**copy.deepcopy(row.get('opts') or {}), **settings}
             opts.update(shepherd_mode=True, active_engine=engine,
-                        prompt_locale=source.get('prompt_locale') or 'zh')
-            child = self.create_session(domain=source.get('domain') or '',
-                task=bool(source.get('task')), opts=opts, _turn_guard=child_guard,
-                _shepherd_fork_pending=True)['id']
-            # Settings belong to the facade; no native grants, resident hosts,
-            # request receipts or pending engine selections are shared.
-            with self._lock:
-                row = self.index[child]
-                if assistant_parent:
-                    row['assistant_parent'] = assistant_parent
-                    if managed:
-                        # Bound before any history is copied: the child can only ever
-                        # send it to the recipient the parent already uses.
-                        row['model_selections'] = {engine: managed}
-                        row['selection_revision'] = 1
-                    if assistant_child_name:
-                        row['assistant_child_name'] = assistant_child_name
-                else:
-                    row['engine_opts'] = {**copy.deepcopy(source.get('engine_opts') or {}),
-                                         engine: row['engine_opts'][engine]}
-                    row['title'] = ('分支 · ' + (source.get('title') or 'Shepherd'))[:60]
-                row['forked_from'] = sid
-                row['forked_at_message'] = msg_id
-                self._save_index()
-            copy_history(self.service, sid, child, boundary['seq'])
-            self._copy_fork_messages(sid, child, messages[:index + 1])
-            self._sync_active_binding(child)
-            with self._lock:
-                self.index[child].pop('shepherd_fork_pending', None)
-                self._save_index()
-                result = copy.deepcopy(self.index[child])
-            self.bus.publish({'type': 'session.updated', 'properties': {'sessionID': child}})
-            return result
-        except Exception:
-            if child:
-                self._tombstone_and_purge(child)
-                super()._delete_session_peer_fenced_base(child)
-            raise
-        finally:
-            child_guard.release()
-            if switched:
-                switch_guard.release()
-            guard.release()
+                        prompt_locale=row.get('prompt_locale') or 'zh')
+            try:
+                child = self.create_session(domain=row.get('domain') or '',
+                    task=bool(row.get('task')), opts=opts, _turn_guard=child_guard,
+                    _shepherd_fork_pending=True)['id']
+                # Settings belong to the facade; no native grants, resident hosts,
+                # request receipts or pending engine selections are shared.
+                with self._lock:
+                    target = self.index[child]
+                    if assistant_parent:
+                        target['assistant_parent'] = assistant_parent
+                        if managed:
+                            # Bound before any history is copied: the child can only ever
+                            # send it to the recipient the parent already uses.
+                            target['model_selections'] = {engine: managed}
+                            target['selection_revision'] = 1
+                        if assistant_child_name:
+                            target['assistant_child_name'] = assistant_child_name
+                    else:
+                        target['engine_opts'] = {**copy.deepcopy(row.get('engine_opts') or {}),
+                                                 engine: target['engine_opts'][engine]}
+                        target['title'] = ('分支 · ' + (row.get('title') or 'Shepherd'))[:60]
+                    target['forked_from'] = sid
+                    target['forked_at_message'] = msg_id
+                    self._save_index()
+                copy_history(self.service, source.history(), child, through_seq)
+                self._copy_fork_messages(source, child, messages)
+                self._sync_active_binding(child)
+                with self._lock:
+                    self.index[child].pop('shepherd_fork_pending', None)
+                    self._save_index()
+                    result = copy.deepcopy(self.index[child])
+                self.bus.publish({'type': 'session.updated', 'properties': {'sessionID': child}})
+                return result
+            except Exception:
+                if child:
+                    self._tombstone_and_purge(child)
+                    super()._delete_session_peer_fenced_base(child)
+                raise
 
     def _child_model_selection(self, source, engine):
         """The parent's managed connection for a new child; never a native substitute."""
@@ -450,11 +409,11 @@ class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRe
                            f'再创建子助理：{exc}') from exc
         return copy.deepcopy(saved)
 
-    def _copy_fork_messages(self, source_id, target_id, messages):
+    def _copy_fork_messages(self, source, target_id, messages):
         """Keep display attachments independent of the source's lifetime too."""
         import shutil
         from pathlib import Path
-        old_prefix = f'/session/{source_id}/asset/'
+        old_prefix = f'/session/{source.sid}/asset/'
         new_prefix = f'/session/{target_id}/asset/'
         def clone(value):
             if isinstance(value, dict):
@@ -465,7 +424,7 @@ class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRe
             if isinstance(value, str) and value.startswith(old_prefix):
                 from urllib.parse import unquote
                 name = unquote(value[len(old_prefix):])
-                path = self.asset_path(source_id, name)
+                path = source.adapter.asset_path(source.sid, name)
                 if not path:
                     raise Conflict('分支引用的附件已缺失')
                 target = Path(self.dir) / 'uploads' / target_id

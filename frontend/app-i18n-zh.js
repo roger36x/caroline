@@ -404,7 +404,6 @@ DeskI18n.register("zh", {
     "assistant.createChildFailed": "未能确认子助理已创建，请先查看侧栏",
     "assistant.sessionMissing": "没有找到这个助理登记的对话。请选择它原来的对话，重新关联后再创建。",
     "assistant.sessionNone": "没有找到这个助理的对话。请先点侧栏里的助理名打开对话，聊完一轮后再创建。",
-    "assistant.sessionLegacy": "这个助理的对话是旧版本创建的，不支持新建子助理。请新建一个助理，再在它下面创建。",
     "assistant.relinkSession": "主助理的对话",
     "assistant.relinkChoose": "请选择",
     "assistant.relinkUntitled": "未命名对话",

@@ -40,66 +40,63 @@ class ForkConnector:
         return {'source': source, 'public': copy.deepcopy(source['public'])}
 
 
-def copy_history(service, source_id, target_id, through_seq):
-    """Caller holds the source turn/switch guards; target is new and unpublished."""
-    source = service.store.load_raw(source_id)
-    if (not source or source.get('active_turn') or source.get('pending_switch')
-            or source.get('legacy_recoveries') or not source.get('active_binding_id')):
-        raise Conflict('Shepherd 会话仍在执行、切换或恢复，暂不能分支')
-    if type(through_seq) is not int or not 1 <= through_seq <= len(source['turns']):
+def copy_history(service, source, target_id, through_seq):
+    """Copy a ``history_source`` into a new, unpublished Conversation.
+
+    The caller holds the source's guards; the source itself is only read.
+    """
+    source.open()
+    if type(through_seq) is not int or not 1 <= through_seq <= len(source):
         raise InvalidState('Shepherd 分支消息边界无效')
     target = service.store.load_raw(target_id)
     if (not target or target['turns'] or target.get('active_turn')
-            or not target.get('active_binding_id') or source_id == target_id):
+            or not target.get('active_binding_id') or source.conversation_id == target_id):
         raise Conflict('Shepherd 分支目标必须是独立空会话')
     producer = target['bindings'][target['active_binding_id']]
     if not producer['connector_version'].startswith('unified-v1:'):
         raise Conflict('Shepherd 分支需要统一存储')
-    projector = ReadProjector(service.store, SourceResolver([
-        service.connector(binding) for binding in source['bindings'].values()]))
     archive = UnifiedArchive(service.root, target_id)
     bindings, turns, binding_ids = {}, [], []
     try:
-        # Bounded source reads, with full hash validation before each snapshot.
+        # Bounded source reads; each source verifies a turn before returning it.
         for start in range(1, through_seq + 1, ReadProjector.BATCH_TURNS):
-            projected = projector.project(source_id, start,
-                min(through_seq, start + ReadProjector.BATCH_TURNS - 1))
-            for public_row in projected:
-                old = source['turns'][public_row['seq'] - 1]
-                seq = old['seq']; turn_id = f'{target_id}:{seq}'
-                engine = (old.get('source_ref') or {}).get('engine') or producer['engine']
-                if engine not in bindings:
+            for entry in source.read(start, min(through_seq, start + ReadProjector.BATCH_TURNS - 1)):
+                seq = len(turns) + 1; turn_id = f'{target_id}:{seq}'
+                if entry.engine not in bindings:
                     bid = 'fbind_' + uuid.uuid4().hex
                     binding = {**copy.deepcopy(producer), 'binding_id': bid,
-                        'engine': engine, 'native_session_id': str(uuid.uuid4()),
+                        'engine': entry.engine, 'native_session_id': str(uuid.uuid4()),
                         'ownership_nonce': uuid.uuid4().hex, 'connector_version': CODEC,
                         'status': 'retired', 'native_revision': '',
                         'imported_through_seq': 0, 'imported_turn_hash': '',
                         'base_checkpoint_id': '', 'created_at': time.time()}
                     binding['native_locator'] = binding['native_session_id']
                     service.coordinator.ownership.issue(binding)
-                    binding_ids.append(bid); bindings[engine] = binding
-                binding = bindings[engine]
-                row = copy.deepcopy(old)
-                row.update(turn_id=turn_id, producer_binding_id=binding['binding_id'])
-                row.pop('input_ref', None)
-                if old['history_state'] == 'available':
+                    binding_ids.append(bid); bindings[entry.engine] = binding
+                binding = bindings[entry.engine]
+                row = {**entry.record, 'seq': seq, 'turn_id': turn_id,
+                       'producer_binding_id': binding['binding_id']}
+                if entry.public is not None:
                     payload = {'codec': CODEC, 'identity': archive.identity(binding),
                         'turn_id': turn_id, 'origin': {
-                            'conversation_id': source_id, 'turn_id': old['turn_id'],
-                            'turn_hash': old['turn_hash'], 'source_hash': old['source_hash'],
-                            'public_hash': old['public_hash']}, 'public': public_row['public']}
+                            'conversation_id': source.conversation_id, **entry.origin},
+                        'public': entry.public}
                     archive.fork_snapshot(binding, turn_id, payload=payload)
                     ref = ForkConnector(binding, store_root=service.root,
                         ownership=service.coordinator.ownership).reference(turn_id)
                     row.update(source_ref=ref, source_key=ref['source_key'],
                                source_hash=digest(payload))
-                elif old.get('input_ref'):
-                    row['input_ref'] = TurnInputs(service.root).write(target_id,
-                        turn_id, TurnInputs(service.root).read(old['input_ref']))
+                elif entry.trusted_input is not None:
+                    row['input_ref'] = TurnInputs(service.root).write(
+                        target_id, turn_id, entry.trusted_input)
                 row['turn_hash'] = turn_hash(row)
                 turns.append(row)
-        _copy_checkpoints(service, source_id, target_id, source['turns'], turns)
+        # Retain compression; never copy a checkpoint beyond the selected reply.
+        for saved in source.checkpoints(through_seq):
+            covered = turns[saved['through_seq'] - 1]
+            archive.checkpoint(saved['context_key'], turn_id=covered['turn_id'],
+                through_seq=saved['through_seq'],
+                payload={**copy.deepcopy(saved['payload']), 'source_hash': covered['source_hash']})
         revision = turns[-1]['turn_hash']
         archive.advance(producer['binding_id'], through_seq, revision, '')
         with service.store.change(target_id) as state:
@@ -111,8 +108,8 @@ def copy_history(service, source_id, target_id, through_seq):
                 imported_through_seq=through_seq, imported_turn_hash=revision,
                 native_revision=revision)
             state['audit_events'].append({'kind': 'conversation_forked',
-                'source_conversation_id': source_id, 'through_seq': through_seq,
-                'source_turn_hash': source['turns'][through_seq - 1]['turn_hash'],
+                'source_conversation_id': source.conversation_id, 'through_seq': through_seq,
+                'source_turn_hash': entry.origin.get('turn_hash', ''),
                 'at': time.time()})
         # A fork must remain usable with only its own sources.
         verifier = ReadProjector(service.store, SourceResolver([
@@ -128,25 +125,3 @@ def copy_history(service, source_id, target_id, through_seq):
         for bid in binding_ids:
             service._rollback_binding(bid)
         raise
-
-
-def _copy_checkpoints(service, source_id, target_id, original, turns):
-    """Retain compression; never copy a checkpoint beyond the selected reply."""
-    source = UnifiedArchive(service.root, source_id)
-    if not source.path.exists():
-        return
-    target = UnifiedArchive(service.root, target_id)
-    for saved in source.checkpoint_candidates():
-        through = saved['through_seq']
-        if type(through) is not int or not 1 <= through <= len(turns):
-            continue
-        old = original[through - 1]
-        if old['outcome'] != 'completed' or old['history_state'] != 'available':
-            continue
-        payload = copy.deepcopy(saved['payload'])
-        if (saved['turn_id'] != old['turn_id']
-                or payload.get('source_hash') != old['source_hash']):
-            raise Conflict('Shepherd 分支检查点来源不匹配')
-        payload['source_hash'] = turns[through - 1]['source_hash']
-        target.checkpoint(saved['context_key'], turn_id=turns[through - 1]['turn_id'],
-                          through_seq=through, payload=payload)

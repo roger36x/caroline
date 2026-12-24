@@ -404,7 +404,6 @@ DeskI18n.register("en", {
     "assistant.createChildFailed": "Could not confirm creation. Check the sidebar first.",
     "assistant.sessionMissing": "This assistant's registered conversation was not found. Choose its original conversation to relink it, then create.",
     "assistant.sessionNone": "No conversation was found for this assistant. Open it from the sidebar, complete one turn, then create.",
-    "assistant.sessionLegacy": "This assistant's conversation was created by an older version and does not support sub-assistants. Create a new assistant and add sub-assistants there.",
     "assistant.relinkSession": "Main assistant conversation",
     "assistant.relinkChoose": "Choose a conversation",
     "assistant.relinkUntitled": "Untitled conversation",

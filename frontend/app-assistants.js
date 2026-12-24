@@ -289,8 +289,7 @@ function openAssistantChildDialog(a, sourceChild = null) {
         const missing = error.code === "assistant_session_missing";
         const rows = (missing && error.data?.sessions) || [];
         showRelink(rows);
-        showError(missing ? t(rows.length ? "sessionMissing" : "sessionNone")
-          : error.code === "assistant_session_legacy" ? t("sessionLegacy") : error.detail || t("saveFailed"));
+        showError(missing ? t(rows.length ? "sessionMissing" : "sessionNone") : error.detail || t("saveFailed"));
         unlock();
         (rows.length ? picked : input).focus();
       } else {

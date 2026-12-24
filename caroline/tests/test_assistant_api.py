@@ -75,7 +75,7 @@ def test_temporary_assistant_api_uses_registered_parent_and_requires_owned_child
     monkeypatch.setattr(self_update, 'tracked_work', lambda **_: nullcontext(True))
     state, events = {'state': 'running'}, []
 
-    def fork(sid, *, assistant_parent, assistant_child_name):
+    def fork(sid, *, owner, assistant_parent, assistant_child_name):
         events.append(('fork', sid, assistant_parent, assistant_child_name))
         cid = 'adp_child2' if sid == 'adp_child' else 'adp_child'
         return {'id': cid, 'assistant_parent': assistant_parent, 'domain': assistant_parent,
@@ -115,13 +115,28 @@ def test_temporary_assistant_api_uses_registered_parent_and_requires_owned_child
     assert events[2:] == [('stop', 'adp_child'), ('delete', 'adp_child')]
 
 
-def test_main_session_from_before_shepherd_is_named_as_the_reason(monkeypatch, capsys):
+def test_main_session_from_before_shepherd_is_branched_by_shepherd(monkeypatch):
+    from contextlib import nullcontext
+    import engine
+    import self_update
+    native, calls = SimpleNamespace(name='pi'), []
+
+    def fork(sid, **kwargs):
+        calls.append((sid, kwargs))
+        return {'id': 'adp_child', 'assistant_parent': 'as-parent', 'domain': 'as-parent',
+                'assistant_child_name': '检查', 'forked_from': sid, 'engine': 'pi',
+                'shepherd_mode': True, 'shepherd_trial': False, 'time': {}}
+
     monkeypatch.setattr(wf_api, '_wb_domains_read', lambda: [
         {'id': 'as-parent', 'kind': 'assistant', 'session': 'adp_native'}])
-    status, body = _assistant_request('/workbench/domains/as-parent/assistant-children', 'POST',
-                                      body={'name': '检查'}, owner=lambda _: SimpleNamespace(name='pi'))
-    assert status == 409 and body['code'] == 'assistant_session_legacy' and 'sessions' not in body
-    assert '归属=pi' in capsys.readouterr().out
+    monkeypatch.setattr(wf_api, '_wb_domains_write', lambda _: pytest.fail('the main conversation stays registered'))
+    monkeypatch.setattr(self_update, 'tracked_work', lambda **_: nullcontext(True))
+    monkeypatch.setattr(engine, '_shepherd', lambda: SimpleNamespace(name='shepherd', fork_session=fork))
+    status, row = _assistant_request('/workbench/domains/as-parent/assistant-children', 'POST',
+                                     body={'name': '检查'}, owner=lambda _: native)
+    assert status == 201 and row['forked_from'] == 'adp_native'
+    assert calls == [('adp_native', {'owner': native, 'assistant_parent': 'as-parent',
+                                     'assistant_child_name': '检查'})]
 
 
 @pytest.mark.parametrize('sid', ['', 'adp_gone'])

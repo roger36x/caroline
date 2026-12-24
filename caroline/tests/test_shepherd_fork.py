@@ -10,6 +10,7 @@ from engine_adapters.bus import EventBus
 from engine_adapters.shepherd import ShepherdAdapter
 from shepherd.fork import copy_history
 from shepherd.harness import ExecutionHarness
+from shepherd.history_source import LedgerHistory
 from shepherd.projector import ReadProjector
 from shepherd.service import Service
 from shepherd.source_resolver import SourceResolver
@@ -50,7 +51,7 @@ class ForkHistory(unittest.TestCase):
                 before = self.service.store.load_raw(original)
                 public = self.project(original)[0]['public']
                 self.service.create(target, engine, self.root)
-                copy_history(self.service, original, target, 1)
+                copy_history(self.service, LedgerHistory(self.service, original), target, 1)
                 self.assertEqual(before, self.service.store.load_raw(original))
                 old = self.service.active(original)['binding']
                 new = self.service.active(target)['binding']
@@ -71,18 +72,18 @@ class ForkHistory(unittest.TestCase):
         self.turn('source', 'claude')
         self.turn('source', 'claude', seq=2)
         self.service.create('target', 'claude', self.root)
-        copy_history(self.service, 'source', 'target', 1)
+        copy_history(self.service, LedgerHistory(self.service, 'source'), 'target', 1)
         self.assertEqual(1, len(self.project('target')))
         self.assertNotIn('question 2', json.dumps(self.project('target')))
         self.service.create('nested', 'claude', self.root)
-        copy_history(self.service, 'target', 'nested', 1)
+        copy_history(self.service, LedgerHistory(self.service, 'target'), 'nested', 1)
         self.assertEqual(self.project('target')[0]['public'], self.project('nested')[0]['public'])
 
     def test_tampered_snapshot_and_wrong_owner_are_rejected(self):
         self.service.create('source', 'pi', self.root)
         self.turn('source', 'pi')
         self.service.create('target', 'pi', self.root)
-        copy_history(self.service, 'source', 'target', 1)
+        copy_history(self.service, LedgerHistory(self.service, 'source'), 'target', 1)
         state = self.service.store.load_raw('target')
         binding = next(b for b in state['bindings'].values() if b['status'] == 'retired')
         wrong = {**binding, 'conversation_id': 'source'}
@@ -102,7 +103,7 @@ class ForkHistory(unittest.TestCase):
             db.execute("UPDATE events SET payload='{}'")
         self.service.create('target', 'codex', self.root)
         with self.assertRaises(Conflict):
-            copy_history(self.service, 'source', 'target', 1)
+            copy_history(self.service, LedgerHistory(self.service, 'source'), 'target', 1)
         self.assertEqual([], self.service.store.load_raw('target')['turns'])
 
     def test_compression_checkpoint_is_independent_and_keeps_coverage(self):
@@ -114,7 +115,7 @@ class ForkHistory(unittest.TestCase):
                    'native': [{'type': 'fixture', 'text': 'compressed memory'}]}
         archive.checkpoint('context', turn_id=old['turn_id'], through_seq=1, payload=payload)
         self.service.create('target', 'claude', self.root)
-        copy_history(self.service, 'source', 'target', 1)
+        copy_history(self.service, LedgerHistory(self.service, 'source'), 'target', 1)
         saved = UnifiedArchive(self.service.root, 'target').checkpoint('context')
         new = self.service.store.load_raw('target')['turns'][0]
         self.assertEqual('target:1', saved['turn_id'])
@@ -357,3 +358,115 @@ class ForkFacade(unittest.TestCase):
                 ad.fork_session(sid, 'assistant')
         self.assertEqual(before, set(ad.index))
         self.assertEqual([sid], ad.service.store.conversation_ids())
+
+
+class ForkFromNativeConversation(unittest.TestCase):
+    """2026-12-24 用户实见：统一使用 Shepherd 之前建的助理不能新建子助理。"""
+    setUp = ForkFacade.setUp
+
+    def native(self, engine='claude', **opts):
+        import engine_adapters
+        work = self.root / 'parent-work'; work.mkdir(exist_ok=True)
+        cwd = mock.patch('domains._ensure_domain_dir', return_value=str(work))
+        cwd.start(); self.addCleanup(cwd.stop)
+        cls = {'claude': 'ClaudeAdapter', 'codex': 'CodexAdapter', 'pi': 'PiAdapter',
+               'antigravity': 'AntigravityAdapter'}[engine]
+        owner = getattr(engine_adapters, cls)(self.adapter.data_home, self.adapter.workspace, EventBus())
+        sid = owner.create_session('as-parent', opts={'model': 'fixture', **opts})['id']
+        owner._rewrite_msgs(sid, msgs=self.turn(sid, 1) + self.turn(sid, 2))
+        return owner, sid
+
+    @staticmethod
+    def turn(sid, n, **info):
+        return [{'info': {'id': f'u{n}', 'role': 'user', 'sessionID': sid, 'seq': 1000 + n, 'at': n},
+                 'parts': [{'type': 'text', 'text': f'question {n}'}]},
+                {'info': {'id': f'a{n}', 'role': 'assistant', 'sessionID': sid, 'seq': 1000 + n,
+                          'engine_sid': 'native-secret-handle', **info},
+                 'parts': [{'type': 'reasoning', 'text': 'private thought'},
+                           {'type': 'tool', 'tool': 'bash', 'state': {'status': 'completed', 'output': 'cut…'}},
+                           {'type': 'text', 'text': f'answer {n}'}]}]
+
+    def fork(self, owner, sid, name='检查'):
+        return self.adapter.fork_session(sid, owner=owner, assistant_parent='as-parent',
+                                         assistant_child_name=name)
+
+    def test_child_carries_the_conversation_and_the_parent_is_untouched(self):
+        ad = self.adapter
+        for engine in ('claude', 'codex', 'pi', 'antigravity'):
+            with self.subTest(engine=engine):
+                owner, sid = self.native(engine)
+                stored = Path(owner._msg_path(sid)).read_bytes(); index = json.dumps(owner.index)
+                child = self.fork(owner, sid)['id']
+                assert Path(owner._msg_path(sid)).read_bytes() == stored
+                assert json.dumps(owner.index) == index and sid not in ad.index
+                assert ad.selected_engine(child) == engine
+                assert ad.session_options(child)['model'] == 'fixture'
+                messages = ad.messages(child)
+                assert [m['info']['id'] for m in messages] == ['u1', 'a1', 'u2', 'a2']
+                assert 'native-secret-handle' not in json.dumps(messages)
+                state = ad.service.store.load_raw(child)
+                assert [t['outcome'] for t in state['turns']] == ['completed', 'completed']
+                # What the engine is given: the words, and no invented tool evidence.
+                connector = ad.service.connector(ad.service.active(child)['binding'])
+                _, _, rounds = connector.context({'model': 'fixture', '_context_window': 128000})
+                public = json.dumps([r['public'] for r in rounds])
+                for text in ('question 1', 'answer 1', 'question 2', 'answer 2'):
+                    assert text in public
+                assert not any(text in public for text in ('private thought', 'cut…', 'function_call'))
+                assert 'answer 2' in json.dumps([connector.encode(r) for r in rounds], default=str)
+                # The child is an ordinary Shepherd sub-assistant from here on.
+                sibling = ad.fork_session(child, assistant_parent='as-parent')['id']
+                owner.delete_session(sid)
+                assert len(ad.service.store.load_raw(sibling)['turns']) == 2
+                assert [m['info']['id'] for m in ad.messages(sibling)] == ['u1', 'a1', 'u2', 'a2']
+
+    def test_branch_ends_at_the_latest_completed_reply(self):
+        owner, sid = self.native()
+        rows = (self.turn(sid, 0)[1:]                       # its question was trimmed from the store
+                + self.turn(sid, 1, terminal={'status': 'completed'})
+                + self.turn(sid, 2, interrupted=True, local_only=True)
+                + self.turn(sid, 3) + self.turn(sid, 4, failed=True))
+        compact = {'info': {'id': 'c', 'role': 'user', 'compact': {'pre': 9}}, 'parts': []}
+        owner._rewrite_msgs(sid, msgs=rows[:5] + [compact] + rows[5:])
+        child = self.fork(owner, sid)
+        assert child['forked_at_message'] == 'a3'
+        assert [m['info']['id'] for m in self.adapter.messages(child['id'])] == [
+            'u1', 'a1', 'u2', 'a2', 'c', 'u3', 'a3']
+        assert [t['outcome'] for t in self.adapter.service.store.load_raw(child['id'])['turns']] == [
+            'completed', 'interrupted', 'completed']
+
+    def test_images_reach_the_model_and_other_files_are_named(self):
+        import base64
+        png = ('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk'
+               '+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
+        owner, sid = self.native()
+        rows = self.turn(sid, 1)
+        rows[0]['parts'] += [
+            {'type': 'image', 'media_type': 'image/png', 'url': owner.asset_save(sid, png)},
+            {'type': 'file', 'name': '说明.txt', 'url': owner.asset_save(sid, base64.b64encode(b'x').decode())}]
+        owner._rewrite_msgs(sid, msgs=rows)
+        child = self.fork(owner, sid)['id']
+        ad = self.adapter
+        projected = ReadProjector(ad.service.store, SourceResolver([ad.service.connector(b)
+            for b in ad.service.store.load_raw(child)['bindings'].values()])).project(child)
+        content = projected[0]['public'][0]['content']
+        assert [c['type'] for c in content] == ['input_text', 'input_image', 'input_text']
+        assert '说明.txt' in content[2]['text']
+        assert ad.messages(child)[0]['parts'][1]['url'].startswith(f'/session/{child}/asset/')
+
+    def test_refused_without_leaving_a_child(self):
+        ad = self.adapter
+        owner, sid = self.native()
+        def refused(pattern, **kwargs):
+            with self.assertRaisesRegex(Conflict, pattern):
+                ad.fork_session(sid, owner=owner, **{'assistant_parent': 'as-parent', **kwargs})
+            assert not ad.index
+        with owner._turn_locks.setdefault(sid, threading.Lock()):
+            refused('尚未结束')
+        owner._live[sid] = {'seq': 1}
+        refused('尚未结束')
+        owner._live.clear()
+        refused('不属于', assistant_parent='as-other')
+        refused('只支持新建子助理', assistant_parent='', msg_id='a2')
+        owner._rewrite_msgs(sid, msgs=self.turn(sid, 1)[:1])
+        refused('还没有已完成的回复')
