@@ -226,6 +226,8 @@ function openAssistantChildDialog(a, sourceChild = null) {
       <label class="arr-field asst-field"><span>${html("name")}</span>
         <input name="name" required maxlength="40" autofocus placeholder="${html("childNamePlaceholder")}"></label>
       ${sourceHint}
+      <label class="arr-field asst-field asst-relink" hidden><span>${html("relinkSession")}</span>
+        <select name="session"></select></label>
       <p class="asst-err" role="alert" hidden></p>
     </div>
     <footer class="asst-foot"><div class="asst-actions">
@@ -237,6 +239,15 @@ function openAssistantChildDialog(a, sourceChild = null) {
   const input = form.elements.name, error = form.querySelector("[role=alert]");
   const cancel = form.querySelector(".asst-cancel"), submit = form.querySelector(".arr-primary");
   const showError = (message) => { error.textContent = message; error.hidden = !message; };
+  const relink = form.querySelector(".asst-relink"), picked = form.elements.session;
+  // 登记的对话找不到时才出现；不预选，由用户确认是哪一段。
+  const showRelink = (rows) => {
+    relink.hidden = !rows.length;
+    picked.innerHTML = `<option value="">${html("relinkChoose")}</option>` + rows.map((r) =>
+      `<option value="${escapeHtml(r.id)}">${escapeHtml(`${r.title || t("relinkUntitled")} · ${
+        new Date(r.updated).toLocaleString(DeskI18n.locale, { dateStyle: "short", timeStyle: "short" })}`)}</option>`).join("");
+    submit.textContent = t(rows.length ? "relinkAction" : "createAction");
+  };
   cancel.onclick = () => dialog.close();
   dialog.addEventListener("cancel", (e) => { if (_asstChildCreating.has(createKey)) e.preventDefault(); });
   dialog.addEventListener("close", () => dialog.remove(), { once: true });
@@ -245,10 +256,27 @@ function openAssistantChildDialog(a, sourceChild = null) {
     if (_asstChildCreating.has(createKey)) return;
     const name = input.value.trim();
     if (!name) { showError(t("nameRequired")); input.focus(); return; }
+    const session = relink.hidden ? "" : picked.value;
+    if (!relink.hidden && !session) { showError(t("relinkRequired")); picked.focus(); return; }
     _asstChildCreating.add(createKey);
-    input.readOnly = cancel.disabled = submit.disabled = true;
+    input.readOnly = cancel.disabled = submit.disabled = picked.disabled = true;
     showError("");
     let child;
+    const unlock = () => { input.readOnly = cancel.disabled = submit.disabled = picked.disabled = false; };
+    if (session) {
+      try {
+        await assistantPatch(a.id, { session });
+      } catch (error) {
+        _asstChildCreating.delete(createKey);
+        unlock();
+        showError(t("relinkFailed") + (error.detail || error.message || error));
+        return;
+      }
+      a.session = session;
+      showRelink([]);
+      renderAssistants();
+      refreshAssistantSessionTitle(session);
+    }
     try {
       const payload = sourceChild ? { name, source: sourceChild.id } : { name };
       child = await api(assistantChildrenPath(a.id), {
@@ -258,9 +286,13 @@ function openAssistantChildDialog(a, sourceChild = null) {
       if (!child?.id || child.assistant_parent !== a.id || child.assistant_child_name !== name) throw new Error();
     } catch (error) {
       if ([400, 404, 409, 422].includes(error.status)) {
-        showError(error.detail || t("saveFailed"));
-        input.readOnly = cancel.disabled = submit.disabled = false;
-        input.focus();
+        const missing = error.code === "assistant_session_missing";
+        const rows = (missing && error.data?.sessions) || [];
+        showRelink(rows);
+        showError(missing ? t(rows.length ? "sessionMissing" : "sessionNone")
+          : error.code === "assistant_session_legacy" ? t("sessionLegacy") : error.detail || t("saveFailed"));
+        unlock();
+        (rows.length ? picked : input).focus();
       } else {
         dialog.close();
         _deskNotice(t("createChildFailed"));

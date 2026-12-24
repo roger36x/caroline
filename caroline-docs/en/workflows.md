@@ -8,7 +8,7 @@ Click "Assistants" in the sidebar, enter a name, role description, and default e
 
 An assistant can reference existing sessions. Importing a session only adds a reference; it does not change the session's original working directory, engine history, or ownership. When developing several branches in parallel, select the matching repository and worktree explicitly rather than mistaking the assistant name for a Git branch.
 
-Deleting an assistant moves its registration into **Settings → Deleted assistants** while keeping conversations, its working directory, and memory. From Settings you can restore it or delete it permanently (permanent deletion removes sessions, `domains/<id>`, `.memory/<id>`, and the role description, never linked external folders, event logs, or the task ledger). Sub-assistants can be renamed from the sidebar context menu, and cross-session messages label both main and sub-assistant names.
+Deleting an assistant moves its registration into **Settings → Deleted assistants** while keeping conversations, its working directory, and memory. From Settings you can restore it or delete it permanently (permanent deletion removes sessions, `domains/<id>`, `.memory/<id>`, and the role description, never linked external folders, event logs, or the task ledger). If the main assistant's registered conversation cannot be found when you create a sub-assistant, the dialog lists that assistant's conversations; choose the original one to relink it and create. Assistant conversations created by older versions do not support sub-assistants; use a newly created assistant instead. Sub-assistants can be renamed from the sidebar context menu, and cross-session messages label both main and sub-assistant names.
 
 ## Task list
 

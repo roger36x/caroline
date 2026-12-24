@@ -115,6 +115,45 @@ def test_temporary_assistant_api_uses_registered_parent_and_requires_owned_child
     assert events[2:] == [('stop', 'adp_child'), ('delete', 'adp_child')]
 
 
+def test_main_session_from_before_shepherd_is_named_as_the_reason(monkeypatch, capsys):
+    monkeypatch.setattr(wf_api, '_wb_domains_read', lambda: [
+        {'id': 'as-parent', 'kind': 'assistant', 'session': 'adp_native'}])
+    status, body = _assistant_request('/workbench/domains/as-parent/assistant-children', 'POST',
+                                      body={'name': '检查'}, owner=lambda _: SimpleNamespace(name='pi'))
+    assert status == 409 and body['code'] == 'assistant_session_legacy' and 'sessions' not in body
+    assert '归属=pi' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('sid', ['', 'adp_gone'])
+def test_missing_main_session_lists_own_conversations_without_relinking(monkeypatch, capsys, sid):
+    import memory_targets
+    parent = {'id': 'as-parent', 'kind': 'assistant', 'session': sid}
+    rows = [{'id': 'adp_new', 'domain': 'as-parent', 'title': '私密标题', 'time': {'updated': 9}},
+            {'id': 'adp_child', 'domain': 'as-parent', 'assistant_parent': 'as-parent', 'time': {'updated': 8}},
+            {'id': 'adp_task', 'domain': 'as-parent', 'task': True, 'time': {'updated': 7}},
+            {'id': 'adp_other', 'domain': 'as-other', 'time': {'updated': 6}},
+            {'id': 'adp_old', 'domain': 'as-parent', 'title': '', 'time': {}}]
+    monkeypatch.setattr(wf_api, '_wb_domains_read', lambda: [parent])
+    monkeypatch.setattr(wf_api, '_wb_domains_write', lambda _: pytest.fail('must not relink by itself'))
+    monkeypatch.setattr(memory_targets, 'adapter', lambda: SimpleNamespace(list_sessions=lambda: rows))
+
+    def create():
+        return _assistant_request('/workbench/domains/as-parent/assistant-children', 'POST',
+                                  body={'name': '检查'}, owner=lambda _: None)
+
+    status, body = create()
+    assert status == 409 and body['code'] == 'assistant_session_missing'
+    assert body['sessions'] == [{'id': 'adp_new', 'title': '私密标题', 'updated': 9},
+                                {'id': 'adp_old', 'title': '', 'updated': 0}]
+    logged = capsys.readouterr().out
+    assert '登记=' + (sid or '空') in logged and '可关联=2' in logged and '私密标题' not in logged
+    # No conversation to relink, or the conversation service is not loaded yet.
+    for ad in (SimpleNamespace(list_sessions=lambda: rows[1:4]), None):
+        monkeypatch.setattr(memory_targets, 'adapter', lambda ad=ad: ad)
+        status, empty = create()
+        assert status == 409 and empty['sessions'] == [] and empty['error'] != body['error']
+
+
 def test_temporary_assistant_rename_validates_name_and_only_touches_owned_child():
     path = '/workbench/domains/as-parent/assistant-children'
     calls = []

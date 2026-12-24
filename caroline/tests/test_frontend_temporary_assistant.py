@@ -370,3 +370,74 @@ async function run() {
 }
 '''
            ]), 900, 760, theme)
+
+
+@pytest.mark.desktop
+@native_webkit
+@pytest.mark.parametrize('width,theme', [(390, 'light'), (1100, 'dark')])
+def test_missing_main_session_is_relinked_only_after_the_user_picks_one(webkit, width, theme):
+    webkit('<aside id="asst-list" style="width:245px"></aside>', '\n'.join([
+        'const ICONS = {}, WF_MENU_ICONS = {};',
+        (ROOT / 'frontend/app-assistants.js').read_text(),
+        r"""
+const domains = [{id:'as-main', kind:'assistant', name:'Caroline', session:''}];
+let _termsList = [{id:'adp_old', engine:'pi', domain:'as-main'}], activeTermId = '', opened = '';
+const wbState = {}, calls = [];
+const $ = s => document.querySelector(s);
+const escapeHtml = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
+const termById = sid => _termsList.find(r => r.id === sid);
+const _applyTermsList = rows => { _termsList = rows; };
+const navPush = () => {}, attachTerminal = id => { opened = id; };
+const _deskNotice = msg => { throw Error(msg); };
+let failPatch = true, legacy = false, sessions = [{id:'adp_old', title:'<b>原对话</b>', updated:1}, {id:'adp_2', title:'', updated:2}];
+async function api(path, opts) {
+  const body = JSON.parse(opts.body);
+  calls.push([path.split('/').pop(), body]);
+  if (path === '/workbench/domains/as-main/assistant') {
+    if (failPatch) throw Object.assign(Error('x'), {status:500, detail:'写入失败'});
+    return {ok:true};
+  }
+  if (legacy) throw Object.assign(Error('x'), {status:409, detail:'后端说明', code:'assistant_session_legacy'});
+  if (!domains[0].session) throw Object.assign(Error('x'), {status:409, detail:'后端说明',
+    code:'assistant_session_missing', data:{sessions}});
+  return {id:'adp_child', assistant_parent:'as-main', assistant_child_name:body.name, engine:'pi', time:{created:1}};
+}
+async function run() {
+  openAssistantChildDialog(domains[0]);
+  const dialog = $('.asst-child-modal[open]'), form = dialog.querySelector('form'), alert = form.querySelector('[role=alert]');
+  const relink = form.querySelector('.asst-relink'), select = form.elements.session, button = form.querySelector('[type=submit]');
+  const submit = () => form.onsubmit(new Event('submit'));
+  const T = k => DeskI18n.t('assistant.' + k);
+  if (relink.getClientRects().length) throw Error('picker must stay hidden until it is needed');
+  form.elements.name.value = '检查';
+  await submit();
+  if (alert.textContent !== T('sessionMissing') || !relink.getClientRects().length) throw Error('missing session not explained');
+  if (select.value || select.options.length !== 3 || button.textContent !== T('relinkAction')) throw Error('must not preselect');
+  if (!select.options[1].text.startsWith('<b>原对话</b> · ') || !select.options[2].text.startsWith(T('relinkUntitled')))
+    throw Error('wrong labels: ' + select.options[1].text);
+  const box = select.getBoundingClientRect(), outer = dialog.getBoundingClientRect();
+  if (box.left < outer.left || box.right > outer.right || button.disabled || select.disabled) throw Error('picker unusable');
+  await submit();
+  if (calls.length !== 1 || alert.textContent !== T('relinkRequired')) throw Error('sent without a choice');
+  select.value = 'adp_old';
+  await submit();
+  if (calls.length !== 2 || domains[0].session || !alert.textContent.includes('写入失败') || button.disabled)
+    throw Error('failed relink must stop and stay retryable');
+  failPatch = false;
+  await submit();
+  if (JSON.stringify(calls.slice(2)) !== JSON.stringify([['assistant', {session:'adp_old'}], ['assistant-children', {name:'检查'}]]))
+    throw Error('wrong requests: ' + JSON.stringify(calls));
+  if (domains[0].session !== 'adp_old' || dialog.open || opened !== 'adp_child') throw Error('child did not open');
+  domains[0].session = ''; sessions = [];
+  openAssistantChildDialog(domains[0]);
+  const again = $('.asst-child-modal[open] form');
+  again.elements.name.value = '检查';
+  await again.onsubmit(new Event('submit'));
+  if (again.querySelector('[role=alert]').textContent !== T('sessionNone')
+      || again.querySelector('.asst-relink').getClientRects().length) throw Error('empty list needs its own hint');
+  legacy = true;
+  await again.onsubmit(new Event('submit'));
+  if (again.querySelector('[role=alert]').textContent !== T('sessionLegacy')
+      || again.querySelector('.asst-relink').getClientRects().length) throw Error('older conversation needs its own reason');
+}
+"""]), width, 800, theme)

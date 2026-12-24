@@ -8652,6 +8652,8 @@ html[data-theme="light"] .asst-modal::backdrop { background: rgba(22, 22, 20, .1
 }
 .asst-field :is(input, textarea)::placeholder { color: var(--text-weaker); opacity: 1; }
 .asst-field input { height: 38px; }
+.asst-relink[hidden] { display: none; }
+.asst-relink select { width: 100%; min-width: 0; height: 38px; font-size: 14px; }
 .asst-field textarea { min-height: 147px; padding: 10px 12px; }
 .asst-hint, .asst-err { margin: 0; overflow-wrap: anywhere; }
 .asst-hint { flex-basis: 100%; margin-top: -2px; font-size: 11.5px; line-height: 17px; color: var(--asst-hint); }

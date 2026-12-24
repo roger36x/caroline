@@ -98,6 +98,28 @@ def _child_name_body(h, *, allow_source=False):
     return name, source, None
 
 
+def _assistant_session_unusable(h, did, sid, owner):
+    """说明主会话为什么不能分支。登记丢失时列出名下的对话由用户选择，不替用户猜是哪一段。"""
+    if owner is not None:
+        # 统一使用 Shepherd 之前建的助理，主会话仍是引擎自己的会话，没有可校验的历史可供分支。
+        deskcfg.log('assistant', '%s 的主会话是旧模式会话，归属=%s' % (did, getattr(owner, 'name', None)))
+        return h._send_json({'error': '这个助理的对话是旧版本创建的，不支持新建子助理。请新建一个助理，再在它下面创建。',
+                             'code': 'assistant_session_legacy'}, 409)
+    from memory_targets import adapter
+    ad = adapter()
+    rows = [r for r in (ad.list_sessions() if ad else [])
+            if r.get('domain') == did and not r.get('assistant_parent') and not r.get('task')]
+    # 登记为什么会丢还没有查清，留下当时的状态供排查；不记名称和对话内容。
+    deskcfg.log('assistant', '%s 没有可用的主会话：登记=%s，可关联=%d' % (
+        did, sid or '空', len(rows)))
+    error = ('没有找到这个助理登记的对话。请选择它原来的对话，重新关联后再创建。' if rows else
+             '没有找到这个助理的对话。请先点侧栏里的助理名打开对话，聊完一轮后再创建。')
+    return h._send_json({'error': error, 'code': 'assistant_session_missing',
+                         'sessions': [{'id': r['id'], 'title': str(r.get('title') or '')[:80],
+                                       'updated': int((r.get('time') or {}).get('updated') or 0)}
+                                      for r in rows[:20]]}, 409)
+
+
 def _assistant_children(h, did, child, query, method):
     from shepherd.store import Conflict, InvalidState
     import self_update
@@ -131,7 +153,7 @@ def _assistant_children(h, did, child, query, method):
             sid = parent.get('session') or ''
             owner = h._adapter_owning(sid) if sid else None
             if getattr(owner, 'name', None) != 'shepherd':
-                return h._send_json({'error': '请先在主助理的 Shepherd 会话中完成一轮对话'}, 409)
+                return _assistant_session_unusable(h, did, sid, owner)
         try:
             with self_update.tracked_work(user_activity=True) as admitted:
                 if not admitted:
