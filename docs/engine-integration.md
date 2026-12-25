@@ -55,6 +55,8 @@ Pi 始终以 `--no-extensions` 启动，只显式加载 Caroline 自带的 `pi_p
 
 Caroline 的 Pi 模型菜单以 Pi 自己注册并通过 RPC `get_available_models` 自报的目录为准。OpenAI、旧 `openai-codex` 与其他 provider 使用同一规则；Codex `model/list` 只决定 Codex 引擎的菜单，不再与 Pi 目录求交集。模型路由、能力、上下文窗口与 effort 均取 Pi 自报；目录条目只证明已登记，不等同于真实调用已经成功。`openai` 与订阅登录的 `openai-codex` 分别按 GPT 版本从新到旧排序，不混合 provider 路由，不改变当前选择。
 
+模型菜单的剩余额度由 [engine_quota.py](../caroline/lib/engine_quota.py) 读取，接口为 `GET /workbench/model-services/quota?engine=`。Codex 用 app-server 的 `account/rateLimits/read`，Claude 用 CLI 控制请求 `get_usage`（官方标为实验接口），Antigravity 在 Caroline 自己的登录目录里执行 ACP 内置命令 `/usage`；都不调用模型。Antigravity 未声明该命令时不发送，以免文字被当成提问。Pi 与 Freehand 只在 Pi 登录的 OpenAI 账号与 Codex 相同时显示 Codex 的额度。成功结果缓存 5 分钟，失败缓存 1 分钟并写日志；失败或窗口已重置时返回空，不显示旧数字。
+
 Pi 的模型执行、会话恢复和 RPC 探测继续使用 `--offline` 与 `PI_OFFLINE=1`，避免启动时产生不受控的网络目录操作。只有模型菜单发出的显式 `refresh_models=1` 配置请求才会调度联网更新；普通设置、登录态、安装检查和会话配置读取保持纯离线。后端最多每五分钟在后台单飞执行一次 `pi update --models --no-approve`，临时移除 `PI_OFFLINE` 并关闭更新遥测，只刷新模型元数据，不发送模型请求，也不阻塞请求线程。在线写目录与后续离线 RPC 重载共用串行锁；只有可靠回读到非空目录后才原子替换共享缓存，失败只记录失败类别并保留旧目录。登录状态变化会清除目录与刷新节流状态，使下一次菜单读取立即重建。
 
 浏览器目录缓存升级为 `desk.modelCatalog.v3`，不复用旧的 Codex 交集目录。每次打开菜单先即时展示缓存；后台刷新仍在运行时，菜单最多有限重取约四秒。模型增删时更新仍打开的主菜单，标签变化则保留节点与滚动，不覆盖已关闭菜单或二级菜单；刷新失败或尚未完成时保留目录中的过期标记，但菜单不逐行显示“状态待刷新”，只将负载、额度的百分比置灰，模型名称与档位保持原色且仍可选择。负载在菜单中只显示百分比，不带“负载”字样；额度保留字样。既有会话保存的模型及执行路由不会被自动替换。

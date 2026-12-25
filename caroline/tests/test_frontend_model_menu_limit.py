@@ -22,6 +22,10 @@ def function(path, name):
     return re.search(r"(?:async )?function " + name + r"\(.*?\n}\n", source, re.S).group()
 
 
+QUOTA = 'const HS_QUOTA_TTL=300000, hsQuotaStore=new Map();' + "".join(function("app-chat-opts.js", name)
+    for name in ("hsQuotaRecall", "hsQuotaLoad", "hsQuotaGroup", "hsQuotaText"))
+
+
 @unittest.skipUnless(sync_playwright, "需要 Playwright WebKit")
 @pytest.mark.desktop
 class ModelMenuLimit(unittest.TestCase):
@@ -58,6 +62,7 @@ function hsPickAutocompact(){}
             + function("app-chat-page.js", "hsHidden")
             + function("app-chat-opts.js", "hsCatalogRemember")
             + function("app-chat-opts.js", "hsRefreshDynamicModels")
+            + QUOTA
             + function("app-chat-opts.js", "hsModelItem")
             + function("app-chat-opts.js", "hsModelsByProvider")
             + function("app-chat-opts.js", "hsShowModelMenu")
@@ -92,6 +97,38 @@ function hsPickAutocompact(){}
         self.assertIn('Org', headers); self.assertIn('OpenRouter', headers)
         self.assertEqual(menu.locator('.rp-model-list .rp-ctx-head .rp-value').count(), 0)
         self.assertNotIn('计费来源', menu.inner_text())
+
+    def test_quota_arrives_late_without_moving_the_menu(self):
+        self.page.evaluate("""() => {
+          v.engine='antigravity'; v.sid='one';
+          v.catalog={models:[{id:'neon',label:'Gemini Neon'},{id:'opus',label:'Claude Opus'},
+            {id:'helium',label:'Gemini Helium'}]};
+          hsModels=()=>v.catalog.models;
+          window.calls=[];
+          window.api=url=>url.includes('/quota') ? (calls.push(url), new Promise(done=>window.finish=done))
+            : new Promise(()=>{});
+        }""")
+        self.page.evaluate("void hsPickModel(v,document.querySelector('#anchor'))")
+        heads = self.page.locator('.rp-model-list .rp-ctx-head')
+        self.assertEqual(heads.locator('.rp-title').all_text_contents(), ['Gemini', 'Claude / GPT'])
+        self.assertEqual(heads.locator('.rp-value').count(), 0)
+        before = self.page.locator('.rp-model').bounding_box()
+        self.page.evaluate("""async () => {
+          window.menuNode=document.querySelector('.rp-model');
+          const week={used:32,resets_at:Math.floor(Date.now()/1000)+86400};
+          finish({groups:{gemini:{week,short:{used:4,resets_at:null},models:[]}}});
+          await new Promise(done=>setTimeout(done,20));
+        }""")
+        self.assertEqual(heads.nth(0).locator('.rp-value').inner_text(), '本周剩余 68%')
+        self.assertEqual(heads.nth(1).locator('.rp-value').count(), 0)   # 没有读到就不显示
+        title = heads.nth(0).get_attribute('title')
+        self.assertIn('已用 32%', title); self.assertIn('5 小时：已用 4%', title)
+        self.assertTrue(self.page.evaluate('menuNode.isConnected'))
+        after = self.page.locator('.rp-model').bounding_box()
+        self.assertEqual((before['width'], before['height']), (after['width'], after['height']))
+        self.page.evaluate("void hsPickModel(v,document.querySelector('#anchor'))")   # 五分钟内再次打开直接显示，不重复读取
+        self.assertEqual(self.page.locator('.rp-ctx-head .rp-value').inner_text(), '本周剩余 68%')
+        self.assertEqual(self.page.evaluate('calls.length'), 1)
 
     def test_ten_rows_selected_visible_and_last_model_selectable(self):
         self.open()
@@ -148,6 +185,7 @@ function hsPickAutocompact(){}
           v.catalog={models:hsModels().map(m=>({...m,family:'example-gw/test'}))};
           hsModels=()=>v.catalog.models;
           window.refreshes=[];
+          hsQuotaLoad=async()=>null;
           window.api=()=>new Promise(resolve=>refreshes.push(resolve));
         }''')
 
@@ -538,7 +576,7 @@ function hsSetOpt(){}
 function hsMenuAnchor(){return {x:0,y:0};}
 let MODELS=[];
 function hsModels(){return MODELS;}
-''' + function("app-chat-opts.js", "hsModelItem") + function("app-chat-opts.js", "hsModelsByProvider") \
+''' + QUOTA + function("app-chat-opts.js", "hsModelItem") + function("app-chat-opts.js", "hsModelsByProvider") \
             + function("app-chat-opts.js", "hsShowModelMenu") + r'''
 MODELS = JSON.parse(process.argv[1]);
 hsShowModelMenu(v, {getBoundingClientRect(){return {left:0,top:0,right:0,bottom:0};}});

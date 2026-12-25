@@ -219,6 +219,7 @@ def owns(p, method):
                  "/workbench/tailscale", "/workbench/lan",
                  "/workbench/model-services/catalog", "/workbench/model-services/connections",
                  "/workbench/model-services/verify", "/workbench/model-services/discover",
+                 "/workbench/model-services/quota",
                  "/workbench/model-services/enterprise/refresh")
 
 
@@ -453,6 +454,12 @@ def handle(h, p, q, method):
             return h._send_json({'enterprise':enterprise_catalog(refresh=True)})
         except BlockingIOError:
             return h._send_json({'error':'模型目录正在刷新'}, 409)
+    if p == "/workbench/model-services/quota":
+        if method != "GET":
+            return h._send_json({"error": "method not allowed"}, 405)
+        params = q if isinstance(q, dict) else urllib.parse.parse_qs(q or "")
+        import engine_quota
+        return h._send_json({"groups": engine_quota.for_menu((params.get("engine") or [""])[0])})
     if p == "/workbench/model-services/catalog":
         if method != "GET":
             return h._send_json({"error": "managed model catalog is read-only"}, 405)

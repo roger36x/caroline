@@ -598,6 +598,7 @@ function openCtxMenu(x, y, items, cls) {
   // 菜单宽度由「最长文字 + 勾」决定,那一行正好占满、没有余量,勾就贴在文字后面而不是右缘。
   const hasCheck = items.some((x) => x.checked !== undefined);
   const labelNodes = new Map();
+  const headerNodes = new Map();
   // 过期标记保留在目录数据中，但模型菜单只将百分比置灰，不重复显示状态文字。
   // 所有片段先转义；普通菜单标签仍按原样显示。
   const labelHtml = (label, modelRow) => {
@@ -631,6 +632,8 @@ function openCtxMenu(x, y, items, cls) {
       h.className = "rp-row rp-ctx-head" + (it.sep ? " rp-sep" : "");
       h.innerHTML = `<span class="rp-title">${escapeHtml(it.header)}</span>`
         + (it.value ? `<span class="rp-value">${escapeHtml(it.value)}</span>` : "");
+      if (it.title) h.title = it.title;
+      if (it.id != null) headerNodes.set(it.id, h);
       if (modelList && it.modelRow && it.modelGroup) {
         const group = document.createElement("div");
         group.className = "rp-model-group";
@@ -814,6 +817,25 @@ function openCtxMenu(x, y, items, cls) {
         }
       }
       if (changed) reflow();
+    },
+    // 分组标题右侧的取值晚于菜单到达；只改文字，不重建行。
+    setHeaders: (values) => {
+      if (!m.isConnected) return;
+      for (const [id, h] of headerNodes) {
+        const next = values(id) || {};
+        let node = h.querySelector(".rp-value");
+        if (!next.value) node?.remove();
+        else {
+          if (!node) {
+            node = document.createElement("span");
+            node.className = "rp-value";
+            h.querySelector(".rp-title").after(node);
+          }
+          node.textContent = next.value;
+        }
+        h.title = next.title || "";
+      }
+      reflow();
     },
   };
 }

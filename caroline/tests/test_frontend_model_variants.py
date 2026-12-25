@@ -16,6 +16,7 @@ class ModelVariants(unittest.TestCase):
 const fs = require("fs");
 eval(fs.readFileSync(process.argv[1], "utf8"));
 const productionSetOpt = hsSetOpt, productionRefresh = hsRefreshDynamicModels;
+hsQuotaLoad = async () => null; // 剩余额度另有用例
 hsRefreshDynamicModels = async () => true; // 大部分用例仅检查选项，与网络无关
 let shown = [], picked = null, currentMenu = null;
 openCtxMenu = (_x, _y, items, cls) => {

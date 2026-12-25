@@ -37,6 +37,10 @@ Changing recipients or returning to the native engine with prior history require
 
 Remote access is off by default. Keys stay in a separate local user file, not in conversation records. Managed sessions do not use native accounts for background recaps, isolated questions or forking. After a pause, Caroline summarizes the recent conversation text over the same connection to write the work log and project memory; this counts toward that connection's usage. A child assistant created from a managed session keeps the parent's connection; if that connection is unavailable, creation stops until you choose a model again in the parent. Recheck changed or unavailable connections. Start a new conversation if history cannot fit. Do not repeat requests whose outcome is unknown.
 
+### Check remaining subscription quota
+
+With a subscription sign-in, open the model menu in a conversation. The Claude Code and Codex group headers show the quota left this week; Antigravity shows Gemini and Claude / GPT separately. Hover over a header to see the percentage used and the reset time. The OpenAI Codex group in Pi and Freehand shows it only when signed in to the same account as Codex. Reading quota uses no model allowance, and the number may be up to 5 minutes old. If nothing is shown, the current sign-in does not provide quota or it could not be read this time.
+
 ### Upgrading from older versions
 
 Existing native sign-ins and conversations stay in place. At startup, Caroline imports recognizable official OpenAI and Anthropic API keys from its saved Codex and Claude Code settings into the local managed store. No verification request is sent. Original files, defaults and billing remain unchanged.

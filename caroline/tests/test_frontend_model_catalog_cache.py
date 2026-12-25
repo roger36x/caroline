@@ -34,6 +34,7 @@ class ModelCatalogCache(unittest.TestCase):
             "isOpen(){return this.open},setLabels(labels){this.labels=labels}};"
             "menus.push(menu);return menu;}",
             "let api; function hsHidden(){return false;}",
+            "function hsQuotaLoad(){return Promise.resolve(null);}",
             "(async()=>{" + body + "})().catch(e=>{console.error(e);process.exitCode=1;});"])
         subprocess.run(["node", "-e", script], check=True)
 

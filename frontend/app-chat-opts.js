@@ -687,6 +687,44 @@ function hsRefreshDynamicModels(v, active) {
   return request.promise;
 }
 
+// 订阅剩余额度：按引擎读取，只留在内存里。超过五分钟的数字不再当作当前值显示。
+const HS_QUOTA_TTL = 300000;
+const hsQuotaStore = new Map();
+function hsQuotaRecall(engine) {
+  const row = hsQuotaStore.get(engine);
+  return row && Date.now() - row.at < HS_QUOTA_TTL ? row.groups : null;
+}
+async function hsQuotaLoad(engine) {
+  const known = hsQuotaRecall(engine);
+  if (known && Object.keys(known).length) return known;
+  try {
+    const out = await api("/workbench/model-services/quota?engine=" + encodeURIComponent(engine), { timeout: 30000 });
+    const groups = out?.groups && typeof out.groups === "object" ? out.groups : {};
+    hsQuotaStore.set(engine, { at: Date.now(), groups });
+    return groups;
+  } catch { return null; }
+}
+// Antigravity 的 Gemini 与 Claude、GPT 模型各有一份额度，按此分组；其他引擎按服务商。
+function hsQuotaGroup(engine, m) {
+  if (engine !== "antigravity") return m.provider || "";
+  return /claude|gpt/i.test(`${m.id} ${m.label}`) ? "claude-gpt" : "gemini";
+}
+function hsQuotaText(row) {
+  if (!row?.week) return {};
+  const line = (name, x) => {
+    const at = x.resets_at ? new Date(x.resets_at * 1000).toLocaleString(DeskI18n.locale,
+      { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+    return DeskI18n.t(at ? "model.quotaLineReset" : "model.quotaLine",
+      { name, used: x.used, left: 100 - x.used, at });
+  };
+  return {
+    value: DeskI18n.t("model.quotaWeek", { left: 100 - row.week.used }),
+    title: [line(DeskI18n.t("model.quotaNameWeek"), row.week),
+      ...(row.short ? [line(DeskI18n.t("model.quotaNameShort"), row.short)] : []),
+      ...(row.models || []).map(x => line(DeskI18n.t("model.quotaNameModel", { model: x.name }), x))].join("\n"),
+  };
+}
+
 async function hsLoadManagedCatalog(v) {
   const {sid, engine, shepherdPickEpoch: epoch} = v;
   const request = v.managedRequest = {};
@@ -784,10 +822,13 @@ async function hsPickModel(v, anchor) {
   const models = hsModels(v);
   // 不等网络：缓存列表立即可选，首次空目录也立即给出加载状态。
   let menu = hsShowModelMenu(v, anchor, dynamic && !models.length ? DeskI18n.t("model.loading") : "");
-  if (!dynamic && !managed) return;
   const engine = v.engine, sid = v.sid, epoch = v.shepherdPickEpoch;
   const active = () => menu?.isOpen() && anchor?.isConnected && !(v.el && hsHidden(v))
     && v.engine === engine && v.sid === sid && v.shepherdPickEpoch === epoch;
+  hsQuotaLoad(engine).then(groups => {
+    if (groups && active()) menu.setHeaders(id => hsQuotaText(groups[id]));
+  });
+  if (!dynamic && !managed) return;
   // Native cache paints first. Neither network request can hold the other menu hostage.
   const refresh = dynamic && hsRefreshDynamicModels(v, active);
   const update = managed && hsLoadManagedCatalog(v).then(changed => {
@@ -863,10 +904,14 @@ function hsShowModelMenu(v, anchor, emptyLabel = "") {
   const currentVariant = currentRoute && currentRoute.key;
   // Pi 可同时登录多个服务商，同名模型可能来自不同服务商。跨服务商时按服务商分组，
   // 组的先后取各自第一个模型在目录里的位置，组内保持后端给出的顺序。
-  const models = hsModelsByProvider(hsModels(v));
+  const ownQuota = ["claude", "codex", "antigravity"].includes(v.engine);
+  const groupOf = m => hsQuotaGroup(v.engine, m);
+  const models = hsModelsByProvider(hsModels(v), groupOf);
+  const quota = hsQuotaRecall(v.engine) || {};
   const managedRoutes = (!v.ephemeral && Array.isArray(v.managedRoutes))
     ? v.managedRoutes.filter((r) => r.engine === v.engine) : [];
-  const grouped = managedRoutes.length > 0 || new Set(models.map((m) => m.provider || "")).size > 1
+  // 有订阅额度的引擎固定显示组标题，额度晚到时菜单不会改变高度。
+  const grouped = ownQuota || managedRoutes.length > 0 || new Set(models.map((m) => m.provider || "")).size > 1
     || models.some(m => m.sourceKind === 'enterprise');
   const items = [];
   const folds = v.modelProviderFolds || (v.modelProviderFolds = new Set());
@@ -874,16 +919,18 @@ function hsShowModelMenu(v, anchor, emptyLabel = "") {
   // 组头只显示服务商名称；来源类别（原生、API、企业）不在菜单里重复标注。
   const addGroup = (source, id, header) => {
     const key = JSON.stringify([v.engine, source, id]);
-    items.push({ header, modelRow: true, modelGroup: true, sep: items.length > 0,
+    items.push({ header, ...(source === "native" ? { id, ...hsQuotaText(quota[id]) } : {}),
+      modelRow: true, modelGroup: true, sep: items.length > 0,
       collapsed: folds.has(key),
       onCollapse: collapsed => collapsed ? folds.add(key) : folds.delete(key) });
   };
   let lastProvider = null;
   for (const m of models) {
-    const provider = m.provider || "";
+    const provider = groupOf(m);
     if (grouped && provider !== lastProvider) {
       addGroup('native', provider,
-        m.providerLabel || provider || (v.engine === "claude" ? "Claude Code" : DeskI18n.t("model.other")));
+        v.engine === "antigravity" ? (provider === "gemini" ? "Gemini" : "Claude / GPT")
+          : m.providerLabel || provider || ({ claude: "Claude Code", codex: "Codex" }[v.engine] || DeskI18n.t("model.other")));
       lastProvider = provider;
     }
     const nativeItem = hsModelItem(v, m, cur, currentVariant, o);
