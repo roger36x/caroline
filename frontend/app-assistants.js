@@ -184,6 +184,7 @@ function renderAssistants() {
       }
       menu.push(
         { ico: WF_MENU_ICONS.rename, label: DeskI18n.t("menu.rename"), fn: () => renameAssistantChild(b.dataset.sid) },
+        { ico: ICONS.clipboard, label: DeskI18n.t("assistant.copyRef"), fn: () => copyAssistantRef(b.dataset.sid) },
         { ico: ICONS.close, label: DeskI18n.t("assistant.clearChild"), danger: true, sep: true,
           fn: () => clearAssistantChild(b.dataset.sid) },
       );
@@ -370,6 +371,19 @@ async function clearAssistantChild(sid) {
   }
 }
 
+// 复制“名称＋会话号”。会话号就是 caroline-msg 的收件地址，粘贴给别的助理即可联系它。
+async function copyAssistantRef(sid) {
+  const text = DeskI18n.t("assistant.refText",
+    { name: assistantNameForSession(sid) || assistantTemporaryHeader(sid), sid });
+  try {
+    if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(text);
+    else hsCopy(text);
+    _deskNotice(DeskI18n.t("assistant.refCopied"));
+  } catch {
+    _deskNotice(DeskI18n.t("assistant.refCopyFailed", { text }));
+  }
+}
+
 async function openAssistantMenu(id, x, y) {
   const a = assistantList().find((d) => d.id === id);
   if (!a) return;
@@ -389,6 +403,8 @@ async function openAssistantMenu(id, x, y) {
       await renameDomain(a);
       refreshAssistantSessionTitle(a.session);
     } },
+    { ico: ICONS.clipboard, label: DeskI18n.t("assistant.copyRef"), disabled: !a.session,
+      fn: () => copyAssistantRef(a.session) },
     { ico: WF_MENU_ICONS.project, label: DeskI18n.t("assistant.openFiles"), fn: () => openFilesPage({ id, name: a.name }) },
     { ico: WF_MENU_ICONS.remove, label: DeskI18n.t("assistant.delete"), danger: true, sep: true,
       fn: () => deleteAssistant(a) },

@@ -126,8 +126,8 @@ async function run() {
     items = null;
     const btn = $(`.asst-child-item[data-sid="${sid}"]`);
     const nativeMenu = btn.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, button:2}));
-    if (nativeMenu || items?.map(i => i.label).join('|') !== [DeskI18n.t('assistant.newChild'), DeskI18n.t('menu.rename'), DeskI18n.t('assistant.clearChild')].join('|'))
-      throw Error('child right-click menu must expose New sub-assistant, Rename and Close and clear');
+    if (nativeMenu || items?.map(i => i.label).join('|') !== [DeskI18n.t('assistant.newChild'), DeskI18n.t('menu.rename'), DeskI18n.t('assistant.copyRef'), DeskI18n.t('assistant.clearChild')].join('|'))
+      throw Error('child right-click menu must expose New sub-assistant, Rename, Copy reference and Close and clear');
     return items.find(i => i.label === label).fn();
   };
   const clearFromMenu = () => childMenu(DeskI18n.t('assistant.clearChild'));

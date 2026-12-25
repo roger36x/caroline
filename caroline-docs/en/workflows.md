@@ -10,6 +10,8 @@ An assistant can reference existing sessions. Importing a session only adds a re
 
 Deleting an assistant moves its registration into **Settings → Deleted assistants** while keeping conversations, its working directory, and memory. From Settings you can restore it or delete it permanently (permanent deletion removes sessions, `domains/<id>`, `.memory/<id>`, and the role description, never linked external folders, event logs, or the task ledger). If the main assistant's registered conversation cannot be found when you create a sub-assistant, the dialog lists that assistant's conversations; choose the original one to relink it and create. Assistant conversations created by older versions can have sub-assistants too: the sub-assistant receives the text and images of up to the 25 most recent turns, without tool execution records, and the main conversation stays as it is. Sub-assistants can be renamed from the sidebar context menu, and cross-session messages label both main and sub-assistant names.
 
+To have one assistant contact another, right-click the other assistant, choose **Copy assistant reference**, paste it into the conversation, and say what to pass on or ask. The copied text contains the assistant name and session ID, never conversation content.
+
 ## Task list
 
 The panel and the Agent edit the same `TASKS.md`:
