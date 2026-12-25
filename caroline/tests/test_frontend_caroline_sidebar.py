@@ -97,7 +97,7 @@ vm.runInContext(`openAssistantDialog = id => edit(id); openAssistantById = id =>
   assert.deepEqual(actions, [["chat", a.id]]); // Right click only reads the registry.
   assert.deepEqual(Array.from(menu, item => item.label || item.header),
     ["assistant.newChild", "assistant.edit", "assistant.folders", "项目 1", "assistant.addFolder", "wf.memory",
-     "assistant.rename", "assistant.copyRef", "assistant.openFiles", "assistant.delete"]);
+     "assistant.rename", "assistant.openFiles", "assistant.delete"]);
   assert.ok(item("wf.memory").sep && item("assistant.delete").sep && item("assistant.delete").danger);
   for (const label of ["assistant.edit", "wf.memory", "assistant.rename", "assistant.openFiles"]) await item(label).fn();
   await item("assistant.delete").fn(); // Cancelled; never touches the registry.
