@@ -1,6 +1,7 @@
 """System notifications: only sessions that really stopped, and only in a shell that supports them."""
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -19,6 +20,8 @@ globalThis.localStorage = {getItem: k => store[k] ?? null, setItem: (k, v) => { 
 globalThis.DeskI18n = {locale: 'zh', tx: x => x};
 globalThis._hsViews = new Map();
 globalThis.stripTitleGlyph = x => x;
+let list = [];
+globalThis.assistantList = () => list;
 globalThis.setTimeout = fn => { queueMicrotask(fn); };
 let rows = [{id: 'adp_1', title: 'Report', engine: 'claude', completion_generation: 7}], fetched = 0;
 globalThis.refreshTerms = async () => { fetched++; return rows; };
@@ -35,10 +38,24 @@ const idle = async extra => { turnNotifyEvent('session.idle', {sessionID: 'adp_1
 
 def run(body):
     source = (ROOT / 'frontend/app-turn-notify.js').read_text(encoding='utf-8')
+    naming = (ROOT / 'frontend/app-assistants.js').read_text(encoding='utf-8')
+    source = ''.join(re.search(r'function ' + name + r'\(.*?\n}\n', naming, re.S).group()
+                     for name in ('assistantNameForSession', 'assistantTemporaryHeader')) + source
     out = subprocess.run(['node', '-e', HARNESS + source + '\n(async()=>{' + body + '})()'],
                          capture_output=True, text=True, encoding='utf-8')
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
+
+
+def test_assistants_are_named_as_in_the_page_header():
+    titles = run("""
+      rows = [{id: 'adp_1', title: 'Auto title'},
+              {id: 'adp_2', title: 'Auto title', assistant_parent: 'as-1', assistant_child_name: 'Helper'},
+              {id: 'adp_3', title: 'Plain chat'}];
+      list = [{id: 'as-1', name: 'Main', session: 'adp_1'}];
+      for (const row of rows) turnNotifyEvent('permission.asked', {sessionID: row.id, id: row.id});
+      console.log(JSON.stringify(posted.map(x => x.title)));""")
+    assert titles == ['Main', 'Main · Helper', 'Plain chat']
 
 
 def test_finished_and_failed_turns_notify_with_the_session_name():

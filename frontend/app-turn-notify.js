@@ -1,5 +1,5 @@
 // 助理完成、未完成或等人确认时，请原生壳弹系统通知。
-// 页面只上报固定类型、会话号和会话名；是否在前台、文案和点击动作由壳决定。
+// 页面只上报固定类型、会话号和名称（助理名，普通会话用会话名）；是否在前台、文案和点击动作由壳决定。
 // 只有声明了支持的壳才启用：浏览器、手机、Windows 和旧版壳都不受影响。
 (() => {
   const KEY = "cd_turn_notify";     // 仅当前设备，与外观偏好同一口径
@@ -14,7 +14,8 @@
     try {
       window.webkit.messageHandlers.desktopNotification.postMessage({
         kind, eventId, sessionId: String(row.session_id || row.id || ""),
-        title: stripTitleGlyph(row.title || ""), locale: DeskI18n.locale,
+        title: assistantNameForSession(row.id) || assistantTemporaryHeader(row.id)
+          || stripTitleGlyph(row.title || ""), locale: DeskI18n.locale,
       });
     } catch {}
   };

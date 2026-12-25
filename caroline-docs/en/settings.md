@@ -70,7 +70,7 @@ Coverage currently includes the main navigation, the settings and first-run scre
 
 On a Mac, when Caroline is in the background, you get a system notification when an assistant finishes, does not finish, or needs your confirmation. Click it to open that conversation. Turns you stop yourself do not notify. macOS asks for permission before the first notification.
 
-Turn this off under Settings → Appearance and behavior → System notifications. If nothing appears, check System Settings → Notifications → Caroline. Notifications show the conversation name, never its content. On macOS 13, nothing appears while the window is minimized or hidden. Nothing appears after you quit Caroline.
+Turn this off under Settings → Appearance and behavior → System notifications. If nothing appears, check System Settings → Notifications → Caroline. Notifications show the assistant name, or the conversation name for ordinary conversations, never the content. On macOS 13, nothing appears while the window is minimized or hidden. Nothing appears after you quit Caroline.
 
 ## Trying it on a phone over the local network
 

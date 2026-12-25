@@ -152,7 +152,7 @@ Pi 子代理异步结果与 Caroline-MSG 来信共用气泡样式、来源标题
 
 ## 系统通知
 
-[app-turn-notify.js](../frontend/app-turn-notify.js) 在回合结束（`session.idle`）或出现待确认操作时，经 `desktopNotification` 桥请 Mac 壳弹系统通知。回合结束后等 1.5 秒再核对会话清单：已开始下一回合、后台子代理未结束、用户手动停止、手动压缩和不在清单中的内部会话都不提醒。页面只传固定类型、会话号和会话名；正文由壳写死，Caroline 在前台时不弹，同一会话只保留最新一条，点击后打开该会话。
+[app-turn-notify.js](../frontend/app-turn-notify.js) 在回合结束（`session.idle`）或出现待确认操作时，经 `desktopNotification` 桥请 Mac 壳弹系统通知。回合结束后等 1.5 秒再核对会话清单：已开始下一回合、后台子代理未结束、用户手动停止、手动压缩和不在清单中的内部会话都不提醒。页面只传固定类型、会话号和名称：主助理取 `assistantNameForSession`，子助理取 `assistantTemporaryHeader`（“主助理 · 子助理”），普通会话取会话名；正文由壳写死，Caroline 在前台时不弹，同一会话只保留最新一条，点击后打开该会话。
 
 壳用 `window.__carolineTurnNotify` 声明支持；浏览器、手机、Windows 和旧版壳没有这一项，不启用，也不显示设置开关。WebKit 默认在窗口隐藏几秒后暂停页面，壳因此把主页面的 `inactiveSchedulingPolicy` 设为 `.none`。该选项从 macOS 14 起提供，macOS 13 在窗口隐藏期间不会提醒。
 
