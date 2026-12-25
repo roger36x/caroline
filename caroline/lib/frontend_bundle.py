@@ -13,7 +13,7 @@ ASSET_BUNDLES = {
     "/app-core.js": ("app-i18n.js", "app-i18n-zh.js", "app-i18n-en.js", "app-core.js"),
     "/app-rail.js": (
         "app-rail-nav.js", "app-panel-sidebar.js", "app-panel-terms.js", "app-rail-topnav.js",
-        "app-desk-control.js", "app-native-control.js",
+        "app-desk-control.js", "app-native-control.js", "app-turn-notify.js",
     ),
     "/app-panel.js": (
         "app-panel-tasks-page.js",

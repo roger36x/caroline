@@ -303,6 +303,7 @@ async function renderSettings() {
   ap.appendChild(apChoices);
   _routeSettingsSection(ap, "appearance");
   gPref.appendChild(ap);
+  window.mountTurnNotifySettings?.(gPref, (section) => _routeSettingsSection(section, "appearance"));
 
   const cl = smSection("Claude Code", "", BRAND_ICONS.claude);
   const cx = smSection("Codex", "", BRAND_ICONS.codex);

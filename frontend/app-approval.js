@@ -455,6 +455,7 @@ function apprSync() {
     if (_apprPending(op)) {
       if (!_apprSeen.has(op.id)) {
         _apprSeen.add(op.id);
+        globalThis.turnNotifyAsk?.(op.parent_session_id || op.session_id, op.id);
         _apprOpenId = op.id;
         document.querySelectorAll(".hs-sit-approvals").forEach((sec) => {
           sec.classList.remove("collapsed");

@@ -72,7 +72,7 @@ PANEL_ORDER = ["app-panel-sidebar.js", "app-panel-tasks-page.js",
                "app-panel-arrangement-system.js", "app-panel-arrangements.js",
                "app-panel-task-memo.js", "app-panel-terms.js"]
 RAIL_ORDER = ["app-rail-nav.js", "app-panel-sidebar.js", "app-panel-terms.js", "app-rail-topnav.js",
-              "app-desk-control.js", "app-native-control.js"]
+              "app-desk-control.js", "app-native-control.js", "app-turn-notify.js"]
 
 
 def panel_src():

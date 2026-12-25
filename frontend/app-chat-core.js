@@ -204,6 +204,7 @@ function hsEnsureSSE() {
     // 不挂在某一段会话上的事件(任务清单变了之类)先分派出去。这条通道原来只按 sessionID
     // 找视图,找不到就整条丢掉——于是服务端就算推了也没人接。
     if (hsDispatchGlobal(ev.type, p)) return;
+    window.turnNotifyEvent?.(ev.type, p);
     const sid = p.sessionID || (p.info && p.info.sessionID) || (p.part && p.part.sessionID) || "";
     const v = _hsViews.get(sid);
     if (v) hsApply(v, ev.type, p);

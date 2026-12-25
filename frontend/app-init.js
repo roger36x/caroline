@@ -212,7 +212,7 @@ async function init() {
   // 页面不可见时不问:看不见的页弹不出审批框,手机切到后台后这条每 5 秒一次的往返是白付的。
   if (typeof apprPoll === "function") {
     setTimeout(apprPoll, 2500);
-    setInterval(() => { if (!document.hidden) apprPoll(); }, 5000);
+    setInterval(() => { if (!document.hidden || window.turnNotifyEnabled?.()) apprPoll(); }, 5000);
   }
 
   const _warm = isLocalView() ? 1 : 20000;

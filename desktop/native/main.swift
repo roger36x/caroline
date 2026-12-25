@@ -195,6 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
     private var quitPending = false
     private var quitApproved = false
     private var pendingNotificationIDs = Set<String>()
+    private var sessionNotificationIDs: [String] = []
     private let notificationHistoryKey = "CarolineDeliveredNotificationIDs"
     let startupStartedAt = ProcessInfo.processInfo.systemUptime
     var browsers: [String: WKWebView] = [:]   // 内置浏览器:外链页 id → 原生 WKWebView(覆盖悬浮层 body)
@@ -396,6 +397,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         // 代价:内网 iframe 不再经系统代理(VPN 隧道路由仍可达)。
         // 共享 pool + 持久存储 + 关 ITP(扫码登录会话不被跨站防护拦)见 hardenedConfig。
         let cfg = hardenedConfig()
+        // 默认策略会在窗口最小化或隐藏几秒后暂停整个页面，会话事件收不到，也就无法提醒。
+        // macOS 13 没有这个选项，窗口隐藏期间不会提醒。
+        if #available(macOS 14.0, *) { cfg.preferences.inactiveSchedulingPolicy = .none }
         cfg.userContentController.add(self, name: "browser")   // 前端←→原生内置浏览器桥
         cfg.userContentController.add(self, name: "windowDrag")   // 通顶壳:前端顶部拖拽区按下→原生 performDrag 拖窗
         cfg.userContentController.add(self, name: "windowZoom")   // 通顶壳:顶部双击→原生缩放(标题栏双击语义)
@@ -405,7 +409,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         cfg.userContentController.add(self, name: "nativeControl")  // 主页面委托内置清单中的原生应用窗口
         cfg.userContentController.add(self, name: "approvalControl") // 主页面审批与授权管理经原生固定能力桥代发
         cfg.userContentController.add(self, name: "modelReview")
-        cfg.userContentController.add(self, name: "desktopNotification") // 固定类型的部署／更新终态通知
+        cfg.userContentController.add(self, name: "desktopNotification") // 固定类型的更新终态与会话通知
+        cfg.userContentController.addUserScript(WKUserScript(   // 声明本壳支持会话通知；旧壳没有这一项，前端不启用
+            source: "window.__carolineTurnNotify=1", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         cfg.userContentController.addUserScript(WKUserScript(
             source: "for(const t of ['pointerdown','keydown'])document.addEventListener(t,e=>{if(e.isTrusted)try{window.webkit.messageHandlers.deskControlUser.postMessage({controlPlane:!!e.target?.closest?.('[data-app-control-control-plane],.hs-approval,.hs-sit-approvals')})}catch(_){ }},true)",
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -703,10 +709,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         }
     }
 
+    /// 会话完成、未完成或等人确认。正文固定，页面只能提供会话名；Caroline 在前台时不打扰。
+    /// 同一会话只保留最新一条，点击后打开该会话。
+    private func deliverSessionNotification(eventID: String, kind: String, sessionID: String,
+                                            name: String, english: Bool) {
+        let valid = #"^[A-Za-z0-9:_-]{1,180}$"#
+        guard eventID.range(of: valid, options: .regularExpression) != nil,
+              sessionID.range(of: valid, options: .regularExpression) != nil else { return }
+        let messages: [String: (String, String)] = [
+            "turn_completed": ("已完成，点击查看结果。", "Finished. Click to view the result."),
+            "turn_failed": ("未完成，点击查看原因。", "Did not finish. Click to see why."),
+            "needs_confirmation": ("需要你确认，点击处理。", "Needs your confirmation. Click to respond."),
+        ]
+        guard let message = messages[kind], !sessionNotificationIDs.contains(eventID) else { return }
+        sessionNotificationIDs.append(eventID)
+        if sessionNotificationIDs.count > 256 { sessionNotificationIDs.removeFirst() }
+        let title = String(name.components(separatedBy: .controlCharacters).joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces).prefix(80))
+        let center = UNUserNotificationCenter.current()
+        // 先请求权限再看前台：首次询问才会出现在用户正在使用 Caroline 的时候。
+        center.requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
+            DispatchQueue.main.async {
+                guard granted, !NSApp.isActive else { return }
+                let content = UNMutableNotificationContent()
+                content.title = title.isEmpty ? "Caroline" : title
+                content.body = english ? message.1 : message.0
+                content.sound = .default
+                content.userInfo = ["sessionId": sessionID]
+                center.add(UNNotificationRequest(identifier: "session:" + sessionID, content: content, trigger: nil)) { error in
+                    guard let error = error else { return }
+                    DispatchQueue.main.async { self?.startupLog("session_notification_failed: \(error.localizedDescription)") }
+                }
+            }
+        }
+    }
+
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .sound])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        defer { completionHandler() }
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let sessionID = response.notification.request.content.userInfo["sessionId"] as? String,
+              let window = window else { return }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        web.evaluateJavaScript("window.__openNotifiedSession && window.__openNotifiedSession(\"\(jsEsc(sessionID))\")")
     }
 
     // ---- 内置浏览器(原生 WKWebView 面板):前端把外链路由到这里,绕过 iframe 的 X-Frame-Options/CSP ----
@@ -844,7 +898,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
                   let body = message.body as? [String: Any],
                   let eventID = body["eventId"] as? String,
                   let kind = body["kind"] as? String else { return }
-            deliverDesktopNotification(eventID: eventID, kind: kind)
+            if let sessionID = body["sessionId"] as? String {
+                deliverSessionNotification(eventID: eventID, kind: kind, sessionID: sessionID,
+                                           name: body["title"] as? String ?? "",
+                                           english: body["locale"] as? String == "en")
+            } else {
+                deliverDesktopNotification(eventID: eventID, kind: kind)
+            }
             return
         }
         if message.name == "approvalControl" {

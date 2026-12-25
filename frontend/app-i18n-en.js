@@ -742,6 +742,8 @@ DeskI18n.register("en", {
     "工具与连接": "Tools and connections",
     "统计": "Statistics",
     "外观": "Appearance",
+    "系统通知": "System notifications",
+    "Caroline 不在前台时，助理完成、未完成或需要你确认，会弹出系统通知。仅当前设备。": "When Caroline is in the background, notify you when an assistant finishes, does not finish, or needs your confirmation. This device only.",
     "仅当前设备，不随系统外观变化。": "This device only; does not follow the system appearance.",
     "系统安排": "System schedules",
     "记忆引擎跟随 Caroline 运行。": "The memory engine runs with Caroline.",

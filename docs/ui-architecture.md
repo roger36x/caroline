@@ -150,6 +150,12 @@ Pi 子代理异步结果与 Caroline-MSG 来信共用气泡样式、来源标题
 
 源码回归见 `test_frontend_token_usage.py`，合成数据的明暗主题、320/1280 宽度、30/90/365 天与筛选交互验收见 `test_frontend_token_usage_webkit.py`，需显式用 `scripts/dev/run-tests.py --desktop` 运行；测试通过不代表已部署。
 
+## 系统通知
+
+[app-turn-notify.js](../frontend/app-turn-notify.js) 在回合结束（`session.idle`）或出现待确认操作时，经 `desktopNotification` 桥请 Mac 壳弹系统通知。回合结束后等 1.5 秒再核对会话清单：已开始下一回合、后台子代理未结束、用户手动停止、手动压缩和不在清单中的内部会话都不提醒。页面只传固定类型、会话号和会话名；正文由壳写死，Caroline 在前台时不弹，同一会话只保留最新一条，点击后打开该会话。
+
+壳用 `window.__carolineTurnNotify` 声明支持；浏览器、手机、Windows 和旧版壳没有这一项，不启用，也不显示设置开关。WebKit 默认在窗口隐藏几秒后暂停页面，壳因此把主页面的 `inactiveSchedulingPolicy` 设为 `.none`。该选项从 macOS 14 起提供，macOS 13 在窗口隐藏期间不会提醒。
+
 ## 原生视图
 
 Windows 源码采用右侧双顶栏：上层原生窗口标题区、下层 Caroline 页头，左侧仍为一层通顶侧栏。新壳以 `desk-windows-chrome` 标记启用布局；原生区根据主区左缘裁剪主 WebView，保留系统窗口消息与退出保护。macOS 和旧壳布局不变；安装端画面、吸附、跨 DPI 与浏览器遮挡仍需独立验收。见 [双顶栏设计](windows-chrome-design.md)。

@@ -66,6 +66,12 @@ The interface language also sets the prompt language for sessions created afterw
 
 Coverage currently includes the main navigation, the settings and first-run screens that have been connected, the operation terminal, usage, and similar pages. User content, and raw errors from engines or the backend that are not connected to translation, stay in their original language; not every screen is guaranteed to be translated.
 
+## System notifications
+
+On a Mac, when Caroline is in the background, you get a system notification when an assistant finishes, does not finish, or needs your confirmation. Click it to open that conversation. Turns you stop yourself do not notify. macOS asks for permission before the first notification.
+
+Turn this off under Settings → Appearance and behavior → System notifications. If nothing appears, check System Settings → Notifications → Caroline. Notifications show the conversation name, never its content. On macOS 13, nothing appears while the window is minimized or hidden. Nothing appears after you quit Caroline.
+
 ## Trying it on a phone over the local network
 
 On Windows/Mac, in "Settings → Phone connection → Local network settings", tick "Enable trusted local network entry", choose this machine's private IPv4 address/prefix (for example `192.168.1.10/24`), save, and restart Caroline. If network adapter detection fails, you are told so explicitly and can fill it in by hand; the server verifies that the address really belongs to this machine and refuses public, loopback, or Tailscale 100.64/10 addresses. An access token is generated automatically the first time; the private configuration is stored in `~/.config/caroline/lan.json` and must not be published or committed to a repository.
