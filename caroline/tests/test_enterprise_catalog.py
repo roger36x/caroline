@@ -198,3 +198,19 @@ def test_ready_provider_without_models_is_checked_once_more(monkeypatch, tmp_pat
         once.side_effect = [good]
         settings._pi_probe_refresh({}, None)
         assert once.call_count == calls + 1   # a normal answer is never probed twice
+
+
+@pytest.mark.parametrize('second, expected', [('good', 'good'), ('empty', 'first'), ('unknown', 'first')])
+def test_listed_models_without_a_current_one_are_checked_once_more(monkeypatch, tmp_path, second, expected):
+    """A busy computer lets Pi pick its default before the providers are ready."""
+    first = {'models':[ENTRY], 'current_model':'unknown/unknown', 'thinking':'low', 'unknown':False,
+             'enterprise':{PROVIDER:'ready'}}
+    answers = {'first':first, 'good':{**first, 'current_model':ENTRY['id']},
+               'empty':{**first, 'models':[]}, 'unknown':{**first, 'models':[], 'unknown':True}}
+    once, log = Mock(side_effect=[first, answers[second]]), Mock()
+    monkeypatch.setattr(settings, '_pi_probe_once', once)
+    monkeypatch.setattr(settings, '_pi_probe_log', log)
+    monkeypatch.setattr(settings, '_pi_catalog_path', lambda: str(tmp_path / 'c.json'))
+    monkeypatch.setattr(settings, '_PI_PROBE_CACHE', {'at':0, 'value':None})
+    assert settings._pi_probe_refresh({}, None, keep_previous=False) == answers[expected]
+    assert once.call_count == 2 and log.call_count == 1

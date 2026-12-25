@@ -327,11 +327,15 @@ def _pi_probe_refresh(env, since, keep_previous=True):
         listed = {model['provider'] for model in result['models']}
         lost = [name for name, state in (result.get('enterprise') or {}).items()
                 if state == 'ready' and name not in listed]
-        if lost and deadline - time.monotonic() > 2:
+        # 机器繁忙时 Pi 会在模型就绪前选默认模型：清单正常，当前模型却是 unknown/unknown。
+        undecided = bool(result['models']) and result.get('current_model') == 'unknown/unknown'
+        if (lost or undecided) and deadline - time.monotonic() > 2:
             # Pi 偶尔(并发实测约百分之一)在扩展已报告可用时仍列出空清单；同一次启动内不会恢复。
-            _pi_probe_log('扩展已就绪但 Pi 未列出其模型，重查一次：' + ', '.join(sorted(lost)))
+            _pi_probe_log('扩展已就绪但 Pi 未列出其模型，重查一次：' + ', '.join(sorted(lost)) if lost
+                          else 'Pi 已列出模型但没有选出当前模型，重查一次')
             again = _pi_probe_once(cmd, frames, probe_env, deadline - time.monotonic())
-            if not again.get('unknown'):
+            # 重查也可能撞上同样的问题，不能用空清单换掉已有的清单。
+            if not again.get('unknown') and (again.get('models') or not result['models']):
                 result = again
         with _PI_PROBE_LOCK:
             if generation != _PI_CACHE_GENERATION["value"]:
