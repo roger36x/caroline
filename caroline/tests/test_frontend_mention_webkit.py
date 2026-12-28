@@ -26,7 +26,9 @@ SCRIPT = '\n'.join([
     *(function('app-chat-composer.js', n) for n in ('hsInpText', 'hsFill', 'hsEscape')),
     'const HS_CMD_HL = "hs-cmd";',
     *(function('app-chat-input.js', n) for n in ('hsSendSync', 'hsCmdPaint', 'hsSlashSync', 'hsSlashHide', 'hsSlashRun', 'hsSlashKey')),
-    *(function('app-assistants.js', n) for n in ('assistantNameForSession', 'assistantTemporaryHeader')),
+    function('app-core.js', 'escapeHtml'),
+    *(function('app-assistants.js', n) for n in ('assistantNameForSession', 'assistantTemporaryHeader', 'assistantAvatarHtml',
+                                               'assistantChildOrderKey', 'orderAssistantChildren', 'assistantChildRows')),
     (ROOT / 'frontend/app-chat-mention.js').read_text(encoding='utf-8'),
     '''
 const list = [{id: 'as-1', name: 'Main', session: 'adp_self'}, {id: 'as-2', name: 'Server 行为管控助手', session: 'adp_main2'},
@@ -83,9 +85,14 @@ def text(page):
 
 def test_pick_shows_the_name_and_sends_the_session_id(page):
     page.keyboard.type('问下 @')
-    # 自己、没有会话的助理、主助理已删除的子助理和普通会话都不列；没 @ 过时按最近活动排。
-    assert names(page) == ['ServerCLI 变更能力补充', 'ServerCLI 开发助理', 'Server 行为管控助手']
-    assert page.locator('.hs-slash .hs-sl-d').all_text_contents() == ['Main', 'Main', '主助理']
+    # 没有会话的助理、主助理已删除的子助理和普通会话都不列；自己只作子助理的归属标题，不能选。
+    assert names(page) == ['Main', 'ServerCLI 变更能力补充', 'ServerCLI 开发助理', 'Server 行为管控助手']
+    assert page.locator('.hs-slash .hs-sl-off').all_text_contents() == ['MMain']      # 头像字母 + 名称
+    assert page.locator('.hs-slash .hs-sl-child .hs-sl-n').all_text_contents() == names(page)[1:3]
+    left = [page.locator('.hs-slash .hs-sl-n').nth(i).bounding_box()['x'] for i in range(4)]
+    assert max(left) - min(left) < 1                  # 主、子名称对齐同一列，与侧栏一致
+    page.locator('.hs-slash .hs-sl-off').click()
+    assert names(page) and page.evaluate('document.activeElement === v.inp') and '会话号' not in text(page)
     page.keyboard.press('Enter')
     assert not page.evaluate('sent.length') and page.locator('.hs-slash').count() == 0
     assert page.locator('.hs-inp .hs-at').all_text_contents() == ['@ServerCLI 变更能力补充']
@@ -96,16 +103,36 @@ def test_pick_shows_the_name_and_sends_the_session_id(page):
     assert page.evaluate('sent') == ['问下 ' + KID1 + ' 到哪了']
 
 
-def test_filter_arrows_mouse_and_recent_first(page):
+def test_filter_arrows_mouse_and_recent_preselected(page):
     page.keyboard.type('@cli')
-    assert names(page) == ['ServerCLI 变更能力补充', 'ServerCLI 开发助理']
+    assert names(page) == ['Main', 'ServerCLI 变更能力补充', 'ServerCLI 开发助理']
     page.keyboard.press('ArrowDown')
     page.keyboard.press('Tab')
     assert 'adp_kid2' in text(page)
     page.keyboard.type('和 @server')
-    assert names(page)[0] == 'ServerCLI 开发助理'      # 刚 @ 过的排前面
-    page.locator('.hs-slash .hs-sl').nth(2).click()
+    # 顺序不变，只是默认选中刚 @ 过的。
+    assert names(page) == ['Main', 'ServerCLI 变更能力补充', 'ServerCLI 开发助理', 'Server 行为管控助手']
+    assert page.locator('.hs-slash .on').inner_text() == 'ServerCLI 开发助理'
+    page.locator('.hs-slash .hs-sl').nth(3).click()
     assert 'adp_main2' in text(page) and page.locator('.hs-inp .hs-at').count() == 2
+
+
+def test_long_list_scrolls_with_room_for_the_scrollbar(page):
+    page.evaluate("""for (let i = 0; i < 12; i++) _termsList.push({id: 'adp_more' + i, assistant_parent: 'as-2',
+      assistant_child_name: 'Helper ' + i, created: i + 1})""")
+    page.keyboard.type('@')
+    box = page.locator('.hs-slash').bounding_box()
+    lane = lambda: min(page.evaluate("""[...document.querySelectorAll('.hs-sl')].map(e =>
+      document.querySelector('.hs-slash-list').getBoundingClientRect().right - e.getBoundingClientRect().right)"""))
+    assert box['height'] <= 302 and lane() >= 11     # 滑块占滚动区右侧 10px
+    for _ in range(14):
+        page.keyboard.press('ArrowDown')
+    inside = """() => { const l = document.querySelector('.hs-slash-list').getBoundingClientRect(),
+      r = document.querySelector('.hs-sl.on').getBoundingClientRect(); return r.top >= l.top - 1 && r.bottom <= l.bottom + 1; }"""
+    assert page.locator('.hs-slash .on').inner_text() == 'Helper 11' and page.evaluate(inside)
+    page.keyboard.press('ArrowDown')                  # 回到第一个，连同它的主助理名一起露出
+    assert page.locator('.hs-slash .on').inner_text() == 'ServerCLI 变更能力补充'
+    assert page.evaluate("document.querySelector('.hs-slash-list').scrollTop") == 0
 
 
 def test_backspace_removes_the_whole_name(page):

@@ -346,22 +346,40 @@ function hsSlashSync(v) {
   if (!v.slashEl) {
     v.slashEl = document.createElement("div");
     v.slashEl.className = "hs-slash";
+    v.slashEl.innerHTML = '<div class="hs-slash-list"></div>';
     v.el.querySelector(".hs-box").appendChild(v.slashEl);
   }
   v.slashEl.classList.toggle("hs-slash-ref", !!refs);
   v.slashHits = hits;
   v.slashIdx = Math.min(v.slashIdx || 0, hits.length - 1);
-  v.slashEl.innerHTML = "";
+  const list = v.slashEl.firstChild, top = list.scrollTop;
+  list.innerHTML = "";
+  let current = null;
   hits.forEach((c, i) => {
-    const row = document.createElement("div");
-    row.className = "hs-sl" + (i === v.slashIdx ? " on" : "");
-    row.innerHTML = '<span class="hs-sl-n"></span><span class="hs-sl-d"></span>';
-    row.querySelector(".hs-sl-n").textContent = c.n;
-    row.querySelector(".hs-sl-d").textContent = c.d || "";   // 一句话说明,一行放不下就截断(见 .hs-sl-d)
+    let row, head = null;
+    if (c.ref) {
+      row = hsRefRow(c.ref);
+      if (c.ref.top) {
+        head = hsRefRow({ name: c.ref.top.name || c.ref.top.id, avatar: c.ref.top });
+        head.classList.add("hs-sl-off");
+        head.onmousedown = (ev) => ev.preventDefault();   // 点了不选中,也不让输入框失焦
+        list.appendChild(head);
+      }
+    } else {
+      row = document.createElement("div");
+      row.className = "hs-sl";
+      row.innerHTML = '<span class="hs-sl-n"></span><span class="hs-sl-d"></span>';
+      row.querySelector(".hs-sl-n").textContent = c.n;
+      row.querySelector(".hs-sl-d").textContent = c.d || "";   // 一句话说明,一行放不下就截断(见 .hs-sl-d)
+    }
+    if (i === v.slashIdx) { row.classList.add("on"); current = [row, head]; }
     row.onmousedown = (ev) => { ev.preventDefault(); hsSlashRun(v, i); };
-    v.slashEl.appendChild(row);
+    list.appendChild(row);
   });
-  v.slashEl.children[v.slashIdx]?.scrollIntoView?.({ block: "nearest" });
+  // 放不下时给滚动条让出右侧一条,滑块不压在选中行和文字上。
+  list.classList.toggle("scrolls", list.scrollHeight > list.clientHeight + 1);
+  list.scrollTop = top;
+  current?.forEach((node) => node?.scrollIntoView?.({ block: "nearest" }));   // 连同它上面的主助理名
 }
 
 function hsSlashHide(v) {

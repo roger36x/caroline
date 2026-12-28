@@ -61,7 +61,7 @@ Windows 入口接入现有设置目录、搜索、页头与 `smSection` 卡片�
 
 ## @ 助理
 
-[app-chat-mention.js](../frontend/app-chat-mention.js) 与斜杠命令共用弹窗和键盘操作。正文只存一段文字 `助理「名称」（会话号 …）`（英文界面为 `assistant “…” (session …)`），草稿、排队、撤回、历史和后端都不另存对照；输入框由 `hsCmdPaint` 还原成不可拆分的高亮名称，气泡由 `hsRefAppend` 还原，单行文字用 `hsRefPlain`。正文不直接写 `@名称`，因为原生引擎会把 `@词` 当成引用文件。名单打开时回车是选中；斜杠命令的回车仍是发送。高亮统一用会话链接色 `--hs-link-color`。
+[app-chat-mention.js](../frontend/app-chat-mention.js) 与斜杠命令共用弹窗和键盘操作。正文只存一段文字 `助理「名称」（会话号 …）`（英文界面为 `assistant “…” (session …)`），草稿、排队、撤回、历史和后端都不另存对照；输入框由 `hsCmdPaint` 还原成不可拆分的高亮名称，气泡由 `hsRefAppend` 还原，单行文字用 `hsRefPlain`。正文不直接写 `@名称`，因为原生引擎会把 `@词` 当成引用文件。名单按侧栏的分组与顺序列出（`orderAssistantChildren`），不能选的主助理只作归属标题；最近 @ 过的只影响默认选中行。名单打开时回车是选中；斜杠命令的回车仍是发送。高亮统一用会话链接色 `--hs-link-color`。
 
 ## 输入框上方的提示
 

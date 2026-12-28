@@ -98,21 +98,32 @@ function hsRefRecent() {
   catch { return []; }
 }
 
-// 主助理和子助理。当前会话自己、还没有会话的助理、主助理已删除的子助理都不列。
+// 与侧栏同样的分组和顺序：主助理在前，子助理缩进列在它下面。当前会话自己、还没有会话的助理、
+// 主助理已删除的子助理都不能选；主助理自己不能选但有子助理可选时，仍列出它的名字（top）表明归属。
 function hsRefCandidates(v, word) {
-  const mains = typeof assistantList === "function" ? assistantList() : [];
   const terms = (typeof _termsList !== "undefined" && _termsList) || [];
-  const rows = mains.map((a) => ({ sid: a.session, name: a.name || a.id, parent: "" }));
-  for (const t of terms) {
-    const p = t.assistant_parent && mains.find((a) => a.id === t.assistant_parent);
-    if (p) rows.push({ sid: t.id, name: t.assistant_child_name || t.title || t.id, parent: p.name || p.id });
+  const can = (sid) => sid && sid !== v.sid;
+  const match = (name) => name.toLowerCase().includes(word);
+  const rows = [];
+  for (const a of assistantList()) {
+    const name = a.name || a.id, own = match(name);
+    const kids = orderAssistantChildren(a.id, assistantChildRows(terms.filter((t) => t.assistant_parent === a.id)))
+      .map((t) => ({ sid: t.id, name: t.assistant_child_name || t.title || t.id, child: true }))
+      .filter((r) => can(r.sid) && (own || match(r.name)));
+    if (own && can(a.session)) rows.push({ sid: a.session, name, avatar: a });
+    else if (kids.length) kids[0].top = a;
+    rows.push(...kids);
   }
+  return rows;
+}
+// 顺序固定，便于按位置找；最近 @ 过的只用来决定默认选中哪一行，名称以筛选词开头的优先。
+function hsRefBest(rows, word) {
   const recent = hsRefRecent();
-  const rank = (r) => { const i = recent.indexOf(r.sid); return i < 0 ? recent.length : i; };
-  const time = (r) => Number(terms.find((t) => t.id === r.sid)?.time || 0);
-  const head = (r) => word && r.name.toLowerCase().startsWith(word) ? 0 : 1;
-  return rows.filter((r) => r.sid && r.sid !== v.sid && (r.name + " " + r.parent).toLowerCase().includes(word))
-    .sort((a, b) => head(a) - head(b) || rank(a) - rank(b) || time(b) - time(a));
+  const score = (r) => {
+    const i = recent.indexOf(r.sid);
+    return (word && r.name.toLowerCase().startsWith(word) ? 0 : 100) + (i < 0 ? 50 : i);
+  };
+  return rows.reduce((best, r, i) => score(r) < score(rows[best]) ? i : best, 0);
 }
 
 // 与斜杠命令共用同一个弹窗和键盘操作，返回要列出的行；没有在打 @ 时返回 null。
@@ -122,9 +133,18 @@ function hsRefHits(v) {
   v.refAt = q.from;
   // Esc 只关掉当前这个 @ 的名单，同一行里再打一个仍会弹出。
   if (v.refOff === q.from || /^\s/.test(q.word)) return null;
-  if (v.refWord !== q.word) { v.refWord = q.word; v.slashIdx = 0; }
-  return hsRefCandidates(v, q.word).slice(0, 40)
-    .map((r) => ({ ref: r, n: r.name, d: r.parent || DeskI18n.t("mention.main") }));
+  const rows = hsRefCandidates(v, q.word);
+  if (v.refWord !== q.word) { v.refWord = q.word; v.slashIdx = hsRefBest(rows, q.word); }
+  return rows.map((r) => ({ ref: r, n: r.name }));
+}
+
+// 名单里的一行。不可选的主助理也用它画，只是压暗。
+function hsRefRow(r) {
+  const row = document.createElement("div");
+  row.className = "hs-sl" + (r.child ? " hs-sl-child" : "");
+  row.innerHTML = (r.avatar ? assistantAvatarHtml(r.avatar) : "") + '<span class="hs-sl-n"></span>';
+  row.querySelector(".hs-sl-n").textContent = r.name;
+  return row;
 }
 
 function hsRefPick(v, r) {

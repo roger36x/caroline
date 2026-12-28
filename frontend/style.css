@@ -5608,7 +5608,9 @@ html[data-theme="light"] .hs-page .hs-model-status-panel:has(.hs-model-version:n
   width: max-content; max-width: 70%;
   background: rgba(var(--raise-rgb), .94); border: 1px solid var(--lift-12); border-radius: 18px;
   padding: 6px; box-shadow: 0 14px 40px var(--shade-55);
-  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); max-height: 300px; overflow-y: auto;
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+/* 滚动区在内层:滑块因此离开弹窗圆角;.scrolls 时右侧留出滑块的位置。 */
+.hs-page .hs-slash-list { max-height: 288px; overflow-y: auto; overscroll-behavior: contain;
   /* 两列对齐:说明起于同一条竖线,扫的时候眼睛只走一趟。列宽由整份菜单里最长的命令名定,
      所以格子建在容器上;行自己再用 subgrid 借这套列,行的底色与选中态才还是整行的。 */
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; }
@@ -5622,11 +5624,17 @@ html[data-theme="light"] .hs-page .hs-model-status-panel:has(.hs-model-version:n
 /* 说明只占一行:技能的 description 动辄两三百字,铺开会把菜单撑成一屏 */
 .hs-page .hs-sl-d { color: var(--ink-55); font-size: 12px; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* @ 助理的名单:名称是正文字体,右侧是所属主助理。名称优先占宽,窄屏放不下才省略。 */
-.hs-page .hs-slash-ref { min-width: 260px; max-width: 100%; grid-template-columns: minmax(0, 1fr) fit-content(45%); }
-.hs-page .hs-slash-ref .hs-sl { gap: 18px; padding: 5px 12px; }
+.hs-page .hs-slash-list.scrolls { padding-right: 14px; }
+/* @ 助理的名单:层级与侧栏一致。竖线落在头像中线(10 + 10),子助理名与主助理名对齐(10 + 20 + 8 = 38)。 */
+.hs-page .hs-slash-ref { min-width: 220px; max-width: 100%; }
+.hs-page .hs-slash-ref .hs-slash-list { display: block; }
+.hs-page .hs-slash-ref .hs-sl { display: flex; align-items: center; gap: 8px; padding: 5px 14px 5px 10px; }
 .hs-page .hs-slash-ref .hs-sl-n { min-width: 0; font: inherit; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; }
-.hs-page .hs-slash-ref .hs-sl-d { text-align: right; }
+.hs-page .hs-slash-ref .hs-sl-child { position: relative; margin-left: 28px; }
+.hs-page .hs-slash-ref .hs-sl-child::before { content: ""; position: absolute; left: -9px; top: 0; bottom: 0;
+  width: 1px; background: var(--lift-12); }
+.hs-page .hs-slash-ref .hs-sl-off { cursor: default; }
+.hs-page .hs-slash-ref .hs-sl-off > * { opacity: .5; }
 /* 发送钮:圆钮 28、箭头 14。原来 34 配 17 在这一行里比模型名和档位胶囊都重,抢眼 */
 /* 两档:框里没东西时压暗(与 busy 同一档),有字或有附件才实心。原来只有一档,空着和写满
    长得一样,「现在按下去会发生什么」这件事界面不说(2026-08-21 用户实见)。判据不能只看
