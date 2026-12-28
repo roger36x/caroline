@@ -53,7 +53,7 @@ class RunsImmediatelyNotQueued(unittest.TestCase):
         i = CHAT.index("const enterKey =")
         seg = CHAT[i:i + 1000]
         self.assertIn("const newlineKey = enterKey && (phoneInput || ev.shiftKey)", seg)
-        self.assertIn("v.slashEl && !sendKey && !newlineKey", seg)
+        self.assertIn("v.slashEl && (!sendKey || v.slashHits?.[0]?.ref) && !newlineKey", seg)
 
     def test_挂着附件也拦不住控制命令(self):
         """普通本地命令在附件在场时不认(那多半是想把命令当正文发),但打断这件事

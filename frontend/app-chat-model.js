@@ -261,12 +261,12 @@ function hsUserPlain(el, text, head) {
 function hsUserLiteral(el, text, head) {
   if (!text) return;
   const m = head && text.match(/^(\/[\w-]+)(\s[\s\S]*)?$/);   // 后面必须是空白或到头,否则 /Users/... 也会被当命令
-  if (!m) { el.appendChild(document.createTextNode(text)); return; }
+  if (!m) { hsRefAppend(el, text); return; }
   const c = document.createElement("span");
   c.className = "hs-u-cmd";
   c.textContent = m[1];
   el.appendChild(c);
-  if (m[2]) el.appendChild(document.createTextNode(m[2]));
+  if (m[2]) hsRefAppend(el, m[2]);
 }
 
 // 给一个已经建好、但正文还空着的回合补上那句话。

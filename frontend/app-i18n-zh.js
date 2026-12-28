@@ -398,6 +398,7 @@ DeskI18n.register("zh", {
     "model.quotaNameModel": "{model} 本周",
     "model.quotaLine": "{name}：已用 {used}%，剩余 {left}%",
     "model.quotaLineReset": "{name}：已用 {used}%，剩余 {left}%，{at} 重置",
+    "mention.main": "主助理",
     "model.loadFailed": "加载失败，点击重试",
     "model.ownConfig": "当前引擎的模型由它自己的配置决定:{model}",
     "model.noModes": "当前引擎没有返回可用模式",

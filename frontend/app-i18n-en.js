@@ -398,6 +398,7 @@ DeskI18n.register("en", {
     "model.quotaNameModel": "{model} this week",
     "model.quotaLine": "{name}: {used}% used, {left}% left",
     "model.quotaLineReset": "{name}: {used}% used, {left}% left, resets {at}",
+    "mention.main": "Main assistant",
     "model.loadFailed": "Failed to load. Click to retry",
     "model.ownConfig": "This engine’s model comes from its own configuration: {model}",
     "model.noModes": "This engine returned no available modes",

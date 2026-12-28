@@ -52,6 +52,8 @@ When a tool asks for input or authorization, follow the prompt in the interface.
 
 ## Collaborating across sessions
 
+Type `@` in the composer to refer to another assistant. The list shows main assistants and sub-assistants, most recently mentioned first; keep typing to filter, then use the arrow keys and Enter, or click. The chosen name is highlighted, and one Backspace removes all of it. The message still goes to the current assistant, which receives the other assistant's name and session ID instead of guessing from the name. Whether it passes something on, asks, or checks progress depends on what you write.
+
 The Agent can see reachable sessions with `caroline-msg list` (which shows assistant names and hides archived deleted assistants unless `--all` is passed) and hand off one way with `send`. `caroline-msg ask <session> "question or keywords"` reads the stable history directly and returns cited material, which the current session uses to answer; it does not start the target model, queue anything, or create a mailbox. The default and maximum read time is 5 seconds, after which the separate reading process is terminated.
 
 `caroline-msg send <session> "message"` leaves one unread notice per sender and recipient. Each turn can contact three targets, and each target accepts four senders. A duplicate returns 409. Use `caroline-msg send --replace <session> "updated message"` only to replace an unread notice.

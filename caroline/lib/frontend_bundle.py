@@ -27,7 +27,7 @@ ASSET_BUNDLES = {
     "/app-chat.js": (
         "app-chat-core.js", "app-chat-model.js", "app-chat-tools.js", "app-chat-detail.js",
         "app-chat-refs.js", "app-chat-overlays.js", "app-chat-reconcile.js",
-        "app-chat-composer.js", "app-chat-opts.js", "app-chat-input.js",
+        "app-chat-composer.js", "app-chat-opts.js", "app-chat-input.js", "app-chat-mention.js",
         "app-chat-tasksbar.js", "app-chat-panels.js", "app-chat-situation.js", "app-chat-page.js",
         "app-approval.js",
     ),

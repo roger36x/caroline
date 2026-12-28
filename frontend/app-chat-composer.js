@@ -159,6 +159,7 @@ function hsInpText(el) {
       if (n.nodeType === 3) { out += n.nodeValue; continue; }
       if (n.nodeType !== 1) continue;
       if (n.tagName === "BR") { out += "\n"; continue; }
+      if (n.dataset?.ref) { out += n.dataset.ref; continue; }   // @ 助理:显示名称,正文带会话号
       if (HS_INP_BLOCK.has(n.tagName) && out && !out.endsWith("\n")) out += "\n";
       walk(n);
     }
@@ -329,7 +330,7 @@ async function hsRecoverServerQueue(v, opts = {}) {
       v.queueRecoveryFailures = 0;
       clearNotice();
       v.queueRecovery = null; v.queueRecoveryBlocked = false;
-      hsDraftSave(v, true); hsQPaint(v); hsAttPaint(v);
+      hsCmdPaint(v); hsDraftSave(v, true); hsQPaint(v); hsAttPaint(v);
     };
     if (navigator.locks) await navigator.locks.request("desk.queue.recovery:" + v.sid, recover);
     else await recover();
@@ -498,7 +499,7 @@ function hsQPaint(v) {
     }
     const t = document.createElement("span");
     t.className = "hs-q-t";
-    t.textContent = q.text || (q.atts && q.atts[0] ? q.atts[0].name : q.missingAttachments ? "附件需重新添加" : "");
+    t.textContent = hsRefPlain(q.text) || (q.atts && q.atts[0] ? q.atts[0].name : q.missingAttachments ? "附件需重新添加" : "");
     row.appendChild(t);
     if (q.missingAttachments || i === repairIndex) {
       addAction(row, "补充附件", () => hsQEdit(v, i));
@@ -1124,7 +1125,7 @@ function hsRestoreUnsent(v, text, atts) {
 
 // 会话改名:后端在首条消息时也会给会话定标题,这里同步到页头与落盘记录,免得一直叫「对话」
 function hsRename(v, text) {
-  const name = String(text).replace(/\s+/g, " ").slice(0, 20);
+  const name = hsRefPlain(text).replace(/\s+/g, " ").slice(0, 20);
   if (!name) return;
   const pg = pages.find((x) => x.url === HS_PAGE(v.sid));
   if (!pg || pg.title !== "对话") return;

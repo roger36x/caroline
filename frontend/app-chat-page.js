@@ -233,14 +233,17 @@ function hsBuild(el, sid, title) {
     const phoneInput = hsPhoneInput();
     const newlineKey = enterKey && (phoneInput || ev.shiftKey);
     const sendKey = enterKey && !phoneInput && !ev.shiftKey;
-    // 明确要求换行时，命令补全也不能抢走这次 Enter。
-    if (v.slashEl && !sendKey && !newlineKey
+    // 明确要求换行时，命令补全也不能抢走这次 Enter。@ 助理的名单打开时，回车是选中，不是发送。
+    if (v.slashEl && (!sendKey || v.slashHits?.[0]?.ref) && !newlineKey
         && ["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(ev.key)) {
       if (hsSlashKey(v, ev)) { ev.preventDefault(); return; }
     }
     if (ev.key === "Escape" && !v.slashEl) {
       hsEscape(v, ev);
       return;
+    }
+    if (ev.key === "Backspace" && !ev.isComposing && !ev.metaKey && !ev.ctrlKey && !ev.altKey && hsRefErase(v)) {
+      ev.preventDefault(); return;
     }
     if (hsEditKey(v, ev)) { ev.preventDefault(); return; }
     if (sendKey) {
@@ -292,6 +295,8 @@ function hsBuild(el, sid, title) {
     r.selectNodeContents(v.inp); r.collapse(false);
     sel.removeAllRanges(); sel.addRange(r);
   });
+  v.inp.addEventListener("copy", (ev) => hsRefClip(v, ev));
+  v.inp.addEventListener("cut", (ev) => hsRefClip(v, ev));
   // 富文本粘贴一律降纯文本:contenteditable 默认会把外部样式整块带进来
   v.inp.addEventListener("paste", (ev) => {
     const files = [...((ev.clipboardData && ev.clipboardData.files) || [])];

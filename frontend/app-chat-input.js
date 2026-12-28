@@ -317,6 +317,7 @@ function hsSendSync(v) {
 }
 function hsCmdPaint(v) {
   hsSendSync(v);   // 放在早退之前:没有 CSS Highlight 的浏览器上,这一档照样要跟着变
+  hsRefHydrate(v);
   if (!window.CSS || !CSS.highlights || typeof Highlight === "undefined") return;
   let hl = CSS.highlights.get(HS_CMD_HL);
   if (!hl) { hl = new Highlight(); CSS.highlights.set(HS_CMD_HL, hl); }
@@ -337,15 +338,17 @@ function hsCmdPaint(v) {
 function hsSlashSync(v) {
   const txt = v.inp.textContent || "";
   const m = txt.match(/^\/([\w-]*)$/);
-  if (!m) { hsSlashHide(v); return; }
-  const kw = m[1].toLowerCase();
-  const hits = hsSlashAll(v).filter((c) => c.n.slice(1).toLowerCase().startsWith(kw)).slice(0, 40);
+  const refs = m ? null : hsRefHits(v);   // @ 助理与斜杠命令共用这个弹窗,见 app-chat-mention.js
+  if (!m && !refs) { hsSlashHide(v); return; }
+  const kw = m ? m[1].toLowerCase() : "";
+  const hits = refs || hsSlashAll(v).filter((c) => c.n.slice(1).toLowerCase().startsWith(kw)).slice(0, 40);
   if (!hits.length) { hsSlashHide(v); return; }
   if (!v.slashEl) {
     v.slashEl = document.createElement("div");
     v.slashEl.className = "hs-slash";
     v.el.querySelector(".hs-box").appendChild(v.slashEl);
   }
+  v.slashEl.classList.toggle("hs-slash-ref", !!refs);
   v.slashHits = hits;
   v.slashIdx = Math.min(v.slashIdx || 0, hits.length - 1);
   v.slashEl.innerHTML = "";
@@ -358,6 +361,7 @@ function hsSlashSync(v) {
     row.onmousedown = (ev) => { ev.preventDefault(); hsSlashRun(v, i); };
     v.slashEl.appendChild(row);
   });
+  v.slashEl.children[v.slashIdx]?.scrollIntoView?.({ block: "nearest" });
 }
 
 function hsSlashHide(v) {
@@ -368,6 +372,7 @@ function hsSlashHide(v) {
 function hsSlashRun(v, i) {
   const c = (v.slashHits || [])[i];
   hsSlashHide(v);
+  if (c?.ref) { hsRefPick(v, c.ref); return; }
   if (!c) { v.inp.textContent = ""; return; }
   // 引擎命令不在这里执行:补全成「/goal 」等着补参数,回车照常发出去交给引擎。
   if (c.eng) { hsFill(v, c.n + " "); return; }
@@ -378,7 +383,7 @@ function hsSlashRun(v, i) {
 function hsSlashKey(v, ev) {
   const n = (v.slashHits || []).length;
   if (!n) return false;
-  if (ev.key === "Escape") { hsSlashHide(v); return true; }
+  if (ev.key === "Escape") { if (v.slashHits[0].ref) v.refOff = v.refAt; hsSlashHide(v); return true; }
   if (ev.key === "ArrowDown") { v.slashIdx = (v.slashIdx + 1) % n; hsSlashSync(v); return true; }
   if (ev.key === "ArrowUp") { v.slashIdx = (v.slashIdx - 1 + n) % n; hsSlashSync(v); return true; }
   if (ev.key === "Enter" || ev.key === "Tab") { hsSlashRun(v, v.slashIdx); return true; }

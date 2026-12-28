@@ -4754,12 +4754,13 @@ html:not([data-theme="light"]) .overlay-content.hs-page {
 /* 动作行与叙述的区别交给字重,不靠图标也不靠缩进:动词加粗并提亮一档,
    一眼能从灰色的叙述里挑出来;其余仍比正文小半档,不喧宾夺主。 */
 /* 气泡里的截图:限高,和正文之间留一行的距离 */
-/* 用户发的斜杠命令:等宽 + 同一档淡紫。气泡底色偏亮,紫要压深一点才够对比 */
+/* 用户发的斜杠命令:等宽 + 会话链接蓝;@ 助理用同一个颜色,不另设一档 */
 .hs-page .hs-u-cmd { font-family: "SF Mono", Menlo, SFMono-Regular, Monaco, Consolas, monospace;
-  font-size: 13.5px; color: #8c96e0; }
-/* 输入框里打对了的命令:与气泡里那档同色。输入框底色更深,紫可以亮一点。
+  font-size: 13.5px; color: var(--hs-link-color, var(--accent)); }
+.hs-page .hs-at { color: var(--hs-link-color, var(--accent)); }
+/* 输入框里打对了的命令:与气泡里那档同色。
    只在命令表里真有这一条时才着色——着色本身就是「这条能用」的回执。 */
-::highlight(hs-cmd) { color: #a3abf5; }
+.hs-page .hs-inp::highlight(hs-cmd) { color: var(--hs-link-color, var(--accent)); }
 /* 页内查找(见 app-chat.js 的 hsFindScan 一带)。全部命中给一层底色,当前那一个换成实底
    反白——只靠"亮一点"区分不出当前是哪个,一屏十几个命中时尤其。
    用自定义高亮而不是包 <mark>:正文是 markdown 渲染出来的,插标签会打散它的结构。 */
@@ -5597,8 +5598,8 @@ html[data-theme="light"] .hs-page .hs-model-status-panel:has(.hs-model-version:n
    读起来像一张面板而不是一份候选列表。 */
 .hs-page .hs-slash { position: absolute; left: 0; right: auto; bottom: calc(100% + 8px); z-index: 20;
   width: max-content; max-width: 70%;
-  background: rgba(var(--raise-rgb), .94); border: 1px solid var(--lift-12); border-radius: 12px;
-  padding: 5px; box-shadow: 0 14px 40px var(--shade-55);
+  background: rgba(var(--raise-rgb), .94); border: 1px solid var(--lift-12); border-radius: 18px;
+  padding: 6px; box-shadow: 0 14px 40px var(--shade-55);
   -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); max-height: 300px; overflow-y: auto;
   /* 两列对齐:说明起于同一条竖线,扫的时候眼睛只走一趟。列宽由整份菜单里最长的命令名定,
      所以格子建在容器上;行自己再用 subgrid 借这套列,行的底色与选中态才还是整行的。 */
@@ -5606,13 +5607,18 @@ html[data-theme="light"] .hs-page .hs-model-status-panel:has(.hs-model-version:n
 .hs-page .hs-box { position: relative; }
 /* 命令菜单收紧:一次要扫的是七八条短行,行高与字号按「一眼扫完」定,不按正文那套 */
 .hs-page .hs-sl { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid;
-  align-items: baseline; gap: 9px; padding: 3px 10px; border-radius: 7px; cursor: pointer; }
+  align-items: baseline; gap: 9px; padding: 3px 12px; border-radius: 12px; cursor: pointer; }
 .hs-page .hs-sl.on { background: var(--lift-09); }
 .hs-page .hs-sl-n { color: var(--ink-93); font-size: 12.5px; font-family: "SF Mono", Menlo, monospace;
   white-space: nowrap; }
 /* 说明只占一行:技能的 description 动辄两三百字,铺开会把菜单撑成一屏 */
 .hs-page .hs-sl-d { color: var(--ink-55); font-size: 12px; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* @ 助理的名单:名称是正文字体,右侧是所属主助理。名称优先占宽,窄屏放不下才省略。 */
+.hs-page .hs-slash-ref { min-width: 260px; max-width: 100%; grid-template-columns: minmax(0, 1fr) fit-content(45%); }
+.hs-page .hs-slash-ref .hs-sl { gap: 18px; padding: 5px 12px; }
+.hs-page .hs-slash-ref .hs-sl-n { min-width: 0; font: inherit; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; }
+.hs-page .hs-slash-ref .hs-sl-d { text-align: right; }
 /* 发送钮:圆钮 28、箭头 14。原来 34 配 17 在这一行里比模型名和档位胶囊都重,抢眼 */
 /* 两档:框里没东西时压暗(与 busy 同一档),有字或有附件才实心。原来只有一档,空着和写满
    长得一样,「现在按下去会发生什么」这件事界面不说(2026-08-21 用户实见)。判据不能只看

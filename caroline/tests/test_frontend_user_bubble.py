@@ -36,6 +36,7 @@ function dump(n) {
     else if (c.tag === "pre") out.push(["PRE", c.children[0].textContent]);
     else if (c.tag === "code") out.push(["CODE", c.textContent]);
     else if (c.className === "hs-u-cmd") out.push(["CMD", c.textContent]);
+    else if (c.className === "hs-at") out.push(["AT", c.textContent]);
     else out.push([c.tag, c.textContent]);
   }
   return out;
@@ -53,8 +54,9 @@ class UserBubbleRendering(unittest.TestCase):
     def _run(self, cases):
         src = _srcmap.chat_src()
         parts = [re.search(r"^const HS_U_FENCE = .*$", src, re.M).group(0),
-                 re.search(r"^const HS_U_TICK = .*$", src, re.M).group(0)]
-        for name in ("hsUserText", "hsUserPlain", "hsUserLiteral"):
+                 re.search(r"^const HS_U_TICK = .*$", src, re.M).group(0),
+                 re.search(r"^const HS_REF_RE = .*$", src, re.M).group(0)]
+        for name in ("hsUserText", "hsUserPlain", "hsUserLiteral", "hsRefParts", "hsRefNode", "hsRefAppend"):
             m = re.search(r"\nfunction " + name + r"\(.*?\n}\n", src, re.S)
             self.assertIsNotNone(m, name + " 不见了")
             parts.append(m.group(0))
@@ -76,6 +78,13 @@ class UserBubbleRendering(unittest.TestCase):
         got, = self._run(["/goal 完成 `abc` 的事"])
         self.assertEqual(got[0], ["CMD", "/goal"])
         self.assertIn(["CODE", "abc"], got)
+
+    def test_助理引用显示名称不露会话号(self):
+        zh, en, code = self._run(["问下 助理「甲 乙」（会话号 adp_ab12） 进展", "/goal ask assistant “Bo” (session adp_ab12)",
+                                  "`助理「甲」（会话号 adp_ab12）`"])
+        self.assertEqual(zh, [["TXT", "问下 "], ["AT", "@甲 乙"], ["TXT", " 进展"]])
+        self.assertEqual(en[-1], ["AT", "@Bo"])
+        self.assertEqual(code[0][0], "CODE")   # 行内码按字面
 
     def test_绝对路径不被当成命令(self):
         got, = self._run(["/Users/alice/x.md 这是路径"])

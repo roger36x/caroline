@@ -3,6 +3,7 @@ import unittest
 from test_frontend_recall import RecallUI as Harness
 
 QUEUE_DOM = r'''
+function hsRefPlain(text){return text||''}
 const assert=require('node:assert/strict');
 const node=()=>({children:[],dataset:{},classList:{add(){}},setAttribute(){},
  set innerHTML(value){this.children=[]},appendChild(x){this.children.push(x)}});
@@ -148,7 +149,7 @@ const assert=require('node:assert/strict');const values=new Map();let acks=0,cla
 const HS_DRAFT_KEY=s=>'draft:'+s;const navigator={};
 const localStorage={getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
 function hsInpText(e){return e.textContent}function hsDraftAtts(a){return a||[]}
-function hsDraftSave(v){hsDraftWrite(v)}function hsQPaint(){}function hsAttPaint(){}function hsErrorNotice(){}
+function hsDraftSave(v){hsDraftWrite(v)}function hsQPaint(){}function hsAttPaint(){}function hsErrorNotice(){}function hsCmdPaint(){}
 async function api(path,opts={}){if(opts.method!=='POST')return {available:true};const b=JSON.parse(opts.body);
  if(b.ack){acks++;if(acks===1)throw Error('lost ack');return {ok:true}}
  claims++;return {token:'token',items:[{id:'q',request_id:'r',text:'recover',atts:[{url:'/blob'}]}]}}

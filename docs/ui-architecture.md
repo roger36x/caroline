@@ -59,6 +59,10 @@ Windows 入口接入现有设置目录、搜索、页头与 `smSection` 卡片�
 
 实现见 [app-chat-opts.js](../frontend/app-chat-opts.js)、[app-panel-terms.js](../frontend/app-panel-terms.js)；滚动边界、折叠与窄视口回归见 [test_frontend_model_menu_limit.py](../caroline/tests/test_frontend_model_menu_limit.py)，滚动条回归见 [test_frontend_scrollbars.py](../caroline/tests/test_frontend_scrollbars.py)。
 
+## @ 助理
+
+[app-chat-mention.js](../frontend/app-chat-mention.js) 与斜杠命令共用弹窗和键盘操作。正文只存一段文字 `助理「名称」（会话号 …）`（英文界面为 `assistant “…” (session …)`），草稿、排队、撤回、历史和后端都不另存对照；输入框由 `hsCmdPaint` 还原成不可拆分的高亮名称，气泡由 `hsRefAppend` 还原，单行文字用 `hsRefPlain`。正文不直接写 `@名称`，因为原生引擎会把 `@词` 当成引用文件。名单打开时回车是选中；斜杠命令的回车仍是发送。高亮统一用会话链接色 `--hs-link-color`。
+
 ## 输入框上方的提示
 
 桌面左侧栏最窄为 200px，低于 180px 松手时收起，重新打开仍用原宽度。按保存的侧栏宽度计算，主区不足 640px 时临时收起，恢复到 656px 时重新展开；手动关闭的仍保持关闭。收起后，侧栏开关和前进、后退共用原导航组，主区顶栏为它留位。手机仍使用抽屉。

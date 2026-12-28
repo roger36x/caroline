@@ -11,6 +11,7 @@ class TocPeek(unittest.TestCase):
                            ("hsTocBind", "hsPeek", "hsPeekLater", "hsPeekHide"))
         script = r'''
 const assert = require('node:assert/strict');
+const hsRefPlain = text => text || '';
 let seq=0, timers=new Map(), jumps=0;
 function setTimeout(cb,ms){const id=++seq;timers.set(id,{cb,ms});return id}
 function clearTimeout(id){timers.delete(id)}

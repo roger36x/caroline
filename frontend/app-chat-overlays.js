@@ -379,7 +379,7 @@ function hsPeek(v, tk, t) {
     v.el.querySelector(".hs-wrap").appendChild(v.peekEl);
   }
   v.peekEl._turn = t;   // 卡片的点击目标随悬停的刻度走
-  v.peekEl.querySelector(".hs-peek-u").textContent = t.user || "";
+  v.peekEl.querySelector(".hs-peek-u").textContent = hsRefPlain(t.user);
   const reply = [...t.parts.values()].filter((x) => x.type === "text")
     .map((x) => x.text || "").join(" ").replace(/\s+/g, " ").trim();
   const a = v.peekEl.querySelector(".hs-peek-a");
