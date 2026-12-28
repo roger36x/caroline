@@ -71,15 +71,23 @@ def _refresh_claude_subscription(env, binary):
     """Refresh the keychain OAuth token before the SDK copies it into a resume dir.
 
     The SDK strips refreshToken from that copy, so a stale keychain token turns
-    into a first-turn 401 (see claude_auth.ensure_fresh_subscription). Test
+    into a first-turn 401 (see claude_auth.ensure_fresh_subscription). Refreshing
+    revokes the token every live host holds, so their copies are updated too. Test
     doubles set DESK_SHEPHERD_CLAUDE_BINARY and must never touch the keychain.
     """
     if env.get('DESK_SHEPHERD_CLAUDE_BINARY'):return 'skipped'
     try:
-        import claude_auth
-        return claude_auth.ensure_fresh_subscription(binary,env=claude_process_env(env))
+        from .claude_credential_sync import refresh
+        return refresh(binary,claude_process_env(env))
     except Exception:
         return 'failed'
+
+
+def _watch_claude_credentials(refreshed, process, directory, binary, env):
+    """Keep this process's credential copy current; other auth modes have none."""
+    if refreshed == 'skipped':return
+    from .claude_credential_sync import watch
+    watch(process,directory,binary,env)
 
 
 def _resident_writer_lock(connector):
@@ -785,7 +793,7 @@ class UnifiedRunner(ReceiptRunner):
         sdk=self.env.get('DESK_SHEPHERD_CLAUDE_SDK_ROOT') or ClaudeConnector.default_sdk_root()
         available=ClaudeConnector.availability(sdk_root=sdk,claude_binary=binary)
         if not available.get('available'):raise Conflict(available['message'])
-        _refresh_claude_subscription(self.env,binary)
+        refreshed=_refresh_claude_subscription(self.env,binary)
         runtime_env=claude_process_env(self.env)
         permission_mode=self.options.get('mode') or ('default' if self.on_permission else 'dontAsk')
         home=_resident_claude_home(self.connector)
@@ -859,6 +867,7 @@ class UnifiedRunner(ReceiptRunner):
             process=ResidentProcess(command,cwd=self.connector.native_cwd,env=child_env,
                                     cancel_frame={'type':'cancel'},close_frame={'type':'shutdown'},
                                     lock_path=_resident_writer_lock(self.connector))
+            _watch_claude_credentials(refreshed,process.proc,temp,binary,runtime_env)
             process._claude_revision=None
             process._claude_image_sources=history_sources
             return process
@@ -963,8 +972,9 @@ class UnifiedRunner(ReceiptRunner):
         available=ClaudeConnector.availability(sdk_root=sdk,claude_binary=binary)
         if not available.get('available'): raise Conflict(available['message'])
         managed = self.managed_dispatch
+        refreshed='skipped'
         if managed is None:
-            _refresh_claude_subscription(self.env,binary)
+            refreshed=_refresh_claude_subscription(self.env,binary)
         from .context_fallback import native_items
         entries=copy.deepcopy(native_items(checkpoint))
         entries=[entry for entry in entries if not (entry.get('type')=='attachment'
@@ -1016,6 +1026,7 @@ class UnifiedRunner(ReceiptRunner):
         cancel_frame={'type':'interrupt_compact' if prompt=='/compact' else 'cancel'}
         process=self._native_process([shutil.which('node'),bridge_path('claude_runner.mjs'),
                                      self._payload(payload)],cancel_frame,native_env)
+        _watch_claude_credentials(refreshed,process.proc,self.directory,binary,native_env)
         process.begin_claude_startup()
         if self.cancelled.is_set():
             process.cancel();raise Conflict('Unified turn cancelled before dispatch')

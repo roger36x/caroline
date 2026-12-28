@@ -72,7 +72,7 @@ def subscription_status():
 # 不触发续期，CLI 也没有不经模型的续期入口，所以用一次 haiku 的一句话请求（约 5 秒）。
 # 阈值与 CLI 的续期窗口一致：剩余多于 5 分钟时 CLI 会判定 not_needed，提前跑也续不了。
 #
-# 未覆盖：会话进程常驻期间，它手里那份副本到期后仍会 401，需要另行在到期前回收进程。
+# 会话进程存活期间副本到期或被别的进程续期作废，由 shepherd/claude_credential_sync.py 就地更新。
 
 import sys
 import threading
@@ -86,8 +86,11 @@ _refresh_lock = threading.Lock()
 _last_failure = 0.0
 
 
-def keychain_expires_at(runner=subprocess.run):
-    """返回钥匙串订阅令牌的到期时间（Unix 秒）；非 macOS、无条目或解析失败返回 None。"""
+def keychain_oauth(runner=subprocess.run):
+    """返回钥匙串里可续期的订阅凭证；非 macOS、无条目或解析失败返回 None。
+
+    内容含令牌，只供 claude_credential_sync 写回会话副本，不得记录或返回给界面。
+    """
     if sys.platform != "darwin":
         return None
     try:
@@ -99,9 +102,15 @@ def keychain_expires_at(runner=subprocess.run):
         expires = oauth.get("expiresAt")
         if not oauth.get("refreshToken") or not isinstance(expires, (int, float)):
             return None     # 没有 refresh token 的条目续不了，交给正常的登录提示
-        return expires / 1000.0
+        return oauth
     except Exception:
         return None
+
+
+def keychain_expires_at(runner=subprocess.run):
+    """返回钥匙串订阅令牌的到期时间（Unix 秒）；读不到可续期的凭证时返回 None。"""
+    oauth = keychain_oauth(runner)
+    return oauth["expiresAt"] / 1000.0 if oauth else None
 
 
 def _refresh_env(env):
