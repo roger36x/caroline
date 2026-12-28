@@ -7,7 +7,8 @@ from .unified_archive import UnifiedArchive
 from .coordinator import digest
 from .store import Conflict, InvalidState, SourceVerificationError
 from .source_receipts import SourceReceipts
-from .source_codec import claude_public, pi_public, codex_public, seal_incomplete_tools, PI_PROJECTION_VERSION
+from .source_codec import (claude_public, pi_public, codex_public, merge_extra_tool_outputs,
+                           seal_incomplete_tools, PI_PROJECTION_VERSION)
 from .claude_codec import encode_rounds, CODEC_VERSION as CLAUDE_CODEC
 from .pi_codec import encode_round as pi_encode, CODEC_VERSION as PI_CODEC
 from .codex_codec import encode_round as codex_encode, CODEC_VERSIONS
@@ -288,7 +289,10 @@ class UnifiedConnector:
                 # a valid restore path until a complete native snapshot exists.
                 continue
             public_entries.append(item)
-        return codex_public(public_entries,version=2,codec=self.native_codec)
+        # Sealing used to reject every turn with extra outputs, so none is committed
+        # with the unmerged projection and this needs no new projection version.
+        return merge_extra_tool_outputs(
+            codex_public(public_entries,version=2,codec=self.native_codec))
 
     @staticmethod
     def source_compatibility(source):

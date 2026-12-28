@@ -132,16 +132,22 @@ def working_context(records, *, thread_id):
     # system/developer messages must not override the current configuration.
     items = [item for item in items if item.get('type') != 'compaction_trigger'
              and not (item.get('type') == 'message' and item.get('role') in ('system', 'developer'))]
-    pending = {}
+    pending, finished_custom = {}, set()
     for item in items:
         kind, call_id = item.get('type'), item.get('call_id')
         if kind in ('function_call', 'custom_tool_call'):
             if not isinstance(call_id, str) or not call_id or call_id in pending:
                 raise SourceVerificationError('Shepherd working context tool call identity invalid')
             pending[call_id] = kind + '_output'
+            finished_custom.discard(call_id)
         elif kind in ('function_call_output', 'custom_tool_call_output'):
+            # Code mode notify() adds outputs to an exec call that already has one.
+            if kind == 'custom_tool_call_output' and isinstance(call_id, str) and call_id in finished_custom:
+                continue
             if not isinstance(call_id, str) or pending.pop(call_id, None) != kind:
                 raise SourceVerificationError('Shepherd working context tool output is unpaired')
+            if kind == 'custom_tool_call_output':
+                finished_custom.add(call_id)
     if pending:
         raise SourceVerificationError('Shepherd working context contains unfinished tools; native evidence retained')
     if incomplete_replacement:

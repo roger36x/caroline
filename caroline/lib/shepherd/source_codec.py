@@ -434,6 +434,37 @@ def pi_public(entries, *, version=1, allow_incomplete=False):
     return out
 
 
+def merge_extra_tool_outputs(public):
+    """Fold Codex ``notify()`` outputs into the one result of their custom call.
+
+    Code mode documents that notify() injects an extra custom_tool_call_output
+    for the current exec call. The canonical history keeps one result per call,
+    so later outputs are appended to the first in native order. Orphans, results
+    before their call and repeated function results are left for the pair check.
+    """
+    out, calls, results = [], set(), {}
+    for item in public:
+        kind, call_id = item.get('type'), item.get('call_id')
+        if kind == 'custom_tool_call':
+            calls.add(call_id)
+        elif kind == 'custom_tool_call_output' and call_id in calls:
+            if call_id in results:
+                first = results[call_id]
+                first['output'] = _output_blocks(first['output']) + _output_blocks(item['output'])
+                continue
+            item = results[call_id] = dict(item)
+        out.append(item)
+    return out
+
+
+def _output_blocks(output):
+    if isinstance(output, str):
+        return [{'type': 'input_text', 'text': output}] if output else []
+    if not isinstance(output, list):
+        raise InvalidState('Codex custom tool 结果格式无效')
+    return output
+
+
 UNKNOWN_TOOL_OUTPUT = '[执行状态未知] 本次执行意外终止，无法确认该工具是否完成；不得自动重试或假定成功/失败。'
 
 
