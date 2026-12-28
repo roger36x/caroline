@@ -50,14 +50,16 @@ def provider_server(tmp_path, request):
         cache.mkdir(parents=True, exist_ok=True)
         item = dict(id=provider + '/sample', name='Example model', provider=provider, model='sample',
                     input=['text'], contextWindow=128000, context_window=128000)
+        # Every bundled provider reports its own state; only the first one is signed in here.
+        states = {key: 'ready' if key == provider else 'missing' for key in pi_extensions.enterprise_providers()}
         (cache/'pi-model-catalog.json').write_text(json.dumps({
-            'at':time.time(), 'value':{'models':[item], 'unknown':False}}))
+            'at':time.time(), 'value':{'models':[item], 'unknown':False, 'enterprise':states}}))
         # No external service or credentials. The test CLI handles only catalog requests.
         binary = tmp_path / 'pi'
         reply = json.dumps({'type':'response','command':'get_available_models','success':True,
                             'data':{'models':[{**item,'id':'sample'}]}})
         binary.write_text('#!/bin/sh\n[ "$CAROLINE_CATALOG_PROBE" = 1 ] || exit 1\n'
-                          f'echo "CAROLINE_CATALOG:{provider}:ready" >&2\n'
+                          + ''.join(f'echo "CAROLINE_CATALOG:{key}:{state}" >&2\n' for key, state in states.items()) +
                           f"echo '{reply}'\n")
         binary.chmod(0o700)
         env['PATH'] = str(tmp_path) + os.pathsep + env['PATH']
@@ -282,11 +284,12 @@ def test_enterprise_settings_and_chat_menu_in_webkit(provider_server):
             assert section.locator('li').all_text_contents() == ['First','Second']
             page.evaluate("_smEnterprise(document.querySelector('.sm-enterprise'))")
             section.locator('[data-state=enterprise_cached]').wait_for()
-            assert section.locator('[data-enterprise-provider]').count() == 1
+            import pi_extensions
+            assert section.locator('[data-enterprise-provider]').count() == len(pi_extensions.enterprise_providers())
             assert all(name in section.inner_text() for name in ('Pi','Freehand','Claude Code','Codex'))
             section.locator('summary').click()
             assert section.locator('li').all_text_contents() == ['Example model']
-            section.locator('.sm-link-btn').click()
+            section.get_by_text(page.evaluate("_smText('enterpriseRefresh')"), exact=True).click()
             section.locator('[data-state=enterprise_ready]').wait_for()
             assert refreshes == ['POST']
             page.evaluate('_leaveSettings()')

@@ -136,16 +136,20 @@ def working_context(records, *, thread_id):
     for item in items:
         kind, call_id = item.get('type'), item.get('call_id')
         if kind in ('function_call', 'custom_tool_call'):
-            if not isinstance(call_id, str) or not call_id or call_id in pending:
+            if not isinstance(call_id, str) or not call_id:
                 raise SourceVerificationError('Shepherd working context tool call identity invalid')
-            pending[call_id] = kind + '_output'
-            finished_custom.discard(call_id)
+            # A provider may reuse an id, even in one reply; results follow call order.
+            pending.setdefault(call_id, []).append(kind + '_output')
         elif kind in ('function_call_output', 'custom_tool_call_output'):
             # Code mode notify() adds outputs to an exec call that already has one.
-            if kind == 'custom_tool_call_output' and isinstance(call_id, str) and call_id in finished_custom:
+            if (kind == 'custom_tool_call_output' and isinstance(call_id, str)
+                    and call_id in finished_custom and call_id not in pending):
                 continue
-            if not isinstance(call_id, str) or pending.pop(call_id, None) != kind:
+            if not isinstance(call_id, str) or pending.get(call_id, [''])[0] != kind:
                 raise SourceVerificationError('Shepherd working context tool output is unpaired')
+            pending[call_id].pop(0)
+            if not pending[call_id]:
+                del pending[call_id]
             if kind == 'custom_tool_call_output':
                 finished_custom.add(call_id)
     if pending:

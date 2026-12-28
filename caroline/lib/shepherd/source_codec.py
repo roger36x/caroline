@@ -234,6 +234,90 @@ def separate_reused_call_ids(entries):
     return out
 
 
+
+def _reused_ids_in_order(steps):
+    """Name reused Codex/Pi call ids; ``steps`` are (key, kind, call_id) in native order.
+
+    Both engines write results in call order, even when a later parallel call
+    finishes first, and neither records the issuer. Order therefore decides the
+    pairing, but only when every overlapping call has exactly one result. A lost
+    or extra result among overlapping calls has no provable owner and is refused.
+    """
+    counts = {}
+    for _key, kind, call_id in steps:
+        if kind in ('call', 'undispatched'):
+            counts[call_id] = counts.get(call_id, 0) + 1
+    if not any(call_id and count > 1 for call_id, count in counts.items()):
+        return {}
+    names, state = {}, {}
+    for key, kind, call_id in steps:
+        if not call_id or counts.get(call_id, 0) < 2:
+            continue
+        row = state.setdefault(call_id, {'number': 0, 'open': [], 'last': '', 'overlap': False})
+        if kind in ('call', 'undispatched'):
+            row['number'] += 1
+            name = call_id if row['number'] == 1 else f"{call_id}_r{row['number']}"
+            if row['number'] > 1 and name in counts:
+                raise InvalidState('重复的工具调用 ID 无法区分')
+            names[key] = name
+            if kind == 'call':
+                row['overlap'] = bool(row['open'])
+                row['open'].append(name)
+        elif row['overlap'] and (kind == 'extra' or not row['open']):
+            raise InvalidState('重复的工具调用 ID 无法确定对应结果')
+        elif row['open']:
+            names[key] = row['last'] = row['open'].pop(0)
+        elif row['last']:
+            names[key] = row['last']
+        # Otherwise the result precedes its call; the pair check rejects it.
+    if any(row['overlap'] and row['open'] for row in state.values()):
+        raise InvalidState('重复的工具调用 ID 无法确定对应结果')
+    return names
+
+
+def separate_reused_codex_ids(items):
+    steps = []
+    for index, item in enumerate(items):
+        kind = item.get('type')
+        if kind in ('function_call', 'custom_tool_call'):
+            steps.append((index, 'call', item.get('call_id')))
+        elif kind in ('function_call_output', 'custom_tool_call_output'):
+            # notify() results carry the tool name; the call's own result does not.
+            steps.append((index, 'extra' if item.get('name') else 'result', item.get('call_id')))
+    names = _reused_ids_in_order(steps)
+    return [{**item, 'call_id': names[index]} if index in names else item
+            for index, item in enumerate(items)] if names else items
+
+
+def separate_reused_pi_ids(entries):
+    steps = []
+    for position, entry in enumerate(entries):
+        message = entry.get('message') if isinstance(entry, dict) and entry.get('type') == 'message' else None
+        if not isinstance(message, dict):
+            continue
+        if message.get('role') == 'toolResult':
+            steps.append(((position, -1), 'result', message.get('toolCallId')))
+        elif message.get('role') == 'assistant' and isinstance(message.get('content'), list):
+            # Calls in a failed generation are never dispatched and get no result.
+            kind = 'undispatched' if message.get('stopReason') in ('error', 'aborted') else 'call'
+            steps += [((position, index), kind, block.get('id'))
+                      for index, block in enumerate(message['content'])
+                      if isinstance(block, dict) and block.get('type') == 'toolCall']
+    names = _reused_ids_in_order(steps)
+    if not names:
+        return entries
+    out = list(entries)
+    for (position, index), name in names.items():
+        message = dict(out[position]['message'])
+        if index < 0:
+            message['toolCallId'] = name
+        else:
+            message['content'] = list(message['content'])
+            message['content'][index] = {**message['content'][index], 'id': name}
+        out[position] = {**out[position], 'message': message}
+    return out
+
+
 PI_PROJECTION_VERSION = 4
 
 
