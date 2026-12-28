@@ -383,6 +383,7 @@ function hsNoticeSync(v, data) {
   if (!data.error) {
     v.noticeRevision = data.revision;
     v.notices = data.items;
+    v.noticeMaxHops = data.max_hops;
   }
   hsQPaint(v);
 }
@@ -438,7 +439,11 @@ function hsNoticeRows(v, box, addAction) {
     const t = document.createElement("span");
     t.className = "hs-q-t";
     const name = item.head.replace(/^desktop · /, "").replace(/:$/, "");
-    t.textContent = `${labels[item.state]} · ${name}：${item.preview}`;
+    // 重启通知也会待确认，但原因不同，不写转手次数。
+    const label = item.state === "confirm" && item.source !== "restart" && v.noticeMaxHops
+      ? (en ? `${v.noticeMaxHops} automatic hops reached, needs confirmation` : `已自动转手 ${v.noticeMaxHops} 次，待确认`)
+      : labels[item.state];
+    t.textContent = `${label} · ${name}：${item.preview}`;
     t.title = `${name} (${item.source})\n${item.preview}`;
     row.appendChild(t);
     if (["confirm", "paused"].includes(item.state)) {

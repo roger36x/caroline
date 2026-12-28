@@ -125,7 +125,7 @@ class Slots(unittest.TestCase):
         self.assertFalse(self.items())
 
     def test_held_until_explicit_confirmation_and_max_depth_on_merge(self):
-        self.ad._live[self.source]['client_request_id'] = 'notice_2_' + 'a'*32
+        self.ad._live[self.source]['client_request_id'] = 'notice_10_' + 'a'*32
         item = self.send('held')
         self.assertEqual(item['status'], 'confirm')
         self.box.drain(self.target)
@@ -140,6 +140,23 @@ class Slots(unittest.TestCase):
         self.box.drain(self.target)
         self.assertTrue(self.ad.prompt_async.call_args.kwargs['client_request_id'].startswith('notice_1_'))
         self.assertEqual(self.ad.prompt_async.call_count, 2)
+
+    def test_assign_and_report_back_and_forth_stays_automatic_until_the_limit(self):
+        for hop in range(1, 12):
+            self.ad.prompt_async.reset_mock()
+            item = self.send(f'step {hop}')
+            self.box.drain(self.target)
+            if hop > 10:
+                self.assertEqual(item['status'], 'confirm')
+                self.ad.prompt_async.assert_not_called()
+                break
+            rid = self.ad.prompt_async.call_args.kwargs['client_request_id']
+            self.assertTrue(rid.startswith(f'notice_{hop}_'), rid)
+            self.box.drain(self.target)
+            self.assertFalse(self.items())
+            # The recipient's turn, started by this notice, sends the next one.
+            self.ad._live[self.source] = {'seq': hop + 1, 'client_request_id': rid}
+        self.assertEqual(self.box.snapshot(self.target)['max_hops'], 10)
 
     def test_blocked_recovery_compaction_and_abort_do_not_dispatch(self):
         item = self.send()
@@ -277,7 +294,7 @@ async function api(path,opts){
 }
 (async()=>{
  const item={head:'desktop · Alice:',source:'adp_sender',id:'new',state:'confirm',preview:'<em>notice</em>'};
- hsNoticeSync(v,{revision:3,items:[item]});
+ hsNoticeSync(v,{revision:3,max_hops:10,items:[item]});
  hsNoticeSync(v,{revision:2,items:[]});
  assert.equal(box.children.length,2);
  const group=box.children[1],row=group.children[0];
@@ -285,6 +302,7 @@ async function api(path,opts){
  assert.ok(row.children[0].textContent.includes('Alice'));
  assert.ok(row.children[0].textContent.includes('<em>notice</em>'));
  assert.equal(row.children[1].textContent,'确认投递');
+ assert.ok(row.children[0].textContent.startsWith('已自动转手 10 次，待确认'));
  click(row.children[2]);await new Promise(r=>setImmediate(r));
  assert.equal(posts[0].pending,true);
  assert.deepEqual(posts[1],{id:'new',action:'withdraw'});

@@ -17,7 +17,10 @@ from peer_message import merge_notices, notice_body, send_body
 
 LOG = logging.getLogger(__name__)
 _SID = re.compile(r'adp_[a-zA-Z0-9_-]{1,150}')
-_MAX_TARGETS, _MAX_SOURCES, _MAX_DEPTH = 3, 4, 2
+_MAX_TARGETS, _MAX_SOURCES = 3, 4
+# Automatic hops between assistants before a person must confirm. Assigning, reporting
+# and assigning again already takes three; the limit only stops endless exchanges.
+_MAX_DEPTH = 10
 _GRACE = 1.5  # allow ready SSE to reach a page that has a local queue
 
 
@@ -75,7 +78,7 @@ class PeerSlots:
 
     @staticmethod
     def _public(data):
-        return {'revision': data['revision'], 'items': [
+        return {'revision': data['revision'], 'max_hops': _MAX_DEPTH, 'items': [
             {'id': row['id'], 'source': row['source'], 'head': row['head'],
              'preview': notice_body(row)[:160], 'state': row['state']}
             for row in data['rows'].values()]}
@@ -161,7 +164,7 @@ class PeerSlots:
         if not ctx or ctx.get('aborted'):
             raise SlotError('发送方没有正在执行的回合')
         # Only a backend-issued delivery request can carry automatic wake depth.
-        parent = re.fullmatch(r'notice_([12])_[a-f0-9]{32}', ctx.get('client_request_id') or '')
+        parent = restart_resume._NOTICE.fullmatch(ctx.get('client_request_id') or '')
         depth = (int(parent[1]) if parent else 0) + 1
         state = 'pending' if depth <= _MAX_DEPTH else 'confirm'
         item = {'id': uuid.uuid4().hex, 'source': source, 'text': text,

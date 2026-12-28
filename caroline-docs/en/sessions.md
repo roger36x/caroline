@@ -58,7 +58,7 @@ The Agent can see reachable sessions with `caroline-msg list` (which shows assis
 
 `caroline-msg send <session> "message"` leaves one unread notice per sender and recipient. Each turn can contact three targets, and each target accepts four senders. A duplicate returns 409. Use `caroline-msg send --replace <session> "updated message"` only to replace an unread notice.
 
-Pending notices appear above the recipient’s composer. Select × to withdraw before dispatch. When ready, the session processes the batch in one turn after reported user queues. After two automatic hops or an interrupted turn, select Deliver to continue. Check the conversation before resending if delivery is uncertain.
+Pending notices appear above the recipient’s composer. Select × to withdraw before dispatch. When ready, the session processes the batch in one turn after reported user queues. Assistants can pass messages on automatically up to 10 times in a row; the count restarts when you send a message or select Deliver. Past that limit, or after an interrupted turn, select Deliver to continue. Check the conversation before resending if delivery is uncertain.
 
 When an assistant restarts the backend with your approval, each interrupted conversation receives one "Restart notice" after recovery, checks the current state and continues. Turns you stopped, and conversations where you have already sent a new message, are not woken. If restarts keep interrupting the same work, the third resumption needs you to select "Deliver".
 
