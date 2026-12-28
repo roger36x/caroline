@@ -2,6 +2,7 @@
 import oscompat  # noqa: F401  Windows 上补齐 POSIX 语义(fcntl、进程组、O_NOFOLLOW 等)
 import fcntl
 import json
+import logging
 import os
 from pathlib import Path
 import shutil
@@ -14,6 +15,47 @@ from .recovery import process_identity, process_state
 from .store import Conflict, InvalidState, valid_id
 
 KIND = 'shepherd-execution-v1'
+LOG = logging.getLogger(__name__)
+
+
+def remove_tree(path, onerror=None):
+    """Delete an owned private tree even when tools left read-only directories in it.
+
+    Go, for one, makes its module cache directories 0555, and nothing can be unlinked
+    from those. Only directories inside the tree are changed and links are not followed;
+    any other refusal still raises.
+    """
+    try:
+        shutil.rmtree(path, onerror=onerror)
+        return
+    except PermissionError:
+        if oscompat.IS_WINDOWS:
+            raise
+    for base, names, _files in os.walk(path):
+        for name in names:
+            try:
+                fd = os.open(os.path.join(base, name), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            except OSError:
+                continue            # a link, or unreadable: the retry below reports it
+            try:
+                mode = stat.S_IMODE(os.fstat(fd).st_mode)
+                if mode & 0o700 != 0o700:
+                    os.fchmod(fd, mode | 0o700)
+            finally:
+                os.close(fd)
+    shutil.rmtree(path, onerror=onerror)
+
+
+def _collect(path):
+    """Ownership metadata goes last, so an incomplete deletion can be retried by sweep."""
+    for child in path.iterdir():
+        if child.name in ('owner.json', 'lease.lock'):
+            continue
+        if child.is_dir() and not child.is_symlink():
+            remove_tree(child)
+        else:
+            child.unlink()
+    shutil.rmtree(path)
 
 
 def _private(path, directory=False):
@@ -112,8 +154,8 @@ def sweep(root):
                 if oscompat.IS_WINDOWS:
                     os.close(fd)
                     fd = None
-                # rmtree removes symlinks inside the owned tree without following them.
-                shutil.rmtree(path)
+                # Symlinks inside the owned tree are removed without following them.
+                _collect(path)
                 result['removed'] += 1
             except (OSError, ValueError, TypeError, Conflict):
                 result['retained'] += 1
@@ -219,7 +261,12 @@ class ExecutionScratch:
                     if oscompat.IS_WINDOWS:
                         os.close(self.fd)
                         self.fd = None
-                    shutil.rmtree(self.path)
+                    try:
+                        _collect(self.path)
+                    except OSError as error:
+                        # The turn is already sealed; leftover files must not turn it into
+                        # a failure. It is marked released, so the next sweep retries.
+                        LOG.warning('Turn scratch %s was not fully removed: %s', self.path.name, error)
             finally:
                 if self.fd is not None:
                     os.close(self.fd)

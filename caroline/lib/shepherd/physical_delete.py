@@ -4,7 +4,6 @@ import fcntl
 import json
 import os
 from pathlib import Path
-import shutil
 import stat
 import tempfile
 
@@ -118,7 +117,8 @@ def _unlink(root, path):
     except FileNotFoundError:
         return
     if stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode):
-        shutil.rmtree(path)
+        from .execution_scratch import remove_tree
+        remove_tree(path)
     else:
         path.unlink()
 
@@ -240,7 +240,7 @@ def _remove_scratch(root, binding_ids):
     _safe_parent(root, directory / '.gc')
     if not directory.exists():
         return
-    from .execution_scratch import (_binding_hint, _children_dead, _private, _read,
+    from .execution_scratch import (_binding_hint, _children_dead, _collect, _private, _read,
                                     _scratch_binding_from_name)
     from .recovery import process_state
     _private(directory, True)
@@ -276,7 +276,7 @@ def _remove_scratch(root, binding_ids):
                 if oscompat.IS_WINDOWS:
                     os.close(fd)
                     fd = None
-                shutil.rmtree(path)
+                _collect(path)
             except BlockingIOError:
                 raise Conflict('Shepherd 执行临时目录仍被占用，不能物理删除') from None
             finally:

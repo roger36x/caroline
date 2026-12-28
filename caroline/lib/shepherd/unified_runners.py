@@ -23,7 +23,7 @@ from .execution_budget import runner_timeouts
 from .source_receipts import SourceReceipts
 from .claude_codec import CLAUDE_CHILD_SUBPATH, static_system_prompt
 from .claude_bridge_snapshot import bridge_path
-from .execution_scratch import ExecutionScratch, sweep
+from .execution_scratch import ExecutionScratch, remove_tree, sweep
 from .phase_timing import phase_call
 from protected_paths import MACOS_AGENT_PROTECTED_DIRS
 
@@ -113,7 +113,7 @@ def _clear_private_tree(path, store_root):
         if os.path.lexists(current) and current.is_symlink():
             raise Conflict('Shepherd 常驻 HOME 不能经过符号链接')
     if path.parent.exists():
-        shutil.rmtree(path.parent, onerror=_remove_private_readonly_file)
+        remove_tree(path.parent, onerror=_remove_private_readonly_file)
 
 
 def _remove_private_readonly_file(function, path, exc_info):

@@ -27,6 +27,43 @@ class ScratchCases(unittest.TestCase):
             self.assertEqual(sweep(self.root)['removed'],0)
         self.assertFalse(scratch.path.exists());self.assertTrue(foreign.exists())
 
+    def module_cache(self, base):
+        """Go leaves its module cache read-only, directories included."""
+        cache=base/'claude-home/go/pkg/mod/example.com/pkg@v1/internal';cache.mkdir(parents=True)
+        (cache/'a.go').write_text('package a');os.chmod(cache/'a.go',0o444)
+        for path in (cache,cache.parent):os.chmod(path,0o555)
+        return cache
+
+    @unittest.skipIf(sys.platform=='win32','POSIX directory permissions')
+    def test_readonly_tool_directories_are_removed_without_touching_link_targets(self):
+        outside=self.root/'outside';outside.mkdir();(outside/'keep').write_text('x');os.chmod(outside,0o555)
+        self.addCleanup(os.chmod,outside,0o755)
+        with self.create() as scratch:
+            cache=self.module_cache(scratch.path)
+            os.symlink(outside,scratch.path/'claude-home/link')
+        self.assertFalse(scratch.path.exists())
+        self.assertTrue((outside/'keep').exists());self.assertEqual(outside.stat().st_mode & 0o777,0o555)
+
+    @unittest.skipIf(sys.platform=='win32','POSIX directory permissions')
+    def test_leftover_files_do_not_fail_a_finished_turn_and_are_retried(self):
+        with mock.patch('shepherd.execution_scratch.remove_tree',side_effect=PermissionError(13,'denied')), \
+             self.assertLogs('shepherd.execution_scratch','WARNING'):
+            with self.create() as scratch:
+                (scratch.path/'claude-home').mkdir()
+        self.assertTrue((scratch.path/'owner.json').exists())
+        self.assertEqual(sweep(self.root)['removed'],1)
+        self.assertFalse(scratch.path.exists())
+        with self.assertRaisesRegex(ValueError,'turn failed'):
+            with self.create():raise ValueError('turn failed')
+
+    @unittest.skipIf(sys.platform=='win32','POSIX directory permissions')
+    def test_resident_home_with_readonly_directories_can_be_rebuilt(self):
+        from shepherd.unified_runners import _clear_private_tree
+        home=self.root/'resident/claude/fixture/home'
+        self.module_cache(home)
+        _clear_private_tree(home,self.root)
+        self.assertFalse(home.parent.exists());self.assertTrue(self.root.exists())
+
     def test_uncommitted_working_context_is_not_collected(self):
         with self.create() as scratch:
             scratch.retain_context()
