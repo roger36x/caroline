@@ -290,8 +290,8 @@ function _apprOperating(v) {
   return { id: tab.id, turn, row, name: _apprClip(row.page_title, _APPR_PAGE_MAX) || browserTabName(tab) };
 }
 
-// 「正在操作:某页 查看页面」。过程展开时按最近一次网页动作的位置排在步骤之间;收起时步骤都看不见,
-// 放在顶行下面;动作没有记下位置时也放那里,不猜。等待确认时入口在卡片里,不重复给。
+// 「正在操作 某页 查看页面」,与「已执行 …」步骤行同款,只是不能展开。
+// 过程展开时按最近一次网页动作的位置排在步骤之间;收起时步骤都看不见,放在顶行下面;动作没有记下位置时也放那里,不猜。等待确认时入口在卡片里,不重复给。
 function apprBrowsingPaint() {
   if (typeof _hsViews === "undefined") return;
   for (const v of _hsViews.values()) {
@@ -309,10 +309,16 @@ function apprBrowsingPaint() {
       const el = document.createElement("div");
       el.className = "hs-browsing";
       el._sig = sig;
-      const name = document.createElement("span");
-      name.textContent = "正在操作：" + act.name;
-      el.appendChild(name);
-      if (!browserTabShown(act.id)) el.appendChild(_apprLook(act.id));
+      const line = document.createElement("div"), verb = document.createElement("span"),
+        name = document.createElement("span");
+      line.className = "hs-step-h";
+      verb.className = "hs-step-n";
+      verb.textContent = "正在操作";
+      name.className = "hs-step-a txt";
+      name.textContent = act.name;
+      line.append(verb, name);
+      if (!browserTabShown(act.id)) line.appendChild(_apprLook(act.id));
+      el.appendChild(line);
       if (at) hsProcPlace(act.turn, el, at);
       else box.insertBefore(el, box.querySelector(".hs-proc-body"));
       v.browsingEl = el;

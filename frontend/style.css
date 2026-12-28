@@ -8163,9 +8163,12 @@ html[data-theme="light"] .sm-pm-badge[data-status="active"] { color: #16794b; }
   text-decoration-color: var(--ink-42); text-decoration-thickness: .5px; text-underline-offset: 3px; }
 .hs-look:hover { color: var(--ink-100); text-decoration-color: var(--ink-66); }
 .hs-approval.resolved .hs-t3 > .hs-look { margin-left: 10px; }
-.hs-browsing { display: flex; align-items: baseline; gap: 10px; margin: 6px 0 2px 14px;
-  font-size: 13px; color: var(--ink-66); }
-.hs-browsing > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 「正在操作」复用步骤行的字号、对齐和颜色;它不能展开,所以不给指针手型和悬停底色。 */
+.hs-page .hs-browsing { margin: 4px 0; }
+.hs-page .hs-proc > .hs-browsing { margin-left: 2px; line-height: 1.6; }   /* 不在步骤区里时,左缘与行高仍同步骤 */
+.hs-page .hs-browsing > .hs-step-h, .hs-page .hs-browsing > .hs-step-h:hover { cursor: default; background: none; }
+.hs-page .hs-browsing > .hs-step-h:hover .hs-step-n { color: var(--ink-80); }
+.hs-browsing .hs-look { flex: 0 0 auto; margin-left: 3px; }
 /* 放不下一整行时按钮落到第三行右侧,标题用满宽度,最多两行。 */
 @container (max-width: 460px) {
   .hs-page .hs-approval .hs-t1 { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical;

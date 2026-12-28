@@ -128,7 +128,17 @@ async function run() {
   Object.assign(op, {status: 'succeeded', approval_state: 'approved:ui_user'});
   await apprPoll(); await settle();
   const row = $('.hs-proc > .hs-browsing');
-  assert(row && row.textContent === '正在操作：示例平台查看页面', 'shown: ' + (row && row.textContent));
+  assert(row && row.textContent === '正在操作示例平台查看页面', 'shown: ' + (row && row.textContent));
+  // 与「已执行 …」步骤行同款：同一左缘、字号、字重、颜色和行高。
+  const step = document.createElement('div'); step.className = 'hs-step';
+  step.innerHTML = '<div class="hs-step-h"><span class="hs-step-n">已执行</span><span class="hs-step-a txt">读取页面</span></div>';
+  hsProcHost().appendChild(step);
+  const look = (el, q) => { const n = el.querySelector(q), c = getComputedStyle(n);
+    return [Math.round(n.getBoundingClientRect().left), c.fontSize, c.fontWeight, c.color, c.fontFamily].join('|'); };
+  assert(look(row, '.hs-step-n') === look(step, '.hs-step-n'), 'label matches: ' + look(row, '.hs-step-n') + ' / ' + look(step, '.hs-step-n'));
+  assert(look(row, '.hs-step-a').split('|').slice(1).join() === look(step, '.hs-step-a').split('|').slice(1).join(), 'detail matches');
+  assert(Math.abs(height(row) - height(step)) < 1, 'height ' + height(row) + ' / ' + height(step));
+  step.remove();
   apprRehost(true);
   assert($('.hs-browsing') === row, 'unchanged state does not touch the DOM');
   row.querySelector('button').click(); await settle();
