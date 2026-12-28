@@ -12,7 +12,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'caroline/lib'))
 
-from shepherd.source_codec import codex_public, merge_extra_tool_outputs, seal_incomplete_tools
+from shepherd.source_codec import (UNKNOWN_TOOL_OUTPUT, codex_public, merge_extra_tool_outputs,
+                                   seal_incomplete_tools)
 from shepherd.store import InvalidState, SourceVerificationError
 
 CALL = {'type': 'custom_tool_call', 'call_id': 'c', 'name': 'exec', 'input': 'x'}
@@ -162,22 +163,26 @@ def test_stopping_after_notify_does_not_lock_the_conversation():
     with tempfile.TemporaryDirectory() as root:
         product = _product(root, 'notify("progress 1"); await new Promise(r => setTimeout(r, 20000)); text("final");')
         try:
-            ctx = product.context('codex', 'first')
+            from shepherd.unified_runners import UnifiedRunner
+            capture, timers = UnifiedRunner._capture, []
 
-            def stop():
-                runner = ctx.get('_shepherd_runner')
-                if runner is not None:
-                    runner.cancel()
+            def observed(runner, kind, entries):
+                capture(runner, kind, entries)
+                # Stop once the call is archived and running, however slow the start was.
+                if any(entry.get('type') == 'custom_tool_call' for entry in entries):
+                    timers.append(threading.Timer(2, runner.cancel))
+                    timers[-1].start()
 
-            timer = threading.Timer(6, stop)
-            timer.start()
-            product.dispatch('codex', ctx)
-            timer.cancel()
+            with mock.patch.object(UnifiedRunner, '_capture', observed):
+                product.dispatch('codex', product.context('codex', 'first'))
+            assert len(timers) == 1
             state = product.adapter.service.coordinator.state(product.sid)
             assert not state.get('inflight')
             assert [row['outcome'] for row in state['turns']] == ['interrupted']
             assert product.turn('codex', 'second')[0] is None
             sent = [item for item in product.model.requests[-1]['input'] if item.get('call_id') == 'call_notify']
-            assert len(sent) == 2 and 'aborted' in json.dumps(sent[1])  # never reported as finished
+            # Codex may stop before it records the abort; Caroline then seals the call as unknown.
+            output = json.dumps(sent[1]['output'], ensure_ascii=False)
+            assert len(sent) == 2 and ('aborted' in output or UNKNOWN_TOOL_OUTPUT in output)
         finally:
             product.close()

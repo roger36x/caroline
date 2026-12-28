@@ -8,7 +8,7 @@ from .coordinator import digest
 from .store import Conflict, InvalidState, SourceVerificationError
 from .source_receipts import SourceReceipts
 from .source_codec import (claude_public, pi_public, codex_public, merge_extra_tool_outputs,
-                           seal_incomplete_tools, PI_PROJECTION_VERSION)
+                           seal_incomplete_tools, separate_reused_call_ids, PI_PROJECTION_VERSION)
 from .claude_codec import encode_rounds, CODEC_VERSION as CLAUDE_CODEC
 from .pi_codec import encode_round as pi_encode, CODEC_VERSION as PI_CODEC
 from .codex_codec import encode_round as codex_encode, CODEC_VERSIONS
@@ -243,7 +243,9 @@ class UnifiedConnector:
                     # records. Keep that inert suffix recoverable; the durable
                     # TurnInputs record will be prepended by recovery.
                     grounding=''
-            return claude_public(entries,version=2,grounding_uuid=grounding,grounding_sha256=metadata.get('grounding_sha256',''))
+            # Sealing used to reject every turn with a reused id, so none is committed
+            # with the old projection and this needs no new projection version.
+            return claude_public(separate_reused_call_ids(entries),version=2,grounding_uuid=grounding,grounding_sha256=metadata.get('grounding_sha256',''))
         if self.engine=='freehand':
             return freehand_codec.public(entries)
         if self.engine=='antigravity':

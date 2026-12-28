@@ -188,6 +188,52 @@ def claude_public(entries, *, version=1, grounding_uuid='', grounding_sha256='')
     return out
 
 
+def separate_reused_call_ids(entries):
+    """Give each Claude call its own id when a provider reuses one within a turn.
+
+    The CLI executes every such call and records on each result the assistant
+    entry that issued it (sourceToolAssistantUUID). Only that link decides the
+    pairing: results of parallel calls can arrive in any order. A reused id
+    without an exact link stays an error. Turns without reuse pass unchanged.
+    """
+    def blocks(entry, role, kind):
+        body = entry.get('message') if isinstance(entry, dict) and entry.get('type') == role else None
+        content = body.get('content') if isinstance(body, dict) else None
+        return [(index, block) for index, block in enumerate(content if isinstance(content, list) else [])
+                if isinstance(block, dict) and block.get('type') == kind]
+
+    calls = {}
+    for position, entry in enumerate(entries):
+        for index, block in blocks(entry, 'assistant', 'tool_use'):
+            calls.setdefault(str(block.get('id') or ''), []).append((position, index, entry.get('uuid')))
+    reused = {call_id: rows for call_id, rows in calls.items() if call_id and len(rows) > 1}
+    if not reused:
+        return entries
+    renamed, owners = {}, {}
+    for call_id, rows in reused.items():
+        for number, (position, index, issuer) in enumerate(rows, 1):
+            name = call_id if number == 1 else f'{call_id}_r{number}'
+            if (number > 1 and name in calls) or not issuer or (call_id, issuer) in owners:
+                raise InvalidState('Claude 重复的工具调用 ID 无法区分')
+            owners[call_id, issuer] = name
+            renamed[position, index] = ('id', name)
+    for position, entry in enumerate(entries):
+        for index, block in blocks(entry, 'user', 'tool_result'):
+            call_id = str(block.get('tool_use_id') or '')
+            if call_id in reused:
+                name = owners.get((call_id, entry.get('sourceToolAssistantUUID')))
+                if name is None:
+                    raise InvalidState('Claude 重复的工具调用 ID 无法确定对应结果')
+                renamed[position, index] = ('tool_use_id', name)
+    out = list(entries)
+    for (position, index), (key, name) in renamed.items():
+        entry = out[position]
+        content = list(entry['message']['content'])
+        content[index] = {**content[index], key: name}
+        out[position] = {**entry, 'message': {**entry['message'], 'content': content}}
+    return out
+
+
 PI_PROJECTION_VERSION = 4
 
 
