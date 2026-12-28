@@ -384,6 +384,8 @@ class UiContractMixin:
                 "compact": bool(getattr(ad, "compact_supported", False)
                                 and (not callable(getattr(ad, "compact_available", None))
                                      or not session_id or ad.compact_available(session_id))),
+                "clear": bool(getattr(ad, "clear_supported", False)
+                              and (not session_id or ad.clear_available(session_id))),
                 "adopt": bool(getattr(ad, "import_session", None)),
                 "search": bool(getattr(ad, "search_supported", False)
                                and callable(getattr(ad, "search_source_path", None))
@@ -902,6 +904,14 @@ class UiContractMixin:
             else:
                 r = ad.compact_session(seg[2])
             return self._send_json(r, 202 if r.get("accepted") else 200 if r.get("ok") else 400)
+        if len(seg) == 4 and seg[3] == "clear" and method == "POST":
+            if not getattr(ad, "clear_supported", False):
+                return self._send_json({"error": "当前会话不支持清空上下文"}, 400)
+            from shepherd.store import Conflict, InvalidState
+            try:
+                return self._send_json(ad.clear_context(seg[2]))
+            except (Conflict, InvalidState) as exc:
+                return self._send_json({"error": str(exc)}, 409)
         if len(seg) == 4 and seg[3] == "rewind" and method == "POST":
             # 回退到某条用户消息之前。dry_run 只预览(回帧带 filesChanged 与增删行数),
             # 界面拿它渲染确认框,用户点实的再发一次不带 dry_run 的。

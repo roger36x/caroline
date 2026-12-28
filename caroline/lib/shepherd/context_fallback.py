@@ -231,7 +231,7 @@ def clip_tool_outputs(row):
     return ({**row, 'public':out}, clipped) if clipped else (row, 0)
 
 
-def recent_tail(total, capacity, project, encode):
+def recent_tail(total, capacity, project, encode, first=1):
     """Pack whole verified turns, newest first; return them with their costs.
 
     Only the smallest prefix reserve is held back here: the prefix is sized
@@ -255,8 +255,8 @@ def recent_tail(total, capacity, project, encode):
     # Leave at least one older turn for the prefix. Never skip over a turn
     # that does not fit: in particular, never split a call from its result.
     batch_size = min(12, max(1, available // 4096))
-    for end in range(total, 1, -batch_size):
-        for row in reversed(project(max(2, end - batch_size + 1), end)):
+    for end in range(total, first, -batch_size):
+        for row in reversed(project(max(first + 1, end - batch_size + 1), end)):
             short, clipped = clip_tool_outputs(row)
             size = None
             if not tail:
@@ -285,21 +285,21 @@ def trimmed_tail(rounds, sizes, capacity):
     return rounds[drop:], sizes[drop:]
 
 
-def prefix_digest(end, project, budget):
+def prefix_digest(end, project, budget, first=1):
     """Extract bounded text from the beginning and the latest prefix delta.
 
     No generated facts or tool outputs. Keep the ranges explicit so this
     sparse digest cannot be mistaken for a summary of every intervening turn.
     """
-    count = min(end, 12)
+    count = min(end - first + 1, 12)
     start = end - count + 1
     rows = project(start, end)
     per_turn = min(2400, max(160, budget // (count + 2)))
     sections = []
-    if start > 1:
-        sections.append(_round_text(project(1, 1)[0], per_turn))
-        if start > 2:
-            sections.append(f'Rounds 2–{start - 1} not excerpted here; retrieve if needed.')
+    if start > first:
+        sections.append(_round_text(project(first, first)[0], per_turn))
+        if start > first + 1:
+            sections.append(f'Rounds {first + 1}–{start - 1} not excerpted here; retrieve if needed.')
     sections.extend(_round_text(row, per_turn) for row in rows)
     return 'Verified excerpts of earlier rounds (not a complete record):\n' + '\n'.join(sections)
 
@@ -311,7 +311,8 @@ class HistoryBudgetExceeded(Conflict):
 def degraded_checkpoint(*, conversation_id, checkpoint, rounds, total_rounds,
                         through_seq, turn_id, source_hash, history_budget, encode,
                         target_engine, target_model, retrieval_hint='', retrieval_hint_in_system=False,
-                        prefix_summary='', full_tail=0, journal='', journal_entries=0):
+                        prefix_summary='', full_tail=0, journal='', journal_entries=0,
+                        after_seq=0):
     """Build a deterministic replacement context from verified public history."""
     if through_seq < 1 or not turn_id or len(source_hash) != 64:
         raise Conflict('降级上下文的历史边界无效')
@@ -328,7 +329,8 @@ def degraded_checkpoint(*, conversation_id, checkpoint, rounds, total_rounds,
     selected = rounds[-recent_count:] if recent_count else []
     per_round = min(24000, max(160, available // max(1, recent_count)))
     recent = [_round_text(row, per_round, _clip_bytes) for row in selected]
-    skipped = max(0, int(total_rounds or 0) - len(recent))
+    # Rounds the user cleared are not history of this context: never count or mention them.
+    skipped = max(0, int(total_rounds or 0) - after_seq - len(recent))
     fixed=_PREFIX
     if full_tail:
         fixed += (f'This summary covers only the prefix through round {through_seq}. '
@@ -351,7 +353,7 @@ def degraded_checkpoint(*, conversation_id, checkpoint, rounds, total_rounds,
     if prefix_summary:
         sections.append(prefix_summary)
     if skipped and not full_tail:
-        first_omitted=1
+        first_omitted=after_seq+1
         last_omitted=max(1,int(total_rounds or 0)-len(recent))
         sections.append(f'{skipped} older conversation rounds ({first_omitted}-{last_omitted}) were represented only by the earlier summary or omitted. Search the verified Shepherd history before guessing missing decisions or facts; then read only a bounded neighborhood around a matching sequence.')
     if recent:
@@ -407,7 +409,7 @@ def degraded_checkpoint(*, conversation_id, checkpoint, rounds, total_rounds,
                 'degraded_context':{'format':'bounded-extractive-v1',
                     'through_seq':through_seq, 'loaded_rounds':loaded + full_tail,
                     'omitted_rounds':skipped + len(recent) - loaded,
-                    **({'full_tail':full_tail, 'total_rounds':total_rounds + full_tail} if full_tail else {}),
+                    **({'full_tail':full_tail, 'total_rounds':total_rounds - after_seq + full_tail} if full_tail else {}),
                     # Counted only when the whole section survived the final budget cut.
                     **({'journal_entries':journal_entries} if journal and head != fixed else {}),
                     'target_engine':target_engine,'target_model':target_model,

@@ -401,7 +401,7 @@ function hsPaintCompact(v, part) {
   if (open) el.classList.add("open");
   el.innerHTML = '<div class="hs-cmp-h"><span></span></div><div class="hs-cmp-b"></div>';
   el.querySelector(".hs-cmp-h span").textContent =
-    DeskI18n.t("compact.done") + (bits.length ? " · " + bits.join(" · ") : "");
+    DeskI18n.t(m.trigger === "clear" ? "compact.cleared" : "compact.done") + (bits.length ? " · " + bits.join(" · ") : "");
   // 摘要正文本来就是模型写的 markdown:原样当纯文本摆出来,**加粗** 和列表记号会
    // 一个不落地显在字面上,读起来比不给还乱。渲染它,并撤掉 pre-wrap(见 .hs-cmp-b.md)。
   const body = el.querySelector(".hs-cmp-b");

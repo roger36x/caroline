@@ -118,6 +118,32 @@ class ProductNative(unittest.TestCase):
             self.assertIsNone(state.get('active_turn'))
             self.assertTrue(all(t['outcome']=='completed' for t in state['turns']))
 
+    def test_clear_removes_earlier_turns_from_the_real_model_request(self):
+        for engine in ('claude', 'pi', 'codex'):
+            for restart in (False, True):
+                with self.subTest(engine=engine, restart=restart), \
+                        tempfile.TemporaryDirectory() as root, ExitStack() as cleanup:
+                    product = ProductFixture(root)
+                    cleanup.callback(product.close)
+                    self.assertIsNone(product.turn(engine, 'cleared-violet-37')[0])
+                    self.assertIsNone(product.turn(engine, 'cleared-amber-52')[0])
+                    self.assertIn('cleared-violet-37', str(product.model.requests[-1]))
+                    # Ledger only: a host that outlives the clear must not be reused either.
+                    if restart:
+                        self.assertEqual(product.adapter.clear_context(product.sid)['result'], 'success')
+                        product.reopen()
+                    else:
+                        product.adapter.service.coordinator.clear_context(product.sid)
+                    start = len(product.model.requests)
+                    self.assertIsNone(product.turn(engine, 'fresh-green-93')[0])
+                    self.assertIsNone(product.turn(engine, 'fresh-blue-11')[0])
+                    other = 'pi' if engine != 'pi' else 'codex'
+                    self.assertIsNone(product.turn(other, 'after-switch')[0])
+                    requests = product.model.requests[start:]
+                    self.assertTrue(requests)
+                    self.assertNotIn('cleared-', str(requests))
+                    self.assertIn('fresh-green-93', str(requests[-1]))
+
     def test_display_failure_preserves_archive_terminal_and_following_turn(self):
         for engine in ('claude','pi','codex'):
             with self.subTest(engine=engine),tempfile.TemporaryDirectory() as root:

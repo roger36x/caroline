@@ -4,7 +4,7 @@ import os
 import time
 
 from .unified_archive import UnifiedArchive
-from .coordinator import digest
+from .coordinator import digest, context_floor
 from .store import Conflict, InvalidState, SourceVerificationError
 from .source_receipts import SourceReceipts
 from .source_codec import (claude_public, pi_public, codex_public, merge_extra_tool_outputs,
@@ -67,6 +67,8 @@ def _managed_history(batch):
 class UnifiedConnector:
     unified = True
     supports_interrupted_recovery = True
+
+    context_floor = 0  # Set by context(); see coordinator.context_floor.
 
     def __init__(self, binding, ownership_nonce, *, store_root, ownership, binary=None):
         self.binding = dict(binding)
@@ -433,6 +435,7 @@ class UnifiedConnector:
         """Derive/freeze the newest certified cross-engine working context."""
         from .portable_checkpoint import SUPPORTED_CODECS, PROFILE, derive, codex_items
         rows=state.get('rounds') or []
+        floor=self.context_floor
         best=None
         # Frozen portable rows survive source Host rotation. Revalidate their
         # declared ledger boundary on every adoption; stored content alone never
@@ -443,7 +446,7 @@ class UnifiedConnector:
                     or portable.get('checkpoint_id')!=saved.get('checkpoint_id')
                     or portable.get('turn_id')!=saved.get('turn_id')
                     or portable.get('through_seq')!=through or not isinstance(through,int)
-                    or through<1 or through>len(rows)
+                    or through<=floor or through>len(rows)
                     or rows[through-1].get('round_id')!=saved.get('turn_id')
                     or rows[through-1].get('outcome')!='completed'
                     or rows[through-1].get('history_state')!='available'
@@ -468,7 +471,7 @@ class UnifiedConnector:
             through=candidate.get('through_seq')
             if best is not None and isinstance(through,int) and through<=best['through_seq']:
                 break
-            if (not isinstance(through,int) or through<1 or through>len(rows)
+            if (not isinstance(through,int) or through<=floor or through>len(rows)
                     or rows[through-1].get('round_id')!=candidate.get('turn_id')
                     or rows[through-1].get('outcome')!='completed'
                     or rows[through-1].get('history_state')!='available'
@@ -504,13 +507,18 @@ class UnifiedConnector:
         from .service import Service
         service=Service(self.store_root)
         state=service.coordinator.state(self.binding['conversation_id'])
+        # /clear: nothing at or before this turn may reach the model again. The
+        # floor is part of every reuse key, so older checkpoints, learned limits
+        # and resident hosts cannot match; coverage checks below enforce it too.
+        floor=self.context_floor=context_floor(state,settled_view=options.get('_settled_view') is True)
+        cleared={'context_floor':floor} if floor else {}
         resolver=SourceResolver([service.connector(b) for b in state['bindings'].values()])
         projector=ReadProjector(service.store,resolver)
         # Working memory survives effort/window/prompt updates just as it does
         # in a resident native session. Current instructions are installed by
         # the runner, never taken from a historical prompt snapshot.
         scope={'engine':self.engine,'codec':self.native_codec,'cwd':self.native_cwd,
-               'model':options.get('model',''),'provider':options.get('provider','')}
+               'model':options.get('model',''),'provider':options.get('provider',''),**cleared}
         # A new recipient gets verified public text, not migrated checkpoints,
         # old native summaries, unknown-window excerpts or workspace journals.
         pilot_text = pilot_dispatch is not None
@@ -536,7 +544,7 @@ class UnifiedConnector:
                       'model':options.get('model',''),'provider':options.get('provider',''),
                       'effort':options.get('effort',''),
                       'context_window':options.get('_context_window',0),
-                      'system_hash':options.get('_system_hash','')}
+                      'system_hash':options.get('_system_hash',''),**cleared}
         if projection_version:
             legacy_scope['history_projection']=projection_version
         legacy_key=key if self.engine == 'freehand' else digest(legacy_scope)
@@ -550,6 +558,8 @@ class UnifiedConnector:
             if (not isinstance(through,int) or through<1 or through>len(rows)
                     or rows[through-1].get('round_id')!=candidate.get('turn_id')):
                 raise SourceVerificationError('Shepherd checkpoint coverage mismatch')
+            if through<=floor:
+                return None
             boundary=rows[through-1]
             # Working Context is sealed before the Coordinator commit. If that
             # later commit is quarantined, the archive cache can legitimately
@@ -590,7 +600,7 @@ class UnifiedConnector:
                 if checkpoint is None or candidate['through_seq'] > checkpoint['through_seq']:
                     checkpoint=candidate
                 break
-        if checkpoint is None and not skip_native and not pilot_text:
+        if checkpoint is None and not skip_native and not pilot_text and not floor:
             from .migrated_context import migrated_context
             checkpoint=verified_checkpoint(migrated_context(self,service,state,options))
             native=(checkpoint or {}).get('payload',{}).get('native')
@@ -608,7 +618,7 @@ class UnifiedConnector:
                     or portable['through_seq']>checkpoint['through_seq']):
                 checkpoint=portable
         checkpoint=verified_checkpoint(checkpoint)
-        through=checkpoint['through_seq'] if checkpoint else 0
+        through=checkpoint['through_seq'] if checkpoint else floor
         rounds=[]  # Do not expand the archive before the admission decision.
         native=(checkpoint or {}).get('payload',{}).get('native')
         from .context_admission import admit, history_capacity, rejection_budget
@@ -647,7 +657,7 @@ class UnifiedConnector:
         # a reason to discard tool outputs or images merely because this target
         # engine has not produced its own native checkpoint yet. Their encoded
         # cost is still measured below before native dispatch.
-        policy=dict(window=limit,current=current,has_history=bool(state['rounds']),
+        policy=dict(window=limit,current=current,has_history=len(rows)>floor,
             has_checkpoint=(checkpoint is not None or (through < len(rows) and (limit > 0 or pilot_text))
                             or not options.get('_context_admission')),
             required=bool(options.get('_require_context_budget')),
@@ -696,7 +706,7 @@ class UnifiedConnector:
             raise Conflict('当前试点无法完整传递已授权的文本历史，请新建空白会话')
         if plan.reason:
             rows=state['rounds']
-            if not rows:
+            if len(rows)<=floor:
                 raise Conflict('目标模型 Working Context 超过上下文窗口，未派发')
             from .context_fallback import (HistoryBudgetExceeded, degraded_checkpoint,
                                            prefix_digest, recent_tail, trimmed_tail)
@@ -716,14 +726,15 @@ class UnifiedConnector:
                 # read; absent for derived views, which pass no journal home.
                 journal,journal_entries=journal_digest.digest(
                     options.get('_journal_home'),self.binding['conversation_id'],end,
-                    journal_digest.token_budget(prefix_budget),origin=journal_digest.fork_origin(state))
+                    journal_digest.token_budget(prefix_budget),origin=journal_digest.fork_origin(state),
+                    after_seq=floor)
                 excerpt_budget=prefix_budget-journal_digest.tokens(journal)
                 result=degraded_checkpoint(
                     conversation_id=self.binding['conversation_id'],checkpoint=base,
-                    rounds=[] if tail_count else project(max(1,end-11)),
-                    total_rounds=end,through_seq=end,turn_id=rows[end-1]['round_id'],
+                    rounds=[] if tail_count else project(max(floor+1,end-11)),
+                    total_rounds=end,after_seq=floor,through_seq=end,turn_id=rows[end-1]['round_id'],
                     source_hash=self._checkpoint_boundary_hash(rows[end-1]),
-                    prefix_summary=prefix_digest(end,project,excerpt_budget) if tail_count else '',
+                    prefix_summary=prefix_digest(end,project,excerpt_budget,first=floor+1) if tail_count else '',
                     journal=journal,journal_entries=journal_entries,
                     full_tail=tail_count,history_budget=prefix_budget,encode=self.encode,
                     target_engine=self.engine,target_model=options.get('model',''),
@@ -737,7 +748,7 @@ class UnifiedConnector:
             rounds=[]
             if plan.reason=='context_over_budget' and limit>0 and learned_budget is None:
                 capacity=history_capacity(limit,current)
-                rounds,sizes=recent_tail(len(rows),capacity,project,self.encode)
+                rounds,sizes=recent_tail(len(rows),capacity,project,self.encode,first=floor+1)
                 # Local planning only: no model call, replay or lease change.
                 # Try the largest tail, then the customary prefix reserve, then excerpts.
                 smaller=trimmed_tail(rounds,sizes,capacity)

@@ -97,8 +97,8 @@ def settled_by_pointer(rows):
     return found
 
 
-def _candidates(rows, conversation_id, through_seq, origin, settled=None, adopted=()):
-    """Live entries for rounds 1..through_seq, in recorded order."""
+def _candidates(rows, conversation_id, through_seq, origin, settled=None, adopted=(), after_seq=0):
+    """Live entries for rounds after_seq+1..through_seq, in recorded order."""
     settled, adopted = settled or {}, set(adopted or ())
     limits = {conversation_id: through_seq}
     if origin and origin[0] != conversation_id:
@@ -121,7 +121,7 @@ def _candidates(rows, conversation_id, through_seq, origin, settled=None, adopte
         if not match or match.group(1) not in limits:
             continue
         seq = int(match.group(2))
-        if seq < 1 or seq > limits[match.group(1)]:
+        if seq <= after_seq or seq > limits[match.group(1)]:
             continue
         # A child's first entries can sit on its last inherited round; the
         # source keeps authority over rounds both conversations recorded.
@@ -161,7 +161,8 @@ def _candidates(rows, conversation_id, through_seq, origin, settled=None, adopte
     return out
 
 
-def select(rows, conversation_id, through_seq, budget_tokens, *, origin=None, settled=None, adopted=()):
+def select(rows, conversation_id, through_seq, budget_tokens, *, origin=None, settled=None, adopted=(),
+           after_seq=0):
     """Return (section text, entry count); ('', 0) when nothing applies.
 
     ``settled`` maps entry ids to the round that settled them; ``adopted`` holds
@@ -173,7 +174,7 @@ def select(rows, conversation_id, through_seq, budget_tokens, *, origin=None, se
     budget = int(budget_tokens or 0) - tokens(_HEADER)
     if through_seq < 1 or int(budget_tokens or 0) < MIN_TOKENS:
         return '', 0
-    candidates = _candidates(rows, conversation_id, through_seq, origin, settled, adopted)
+    candidates = _candidates(rows, conversation_id, through_seq, origin, settled, adopted, after_seq)
     chosen, used, per_topic = [], 0, {}
     ranked = {kind: index for index, kinds in enumerate(_TIERS) for kind in kinds}
     # Unknown kinds, settled entries and answered asks rank last instead of disappearing.
@@ -228,7 +229,8 @@ def _memory_knowledge(rows, conversation_id, origin, memory_root):
     return settled, adopted
 
 
-def digest(data_home, conversation_id, through_seq, budget_tokens, *, origin=None, memory_root=None):
+def digest(data_home, conversation_id, through_seq, budget_tokens, *, origin=None, memory_root=None,
+           after_seq=0):
     """Read the journal under data_home. Any failure yields no section.
 
     ``memory_root`` lets entries be marked from the project-memory item states;
@@ -251,7 +253,7 @@ def digest(data_home, conversation_id, through_seq, budget_tokens, *, origin=Non
         except Exception:
             settled, adopted = {}, set()
         return select(rows, conversation_id, through_seq, budget_tokens, origin=origin,
-                      settled=settled, adopted=adopted)
+                      settled=settled, adopted=adopted, after_seq=after_seq)
     except Exception:
         try:
             import deskcfg

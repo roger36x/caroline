@@ -128,6 +128,12 @@ def validate(state, conversation_id=None):
             if key in source_keys:
                 raise InvalidState('Shepherd Turn 来源重复')
             source_keys.add(key)
+    # Optional: ledgers written before /clear existed have no such field.
+    clears = state.get('context_clears')
+    if clears is not None and (not isinstance(clears, list)
+            or any(type(seq) is not int or not 1 <= seq <= len(turns) for seq in clears)
+            or clears != sorted(set(clears))):
+        raise InvalidState('Shepherd 上下文清空边界无效')
     active = state.get('active_turn')
     active_id = state.get('active_turn_id')
     if active is None:

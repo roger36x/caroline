@@ -515,6 +515,10 @@ class UnifiedRunner(ReceiptRunner):
         projection_version=history_projection_version(self.connector.engine)
         if projection_version:
             unresolved_scope['history_projection']=projection_version
+        # Pi and Antigravity hosts carry no context key; they match on this floor.
+        self._context_floor=self.connector.context_floor
+        if self._context_floor:
+            unresolved_scope['context_floor']=self._context_floor
         self._resident_context_key=key or digest(unresolved_scope)
         try:
             # Scratch belongs only to this invocation, not to the user's ordinary sessions.
@@ -1169,7 +1173,9 @@ class UnifiedRunner(ReceiptRunner):
                 host_key=digest({'sdk':sdk,'args':args,'cwd':self.connector.native_cwd,
                                  'permission':runtime_env.get('CAROLINE_PI_PERMISSION_MODE',''),
                                  'managed_provider':self.pi_dispatch.provider if self.pi_dispatch else '',
-                                 'managed_dir':str(managed_agent_dir) if managed_agent_dir else ''})
+                                 'managed_dir':str(managed_agent_dir) if managed_agent_dir else '',
+                                 **({'context_floor':self._context_floor}
+                                    if getattr(self,'_context_floor',0) else {})})
                 def create():
                     command=native_command()
                     self.execution.spawning()

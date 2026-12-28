@@ -64,7 +64,7 @@ def recap(ad, connector, sid, run, snap):
     opts = worker.execution_options(dict(snap.get('opts') or {}))
     system = worker._turn_system_prompt(opts) + '\nRead-only summary. Do not call tools.'
     text = recap_prompt(snap)
-    _, checkpoint, rounds = connector.context({**opts, '_journal_home': None, '_context_admission': True,
+    _, checkpoint, rounds = connector.context({**opts, '_settled_view': True, '_journal_home': None, '_context_admission': True,
         '_require_context_budget': bool(opts['_context_window']),
         '_current_tokens': estimate_context_tokens({'system': system, 'input': text}) + opts['_freehand_overhead']},
         read_only=True, cancelled=run.cancelled.is_set)

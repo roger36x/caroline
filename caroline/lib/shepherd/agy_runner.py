@@ -366,6 +366,8 @@ def run_agy(runner, prompt, rounds, checkpoint, dispatch, locate):
             'system': system_prompt,
             'env': digest(child_env),
             'skip_permissions': skip_permissions,
+            **({'context_floor': runner._context_floor}
+               if getattr(runner, '_context_floor', 0) else {}),
         })
 
         def create():

@@ -34,6 +34,8 @@ You cannot switch while a turn is running. If you see "native final state not co
 
 Use `/compact` to compact context manually. Native automatic compaction gets one limited extra time budget so it does not time out immediately after a long-running task; repeated compaction does not extend it indefinitely. Successful compaction saves a new working context while the full archive remains; failure or cancellation does not overwrite the previous checkpoint.
 
+Use `/clear` to clear the context. The chat and its archive are kept and a divider marks the spot; from your next message on, earlier chat is no longer sent, even after you switch engines or restart. Project memory, system instructions, and the working directory are still included, and older content stays searchable, so you can ask the agent to look something up. You can clear only after the current turn finishes, and clearing cannot be undone. To go back to an earlier context, create a branch from an earlier reply.
+
 "No progress for a long time" is an observation, not a failure. Heartbeats, connection data, and repeated queue messages do not mean the model is advancing either; waiting in the queue and running a whole turn each have their own limit. "Maximum time reached" can happen right after output appears; when "final state not confirmed" appears, check the outcome of the operation first rather than resending.
 
 Engines can continue with the old summary and the text of up to the 12 most recent turns when the known context budget is insufficient; the smaller the window, the less is kept. The interface shows the degradation, and the full history can still be searched. When no window information or explicit budget is available, native admission is kept.

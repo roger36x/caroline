@@ -236,6 +236,20 @@ function history(type){return [
                         self.assertTrue(self.page.evaluate(
                             'msgs=>hsShapeSame(hsMessageShape(msgs),hsViewShape(v))', history))
 
+    def test_clear_marker_is_drawn_once_live_and_matches_history(self):
+        self.page.add_script_tag(content=function('app-chat-input.js', 'hsContextCleared'))
+        rows = ("[{info:{id:'u',role:'user'},parts:[{type:'text',text:'问题'}]},"
+                "{info:{id:'a',role:'assistant'},parts:[{id:'t',type:'text',text:'回答'}]},"
+                "{info:{id:'msg_clear_1',role:'user',compact:{trigger:'clear'}},parts:[]}]")
+        text = '上下文已清空，之后的回复不再带上前文'
+        self.page.evaluate("rows=>{reset();hsPour(v,rows.slice(0,2));}", self.page.evaluate(rows))
+        self.page.evaluate("()=>{for(let i=0;i<2;i++)"
+                           "hsApply(v,'session.context_cleared',{messageID:'msg_clear_1'});}")
+        self.assertEqual(self.page.locator('.hs-a > *').all_text_contents(), ['回答', text])
+        self.assertTrue(self.page.evaluate('hsShapeSame(hsMessageShape(%s),hsViewShape(v))' % rows))
+        self.page.evaluate('()=>{reset();hsPour(v,%s);}' % rows)
+        self.assertEqual(self.page.locator('.hs-a > *').all_text_contents(), ['回答', text])
+
     def test_text_boundary_follows_output_not_user_or_end(self):
         self.page.evaluate('hsPour(v,history("text"))')
         self.assertEqual(self.page.locator('.hs-a > *').all_text_contents(),

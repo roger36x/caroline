@@ -33,6 +33,7 @@ def current(adapter, sid):
 
 def transcript(adapter, sid, cancelled=None, limit=HISTORY_CHARS):
     """最近若干回合的用户与助手正文；不含工具记录、附件和思考内容。"""
+    from shepherd.coordinator import context_floor
     from shepherd.projector import ReadProjector
     from shepherd.source_resolver import SourceResolver
     from shepherd.unified_connector import _managed_history
@@ -43,8 +44,9 @@ def transcript(adapter, sid, cancelled=None, limit=HISTORY_CHARS):
     view = ReadProjector(service.store, SourceResolver([
         service.connector(binding) for binding in state["bindings"].values()])).snapshot(sid)
     blocks, used, end = [], 0, len(state["turns"])
-    while end > 0 and used < limit:
-        start = max(1, end - BATCH_TURNS + 1)
+    floor = context_floor(state, settled_view=True)
+    while end > floor and used < limit:
+        start = max(floor + 1, end - BATCH_TURNS + 1)
         for row in reversed(_managed_history(view.project(sid, start, end, cancelled=cancelled))):
             lines = []
             for item in row["public"]:

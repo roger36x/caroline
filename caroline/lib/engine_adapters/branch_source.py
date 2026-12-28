@@ -71,7 +71,12 @@ class ShepherdBranch:
             boundary = boundaries.get('attempt_' + str(info.get('seq') or ''))
             if (boundary and boundary['outcome'] == 'completed'
                     and (msg_id or boundary['history_state'] == 'available')):
-                return info['id'], boundary['seq'], messages[:index + 1]
+                end = index + 1
+                # A sub-assistant continues the current context: show it was cleared.
+                while (not msg_id and end < len(messages)
+                       and (messages[end].get('info') or {}).get('compact')):
+                    end += 1
+                return info['id'], boundary['seq'], messages[:end]
             if msg_id:
                 raise Conflict('只能从已完成并校验的回复创建分支')
         raise Conflict('没有已完成并可校验的回复可用于分支')

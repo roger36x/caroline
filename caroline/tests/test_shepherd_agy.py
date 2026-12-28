@@ -284,6 +284,19 @@ class Execution(unittest.TestCase):
         self.assertEqual(len(self.log('initialize')), 2)
         self.assertEqual(self.log('prompt')[-1]['system'].split('\n')[0], 'UPDATED RULES')
 
+    def test_cleared_context_never_reuses_the_warm_host_or_native_session(self):
+        self.turn('first')
+        self.turn('second')
+        # Ledger only: the resident host is deliberately left running.
+        self.service.coordinator.clear_context('conversation')
+        self.turn('third')
+        old, new = self.log('prompt')[0], self.log('prompt')[-1]
+        self.assertNotEqual(new['session'], old['session'])
+        self.assertEqual((new['prior'], new['history']), (0, []))
+        self.turn('fourth')
+        self.assertEqual((self.log('prompt')[-1]['session'], self.log('prompt')[-1]['prior']),
+                         (new['session'], 1))
+
     def test_older_agy_without_resume_loads_the_session(self):
         self.profile.mkdir(mode=0o700); (self.profile / 'legacy').write_text('')
         self.turn('first')

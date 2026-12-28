@@ -40,10 +40,12 @@ class ForkConnector:
         return {'source': source, 'public': copy.deepcopy(source['public'])}
 
 
-def copy_history(service, source, target_id, through_seq):
+def copy_history(service, source, target_id, through_seq, *, keep_last_clear=False):
     """Copy a ``history_source`` into a new, unpublished Conversation.
 
     The caller holds the source's guards; the source itself is only read.
+    A branch taken at a reply keeps the context that reply had, so a clear issued
+    right after it is dropped; ``keep_last_clear`` continues the current context.
     """
     source.open()
     if type(through_seq) is not int or not 1 <= through_seq <= len(source):
@@ -103,6 +105,9 @@ def copy_history(service, source, target_id, through_seq):
             if state['turns'] or state.get('active_turn') or state.get('pending_switch'):
                 raise Conflict('Shepherd 分支目标已改变')
             state['turns'] = turns
+            clears = [seq for seq in source.clears(through_seq) if seq < through_seq or keep_last_clear]
+            if clears:
+                state['context_clears'] = clears
             state['bindings'].update({b['binding_id']: b for b in bindings.values()})
             state['bindings'][producer['binding_id']].update(
                 imported_through_seq=through_seq, imported_turn_hash=revision,

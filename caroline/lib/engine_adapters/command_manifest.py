@@ -27,6 +27,9 @@ COMMON = (
     ('/unsend', '撤回刚发出的那句', 'endpoint', 'none', '', True),
 )
 
+# Shepherd owns the context, so /clear means the same for every engine there.
+SHEPHERD_CLEAR = ('/clear', '清空上下文，保留聊天记录', 'endpoint', 'none', 'clear', False)
+
 ENGINE = {
     'claude': (
         ('/mode', '切换权限模式', 'options', 'none', '', False),
@@ -71,7 +74,10 @@ def resolve(*, engine, shepherd, caps, native_commands=()):
     engine = str(engine or '')
     caps = dict(caps or {})
     commands = []
-    for row in (*COMMON, *ENGINE.get(engine, ())):
+    rows = (*COMMON, *ENGINE.get(engine, ()))
+    if shepherd:
+        rows = (*(row for row in rows if row[0] != '/clear'), SHEPHERD_CLEAR)
+    for row in rows:
         item = _desk(row)
         if any(not caps.get(key) for key in item.get('requires', ())):
             continue

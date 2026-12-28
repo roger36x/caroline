@@ -1352,6 +1352,7 @@ function hsApply(v, type, p) {
   }
   if (type === "session.bgtasks") { v.bgtasks = p; hsBashPaint(v); return; }
   if (type === "session.stats") { v.stats = p; hsStatusPaint(v); return; }
+  if (type === "session.context_cleared") { hsContextCleared(v, p.messageID); return; }
   if (type === "session.compact") {
     if (p.generation && !hsStateTake(v, p)) return;
     // Unified Shepherd 的手动 /compact 外层会在检查点已提交后给出权威收尾；内部原生

@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import tempfile
 
+from .coordinator import context_floor
 from .projector import ReadProjector
 from .source_resolver import SourceResolver
 from .runner_process import NativeProcess
@@ -56,7 +57,7 @@ def _generate(ad, sid, run, snap):
     connectors = [ad._connector(row) for row in state['bindings'].values()
                   if (row['engine'], row['native_session_id']) in sources]
     rounds = ReadProjector(ad.service.store, SourceResolver(connectors)).project(
-        sid, cancelled=run.cancelled.is_set)
+        sid, context_floor(state, settled_view=True) + 1, cancelled=run.cancelled.is_set)
     if run.cancelled.is_set() or not ad._recap_context_ready(sid, snap):
         return ''
     connector = ad._connector(binding)
@@ -102,7 +103,7 @@ def _generate_unified_agy(ad, connector, binding, sid, run, snap):
         window = 0
     notice = prompt_locale.text(_RECAP_CONTEXT_NOTICE, prompt_locale.of(opts))
     system = '\n\n'.join(str(x) for x in (worker.system_body(opts), opts.get('_grounding'), notice) if x)
-    base = {**opts, '_journal_home': None, 'model': 'default', '_context_window': window, '_context_admission': True,
+    base = {**opts, '_settled_view': True, '_journal_home': None, 'model': 'default', '_context_window': window, '_context_admission': True,
             '_require_context_budget': window > 0, '_history_hint': notice}
     peer = snap.get('source') == getattr(worker, 'SRC_PEER', 'peer')
     for rebuild in (False, True):
@@ -158,7 +159,7 @@ def _generate_unified_pi(ad, connector, binding, sid, run, snap):
     context_notice = prompt_locale.text(_RECAP_CONTEXT_NOTICE, locale)
     system = '\n\n'.join(str(x) for x in (worker.system_body(opts), opts.get('_grounding'),
                          prompt_locale.text(worker.PI_SAFETY, locale), context_notice) if x)
-    _, checkpoint, rounds = connector.context({**opts, '_journal_home': None,
+    _, checkpoint, rounds = connector.context({**opts, '_settled_view': True, '_journal_home': None,
         '_context_window': window, '_context_admission': True,
         '_require_context_budget': window > 0,
         '_current_tokens': estimate_context_tokens({'system': system, 'input': recap_prompt(snap)}),
@@ -239,7 +240,7 @@ def _generate_unified_claude(ad, connector, binding, sid, run, snap):
     except Exception:
         window = 0
     system = '\n\n'.join(str(x) for x in (worker.system_body(opts), opts.get('_grounding')) if x)
-    _, checkpoint, rounds = connector.context({**opts, '_journal_home': None,
+    _, checkpoint, rounds = connector.context({**opts, '_settled_view': True, '_journal_home': None,
         '_context_window': window, '_context_admission': True,
         '_require_context_budget': window > 0,
         '_current_tokens': estimate_context_tokens({'system': system, 'input': recap_prompt(snap)}),

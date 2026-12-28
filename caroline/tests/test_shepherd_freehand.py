@@ -249,6 +249,44 @@ class Native(unittest.TestCase):
         self.assertNotIn('CURRENT-SYSTEM', wire)
         self.assertFalse((self.home / 'sessions').exists())
 
+    def reopen(self):
+        from engine_adapters.shepherd import ShepherdAdapter
+        from test_engine_adapters_gui import Recorder
+        old = self.adapter
+        old.shutdown()
+        self.adapter = ShepherdAdapter(old.data_home, str(self.work), Recorder())
+        self.adapter._recovery.stop()
+        self.addCleanup(self.adapter.shutdown)
+
+    def test_clear_removes_earlier_turns_from_model_requests(self):
+        def wire(prompt):
+            before = len(self.model.calls)
+            self.turn(prompt)
+            self.assertEqual(len(self.model.calls), before + 1)
+            return json.dumps(self.model.calls[-1])
+        self.turn('cleared-violet ' + 'abcde ' * 800)
+        self.turn('cleared-amber ' + '12345 ' * 100)
+        result = self.adapter.compact_session(self.sid)  # An old checkpoint exists too.
+        self.assertTrue(result['ok'], result)
+        self.assertIn('cleared-amber', wire('cleared-green'))
+        self.assertEqual(self.adapter.clear_context(self.sid)['result'], 'success')
+        first = wire('fresh-one')
+        self.assertIn('fresh-one', first)
+        self.assertNotIn('cleared-', first)
+        second = wire('fresh-two')
+        self.assertIn('fresh-one', second)
+        self.assertNotIn('cleared-', second)
+        self.reopen()
+        third = wire('fresh-three')
+        self.assertIn('fresh-two', third)
+        self.assertNotIn('cleared-', third)
+        # Clear, then restart before anything else is sent.
+        self.assertEqual(self.adapter.clear_context(self.sid)['result'], 'success')
+        self.reopen()
+        last = wire('newest')
+        self.assertNotIn('cleared-', last)
+        self.assertNotIn('fresh-', last)
+
     def test_cross_engine_suffix_once(self):
         from shepherd.resident_process import drop
         from test_shepherd_agy import FAKE

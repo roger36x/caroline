@@ -74,6 +74,7 @@ class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRe
     rewind_supported = False
     fork_supported = True
     compact_supported = True
+    clear_supported = True
     durable_delivery = False   # Shepherd uses its ownership-bound request ledger.
     # Each Runner owns its cancellation protocol and bounded process cleanup.
     interrupt_kill = False
@@ -377,7 +378,8 @@ class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRe
                     target['forked_from'] = sid
                     target['forked_at_message'] = msg_id
                     self._save_index()
-                copy_history(self.service, source.history(), child, through_seq)
+                copy_history(self.service, source.history(), child, through_seq,
+                             keep_last_clear=bool(assistant_parent))
                 self._copy_fork_messages(source, child, messages)
                 self._sync_active_binding(child)
                 with self._lock:
@@ -2771,6 +2773,62 @@ class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRe
         return (binding.get('connector_version','').startswith('unified-v1:')
                 and self.selected_engine(sid) in ('claude', 'pi', 'codex', 'antigravity', 'freehand'))
 
+    @staticmethod
+    def _context_empty(state):
+        from shepherd.coordinator import context_floor
+        return bool(state.get('turns')) and context_floor(state) == len(state['turns'])
+
+    def clear_available(self, sid):
+        self._check_namespace(sid)
+        if self.agent_run_child(sid):
+            return False
+        try:
+            binding = self.service.active(sid).get('binding') or {}
+        except Exception:
+            return False
+        return binding.get('connector_version', '').startswith('unified-v1:')
+
+    def clear_context(self, sid):
+        """Start the next turn without earlier turns; every record stays on disk.
+
+        Safe to repeat: the boundary and its visible row are keyed by the last turn.
+        """
+        from .branch_source import _exclusive
+        self._require_execution(sid)
+        if not self.clear_available(sid):
+            raise Conflict('这段会话暂不支持清空上下文')
+        busy = '当前回合或引擎切换尚未结束，请稍后清空'
+        with _exclusive(self, self._turn_locks, sid, busy), \
+                _exclusive(self, self._requested_switch_locks, sid, busy):
+            if (self._shutting_down or sid in self._live or self.requests.blocking(sid)
+                    or self._compact_operation_state(sid).get('running')):
+                raise Conflict(busy)
+            seq, changed = self.service.coordinator.clear_context(sid)
+            if not seq:
+                return {'ok':True, 'result':'noop'}
+            # Only releases memory early: reuse keys already reject these hosts.
+            from codex_appserver import drop_session
+            from shepherd.resident_process import evict
+            for binding_id in self.service.coordinator.state(sid)['bindings']:
+                try:
+                    evict(binding_id)
+                    drop_session('shepherd:' + binding_id)
+                except Exception as exc:
+                    self._trace(sid, {'ev':'context_clear.host_drop', 'error':type(exc).__name__})
+            mid = 'msg_clear_' + str(seq)
+            def append_once(messages):
+                if any((row.get('info') or {}).get('id') == mid for row in messages):
+                    return messages
+                last = next((row['info']['seq'] for row in reversed(messages)
+                             if (row.get('info') or {}).get('seq')), seq)
+                return [*messages, {'info':{'id':mid, 'role':'user', 'sessionID':sid, 'seq':last,
+                    'at':int(time.time() * 1000), 'compact':{'trigger':'clear'}}, 'parts':[]}]
+            self._rewrite_msgs(sid, transform=append_once)
+        if changed:
+            self.bus.publish({'type':'session.context_cleared',
+                              'properties':{'sessionID':sid, 'messageID':mid}})
+        return {'ok':True, 'result':'success' if changed else 'noop', 'messageID':mid}
+
     def _recover_legacy_compact_notice(self, sid, operation):
         """Migrate the old Pi compact-as-permission projection from durable success."""
         if str((operation or {}).get('result') or '') != 'success':
@@ -2870,6 +2928,8 @@ class ShepherdAdapter(ShepherdAgentRunsMixin, ShepherdSubagentsMixin, ShepherdRe
                 return {'ok':False, 'error':'Shepherd 上轮来源无法安全验证，请先完成隔离'}
             if active_turn:
                 return {'ok':False, 'error':'Shepherd 上轮仍在恢复，暂不能压缩'}
+            if self._context_empty(state):
+                return {'ok':False, 'error':'上下文已清空，没有可压缩的内容'}
             before = self._history_seq(state)
             try:
                 compact, fresh = self.compact_operations.claim(

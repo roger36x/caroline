@@ -6,6 +6,7 @@
 ``open()``           check that the source is settled; called under its turn guard
 ``__len__()``        number of settled turns
 ``read(start, end)`` ``Entry`` rows for the inclusive 1-based range
+``clears(end)``      turns after which the user cleared the context, up to *end*
 ``checkpoints(end)`` verified compression checkpoints covering at most *end* turns
 
 A source is never written to. Adding another kind of history means adding a
@@ -51,6 +52,9 @@ class LedgerHistory:
 
     def __len__(self):
         return len(self._state['turns'])
+
+    def clears(self, end):
+        return [seq for seq in self._state.get('context_clears') or () if seq <= end]
 
     def read(self, start, end):
         default = self._state['bindings'][self._state['active_binding_id']]['engine']
@@ -117,6 +121,9 @@ class TranscriptHistory:
                 'recovery_reason': '', 'attempt_id': f"attempt_{turn['seq']}",
                 'settled_at': turn['settled_at']}, public,
                 {'kind': 'native_transcript', 'turn_id': str(turn['seq']), 'public_hash': digest(public)})
+
+    def clears(self, end):
+        return []
 
     def checkpoints(self, end):
         return ()

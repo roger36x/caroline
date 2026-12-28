@@ -24,6 +24,17 @@ def estimate_tokens(value):
     return (len(canonical_bytes(value)) + 2) // 3
 
 
+def context_floor(state, *, settled_view=False):
+    """Last turn excluded from working context by the user's /clear; 0 when none.
+
+    ``settled_view`` answers for readers of the turn that already finished (recap,
+    isolated questions): a clear issued after that turn does not hide it from them.
+    """
+    limit = len((state or {}).get('turns') or [])
+    return max((seq for seq in (state or {}).get('context_clears') or ()
+                if seq < limit or not settled_view), default=0)
+
+
 class Coordinator:
     def __init__(self, store, ownership=None):
         self.store = store
@@ -468,6 +479,25 @@ class Coordinator:
             state['producer_generation'] += 1
             state['active_binding_id'] = ''
             return state['producer_generation']
+
+    def clear_context(self, conversation_id):
+        """Exclude every settled turn from later working contexts. Returns (seq, changed).
+
+        Turns, sources and checkpoints stay untouched; only a boundary is appended.
+        """
+        with self.store.change(conversation_id) as state:
+            self._active_mode(state)
+            if (state.get('active_turn') or state.get('pending_switch')
+                    or state.get('legacy_recoveries') or not state.get('active_binding_id')):
+                raise Conflict('当前回合或引擎切换尚未结束，请稍后清空')
+            seq = len(state['turns'])
+            if not seq or context_floor(state) == seq:
+                return seq, False
+            state['context_clears'] = [*(state.get('context_clears') or []), seq]
+            state['audit_events'].append({'event_id':'audit_' + uuid.uuid4().hex,
+                'kind':'context_cleared', 'through_seq':seq, 'at':time.time()})
+            state['audit_events'] = state['audit_events'][-200:]
+            return seq, True
 
     def begin_round(self, conversation_id, lease_id, generation, *, kind='user_turn',
                     attempt_id=None, recovery=None, input_ref=None):

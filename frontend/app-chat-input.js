@@ -108,6 +108,26 @@ function hsLastReplyText(v) {
     .map((x) => x.text || "").join("\n\n");
 }
 
+// 清空上下文：聊天记录原样保留，只从下一回合起不再带上前文。
+async function hsClearContext(v) {
+  if (v.busy || !v.turnReady) { hsErrorNotice(v, "当前回合结束后再清空", "command"); return; }
+  if (v.ephemeral || !v.turns.length) { hsStatus(v, "done", "没有需要清空的上下文"); return; }
+  const out = await api(`/session/${encodeURIComponent(v.sid)}/clear`, { method: "POST" });
+  if (out.messageID) hsContextCleared(v, out.messageID);
+  else hsStatus(v, "done", "没有需要清空的上下文");
+}
+
+// 请求回执和 SSE 都会走到这里，按消息编号只画一次。
+function hsContextCleared(v, id) {
+  if (!v.turns.some((t) => t.parts.has(id))) {
+    hsTouch(v);
+    hsCompactRow(v, "", { trigger: "clear" }, undefined, id);
+    hsScroll(v);
+  }
+  v.stats = null;
+  hsStatus(v, "done", "已清空上下文");
+}
+
 async function hsCompactPoll(v) {
   if (!v.manualCompact || !v.manualCompactID) return;
   try {
@@ -208,7 +228,7 @@ function hsCommandHandler(name) {
     "/model": (v) => hsPickModel(v, v.el.querySelector(".hs-model")),
     "/effort": (v) => hsPickEffort(v, v.el.querySelector(".hs-model")),
     "/compact": (v) => hsCompact(v),
-    "/clear": (v) => { if (v.engine === "claude") v.inp.textContent = ""; else newHtmlSession(); },
+    "/clear": (v) => { if (v.shepherdMode) return hsClearContext(v); if (v.engine === "claude") v.inp.textContent = ""; else newHtmlSession(); },
     "/login": (v) => hsLoginShell(v, "login"),
     "/logout": (v) => hsLoginShell(v, "logout"),
   }[name];
