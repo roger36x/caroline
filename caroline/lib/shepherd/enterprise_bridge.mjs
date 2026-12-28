@@ -41,7 +41,7 @@ export function serverFor(config, runtime, model) {
       let request;
       try { request=requestFor(body,model,config,originals); }
       catch { return fail(res,400,'Unsupported enterprise model input, history or tool format.'); }
-      const {context,table}=request;
+      const {context,table,used}=request;
       const max=body.max_tokens ?? body.max_output_tokens;
       const opts={sessionId:config.sessionId,signal:abort.signal,
         reasoning:config.levels.includes(config.effort)?config.effort:config.levels.at(-1)};
@@ -53,7 +53,7 @@ export function serverFor(config, runtime, model) {
         if (!res.headersSent) res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});
         if (!claude) frame.sequence_number=sequence++;
         res.write(`event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`);
-      });
+      },used);
       res.end();
     } catch {
       // Do not relay upstream error bodies, or retry a possibly dispatched request.

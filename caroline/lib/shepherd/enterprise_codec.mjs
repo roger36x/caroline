@@ -36,13 +36,28 @@ function toolsFor(tools, claude) {
   return table;
 }
 
+// Some providers restart tool call ids on every reply. The CLIs pair results by id alone
+// and would send the model the first call with another call's result, so a repeated id gets
+// a suffix before the CLI sees it. Later requests carry the new id in both directions.
+function separateReused(message, used) {
+  const content=message.content.map(b=>{
+    if (b.type!=='toolCall' || typeof b.id!=='string' || !b.id) return b;
+    let id=b.id;
+    // Pi may append a provider item id after "|"; results are paired by the part before it.
+    for (let n=2; used.has(id); n++) id=b.id.replace(/^[^|]*/,part=>`${part}_r${n}`);
+    used.add(id);
+    return id===b.id ? b : {...b,id};
+  });
+  return content.some((b,i)=>b!==message.content[i]) ? {...message,content} : message;
+}
+
 export function requestFor(body, model, config, originals) {
   const claude = config.engine === 'claude';
   check(body.model === config.model && !body.previous_response_id);
   const choice=body.tool_choice?.type ?? body.tool_choice ?? 'auto';
   check(choice==='auto' || choice==='none');
   const table = toolsFor(config.allowTools && choice!=='none' ? body.tools || [] : [], claude);
-  const system=[], messages=[], pending=new Map(), timestamp=Date.now();
+  const system=[], messages=[], pending=new Map(), used=new Set(), timestamp=Date.now();
   const parts = value => typeof value === 'string' ? [text(value)] : value;
   const addSystem = value => {
     for (const b of parts(value)) {
@@ -57,7 +72,7 @@ export function requestFor(body, model, config, originals) {
   }
   function call(id,name,args) {
     check(typeof id === 'string' && id && name && object(args) && !pending.has(id));
-    pending.set(id,name);
+    pending.set(id,name); used.add(id);
     assistant({type:'toolCall', id, name, arguments:args});
     messages.at(-1).stopReason='toolUse';
   }
@@ -101,11 +116,11 @@ export function requestFor(body, model, config, originals) {
     if (original && calls.every(c=>originals.get(c.id)===original) &&
         original.content.filter(b=>b.type==='toolCall').length===calls.length) messages[i]=original;
   }
-  return {context:{systemPrompt:system.join('\n\n'),messages,tools:[...table.values()].map(v=>v.tool)},table};
+  return {context:{systemPrompt:system.join('\n\n'),messages,tools:[...table.values()].map(v=>v.tool)},table,used};
 }
 
 // Convert a stream once. Only emit complete, validated calls for advertised tools.
-export async function reply(stream, config, table, originals, send) {
+export async function reply(stream, config, table, originals, send, used=new Set()) {
   const claude=config.engine==='claude', model=config.model;
   const id=uid(claude?'msg_':'resp_'), output=[];
   const base={id,model, ...(claude?{type:'message',role:'assistant',content:[],stop_reason:null,
@@ -140,7 +155,7 @@ export async function reply(stream, config, table, originals, send) {
     check(!final);
     if (e.type==='text_delta') delta(e.delta);
     if (e.type==='error') throw new Error('enterprise provider failed');
-    if (e.type==='done') final=e.message;
+    if (e.type==='done') final=separateReused(e.message,new Set([...used,...originals.keys()]));
   }
   check(final && ['stop','toolUse','length'].includes(final.stopReason));
   const calls=final.content.filter(b=>b.type==='toolCall');

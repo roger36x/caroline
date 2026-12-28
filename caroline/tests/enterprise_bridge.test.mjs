@@ -46,4 +46,47 @@ for (const engine of ['claude','codex']) {
       new Map(),new Map(),frame=>sent.push(frame)));
     assert.equal(sent.length,0);
   });
+  test(`${engine}: a repeated tool call id is renamed and its result returns to the same call`,async ()=>{
+    const tools=[claude?{name:'t',input_schema:{type:'object'}}:{type:'function',name:'t',parameters:{type:'object'}}];
+    const originals=new Map(), history=[{role:'user',content:'question'}];
+    const send=async (...calls)=>{
+      const {context,table,used}=requestFor({...body,tools,[claude?'messages':'input']:history},model,config,originals);
+      const sent=[], content=[{type:'thinking',thinking:'',thinkingSignature:'KEEP'},
+        ...calls.map(([id,n])=>({type:'toolCall',id,name:'t',arguments:{n}}))];
+      await reply([{type:'done',message:{role:'assistant',stopReason:'toolUse',content}}],config,table,originals,
+        frame=>sent.push(frame),used);
+      const ids=claude?sent.filter(f=>f.content_block?.type==='tool_use').map(f=>f.content_block.id)
+        :sent.at(-1).response.output.filter(o=>o.type==='function_call').map(o=>o.call_id);
+      calls.forEach(([,n],i)=>history.push(claude
+        ?{role:'assistant',content:[{type:'tool_use',id:ids[i],name:'t',input:{n}}]}
+        :{type:'function_call',call_id:ids[i],name:'t',arguments:JSON.stringify({n})}));
+      // Parallel results may arrive in any order.
+      calls.map(([,n],i)=>[n,i]).reverse().forEach(([n,i])=>history.push(claude
+        ?{role:'user',content:[{type:'tool_result',tool_use_id:ids[i],content:`r${n}`}]}
+        :{type:'function_call_output',call_id:ids[i],output:`r${n}`}));
+      return {ids,context};
+    };
+    assert.deepEqual((await send(['call_0',1])).ids,['call_0']);
+    assert.deepEqual((await send(['call_0',2],['call_0',3])).ids,['call_0_r2','call_0_r3']);
+    assert.deepEqual((await send(['call_0|item',4])).ids,['call_0|item']);
+    assert.deepEqual((await send(['call_0|item',5],['other',6])).ids,['call_0_r2|item','other']);
+    const {messages}=requestFor({...body,tools,[claude?'messages':'input']:history},model,config,originals).context;
+    const args=new Map(messages.flatMap(m=>m.role==='assistant'?m.content:[])
+      .filter(b=>b.type==='toolCall').map(b=>[b.id,b.arguments.n]));
+    const results=messages.filter(m=>m.role==='toolResult');
+    assert.equal(args.size,6);
+    assert.deepEqual(results.map(m=>m.content[0].text),results.map(m=>`r${args.get(m.toolCallId)}`));
+    assert.equal(JSON.stringify(messages).split('KEEP').length-1,4);
+  });
+  test(`${engine}: hidden thinking creates no block, and replayed thinking is not sent upstream`,async ()=>{
+    const message={stopReason:'stop',content:[{type:'thinking',thinking:''},{type:'text',text:'ok'}]};
+    const sent=[];
+    await reply([{type:'thinking_start'},{type:'thinking_delta',delta:'\n\n'},{type:'thinking_end',content:''},
+      {type:'done',message}],config,new Map(),new Map(),frame=>sent.push(frame));
+    assert.ok(!/"type":"(thinking|reasoning)"/.test(JSON.stringify(sent)));
+    const old=claude?[{role:'assistant',content:[{type:'thinking',thinking:'OLD',signature:''},{type:'text',text:'a'}]}]
+      :[{type:'reasoning',summary:[{type:'summary_text',text:'OLD'}]},{role:'assistant',content:'a'}];
+    const {context}=requestFor({...body,[claude?'messages':'input']:[...old,{role:'user',content:'q'}]},model,config,new Map());
+    assert.ok(!JSON.stringify(context).includes('OLD'));
+  });
 }
