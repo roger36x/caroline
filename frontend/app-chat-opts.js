@@ -719,6 +719,7 @@ function hsQuotaText(row) {
   };
   return {
     value: DeskI18n.t("model.quotaWeek", { left: 100 - row.week.used }),
+    ring: 100 - row.week.used,
     title: [line(DeskI18n.t("model.quotaNameWeek"), row.week),
       ...(row.short ? [line(DeskI18n.t("model.quotaNameShort"), row.short)] : []),
       ...(row.models || []).map(x => line(DeskI18n.t("model.quotaNameModel", { model: x.name }), x))].join("\n"),

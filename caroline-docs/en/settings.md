@@ -39,7 +39,7 @@ Remote access is off by default. Keys stay in a separate local user file, not in
 
 ### Check remaining subscription quota
 
-With a subscription sign-in, open the model menu in a conversation. The Claude Code and Codex group headers show the quota left this week; Antigravity shows Gemini and Claude / GPT separately. Hover over a header to see the percentage used and the reset time. The OpenAI Codex group in Pi and Freehand shows it only when signed in to the same account as Codex. Reading quota uses no model allowance, and the number may be up to 5 minutes old. If nothing is shown, the current sign-in does not provide quota or it could not be read this time.
+With a subscription sign-in, open the model menu in a conversation. The Claude Code and Codex group headers show the quota left this week, with a green ring for the share remaining; Antigravity shows Gemini and Claude / GPT separately. Hover over a header to see the percentage used and the reset time. The OpenAI Codex group in Pi and Freehand shows it only when signed in to the same account as Codex. Reading quota uses no model allowance, and the number may be up to 5 minutes old. If nothing is shown, the current sign-in does not provide quota or it could not be read this time.
 
 ### Upgrading from older versions
 

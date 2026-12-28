@@ -121,6 +121,11 @@ function hsPickAutocompact(){}
         }""")
         self.assertEqual(heads.nth(0).locator('.rp-value').inner_text(), '本周剩余 68%')
         self.assertEqual(heads.nth(1).locator('.rp-value').count(), 0)   # 没有读到就不显示
+        ring = '''e => ({left:e.style.getPropertyValue('--ring'),
+          width:getComputedStyle(e,'::before').width, paint:getComputedStyle(e,'::before').backgroundImage})'''
+        drawn = heads.nth(0).locator('.rp-value').evaluate(ring)
+        self.assertEqual((drawn['left'], drawn['width']), ('68%', '13px'))   # 圆环与文字同为剩余比例
+        self.assertIn('conic-gradient', drawn['paint'])
         title = heads.nth(0).get_attribute('title')
         self.assertIn('已用 32%', title); self.assertIn('5 小时：已用 4%', title)
         self.assertTrue(self.page.evaluate('menuNode.isConnected'))
@@ -128,6 +133,7 @@ function hsPickAutocompact(){}
         self.assertEqual((before['width'], before['height']), (after['width'], after['height']))
         self.page.evaluate("void hsPickModel(v,document.querySelector('#anchor'))")   # 五分钟内再次打开直接显示，不重复读取
         self.assertEqual(self.page.locator('.rp-ctx-head .rp-value').inner_text(), '本周剩余 68%')
+        self.assertEqual(self.page.locator('.rp-ctx-head .rp-value').evaluate(ring)['left'], '68%')
         self.assertEqual(self.page.evaluate('calls.length'), 1)
 
     def test_ten_rows_selected_visible_and_last_model_selectable(self):

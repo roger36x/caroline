@@ -1258,6 +1258,13 @@ details.subarea-fold.sel > summary { background: var(--surface-active); border-r
 .rp-ctx .rp-ctx-head:hover { background: none; }
 .rp-ctx .rp-ctx-head .rp-title { flex: 1; }
 .rp-ctx .rp-ctx-head .rp-value { color: var(--text-weaker); font-weight: 350; }
+/* 剩余额度圆环：绿色弧长等于剩余比例，从十二点方向顺时针画；颜色固定，不随额度变化。 */
+.rp-ctx .rp-ring { --ring-color: #4caf7d; display: inline-flex; align-items: center; gap: 6px; }
+html[data-theme="light"] .rp-ctx .rp-ring { --ring-color: #2f9561; }
+.rp-ctx .rp-ring::before { content: ""; flex: 0 0 auto; width: 13px; height: 13px; border-radius: 50%;
+  background: conic-gradient(var(--ring-color) var(--ring), color-mix(in srgb, currentColor 32%, transparent) 0);
+  -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  mask: radial-gradient(closest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); }
 /* 吸顶只在所属模型组内有效；明确覆盖 rp-sep 的 relative，后续服务商标题也能吸顶。 */
 .rp-model-group { display: flow-root; }
 /* 组内吸顶标题与菜单共用不透明底色，避免滚过的模型名透出或出现异色底板。 */
