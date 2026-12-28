@@ -40,7 +40,8 @@ class Slots(unittest.TestCase):
             session_options=lambda sid, opts: opts, request_status=lambda *a: self.receipt,
             prompt_async=mock.Mock(side_effect=lambda *a, **kw: self.receipt))
         self.box = self.new_box()
-        for patch in (mock.patch('workbench._wb_state_read', return_value={}),
+        self.settings = {}
+        for patch in (mock.patch('workbench._wb_state_read', side_effect=lambda: self.settings),
                       mock.patch('self_update.admit_work', side_effect=lambda **kw: nullcontext(True))):
             patch.start()
             self.addCleanup(patch.stop)
@@ -125,7 +126,7 @@ class Slots(unittest.TestCase):
         self.assertFalse(self.items())
 
     def test_held_until_explicit_confirmation_and_max_depth_on_merge(self):
-        self.ad._live[self.source]['client_request_id'] = 'notice_10_' + 'a'*32
+        self.ad._live[self.source]['client_request_id'] = 'notice_200_' + 'a'*32
         item = self.send('held')
         self.assertEqual(item['status'], 'confirm')
         self.box.drain(self.target)
@@ -141,22 +142,99 @@ class Slots(unittest.TestCase):
         self.assertTrue(self.ad.prompt_async.call_args.kwargs['client_request_id'].startswith('notice_1_'))
         self.assertEqual(self.ad.prompt_async.call_count, 2)
 
-    def test_assign_and_report_back_and_forth_stays_automatic_until_the_limit(self):
-        for hop in range(1, 12):
+    def relay(self, hops, start=None):
+        """Two assistants answering each other: every notice turn sends the next notice."""
+        sid, other = start or (self.source, self.target)
+        for _ in range(hops):
             self.ad.prompt_async.reset_mock()
-            item = self.send(f'step {hop}')
-            self.box.drain(self.target)
-            if hop > 10:
-                self.assertEqual(item['status'], 'confirm')
+            item = self.send(source=sid, target=other)
+            self.box.drain(other)
+            if item['status'] == 'confirm':
                 self.ad.prompt_async.assert_not_called()
-                break
+                return sid, other
             rid = self.ad.prompt_async.call_args.kwargs['client_request_id']
-            self.assertTrue(rid.startswith(f'notice_{hop}_'), rid)
-            self.box.drain(self.target)
-            self.assertFalse(self.items())
-            # The recipient's turn, started by this notice, sends the next one.
-            self.ad._live[self.source] = {'seq': hop + 1, 'client_request_id': rid}
-        self.assertEqual(self.box.snapshot(self.target)['max_hops'], 10)
+            self.box.drain(other)
+            self.ad._live.pop(sid, None)
+            self.ad._live[other] = {'seq': 10, 'client_request_id': rid}
+            sid, other = other, sid
+        return sid, other
+
+    def held(self, sid):
+        return self.box.snapshot(sid)['items'][0].get('held')
+
+    def test_hourly_limit_default_choice_and_sliding_window(self):
+        with mock.patch('peer_slots.time.time', side_effect=lambda: self.now):
+            self.now = 1_000_000.0
+            _, target = self.relay(31)
+            self.assertEqual(self.held(target), {'reason': 'hour', 'count': 30})
+            self.box.forget(target)
+        for limit in (10, 100):
+            self.setUp(); self.settings = {'collaboration': {'hourly_hops': limit}}
+            _, target = self.relay(limit + 1)
+            self.assertEqual(self.held(target)['count'], limit)
+        # The same number of hops spread over more than an hour never reaches the limit.
+        self.setUp()
+        with mock.patch('peer_slots.time.time', side_effect=lambda: self.now):
+            self.now, pair = 1_000_000.0, None
+            for _ in range(60):
+                pair = self.relay(1, pair); self.now += 150
+            self.assertFalse(self.box.snapshot(pair[0])['items'])
+
+    def test_total_limit_applies_without_an_hourly_one_and_raising_cannot_release_it(self):
+        self.settings = {'collaboration': {'hourly_hops': 0}}
+        sender, target = self.relay(201)
+        self.assertEqual(self.held(target), {'reason': 'total', 'count': 200})
+        self.box.limit_changed()
+        self.assertEqual(self.box.snapshot(target)['items'][0]['state'], 'confirm')
+        self.box.user_spoke(target)
+        self.assertEqual(self.box.snapshot(target)['items'][0]['state'], 'pending')
+
+    def test_raising_the_limit_releases_and_keeps_counting(self):
+        self.settings = {'collaboration': {'hourly_hops': 10}}
+        sender, target = self.relay(11)
+        self.box.limit_changed()                      # unchanged: still held
+        self.assertTrue(self.held(target))
+        self.settings = {'collaboration': {'hourly_hops': 30}}
+        self.box.limit_changed()
+        self.assertIsNone(self.held(target))
+        self.ad._live.pop(target, None); self.box.drain(target)
+        rid = self.ad.prompt_async.call_args.kwargs['client_request_id']
+        self.assertTrue(rid.startswith('notice_11_'))
+        self.assertEqual(len(self.box._chain(target, rid)), 11)
+
+    def test_speaking_or_confirming_restarts_the_count_but_not_other_holds(self):
+        self.settings = {'collaboration': {'hourly_hops': 10}}
+        for resume in ('speak', 'confirm'):
+            self.setUp(); self.settings = {'collaboration': {'hourly_hops': 10}}
+            sender, target = self.relay(11)
+            item = self.box.snapshot(target)['items'][0]
+            if resume == 'speak': self.box.user_spoke(target)
+            else: self.box.action(target, item['id'], 'confirm')
+            self.ad._live.pop(target, None); self.box.drain(target)
+            rid = self.ad.prompt_async.call_args.kwargs['client_request_id']
+            self.assertTrue(rid.startswith('notice_1_'))
+            self.assertEqual(len(self.box._chain(target, rid)), 1)
+        self.setUp(); self.send(); self.box.boundary(self.target, False)
+        self.box.post_restart(self.target, {'id': 'r', 'source': 'restart', 'text': 'x', 'body': 'x', 'head': 'h',
+                                            'state': 'confirm', 'depth': 1})
+        self.box.user_spoke(self.target)
+        self.assertEqual({x['state'] for x in self.items()}, {'paused', 'confirm'})
+
+    def test_count_survives_a_restart(self):
+        sid, _ = self.relay(5)
+        self.box = self.new_box()
+        rid = self.ad._live[sid]['client_request_id']
+        self.assertEqual(len(self.box._chain(sid, rid)), 5)
+        self.assertEqual(self.box._chain(sid, 'notice_5_' + '0'*32), [])
+        self.ad._live.pop(sid)
+        self.box.post_restart(sid, {'id': 'r', 'source': 'restart', 'text': 'x', 'body': 'x', 'head': 'h',
+                                    'state': 'pending', 'depth': 5, 'seq': 1})
+        with mock.patch('restart_resume.superseded', return_value=False), mock.patch('restart_resume.dispatched'), \
+             mock.patch('peer_slots.merge_notices', return_value=('x', 'h')):
+            self.box.drain(sid)
+        again = self.ad.prompt_async.call_args.kwargs['client_request_id']
+        self.assertTrue(again.startswith('notice_5_') and again != rid)
+        self.assertEqual(len(self.box._chain(sid, again)), 5)
 
     def test_blocked_recovery_compaction_and_abort_do_not_dispatch(self):
         item = self.send()
@@ -293,8 +371,9 @@ async function api(path,opts){
   return {};
 }
 (async()=>{
- const item={head:'desktop · Alice:',source:'adp_sender',id:'new',state:'confirm',preview:'<em>notice</em>'};
- hsNoticeSync(v,{revision:3,max_hops:10,items:[item]});
+ const item={head:'desktop · Alice:',source:'adp_sender',id:'new',state:'confirm',preview:'<em>notice</em>',held:{reason:'hour',count:30}};
+ let opened=0;globalThis.openHopLimitSettings=()=>{opened++};
+ hsNoticeSync(v,{revision:3,items:[item]});
  hsNoticeSync(v,{revision:2,items:[]});
  assert.equal(box.children.length,2);
  const group=box.children[1],row=group.children[0];
@@ -302,12 +381,17 @@ async function api(path,opts){
  assert.ok(row.children[0].textContent.includes('Alice'));
  assert.ok(row.children[0].textContent.includes('<em>notice</em>'));
  assert.equal(row.children[1].textContent,'确认投递');
- assert.ok(row.children[0].textContent.startsWith('已自动转手 10 次，待确认'));
- click(row.children[2]);await new Promise(r=>setImmediate(r));
+ assert.ok(row.children[0].textContent.startsWith('1 小时内已自动转手 30 次，待确认'));
+ assert.equal(row.children[2].textContent,'调整上限');click(row.children[2]);assert.equal(opened,1);
+ click(row.children[3]);await new Promise(r=>setImmediate(r));
  assert.equal(posts[0].pending,true);
  assert.deepEqual(posts[1],{id:'new',action:'withdraw'});
  assert.equal(box.children.length,1);assert.equal(v.queue[0].text,'local-only');
  v.queue=[];hsQPaint(v);assert.equal(posts[2].pending,false);assert.equal(box.hidden,true);
+ hsNoticeSync(v,{revision:4.5,items:[{...item,held:{reason:'total',count:200}},{...item,id:'r',source:'restart',held:undefined}]});
+ const [total,plain]=box.children[0].children;
+ assert.ok(total.children[0].textContent.startsWith('已连续自动转手 200 次，待确认'));assert.equal(total.children.length,3);
+ assert.ok(plain.children[0].textContent.startsWith('待确认 · '));assert.equal(plain.children.length,3);
  hsNoticeSync(v,{revision:5,items:[{...item,state:'unknown'}]});
  assert.equal(box.hidden,false);assert.equal(box.children[0].children[0].children.length,1);
 })().catch(e=>{console.error(e);process.exitCode=1});

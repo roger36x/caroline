@@ -22,7 +22,7 @@ MAX_RESUMES = 2            # further interruptions of the same work need the use
 MAX_NOTE = 1000
 _STALE_ACCEPT, _STALE_WAKE = 120, 600
 _SID = re.compile(r'adp_[a-zA-Z0-9_-]{1,150}')
-_NOTICE = re.compile(r'notice_([1-9][0-9]?)_[a-f0-9]{32}')   # hops since a person last spoke
+_NOTICE = re.compile(r'notice_([1-9][0-9]{0,2})_[a-f0-9]{32}')   # hops since a person last spoke
 # A hint for emphasis only. Every notice already says unknown outcomes need checking.
 _RISKY = re.compile(
     r'\b(push|publish|release|deploy|rollback|sync-home|rm|rmdir|unlink|delete|drop|truncate|'

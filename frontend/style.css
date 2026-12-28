@@ -4808,6 +4808,14 @@ html[data-theme="light"] .hs-page .hs-find { background: var(--ink-7); }
   max-height: min(160px, 22vh); overflow-y: auto; }
 .hs-page .hs-notices .hs-q { font-size: 13px; padding-block: 4px; }
 .hs-page .hs-notices .hs-q-x { min-width: 28px; min-height: 28px; }
+/* 窄屏放不下「原因 + 正文 + 两个按钮」:文字占满首行,按钮另起一行。 */
+@container hs-chat (max-width: 560px) {
+  .hs-page .hs-notices .hs-q { flex-wrap: wrap; gap: 2px 16px; }
+  .hs-page .hs-notices .hs-q-t { flex: 1 0 100%; white-space: normal; display: -webkit-box;
+    -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .hs-page .hs-notices .hs-q-action { min-height: 30px; }
+  .hs-page .hs-notices .hs-q-x { margin-left: auto; }
+}
 .hs-page .hs-q-status { display: flex; flex-wrap: wrap; align-items: baseline;
   gap: 2px 8px; padding: 2px 9px; color: var(--ink-55); font-size: 12px; line-height: 1.5; }
 .hs-page .hs-q-status > span { min-width: 0; overflow-wrap: anywhere; }
@@ -8801,6 +8809,16 @@ html[data-theme="light"] .asst-modal::backdrop { background: rgba(22, 22, 20, .1
     .arr-repeat-summary, .arr-sys-run-details > summary, .arr-sys-detail-note) { font-size: var(--phone-meta); }
 }
 
+/* 助理协作：说明在左、选择在右，窄屏改为上下 */
+.sm-collab-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.sm-collab-copy { flex: 1 1 300px; min-width: 0; }
+.sm-collab-copy label { color: var(--text-base); font-size: 14px; }
+.sm-collab-copy p { margin: 3px 0 0; color: var(--text-weaker); font-size: 12.5px; line-height: 1.65; }
+.sm-collab-row .sm-select { flex: 0 1 auto; width: auto; max-width: 100%; }
+.sm-collab-row .sm-prov-line { flex: 1 0 100%; }
+.sm-located > .sm-card { animation: sm-located 1.8s ease-out; }
+@keyframes sm-located { 0%, 45% { box-shadow: inset 0 0 0 1.5px var(--accent); } }
+@media (max-width: 600px) { .sm-collab-row .sm-select { flex: 1 0 100%; font-size: 16px; } }
 /* 已删除助理：名称与说明一列，恢复与彻底删除两个按钮靠右 */
 .sm-card .sm-archived-row { display: flex; align-items: center; gap: 10px; }
 .sm-card .sm-archived-row + .sm-archived-row { border-top: 1px solid var(--border-weak-base); padding-top: 14px; }

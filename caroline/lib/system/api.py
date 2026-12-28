@@ -438,6 +438,10 @@ def handle(h, p, q, method):
             res = _settings_apply(body)
         except PermissionError:
             return h._send_json({'ok': False, 'error': '此接口不允许修改密钥或网关'}, 403)
+        if res.get('ok') and 'collaboration' in body:
+            from engine import _bus
+            if getattr(_bus, 'peer_slots', None):
+                _bus.peer_slots.limit_changed()
         return h._send_json(res, 200 if res.get('ok') else 400)
     if p == '/workbench/model-services/enterprise/refresh':
         if method != 'POST':

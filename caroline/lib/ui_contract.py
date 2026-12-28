@@ -1038,6 +1038,13 @@ class UiContractMixin:
                         receipt = ad.prompt_async(seg[2], text, opts, atts,
                             confirmed_peer_cancel=confirmed_peer, refresh_opts=refresh_opts,
                             peer_head=peer_head, **request_opts)
+                        notices = getattr(_bus, 'peer_slots', None)
+                        if notices:
+                            try:
+                                notices.user_spoke(seg[2])
+                            except Exception as exc:  # the message itself was already accepted
+                                from deskcfg import log
+                                log('peer-slots', '发话后重新计数失败: ' + type(exc).__name__)
             except Exception as exc:
                 if peer_request_id:
                     try:

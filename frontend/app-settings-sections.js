@@ -343,6 +343,45 @@ function _paintUpdateStatus(st) {
   }
 }
 
+// 助理之间 1 小时内最多自动转手几次。由后端执行，对这台电脑上的所有助理生效，不是当前设备的偏好。
+function renderHopLimitSettings(section, state) {
+  const row = document.createElement("div"); row.className = "sm-collab-row";
+  row.innerHTML = '<div class="sm-collab-copy"><label for="sm-hop-limit"></label><p id="sm-hop-hint"></p></div>'
+    + '<select class="sm-select" id="sm-hop-limit" aria-describedby="sm-hop-hint"></select>'
+    + '<div class="sm-prov-line" role="status" aria-live="polite" hidden></div>';
+  const select = row.querySelector("select"), note = row.querySelector(".sm-prov-line");
+  DeskI18n.bind(row.querySelector("label"), "collab.limit");
+  for (const n of [10, 30, 100, 0]) {
+    const option = document.createElement("option"); option.value = String(n);
+    DeskI18n.bind(option, n === 30 ? "collab.default" : n ? "collab.hourly" : "collab.none", { n });
+    select.appendChild(option);
+  }
+  let saved = Number(state?.hourly_hops ?? 30);
+  const paint = () => {
+    select.value = String(saved);
+    DeskI18n.bind(row.querySelector("p"), saved ? "collab.hint" : "collab.hintNone");
+  };
+  select.onchange = async () => {
+    const next = Number(select.value);
+    select.disabled = true; note.hidden = true;
+    try {
+      const r = await api("/workbench/settings", { method: "PUT", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ collaboration: { hourly_hops: next } }), timeout: 15000 });
+      if (!r?.ok) throw new Error(r?.error || "");
+      saved = next;
+      if (_smCache) _smCache.s.collaboration = { hourly_hops: next };
+    } catch (e) {
+      _smCache = null;   // 是否写入不确定时，下次打开重新读取
+      note.hidden = false;
+      note.textContent = DeskI18n.tx("保存失败：{error}", { error: e.detail || e.message || e });
+    }
+    select.disabled = false;
+    paint();
+  };
+  paint();
+  section.appendChild(row);
+}
+
 // 已删除助理：删除助理只把登记移入归档，会话、工作目录和记忆仍在磁盘；这里可以恢复，
 // 或二次确认后彻底删除（后端 workflow/archive.py）。归档表出现前删除的助理没有名称，显示为“未命名助理”。
 function _archivedSize(bytes) {

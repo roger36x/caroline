@@ -21,7 +21,7 @@ function openSettings() {
     if (!document.getElementById("sm-host") || !document.getElementById("sm-nav")) return;
     _activateSettingsView(_smActiveView);
   };
-  renderSettings().then(paintNav, (e) => {
+  const ready = renderSettings().then(paintNav, (e) => {
     const host = document.getElementById("sm-host");
     if (host) host.innerHTML = `<div class="sm-loading">${DeskI18n.txh("设置渲染失败：{error}", { error: e && e.message || e })}</div>`;
     paintNav();
@@ -30,6 +30,18 @@ function openSettings() {
   $("#sm-settings-scroll").scrollTop = 0;
   const back = $("#sm-back");
   (back.getClientRects().length ? back : $("#sm-close")).focus();
+  return ready;
+}
+
+// 从会话里「调整上限」过来：直接停在那一项，并短暂标出位置。
+async function openHopLimitSettings() {
+  _smActiveView = "assistants";
+  await openSettings();
+  const section = document.querySelector("#sm-host .sm-collab-section");
+  if (!section) return;
+  section.classList.add("sm-located");
+  section.scrollIntoView({ block: "nearest" });
+  section.querySelector("select")?.focus({ preventScroll: true });
 }
 
 let _smActiveView = "engines";
@@ -76,7 +88,7 @@ const _SM_NAV_MODEL = [
     { id: "phone", title: "手机连接" },
     { id: "intranet", title: "工作工具" },
   ] },
-  { title: "助理", items: [{ id: "archived-assistants", title: "已删除助理" }] },
+  { title: "助理", items: [{ id: "assistants", title: "助理", keywords: "协作 自动转手 上限 确认投递 已删除 恢复 collaboration hops limit deleted restore" }] },
   { title: "系统", items: [
     { id: "system-arrangements", title: "系统安排" },
     { id: "setup", title: "首次设置" },
@@ -95,7 +107,7 @@ const _SM_VIEW_COPY = {
   browser: ["浏览器操控", "查看内置浏览器能力、授权路径与站点权限。"],
   phone: ["手机连接", "通过可信局域网或 Tailscale，将手机连接到 Caroline。"],
   intranet: ["工作工具", "管理 lark-cli 的登录状态。"],
-  "archived-assistants": ["已删除助理", "删除的助理保留在这里，可以恢复，或彻底删除会话、工作目录和记忆。"],
+  assistants: ["助理", "调整助理之间的协作方式，管理已删除的助理。"],
   "system-arrangements": ["系统安排", "查看随 Caroline 运行的后台任务及其状态。"],
   setup: ["首次设置", "检查运行环境与登录状态。"],
   usage: ["Token 用量", "从日期定位异常，再按助理和会话追溯来源。"],
@@ -257,8 +269,13 @@ async function renderSettings() {
   const gTools = smGroup("工具与连接");
   const gStats = smGroup("统计");
   body.append(gPref, gEngine, gTools, gStats);
-  const archived = smSection("已删除助理", "", ICONS.trash);
-  _routeSettingsSection(archived, "archived-assistants");
+  const collab = smSection("协作", "", ICONS.share);
+  _routeSettingsSection(collab, "assistants");
+  collab.classList.add("sm-collab-section");
+  renderHopLimitSettings(collab, s.collaboration);
+  gTools.appendChild(collab);
+  const archived = smSection("已删除助理", "删除的助理保留在这里，可以恢复，或彻底删除会话、工作目录和记忆。", ICONS.trash);
+  _routeSettingsSection(archived, "assistants");
   archived.classList.add("sm-archived-section");
   gTools.appendChild(archived);   // 内容在切到这一页时才读取，删除助理后再打开即是最新状态
   const systemArrangements = smSection("系统安排", "记忆引擎跟随 Caroline 运行。", ARR_SYS_ICONS.memory);
@@ -1548,7 +1565,7 @@ function _activateSettingsView(view) {
     if (enterprise) _smEnterprise(enterprise);
   }
   const archived = host.querySelector('.sm-archived-section');
-  if (archived && _smActiveView === "archived-assistants") renderArchivedAssistantsSection(archived);
+  if (archived && _smActiveView === "assistants") renderArchivedAssistantsSection(archived);
   const phone = host.querySelector('.sm-phone-section');
   if (phone) {
     if (_smActiveView === "phone") {

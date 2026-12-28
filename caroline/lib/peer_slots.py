@@ -4,6 +4,7 @@ Only the backend writes slots. Never hold a mailbox lock while calling an
 adapter: admission, deletion and turn completion have their own locks.
 """
 from contextlib import contextmanager
+import copy
 import json
 import logging
 import re
@@ -13,15 +14,29 @@ import uuid
 
 import peer_mailbox
 import restart_resume
-from peer_message import merge_notices, notice_body, send_body
+from peer_message import hourly_hops, merge_notices, notice_body, send_body
 
 LOG = logging.getLogger(__name__)
 _SID = re.compile(r'adp_[a-zA-Z0-9_-]{1,150}')
 _MAX_TARGETS, _MAX_SOURCES = 3, 4
-# Automatic hops between assistants before a person must confirm. Assigning, reporting
-# and assigning again already takes three; the limit only stops endless exchanges.
-_MAX_DEPTH = 10
+# Automatic hops between assistants before a person must confirm; a person speaking or
+# confirming starts the count again. Besides the hourly limit, which is a setting, the
+# fixed total stops a slow exchange that never reaches it.
+TOTAL_HOPS, _HOUR = 200, 3600
 _GRACE = 1.5  # allow ready SSE to reach a page that has a local queue
+
+
+def _recent(hops, now):
+    return [t for t in hops or () if isinstance(t, (int, float)) and 0 <= now - t < _HOUR]
+
+
+def _over(depth, hops, limit):
+    """Why hop number `depth`, with `hops` before it in the last hour, needs a person."""
+    if depth > TOTAL_HOPS:
+        return {'reason': 'total', 'count': TOTAL_HOPS}
+    if limit and len(hops) >= limit:
+        return {'reason': 'hour', 'count': len(hops)}
+    return None
 
 
 class SlotError(Exception):
@@ -59,12 +74,17 @@ class PeerSlots:
 
     @contextmanager
     def _edit(self, sid):
+        with self._edit_data(sid) as data:
+            yield data['rows']
+
+    @contextmanager
+    def _edit_data(self, sid):
         with self._lock, peer_mailbox._locked(self.root):
             data = self._read(sid)
             rows = data['rows']
-            before = {k: dict(v) for k, v in rows.items()}
-            yield rows
-            if rows == before:
+            before = copy.deepcopy(data)
+            yield data
+            if data == before:
                 return
             data['revision'] += 1
             peer_mailbox._write(self._path(sid), data, durable=True)
@@ -78,9 +98,10 @@ class PeerSlots:
 
     @staticmethod
     def _public(data):
-        return {'revision': data['revision'], 'max_hops': _MAX_DEPTH, 'items': [
+        return {'revision': data['revision'], 'items': [
             {'id': row['id'], 'source': row['source'], 'head': row['head'],
-             'preview': notice_body(row)[:160], 'state': row['state']}
+             'preview': notice_body(row)[:160], 'state': row['state'],
+             **({'held': row['held']} if row.get('held') else {})}
             for row in data['rows'].values()]}
 
     def snapshot(self, sid):
@@ -164,12 +185,18 @@ class PeerSlots:
         if not ctx or ctx.get('aborted'):
             raise SlotError('发送方没有正在执行的回合')
         # Only a backend-issued delivery request can carry automatic wake depth.
-        parent = restart_resume._NOTICE.fullmatch(ctx.get('client_request_id') or '')
+        from workbench import _wb_state_read
+        rid, now = ctx.get('client_request_id') or '', time.time()
+        parent = restart_resume._NOTICE.fullmatch(rid)
         depth = (int(parent[1]) if parent else 0) + 1
-        state = 'pending' if depth <= _MAX_DEPTH else 'confirm'
+        hops = _recent(self._chain(source, rid), now) if parent else []
+        held = _over(depth, hops, hourly_hops(_wb_state_read()))
+        state = 'confirm' if held else 'pending'
         item = {'id': uuid.uuid4().hex, 'source': source, 'text': text,
                 'head': ' '.join(head.split())[:240] or source, 'state': state,
-                'depth': min(depth, _MAX_DEPTH)}
+                'depth': min(depth, TOTAL_HOPS), 'hops': hops if held else hops + [now]}
+        if held:
+            item['held'] = held
         with self._edit(sid) as rows:
             if (sender._live.get(source) is not ctx or ctx.get('aborted')
                     or sid not in target.index or source not in sender.index):
@@ -195,10 +222,50 @@ class PeerSlots:
             self._schedule(sid, 0.15)
         return {'status': state, 'id': item['id'], 'replaced': replace}
 
+    def _chain(self, sid, rid):
+        """Hop times behind the notice turn `rid`, kept beside the inbox of its recipient."""
+        chain = self._read(sid).get('chain') or {}
+        return chain.get('hops') or [] if rid and chain.get('rid') == rid else []
+
+    @staticmethod
+    def _release(row, depth, hops):
+        row.pop('held', None)
+        row.update(state='pending', depth=depth, hops=hops)
+
+    def user_spoke(self, sid):
+        """The person is present in this conversation: count from zero and stop holding."""
+        with self._lock:
+            if sid not in self._pending:
+                return
+            with self._edit(sid) as rows:
+                for row in rows.values():
+                    if row['state'] == 'confirm' and row.get('held'):
+                        self._release(row, 1, [time.time()])
+            self._schedule(sid, _GRACE)
+
+    def limit_changed(self):
+        """A raised hourly limit also lets through what the old one was holding."""
+        from workbench import _wb_state_read
+        limit, now = hourly_hops(_wb_state_read()), time.time()
+        with self._lock:
+            for sid in list(self._pending):
+                with self._edit(sid) as rows:
+                    for row in rows.values():
+                        hops = _recent(row.get('hops'), now)
+                        if (row['state'] == 'confirm' and (row.get('held') or {}).get('reason') == 'hour'
+                                and not _over(row['depth'], hops, limit)):
+                            self._release(row, row['depth'], hops + [now])
+                self._schedule(sid, _GRACE)
+
     def post_restart(self, sid, item):
         """Backend-owned row; recover() schedules it, so posting twice cannot run twice."""
-        with self._edit(sid) as rows:
-            rows[restart_resume.KEY] = item
+        with self._edit_data(sid) as data:
+            # The interrupted turn was this inbox's last notice when their depths match.
+            chain = data.get('chain') or {}
+            last = restart_resume._NOTICE.fullmatch(chain.get('rid') or '')
+            if last and item.get('depth', 1) > 1 and int(last[1]) == item['depth']:
+                item = {**item, 'hops': chain.get('hops') or []}
+            data['rows'][restart_resume.KEY] = item
 
     def action(self, sid, item_id, action):
         with self._edit(sid) as rows:
@@ -210,7 +277,7 @@ class PeerSlots:
             if action == 'withdraw' and row['state'] != 'unknown':
                 del rows[row['source']]
             elif action == 'confirm' and row['state'] in ('confirm', 'paused'):
-                row.update(state='pending', depth=1)
+                self._release(row, 1, [time.time()])
                 if 'resumes' in row:
                     row['resumes'] = 1  # The user vouched for continuing this work.
             else:
@@ -328,7 +395,8 @@ class PeerSlots:
                 return 15
             opts = options()
             locale = ad.session_locale(sid)
-            with self._edit(sid) as current:
+            with self._edit_data(sid) as data:
+                current = data['rows']
                 if self._user_waiting(sid) or ad._live.get(sid) or ad._peer_blocks.get(sid):
                     return 5
                 if any('request' in r for r in current.values()):
@@ -338,6 +406,8 @@ class PeerSlots:
                     return None
                 text, head = merge_notices(batch, locale)
                 rid = 'notice_%d_%s' % (max(r['depth'] for r in batch), uuid.uuid4().hex)
+                now = time.time()
+                data['chain'] = {'rid': rid, 'hops': max((_recent(r.get('hops'), now) for r in batch), key=len)}
                 for row in batch:
                     if row['source'] == restart_resume.KEY:
                         restart_resume.dispatched(self.home, sid, rid, row)

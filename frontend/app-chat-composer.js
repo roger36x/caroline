@@ -383,7 +383,6 @@ function hsNoticeSync(v, data) {
   if (!data.error) {
     v.noticeRevision = data.revision;
     v.notices = data.items;
-    v.noticeMaxHops = data.max_hops;
   }
   hsQPaint(v);
 }
@@ -439,16 +438,19 @@ function hsNoticeRows(v, box, addAction) {
     const t = document.createElement("span");
     t.className = "hs-q-t";
     const name = item.head.replace(/^desktop · /, "").replace(/:$/, "");
-    // 重启通知也会待确认，但原因不同，不写转手次数。
-    const label = item.state === "confirm" && item.source !== "restart" && v.noticeMaxHops
-      ? (en ? `${v.noticeMaxHops} automatic hops reached, needs confirmation` : `已自动转手 ${v.noticeMaxHops} 次，待确认`)
-      : labels[item.state];
+    // 只有因转手次数被拦下的才写次数；重启通知等也会待确认，原因不同。
+    const held = item.state === "confirm" && item.held;
+    const label = !held ? labels[item.state] : held.reason === "hour"
+      ? (en ? `${held.count} automatic hops within 1 hour, needs confirmation` : `1 小时内已自动转手 ${held.count} 次，待确认`)
+      : (en ? `${held.count} automatic hops in a row, needs confirmation` : `已连续自动转手 ${held.count} 次，待确认`);
     t.textContent = `${label} · ${name}：${item.preview}`;
     t.title = `${name} (${item.source})\n${item.preview}`;
     row.appendChild(t);
     if (["confirm", "paused"].includes(item.state)) {
       addAction(row, en ? "Deliver" : "确认投递", () => hsNoticeAction(v, item, "confirm"));
     }
+    // 总次数是固定的，调每小时上限放行不了，这时不给入口。
+    if (held && held.reason === "hour") addAction(row, en ? "Change limit" : "调整上限", () => openHopLimitSettings());
     if (!["dispatching", "unknown"].includes(item.state)) {
       const x = document.createElement("button");
       x.type = "button"; x.className = "hs-q-x"; x.textContent = "×";

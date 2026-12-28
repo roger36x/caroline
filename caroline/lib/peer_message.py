@@ -92,3 +92,13 @@ def merge_notices(rows, locale):
               for i, row in enumerate(rows, 1)]
     titles = '  /  '.join(f"[{i}] {row['head']}" for i, row in enumerate(rows, 1))
     return head + '\n\n' + '\n\n'.join(bodies) + tail, titles
+
+
+# Automatic hops between assistants allowed within an hour; 0 means no hourly limit.
+HOURLY_CHOICES, HOURLY_DEFAULT = (10, 30, 100, 0), 30
+
+
+def hourly_hops(state):
+    value = state.get('collaboration') if isinstance(state, dict) else None
+    value = value.get('hourly_hops') if isinstance(value, dict) else None
+    return value if type(value) is int and value in HOURLY_CHOICES else HOURLY_DEFAULT

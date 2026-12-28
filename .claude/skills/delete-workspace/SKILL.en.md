@@ -1,6 +1,6 @@
 ---
 name: delete-workspace
-description: Delete an assistant from Caroline. The assistant moves to Settings › Deleted assistants and can be restored; always preview before confirming. Not for deleting individual apps inside it.
+description: Delete an assistant from Caroline. The assistant moves to Settings › Assistants and can be restored; always preview before confirming. Not for deleting individual apps inside it.
 ---
 
 # delete-workspace
@@ -10,8 +10,8 @@ Move an assistant from `.workbench/domains.json` into the deleted-assistants arc
 ## Scope
 
 - All assistants are runtime entries and can be deleted.
-- Deletion **only moves the entry into the archive**; the assistant's directory (`domains/<id>/`), past sessions and project memory are kept and can be restored from Settings › Deleted assistants.
-- Permanently deleting conversations, folders and memory cannot be undone and is done only by the user in Settings › Deleted assistants; this skill never does it.
+- Deletion **only moves the entry into the archive**; the assistant's directory (`domains/<id>/`), past sessions and project memory are kept and can be restored from Settings › Assistants.
+- Permanently deleting conversations, folders and memory cannot be undone and is done only by the user in Settings › Assistants; this skill never does it.
 
 ## Steps
 
@@ -26,4 +26,4 @@ bash .claude/skills/delete-workspace/scripts/delete_workspace.sh <id>
 bash .claude/skills/delete-workspace/scripts/delete_workspace.sh <id> --yes
 ```
 
-After deletion, refreshing or reopening the interface removes the assistant from the sidebar and lists it under Settings › Deleted assistants.
+After deletion, refreshing or reopening the interface removes the assistant from the sidebar and lists it under Settings › Assistants.

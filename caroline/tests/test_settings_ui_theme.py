@@ -41,6 +41,17 @@ class SettingsUiTheme(unittest.TestCase):
         self.settings._settings_apply({"ui": {"theme": "light"}})
         self.assertEqual(self.settings._settings_get()["ui"]["theme"], "light")
 
+    def test_hop_limit_defaults_persists_and_rejects_other_values(self):
+        read = lambda: self.settings._settings_get()["collaboration"]["hourly_hops"]
+        self.assertEqual(read(), 30)
+        for value in (100, 0, 10):
+            self.assertTrue(self.settings._settings_apply({"collaboration": {"hourly_hops": value}})["ok"])
+            self.assertEqual(read(), value)
+        for bad in (True, 5, "30", None):
+            self.assertFalse(self.settings._settings_apply({"collaboration": {"hourly_hops": bad}})["ok"])
+        self.assertFalse(self.settings._settings_apply({"collaboration": {"hourly_hops": 30, "x": 1}})["ok"])
+        self.assertEqual(read(), 10)
+
     def test_名单外的主题写不进去(self):
         """白名单挡住的值要静默丢弃并保持原样,不能把 state 写成一个前端认不出的主题。"""
         self.settings._settings_apply({"ui": {"theme": "light"}})

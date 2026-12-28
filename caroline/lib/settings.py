@@ -557,7 +557,9 @@ def _settings_get():
     并行探测:各引擎的登录探测里有子进程,串行首访 2s+;线程池并行后取最慢一家。"""
     from engines import ENGINES
     from concurrent.futures import ThreadPoolExecutor
-    out = {"ui": _ui_settings_section()}
+    from peer_message import hourly_hops
+    out = {"ui": _ui_settings_section(),
+           "collaboration": {"hourly_hops": hourly_hops(_wb_state_read())}}
     items = list(ENGINES.items())
     ex = ThreadPoolExecutor(max_workers=max(1, len(items)))
     try:
@@ -585,11 +587,18 @@ def _settings_apply(body):
     # local HTTP request cannot authorize secret updates or a new destination.
     if not isinstance(body, dict) or ("ui" in body and not isinstance(body["ui"], dict)):
         return {"ok": False, "error": "bad body"}
-    if (body.keys() - {"ui", "login"} or body.get("ui", {}).keys() - {"theme", "log_overlay"}):
+    if (body.keys() - {"ui", "login", "collaboration"} or body.get("ui", {}).keys() - {"theme", "log_overlay"}):
         raise PermissionError("credential and gateway changes are unavailable here")
     if ("login" in body and body["login"] not in ("claude", "codex", "antigravity")) or (
             "theme" in body.get("ui", {}) and not isinstance(body["ui"]["theme"], str)):
         return {"ok": False, "error": "bad body"}
+    if "collaboration" in body:
+        from peer_message import HOURLY_CHOICES
+        value = body["collaboration"]
+        hops = value.get("hourly_hops") if isinstance(value, dict) and value.keys() == {"hourly_hops"} else None
+        if type(hops) is not int or hops not in HOURLY_CHOICES:
+            return {"ok": False, "error": "bad body"}
+        _wb_state_patch({"collaboration": {"hourly_hops": hops}})
     # UI 外观:预设主题色 / 日志悬浮窗开关 → workbench state,立即供前端下次启动/设置页读取。
     if isinstance(body.get("ui"), dict):
         theme = body["ui"].get("theme")
