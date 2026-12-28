@@ -176,6 +176,7 @@ DeskI18n.register("en", {
     "connections.confirmEnterprise": "Switch from {from} to {to}?\nYour next request shares message text from {turns} previous turns with the enterprise provider, excluding old tool records and attachments. Your current enterprise account permissions and quota apply. This confirmation applies only to this switch.",
     "connections.confirmManaged": "Switch from “{from}” to “{to}”?\nOn your next message this API service will receive conversation text from {turns} prior turns, without past tool records or attachments. API charges apply. This approval covers only this switch.",
     "connections.confirmNative": "Switch from “{from}” to “{to}”?\nThe native engine can access {turns} prior turns, including tool records and attachments, on the next message. Native account billing applies. This approval covers only this switch.",
+    "connections.confirmEngineSwitch": "Switch to {engine}?\nThis disconnects “{from}”. On the next message {engine} can access {turns} prior turns, including tool records and attachments, billed to the account signed in to {engine}.\nTo keep using “{alias}” in {engine}, choose its model in the model menu before sending a message.",
     "connections.consentRequired": "This conversation has {turns} prior turns. Switching to managed connection \"{alias}\" ({billing}) requires local history consent; no change was applied.",
     "connections.catalogFailed": "Could not load API models. Click to retry.",
     "connections.selectionFailed": "Model selection could not be saved. Refresh and try again.",

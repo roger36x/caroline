@@ -324,6 +324,61 @@ def test_enterprise_settings_and_chat_menu_in_webkit(provider_server):
 
 
 @pytest.mark.desktop
+@pytest.mark.parametrize('provider_server', ['enterprise'], indirect=True)
+def test_engine_menu_leaves_enterprise_connection_after_confirmation(provider_server):
+    pw = pytest.importorskip('playwright.sync_api')
+    with pw.sync_playwright() as runtime:
+        browser = runtime.webkit.launch()
+        try:
+            page = browser.new_page(viewport={'width':1100,'height':800})
+            page.set_default_timeout(8000)
+            page.route('**/*', lambda r: r.continue_() if r.request.url.startswith(provider_server + '/') else r.abort())
+            page.goto(provider_server, wait_until='domcontentloaded')
+            page.wait_for_function('typeof hsBuild === "function"')
+            sid = page.evaluate("""async () => {
+              const session = await api('/session', {method:'POST',headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({engine:'claude',shepherd_mode:true})});
+              const el = document.createElement('div'); el.id='enterprise-chat';
+              el.style.cssText='position:absolute;inset:0;background:white;z-index:20'; document.body.appendChild(el);
+              await hsBuild(el, session.id, 'Chat').configReady;
+              return session.id;
+            }""")
+            button = page.locator('#enterprise-chat .hs-model')
+            button.click()
+            page.locator('.rp-ctx.rp-model').get_by_text('Example model', exact=True).click()
+            button.filter(has_text='Example model').wait_for()
+            # A new session has no history; make the server's consent request explicit once.
+            asked = []
+            def consent(route):
+                body = route.request.post_data_json
+                if body['model_source'] == 'native' and 'confirmation' not in body:
+                    asked.append(body['engine'])
+                    return route.fulfill(status=409, json={'state':'awaiting_consent', 'through_seq':3,
+                        'expected_revision':body['expected_revision'], 'target':None, 'confirmation':'fixture',
+                        'current':{'alias':'Plan', 'model':'Example model'}})
+                body.pop('confirmation', None)
+                route.continue_(post_data=body)
+            page.route('**/selection', consent)
+            config = lambda: page.evaluate("sid => api('/config?session='+sid)", sid)
+            texts = []
+            def choose(accept):
+                page.once('dialog', lambda d: (texts.append(d.message), d.accept() if accept else d.dismiss()))
+                button.click()
+                page.locator('.rp-ctx.rp-model .rp-chevrow').first.click()
+                page.locator('.rp-ctx').get_by_text('Pi Coding', exact=True).click()
+            choose(False)
+            page.wait_for_timeout(300)
+            assert len(texts) == 1 and list(config()['model_selections']) == ['claude']
+            choose(True)
+            button.filter(has_text='Example model').wait_for(state='hidden')
+            page.wait_for_function("async sid => (await api('/config?session='+sid)).engine === 'pi'", arg=sid)
+            assert not config()['model_selections'] and asked == ['claude', 'claude']
+            assert len(texts) == 2 and all('Pi Coding' in t and 'Plan' in t and '3' in t for t in texts)
+        finally:
+            browser.close()
+
+
+@pytest.mark.desktop
 def test_openrouter_model_selection_and_manual_fallback(provider_server):
     pw = pytest.importorskip('playwright.sync_api')
     with pw.sync_playwright() as runtime:

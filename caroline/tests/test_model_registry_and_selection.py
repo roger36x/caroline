@@ -327,6 +327,20 @@ def test_b1_b2_session_selection_cancels_prewarm_and_gates_history_consent(tmp_p
             'route_epoch': 1,
         }, registry=reg, remote=True)
 
+    # 6. Leaving the connection with consent allows the engine switch; the same service on the
+    # new engine asks again before it may receive the history.
+    def consented(payload):
+        status, preview = adapter.update_model_selection(sid, payload, registry=reg, remote=False)
+        assert status == 409 and preview['state'] == 'awaiting_consent'
+        assert adapter.update_model_selection(sid, dict(payload, confirmation=preview['confirmation']),
+                                              registry=reg, remote=False)[0] == 200
+    consented({'operation_id': 'op-leave', 'expected_revision': 1, 'engine': 'codex',
+               'model_source': 'native'})
+    assert adapter.switch_engine(sid, 'pi')['engine'] == 'pi'
+    consented({'operation_id': 'op-rejoin', 'expected_revision': 2, 'engine': 'pi',
+               'model_source': 'managed', 'route_id': route_a_pi['route_id'], 'route_epoch': 1})
+    assert list(adapter.model_selection_state(sid)['model_selections']) == ['pi']
+
 
 def test_file_secret_store_0600_atomic_and_rejects_symlinks(tmp_path):
     import os, stat

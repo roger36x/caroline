@@ -24,7 +24,7 @@ class ModelCatalogCache(unittest.TestCase):
             NODE_PRELUDE,
             "function hsOptsPaint(){} function hsFlushShepherdEngine(){}",
             store, _fn("hsOptLabel"), _fn("hsCatalogRemember"), _fn("hsCatalogRecall"),
-            _fn("hsSwitchShepherdEngine"), _fn("hsRefreshDynamicModels"),
+            _fn("hsEngineLabel"), _fn("hsSwitchShepherdEngine"), _fn("hsRefreshDynamicModels"),
             "async " + _fn("hsLoadManagedCatalog"), "async " + _fn("hsSetModelSource"),
             "async " + _fn("hsPickModel"),
             "function hsModels(v){return v.catalog?.models || [];}",
@@ -112,6 +112,29 @@ api=async(path,req)=>{
 await hsSetModelSource(v,route);assert.equal(ops.length,1);assert.equal(v.selectionRevision,3);
 decision=true;await hsSetModelSource(v,route);assert.equal(dialogs,2);assert.equal(ops.length,3);
 assert.equal(v.selectionRevision,4);assert.equal(v.managedSelections.freehand.model,'Test');
+""")
+
+    def test_engine_switch_disconnects_the_service_only_after_confirmation(self):
+        self.run_node("""
+const saved={alias:'Plan',model:'Test'};
+const v={sid:'s',engine:'claude',shepherdMode:true,selectionRevision:1,opts:{},
+  engineSnap:{engines:{codex:{label:'Codex'}}},managedSelections:{claude:saved}};
+let decision=false,seen='',ops=[];
+globalThis.alert=text=>{throw new Error('unexpected alert '+text)};
+globalThis.confirm=text=>{seen=text;return decision};
+api=async(path,req)=>{
+  assert.equal(path,'/session/s/selection');const op=JSON.parse(req.body);ops.push(op);
+  assert.equal(op.engine,'claude');assert.equal(op.model_source,'native');
+  if(!op.confirmation) throw {status:409,data:{state:'awaiting_consent',expected_revision:1,
+    current:saved,target:null,through_seq:12,confirmation:'test-only'}};
+  return {state:'committed',selection_revision:2,selection:null};
+};
+await hsSwitchShepherdEngine(v,'codex');
+assert.equal(ops.length,1);assert.equal(v.engine,'claude');assert.equal(v.managedSelections.claude,saved);
+for(const part of ['Codex','Plan','12']) assert(seen.includes(part));
+decision=true;await hsSwitchShepherdEngine(v,'codex');
+assert.equal(ops.length,3);assert.equal(v.engine,'codex');assert.equal(v.shepherdDesiredEngine,'codex');
+assert.deepEqual(v.managedSelections,{});
 """)
 
     def test_switch_back_uses_shared_empty_even_if_config_fails(self):

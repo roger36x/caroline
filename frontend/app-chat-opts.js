@@ -549,7 +549,13 @@ function hsPickSandbox(v, anchor) {
 
 function hsSwitchShepherdEngine(v, engine) {
   if (!v.shepherdMode || !engine || engine === v.engine || v.selectionSaving) return;
-  if (v.managedSelections?.[v.engine]) { alert(DeskI18n.t('connections.backToNative')); return; }
+  if (v.managedSelections?.[v.engine]) {
+    // 企业或 API 连接只属于当前引擎：先断开（有历史时在此确认），提交成功后才切换。
+    const { sid, engine: from } = v;
+    return hsSetModelSource(v, null, engine).then((done) => {
+      if (done && v.sid === sid && v.engine === from) hsSwitchShepherdEngine(v, engine);
+    });
+  }
   v.managedRoutes = []; v.managedCatalogFailed = false;
   v.shepherdEngineState = v.shepherdEngineState || {};
   v.shepherdEngineState[v.engine] = { opts: Object.assign({}, v.opts || {}),
@@ -749,7 +755,8 @@ async function hsLoadManagedCatalog(v) {
   return changed;
 }
 
-async function hsSetModelSource(v, route) {
+// nextEngine：断开当前连接是为了切到另一个引擎，确认文案据此说明历史的接收方。提交成功返回 true。
+async function hsSetModelSource(v, route, nextEngine = '') {
   if (!v.sid || v.ephemeral || !v.shepherdMode || v.selectionSaving) return;
   if (v.busy || v.qSending || v.pendingSend || v.queue?.length || v.shepherdSwitching) {
     alert(DeskI18n.t('connections.waitTurn')); return;
@@ -778,9 +785,11 @@ async function hsSetModelSource(v, route) {
       const destination = preview.target;
       const native = DeskI18n.t('connections.nativeBilling');
       const label = item => item ? `${item.alias} · ${item.model}` : `${engine} · ${native}`;
-      const message = DeskI18n.t(destination?.billing === 'enterprise' ? 'connections.confirmEnterprise'
+      const message = DeskI18n.t(nextEngine ? 'connections.confirmEngineSwitch'
+        : destination?.billing === 'enterprise' ? 'connections.confirmEnterprise'
         : destination ? 'connections.confirmManaged' : 'connections.confirmNative', {
         turns: preview.through_seq, from: label(preview.current), to: label(destination),
+        alias: preview.current?.alias || '', engine: hsEngineLabel(v, nextEngine),
       });
       if (!confirm(message) || !current() || v.busy || v.pendingSend || v.qSending || v.queue?.length
           || preview.expected_revision !== (v.selectionRevision || 0)) return;
@@ -798,6 +807,7 @@ async function hsSetModelSource(v, route) {
     }
     v.modelPick = v.modelPickBase = v.realModel = '';
     hsOptsPaint(v);
+    return true;
   } catch (err) {
     if (!current()) return;
     if (err?.status === 409 && err?.data?.state === 'awaiting_consent') {

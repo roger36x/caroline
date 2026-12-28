@@ -176,6 +176,7 @@ DeskI18n.register("zh", {
     "connections.confirmEnterprise": "从「{from}」切换到「{to}」？\n下次发送时，企业服务将收到此前 {turns} 轮中的会话正文，不含旧工具记录和附件。使用当前企业账号的权限和额度。仅本次切换有效。",
     "connections.confirmManaged": "从「{from}」切换到「{to}」？\n下次发送时，这项 API 服务将收到前 {turns} 轮中的会话正文，不含旧工具记录和附件。新消息按该服务计费。仅本次切换有效。",
     "connections.confirmNative": "从「{from}」切回「{to}」？\n下次发送时，原生引擎可读取前 {turns} 轮历史，包括工具记录和附件，按原生账号计费。仅本次切换有效。",
+    "connections.confirmEngineSwitch": "切换到 {engine}？\n当前连接「{from}」会断开。下次发送时，{engine} 可读取前 {turns} 轮历史，包括工具记录和附件，按 {engine} 自己的登录账号计费。\n想在 {engine} 里继续用「{alias}」，请切换后先在模型菜单里选好它的模型，再发消息。",
     "connections.consentRequired": "当前会话已有 {turns} 轮历史。切换到受管连接「{alias}」（{billing}）需在本机确认历史传递范围，本次未切换。",
     "connections.catalogFailed": "API 模型目录加载失败，点击重试",
     "connections.selectionFailed": "模型选择未能提交，请刷新后重试。",
