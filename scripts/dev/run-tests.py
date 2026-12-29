@@ -7,6 +7,9 @@ coverage for edit-time feedback, ``--module`` adds split-module neighbours,
 opts into serial browser/GUI acceptance. Daily regression never runs GUI tests. One pytest process
 per file prevents argv/import/signal leakage; a set keeps overlapping selections
 from running the same file twice.
+
+Every worker process holds one machine-wide slot (see ``acquire_slot``), so suites
+started from different checkouts or conversations share one CPU budget.
 """
 
 from __future__ import annotations
@@ -32,7 +35,14 @@ TEST_ROOT = ROOT / "caroline" / "tests"
 sys.path.insert(0, str(ROOT / "caroline" / "lib"))
 import oscompat  # Windows worker groups and command resolution; POSIX is unchanged.
 
-DEFAULT_JOBS = min(8, os.cpu_count() or 4)
+# 全机同时运行的测试进程上限，以及单套测试的上限。后者小于前者，后来的一套才拿得到名额。
+SLOT_COUNT = 6
+SUITE_SLOTS = 4
+DEFAULT_JOBS = min(SUITE_SLOTS, os.cpu_count() or SUITE_SLOTS)
+# 已占名额的测试进程会带上此标记；其中再启动的运行器沿用外层名额，避免互相等待。
+SLOT_HELD_ENV = "CAROLINE_TEST_SLOT_HELD"
+SLOT_POLL_SECONDS = 0.05
+SLOT_NOTICE_SECONDS = 30
 SUMMARY_RE = re.compile(r"(\d+) (passed|skipped)")
 # 分拆后的源码仍属于同一前端/后端模块。增量选择按模块扩散，避免只命中直接读文件的
 # 测试、漏掉通过 _srcmap 读取原合包的契约。
@@ -252,18 +262,117 @@ def run_worker(path: Path, marker: str = DEFAULT_MARKER) -> int:
     return code
 
 
+def _slot_dir() -> Path:
+    """按系统用户固定。不能用 TMPDIR 或 HOME：各会话可能不同，会变成各用各的名额。"""
+    if os.name == "nt":
+        home = Path.home()
+    else:
+        import pwd
+        home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    return home / ".cache" / "caroline-dev" / "test-slots"
+
+
+SLOT_DIR = _slot_dir()
+_notice_lock = threading.Lock()
+_last_notice = -math.inf
+
+
+def _open_lock(name: str) -> int:
+    return os.open(SLOT_DIR / name, os.O_RDWR | os.O_CREAT, 0o600)
+
+
+def _try_lock(name: str) -> int | None:
+    fd = _open_lock(name)
+    try:
+        oscompat.lock_file(fd, blocking=False)
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def check_slots() -> None:
+    """目录或锁文件不可用时在启动测试前抛 OSError，不退回到不限制并行。"""
+    SLOT_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for name in ("queue", *(f"slot-{i}" for i in range(SLOT_COUNT))):
+        os.close(_open_lock(name))
+
+
+def _notify_waiting() -> None:
+    global _last_notice
+    with _notice_lock:
+        now = time.monotonic()
+        if now - _last_notice < SLOT_NOTICE_SECONDS:
+            return
+        _last_notice = now
+    print(f"\n正在等名额：全机 {SLOT_COUNT} 个测试名额已占满", file=sys.stderr, flush=True)
+
+
+def acquire_slot(cancelled: threading.Event | None = None) -> int | None:
+    """占一个全机名额并返回持锁的 fd；等待期间被取消则返回 None。
+
+    先取得 queue 锁才能挑名额，排到的人一直持有它到拿到名额为止。否则刚跑完一个文件的
+    那套总能立刻抢回名额，轮询中的另一套可能一直等不到。
+    """
+    queue = None
+    try:
+        while cancelled is None or not cancelled.is_set():
+            if queue is None:
+                queue = _try_lock("queue")
+            if queue is not None:
+                for i in range(SLOT_COUNT):
+                    fd = _try_lock(f"slot-{i}")
+                    if fd is not None:
+                        return fd
+                _notify_waiting()
+            time.sleep(SLOT_POLL_SECONDS)
+        return None
+    finally:
+        if queue is not None:
+            os.close(queue)
+
+
 def run_file(path: Path, timeout: float,
              cancelled: threading.Event | None = None,
              marker: str = DEFAULT_MARKER) -> tuple[Path, int, int, int, float, str]:
-    started = time.monotonic()
     if cancelled is not None and cancelled.is_set():
         return path, 130, 0, 0, 0.0, "已取消"
+    slot = None
+    if not os.environ.get(SLOT_HELD_ENV):
+        try:
+            check_slots()
+            slot = acquire_slot(cancelled)
+        except OSError as exc:
+            return path, 2, 0, 0, 0.0, f"无法占用测试名额（{SLOT_DIR}）：{exc}"
+        if slot is None:
+            return path, 130, 0, 0, 0.0, "已取消"
+    try:
+        # 排队不算进单文件超时。
+        return _run_worker_process(path, timeout, cancelled, marker, slot)
+    finally:
+        if slot is not None and os.name == "nt":
+            os.close(slot)
+
+
+def _run_worker_process(path: Path, timeout: float, cancelled: threading.Event | None,
+                        marker: str, slot: int | None) -> tuple[Path, int, int, int, float, str]:
+    started = time.monotonic()
+    command = [sys.executable, str(Path(__file__).resolve()), "--worker", str(path),
+               "--marker", marker]
+    # 锁由测试进程继承并持有：它在独立会话中运行，只强杀运行器时仍会继续占用 CPU，
+    # 名额要到它自己退出才能释放。Windows 不能传递 fd，由运行器持有。
+    inherit = slot is not None and os.name != "nt"
+    if inherit:
+        command += ["--slot-fd", str(slot)]
     try:
         proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--worker", str(path),
-             "--marker", marker],
+            command,
             cwd=ROOT,
-            env=worker_env(marker),
+            env={**worker_env(marker), SLOT_HELD_ENV: "1"},
+            pass_fds=(slot,) if inherit else (),
             text=True, encoding="utf-8",
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -271,6 +380,9 @@ def run_file(path: Path, timeout: float,
         )
     except OSError as exc:
         return path, 2, 0, 0, time.monotonic() - started, str(exc)
+    finally:
+        if inherit:
+            os.close(slot)
     while True:
         stopped = cancelled is not None and cancelled.is_set()
         remaining = timeout - (time.monotonic() - started)
@@ -313,6 +425,7 @@ def parser() -> argparse.ArgumentParser:
                       help='运行核心桌面/原生窗口冒烟集（发布门禁使用，固定单路）')
     ap.add_argument("--list", action="store_true", help="只列出会运行的测试文件")
     ap.add_argument("--worker", metavar="FILE", help=argparse.SUPPRESS)
+    ap.add_argument("--slot-fd", type=int, help=argparse.SUPPRESS)
     ap.add_argument("--marker", default=DEFAULT_MARKER, help=argparse.SUPPRESS)
     return ap
 
@@ -335,6 +448,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     args.jobs = resolve_jobs(args)
     if args.worker:
+        if args.slot_fd is not None:
+            # 只由测试进程本身持有，不传给它启动的程序，以免遗留的后台进程一直占着名额。
+            os.set_inheritable(args.slot_fd, False)
         return run_worker(Path(args.worker), args.marker)
     change_ref = args.changed if args.changed is not None else args.module
     if change_ref is not None and args.paths:
@@ -382,6 +498,18 @@ def main(argv: list[str] | None = None) -> int:
     if importlib.util.find_spec("pytest") is None:
         print("pytest 未安装；先运行 python3 -m pip install pytest", file=sys.stderr)
         return 2
+
+    if os.environ.get(SLOT_HELD_ENV):
+        args.jobs = 1  # 外层只占了一个名额。
+    else:
+        try:
+            check_slots()
+        except OSError as exc:
+            print(f"无法使用测试名额目录 {SLOT_DIR}：{exc}", file=sys.stderr)
+            return 2
+        if args.jobs > SUITE_SLOTS:
+            print(f"单套最多 {SUITE_SLOTS} 路，已将 {args.jobs} 路降为 {SUITE_SLOTS} 路", file=sys.stderr)
+            args.jobs = SUITE_SLOTS
 
     is_desktop = args.desktop or args.desktop_smoke
     if is_desktop:

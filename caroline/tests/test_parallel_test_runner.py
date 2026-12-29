@@ -2,12 +2,15 @@
 
 import ast
 import importlib.util
+import io
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -335,6 +338,233 @@ class Execution(unittest.TestCase):
                 if proc.poll() is None:
                     proc.send_signal(signal.SIGTERM)
                     proc.communicate(timeout=5)
+
+
+@unittest.skipIf(os.name == 'nt', 'Windows 由运行器持有名额，不经 fd 继承')
+class Slots(unittest.TestCase):
+    """用独立的名额目录验证，不占用本机真实名额。"""
+
+    def setUp(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.root = Path(td.name)
+        self.slots = self.root / 'slots'
+        for patch in (mock.patch.object(runner, 'SLOT_DIR', self.slots),
+                      mock.patch.object(runner, 'SLOT_COUNT', 1),
+                      mock.patch.object(runner, '_last_notice', float('-inf')),
+                      mock.patch.dict(os.environ)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        os.environ.pop(runner.SLOT_HELD_ENV, None)
+        runner.check_slots()
+
+    def _write(self, name, source):
+        path = self.root / name
+        path.write_text(source, encoding='utf-8')
+        return path
+
+    def _start(self, *args):
+        """以独立进程启动运行器，名额目录与数量和本用例相同。"""
+        code = ('import importlib.util, sys; from pathlib import Path\n'
+                f'spec = importlib.util.spec_from_file_location("r", {str(RUNNER)!r})\n'
+                'r = importlib.util.module_from_spec(spec); spec.loader.exec_module(r)\n'
+                f'r.SLOT_DIR = Path({str(self.slots)!r}); r.SLOT_COUNT = {runner.SLOT_COUNT}\n'
+                'sys.exit(r.main(sys.argv[1:]))\n')
+        proc = subprocess.Popen([sys.executable, '-c', code, *map(str, args)],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, encoding='utf-8')
+        self.addCleanup(self._reap, proc)
+        return proc
+
+    def _reap(self, proc):
+        if proc.poll() is None:
+            proc.kill()
+        proc.communicate()
+
+    def _slot_free(self):
+        fd = runner._try_lock('slot-0')
+        if fd is None:
+            return False
+        os.close(fd)
+        return True
+
+    def _until(self, check, seconds=15):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            if check():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def _sleeper(self):
+        pid_file = self.root / 'worker.pid'
+        path = self._write('test_sleep.py',
+            'import os, time\nfrom pathlib import Path\ndef test_wait():\n'
+            f'    p = Path({str(pid_file)!r}); t = p.with_suffix(".tmp")\n'
+            '    t.write_text(str(os.getpid())); t.rename(p)\n    time.sleep(60)\n')
+        return path, pid_file
+
+    def test_目录按系统用户固定_不随环境变化(self):
+        before = runner._slot_dir()
+        with mock.patch.dict(os.environ, {'TMPDIR': str(self.root), 'HOME': str(self.root)}):
+            self.assertEqual(runner._slot_dir(), before)
+
+    def test_只强杀运行器时名额仍由测试进程占用(self):
+        path, pid_file = self._sleeper()
+        proc = self._start(path)
+        self.assertTrue(self._until(pid_file.exists))
+        worker = int(pid_file.read_text(encoding='utf-8'))
+        try:
+            proc.kill()
+            proc.wait(timeout=5)
+            time.sleep(0.3)
+            os.kill(worker, 0)  # 测试进程仍在运行。
+            self.assertFalse(self._slot_free())
+        finally:
+            os.killpg(worker, signal.SIGKILL)
+        self.assertTrue(self._until(self._slot_free, 5))
+
+    def test_测试遗留的后台进程不占名额(self):
+        pid_file = self.root / 'daemon.pid'
+        path = self._write('test_daemon.py',
+            'import subprocess, sys\nfrom pathlib import Path\ndef test_spawn():\n'
+            '    p = subprocess.Popen([sys.executable, "-c", "import time;time.sleep(60)"],\n'
+            '        close_fds=False, start_new_session=True,\n'
+            '        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n'
+            f'    Path({str(pid_file)!r}).write_text(str(p.pid))\n')
+        result = runner.run_file(path, 15)
+        daemon = int(pid_file.read_text(encoding='utf-8'))
+        try:
+            self.assertEqual(result[1], 0, result[-1])
+            os.kill(daemon, 0)
+            self.assertTrue(self._slot_free())
+        finally:
+            os.kill(daemon, signal.SIGKILL)
+
+    def test_排队不计入超时并显示提示(self):
+        path = self._write('test_quick.py', 'def test_ok(): pass\n')
+        fd = runner.acquire_slot()
+        timer = threading.Timer(3, os.close, (fd,))
+        timer.start()
+        self.addCleanup(timer.join)
+        started = time.monotonic()
+        with mock.patch.object(sys, 'stderr', io.StringIO()) as err:
+            result = runner.run_file(path, 60)
+        waited = time.monotonic() - started
+        self.assertEqual(result[1], 0, result[-1])
+        # 比较差值，不依赖测试进程启动得快。
+        self.assertGreaterEqual(waited - result[4], 2.8)
+        self.assertEqual(err.getvalue().count('正在等名额'), 1)
+
+    def test_等名额时可以中断(self):
+        path, pid_file = self._sleeper()
+        fd = runner.acquire_slot()
+        self.addCleanup(os.close, fd)
+        proc = self._start(path)
+        # 读到提示才说明已进入等待。
+        for line in proc.stdout:
+            if '正在等名额' in line:
+                break
+        else:
+            self.fail('没有显示等待提示')
+        proc.send_signal(signal.SIGTERM)
+        proc.communicate(timeout=5)
+        self.assertEqual(proc.returncode, 130)
+        self.assertFalse(pid_file.exists())
+
+    def test_并行进程数不超过名额(self):
+        log = self.root / 'log'
+        log.mkdir()
+        files = [self._write(f'test_n{i}.py',
+            'import time\nfrom pathlib import Path\ndef test_x():\n'
+            f'    a = time.time(); time.sleep(0.3)\n'
+            f'    Path({str(log)!r}, "{i}").write_text(f"{{a}} {{time.time()}}")\n')
+            for i in range(6)]
+        with mock.patch.object(runner, 'SLOT_COUNT', 2):
+            suites = [self._start('-j', '3', *files[:3]), self._start('-j', '3', *files[3:])]
+            for proc in suites:
+                out, _ = proc.communicate(timeout=60)
+                self.assertEqual(proc.returncode, 0, out)
+        spans = [tuple(map(float, p.read_text().split())) for p in log.iterdir()]
+        self.assertEqual(len(spans), 6)
+        self.assertLessEqual(max(sum(a <= t < b for a, b in spans) for t, _ in spans), 2)
+
+    def test_排队者先于刚释放名额的一方(self):
+        fd = runner.acquire_slot()
+        order = []
+        def wait():
+            got = runner.acquire_slot()
+            order.append('排队者')
+            os.close(got)
+        thread = threading.Thread(target=wait)
+        thread.start()
+        def queued():
+            probe = runner._try_lock('queue')
+            if probe is None:
+                return True
+            os.close(probe)
+            return False
+        self.assertTrue(self._until(queued, 5))
+        os.close(fd)
+        again = runner.acquire_slot()  # 立即重抢，也要排在后面。
+        order.append('刚释放者')
+        os.close(again)
+        thread.join(5)
+        self.assertEqual(order, ['排队者', '刚释放者'])
+
+    def test_嵌套运行器沿用外层名额(self):
+        inner = self._write('test_inner.py', 'def test_ok(): pass\n')
+        outer = self._write('test_outer.py',
+            'import subprocess, sys\ndef test_nested():\n'
+            f'    cp = subprocess.run([sys.executable, {str(RUNNER)!r}, "-j", "3", {str(inner)!r}],\n'
+            '        capture_output=True, text=True, encoding="utf-8", timeout=20)\n'
+            '    assert cp.returncode == 0, cp.stdout + cp.stderr\n'
+            '    assert "with 1 workers" in cp.stdout\n')
+        result = runner.run_file(outer, 30)
+        self.assertEqual(result[1], 0, result[-1])
+
+    def test_native和desktop同样占名额(self):
+        for marker in ('native', 'desktop'):
+            with self.subTest(marker=marker):
+                seen = self.root / f'{marker}.seen'
+                path = self._write(f'test_{marker}.py',
+                    'import pytest, sys\nfrom pathlib import Path\n'
+                    f'@pytest.mark.{marker}\ndef test_real():\n'
+                    '    import fcntl, os\n'
+                    f'    fd = os.open({str(self.slots / "slot-0")!r}, os.O_RDWR)\n'
+                    '    with pytest.raises(BlockingIOError):\n'
+                    '        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n'
+                    f'    Path({str(seen)!r}).touch()\n')
+                proc = self._start(f'--{marker}', path)
+                out, _ = proc.communicate(timeout=30)
+                self.assertEqual(proc.returncode, 0, out)
+                self.assertTrue(seen.exists())
+
+    def test_名额目录不可用时报错而不是放开限制(self):
+        path, pid_file = self._sleeper()
+        blocked = self._write('not-a-dir', '')
+        self.slots = blocked / 'slots'
+        proc = self._start(path)
+        out, _ = proc.communicate(timeout=15)
+        self.assertEqual(proc.returncode, 2, out)
+        self.assertIn('无法使用测试名额目录', out)
+        with mock.patch.object(runner, 'SLOT_DIR', self.slots):
+            result = runner.run_file(path, 5)
+        self.assertEqual(result[1], 2)
+        self.assertIn('无法占用测试名额', result[-1])
+        with mock.patch.object(runner.oscompat, 'lock_file', side_effect=OSError('锁不可用')):
+            result = runner.run_file(path, 5)
+        self.assertEqual(result[1], 2)
+        self.assertFalse(pid_file.exists())
+
+    def test_单套上限小于全机名额且显式并发会被降下来(self):
+        path = self._write('test_ok.py', 'def test_ok(): pass\n')
+        out, _ = self._start('-j', '99', path).communicate(timeout=30)
+        self.assertIn(f'with {runner.SUITE_SLOTS} workers', out)
+        source = RUNNER.read_text(encoding='utf-8')
+        total = int(re.search(r'(?m)^SLOT_COUNT = (\d+)$', source)[1])
+        self.assertLess(runner.SUITE_SLOTS, total)
+        self.assertLessEqual(runner.DEFAULT_JOBS, runner.SUITE_SLOTS)
 
 
 if __name__ == "__main__":

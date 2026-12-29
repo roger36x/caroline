@@ -52,7 +52,7 @@ app-control --lease "$lease" act select --expected-version 5:8 --idempotency-key
 
 公开树复核清单 `scripts/public-tree-review.json` 采用 schema 2：文本文件按命中集合摘要（`findings_sha256`）登记，只改动无关代码或文案不会失效，新增或变更命中仍失败关闭；所有二进制文件（含图标、字体等）仍按整文件 SHA-256 逐项登记，保留截图脱敏与第三方图标授权复核。不安全路径与禁止目录始终阻断。
 
-`module/full/release` 在进入 pytest 前先检查 Python 下限、前端静态规则及真实后端隔离启动（含 `/caroline-probe` 身份核验、页面入口、空会话创建和 `shepherd status --offline`）；后端导入失败会在进入 pytest 之前阻断。隔离验收不发送模型请求，不使用开发者凭证，也不运行后台安排或 Bot。pytest 按文件隔离并最多 8 路运行，重叠选集自动去重。
+`module/full/release` 在进入 pytest 前先检查 Python 下限、前端静态规则及真实后端隔离启动（含 `/caroline-probe` 身份核验、页面入口、空会话创建和 `shepherd status --offline`）；后端导入失败会在进入 pytest 之前阻断。隔离验收不发送模型请求，不使用开发者凭证，也不运行后台安排或 Bot。pytest 按文件隔离，单套最多 4 路，重叠选集自动去重。
 
 ```bash
 bash scripts/dev/refactor-gate.sh quick    # 编辑中：前端静态检查 + 当前 Git 改动的直接测试
@@ -76,6 +76,8 @@ python3 scripts/dev/run-tests.py --desktop               # 显式运行，固定
 ```
 
 运行器需要 pytest。日常改动从 `quick` 开始；跨分拆文件、公共契约或风险边界的功能完成后运行 `module`；同一代码快照已通过的层级不重复运行。`full` 每个待合并快照一次，`release` 每个待发布快照一次。权限、安全、恢复、更新安装、数据迁移等高风险变更即使选集较小，也应显式补对应测试文件。
+
+同一系统用户下的所有检出共用 6 个测试名额，每个测试进程占一个，`--native` 和 `--desktop` 也占。名额是 `~/.cache/caroline-dev/test-slots` 下的文件锁，由测试进程持有，进程退出后自动释放，不需要手工清理。占满时显示“正在等名额”，排队不计入单文件超时，但会计入整套耗时。目录不可用时直接报错。未包含此机制的旧检出和直接运行的 pytest 不受约束。
 
 不要直接将所有 pytest 模块放进一个进程替代正式门禁；原生进程、端口、全局生命周期及更新状态需隔离，混跑失败不能直接归因于待发布代码。
 
