@@ -203,7 +203,17 @@ const implicitRole = (el) => {
   if (tag === 'label') return checkControl(el)?.role || '';
   return DOC_ROLES[tag] || contextualRole(el, tag);
 };
-const accessibleName = (el) => ariaName(el) || norm(el.innerText || el.textContent || '');
+// 表单控件的名称多写在关联的 label 里。label 内可能还包着控件，只取控件以外的文字。
+// 复选与单选由 label 节点自己带名称，这里不重复，否则同一控件会变成两个同名节点。
+const labelName = (el) => {
+  if (!/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName || '') || /^(checkbox|radio)$/.test(el.type)) return '';
+  if (el.tagName === 'INPUT' && /^(submit|button|reset)$/.test(el.type)) return norm(el.value);
+  const text = (node) => node.nodeType === 3 ? node.data
+    : /^(INPUT|SELECT|TEXTAREA|BUTTON|SCRIPT|STYLE)$/.test(node.tagName || '') ? ''
+    : Array.from(node.childNodes).map(text).join(' ');
+  return norm(Array.from(el.labels || []).map(text).join(' '));
+};
+const accessibleName = (el) => ariaName(el) || labelName(el) || norm(el.innerText || el.textContent || '');
 const locatorMatches = (el, locator) => {
   const exact = !!locator.exact;
   const same = (actual, wanted) => exact ? actual === wanted : actual.includes(wanted);
