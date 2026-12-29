@@ -331,13 +331,37 @@ window.addEventListener('load',async()=>{
   reset('标题\n甲');selectLines(1,1);press('todo');caret(ed.querySelector('li').firstChild,1);document.execCommand('insertText',false,'乙');same('标题\n- [ ] 甲乙','typed');
   undo();same('标题\n- [ ] 甲','typing first');undo();same('标题\n甲','then todo');
  });
+ check('list button keeps links and images whole and can be undone',()=>{
+  const lines=['[文档](https://example.com/x)','[文档](https://example.com/z)后','前[文档](https://example.com/y)后','图![w=50](tasknotes/assets/a.png)'],text='标题\n'+lines.join('\n')+'\n尾';
+  for(let i=1;i<=lines.length;i++){
+   reset(text);selectLines(i,i);press('insertUnorderedList');const want=text.split('\n');want[i]='- '+want[i];same(want.join('\n'),'one line '+i);
+   assert(undo(),'not undone '+i);same(text,'undo '+i);
+  }
+  reset(text);selectLines(1,4);press('insertUnorderedList');const on='标题\n- '+lines.join('\n- ')+'\n尾';same(on,'batch');
+  reopen();same(on,'reopen');selectLines(1,4);press('insertUnorderedList');same(text,'off');assert(undo(),'off not undone');same(on,'undo off');
+ });
+ check('list button strips typed dashes, skips blanks and splits a list',()=>{
+  reset('标题\n甲\n\n乙');ed.children[1].firstChild.data='- 甲';selectLines(1,3);press('insertUnorderedList');same('标题\n- 甲\n\n- 乙','dash and blank');
+  reset('标题\n- 甲\n- 乙\n- 丙');caret(ed.querySelectorAll('li')[1].firstChild,1);press('insertUnorderedList');same('标题\n- 甲\n乙\n- 丙','middle off');
+  assert(getSelection().anchorNode.textContent==='乙'&&getSelection().anchorOffset===1,'caret lost');press('insertUnorderedList');same('标题\n- 甲\n- 乙\n- 丙','middle on');
+  assert(ed.querySelectorAll('ul').length===1,'lists not joined');
+  ed.querySelector('li').appendChild(document.createElement('br'));caret(ed.querySelector('li').firstChild,0);press('insertUnorderedList');same('标题\n甲\n- 乙\n- 丙','placeholder became a line break');
+ });
+ check('dash shortcut before a link keeps it',()=>{
+  reset('标题\n[文档](https://example.com/x)');const line=ed.children[1];line.prepend('-');caret(line.firstChild,1);
+  ed.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}));same('标题\n- [文档](https://example.com/x)','link lost');
+  assert(undo(),'shortcut not undone');same('标题\n-[文档](https://example.com/x)','undo shortcut');
+ });
+ check('list in an empty note accepts typing',()=>{
+  reset('');ed.focus();caret(ed,0);press('insertUnorderedList');document.execCommand('insertText',false,'甲');same('- 甲','empty note');
+ });
  check('todo keeps links and images whole',()=>{
   const body='[文档](https://example.com/x)\n前[文档](https://example.com/y)后\n图![w=50](tasknotes/assets/a.png)';
   reset('标题\n'+body+'\n尾');selectLines(1,3);press('todo');same('标题\n- [ ] '+body.replaceAll('\n','\n- [ ] ')+'\n尾','on');
   selectLines(1,3);press('todo');same('标题\n'+body+'\n尾','off');
  });
  check('todo works on lines left loose by the list button',()=>{
-  reset('标题\n- 甲\n- 乙\n尾');selectLines(1,2);press('insertUnorderedList');
+  reset('标题\n尾');ed.children[0].after('甲',document.createElement('br'),'乙',document.createElement('br'));
   caret(ed.children[0].nextSibling,0);
   press('todo');assert(getEditorText().startsWith('标题\n- [ ] 甲\n乙'),'loose '+JSON.stringify(getEditorText()));
  });
@@ -392,4 +416,4 @@ window.addEventListener('message',e=>{if(e.source!==current.contentWindow)return
     assert len(cases) == 3
     for case in cases:
         assert not case['errors'], case
-        assert len(case['passed']) >= 38
+        assert len(case['passed']) >= 48
