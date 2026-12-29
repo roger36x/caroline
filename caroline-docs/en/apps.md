@@ -32,6 +32,8 @@ Opening a file from a session link or artifact previews documents, code, images,
 
 Selecting text in Memo reveals toolbar buttons for bold, heading, italic, underline, and strikethrough; clicking again toggles the style off. The heading button switches between heading level 2 and body text. With no selection, inline styles apply to newly typed text. Standard formatting and undo/redo shortcuts work; memos in Recently Deleted are read-only.
 
+The to-do button turns the current line, or every selected line, into a to-do; press it again to return to plain text. Typing `[]` and a space at the start of a line also works. Click the checkbox to complete an item: the text is dimmed and struck through and stays where it is; click again to reopen it. Converting removes a leading "- ", and a line that is already fully struck through becomes a completed item. To-dos are stored as `- [ ]` and `- [x]`, so assistants can tell them apart. Nested to-dos are not supported yet.
+
 ## Monaco IDE: opening folders
 
 Click **+ → Open folder…** beside the top project tab. Desktop apps on macOS and Windows open the native folder picker; web browsers prompt for an absolute path on the Caroline host. You can also press `⌘O` (macOS) or `Ctrl+K`, `Ctrl+O`.

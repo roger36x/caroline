@@ -64,7 +64,7 @@ body.col-dragging { user-select:none; -webkit-user-select:none; cursor:col-resiz
 
 /* ================= 右栏：正文 ================= */
 .editor-pane { flex:1; min-width:0; display:flex; flex-direction:column; }
-.editor-head { overflow-x:auto; scrollbar-width:none; }
+.editor-head { overflow-x:auto; scrollbar-width:none; container-type:inline-size; }
 .editor-head::-webkit-scrollbar { display:none; }
 .format-tools { display:flex; align-items:center; gap:2px; flex-shrink:0; }
 /* 与删除图标共用32格画布、15px显示框；不使用字体字形，避免字面高度和基线各异。 */
@@ -94,6 +94,12 @@ body.col-dragging { user-select:none; -webkit-user-select:none; cursor:col-resiz
 #editor :is(ul,ol) { margin:2px 0; padding-left:1.5em; }
 #editor li { padding-left:2px; }
 #editor ul > li::marker { color:#8a8a8e; }
+/* 待办：勾选框画在列表项左侧留白里，不进入正文；点击范围比图形大，方便触屏。 */
+#editor li[data-todo] { list-style:none; position:relative; }
+#editor li[data-todo]::before { content:''; position:absolute; left:-1.65em; top:0; width:1.65em; height:1.7em;
+  cursor:pointer; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Crect x='1' y='1' width='14' height='14' rx='3.5' stroke='%238a8a8e' stroke-width='1.3'/%3E%3C/svg%3E") center / 1.08em no-repeat; }
+#editor li[data-todo="1"] { text-decoration:line-through; color:#9a9a9e; }
+#editor li[data-todo="1"]::before { background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Crect x='.5' y='.5' width='15' height='15' rx='4' fill='%23b8933a'/%3E%3Cpath d='M4.4 8.3l2.5 2.5 4.8-5.6' stroke='%231c1c1e' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 
 /* 窄窗、触屏与紧凑宿主共用栈式布局：列表 → 正文，一次一层。 */
 .m-back { display:none; }
@@ -108,6 +114,12 @@ body.col-dragging { user-select:none; -webkit-user-select:none; cursor:col-resiz
 .app.stack-layout .editor-head, .app.stack-layout .format-tools { gap:0; }
 .app.stack-layout .tb-btn { width:38px; height:40px; touch-action:manipulation; }
 .app.stack-layout .tb-sep { margin:0 2px; }
+/* 正文栏最窄 320px：收紧按钮，让七个格式按钮和删除都放得下。 */
+@container (max-width:359px) {
+  .editor-head .format-tools { gap:0; }
+  .app .editor-head .format-tools .tb-btn { width:30px; }
+  .editor-head .tb-sep { margin:0 2px; }
+}
 .app.stack-layout .search { height:34px; }
 .app.stack-layout .search input, .app.stack-layout .editor { font-size:16px; }
 .app.stack-layout .editor { padding:10px 18px 40px; }
@@ -164,6 +176,7 @@ body.col-dragging { user-select:none; -webkit-user-select:none; cursor:col-resiz
         <button type="button" class="tb-btn" data-format="underline" title="下划线（⌘/Ctrl+U）" aria-label="下划线" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g><path d="M7.45 3.5v10c0 6.2 3.06 9.5 8.55 9.5s8.55-3.3 8.55-9.5v-10M6.55 28.5h18.9"/></g></svg></button>
         <button type="button" class="tb-btn" data-format="strikeThrough" aria-label="删除线" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g><path d="M23.2 7c-1.71-2.3-4.05-3.5-7.2-3.5-4.77 0-8.1 2.6-8.1 6.5 0 8 16.2 4 16.2 12 0 3.9-3.33 6.5-8.1 6.5-3.15 0-5.85-1.2-7.65-3.7M5.65 16h20.7"/></g></svg></button>
         <button type="button" class="tb-btn" data-format="insertUnorderedList" title="列表（行首输入 - 加空格）" aria-label="列表" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g><circle cx="5.5" cy="5.1" r="1.6" fill="currentColor" stroke="none"/><circle cx="5.5" cy="16" r="1.6" fill="currentColor" stroke="none"/><circle cx="5.5" cy="26.9" r="1.6" fill="currentColor" stroke="none"/><path d="M12 5.1h15.5M12 16h15.5M12 26.9h15.5"/></g></svg></button>
+        <button type="button" class="tb-btn" data-format="todo" title="待办（行首输入 [] 加空格）" aria-label="待办" aria-pressed="false"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g><path d="M9 3.5h14a4.25 4.25 0 0 1 4.25 4.25v16.5a4.25 4.25 0 0 1-4.25 4.25H9a4.25 4.25 0 0 1-4.25-4.25V7.75A4.25 4.25 0 0 1 9 3.5zM10.7 16.4l3.8 3.9 6.8-8.4"/></g></svg></button>
       </div>
       <span class="tb-spacer"></span>
       <button class="text-btn" id="btnRestore" type="button" hidden>恢复</button>
@@ -282,7 +295,7 @@ function fmtListDate(ts) {
 }
 
 // ---- 数据视图 ----
-function plainLine(l) { return l.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^- /, '').trim(); }
+function plainLine(l) { return l.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^- (?:\[[ xX]\](?: |$))?/, '').trim(); }
 function titleOf(n) {
   const first = (n.content || '').split('\n').map(plainLine).find(Boolean);
   return first ? first.slice(0, 60) : '新备忘录';
@@ -352,11 +365,13 @@ function setEditorContent(text) {
   let list = null;
   for (const line of lines) {
     // 以“- ”开头的连续行显示为列表；getEditorText 再写回同样的“- ”行，纯文本不变。
-    const item = /^- /.test(line);
+    // “- [ ] ”和“- [x] ”是待办，勾选状态记在 data-todo 上。
+    const item = /^- /.test(line), todo = /^- \[([ xX])\](?: |$)/.exec(line);
     if (!item) list = null;
     else if (!list) { list = document.createElement('ul'); ed.appendChild(list); }
     const div = document.createElement(item ? 'li' : 'div');
-    const parts = (item ? line.slice(2) : line).split(IMG_RE);   // 捕获组切分：[文本, alt, 路径, 文本, ...]
+    if (todo) div.dataset.todo = todo[1] === ' ' ? '0' : '1';
+    const parts = line.slice(todo ? todo[0].length : item ? 2 : 0).split(IMG_RE);   // 捕获组切分：[文本, alt, 路径, 文本, ...]
     for (let i = 0; i < parts.length; i += 3) {
       if (parts[i]) appendTextRun(div, parts[i]);
       if (parts[i + 2] !== undefined) {
@@ -374,6 +389,7 @@ function setEditorContent(text) {
     (item ? list : ed).appendChild(div);
   }
 }
+function isTodo(node) { return node.nodeName === 'LI' && /^[01]$/.test(node.dataset.todo || ''); }
 function getEditorText() {
   const blocks = /^(DIV|P|H[1-6]|BLOCKQUOTE|UL|OL|LI)$/;
   function children(host) {
@@ -382,7 +398,8 @@ function getEditorText() {
       if (n.nodeType === 1 && blocks.test(n.nodeName)) {
         if (hasRun) { lines.push(run); run = ''; hasRun = false; }
         // 列表项在纯文本里写成“- ”行，agent 和记忆读到的仍是可读列表。
-        if (n.nodeName === 'LI') lines.push((n.parentNode.nodeName === 'OL' ? '1. ' : '- ') + children(n));
+        if (n.nodeName === 'LI') lines.push((isTodo(n) ? (n.dataset.todo === '1' ? '- [x] ' : '- [ ] ')
+          : n.parentNode.nodeName === 'OL' ? '1. ' : '- ') + children(n));
         else lines.push(children(n));
       } else {
         run += inline(n); hasRun = true;
@@ -439,6 +456,7 @@ function cleanNoteHTML(html) {
         if (w > 0 && w <= 4096) out.style.width = w + 'px';
       } else return frag;
     } else if (allowed.has(node.nodeName)) out = document.createElement(node.nodeName.toLowerCase());
+    if (out && isTodo(node)) out.dataset.todo = node.dataset.todo;
     const target = out || frag;
     for (const child of node.childNodes) target.appendChild(clean(child));
     // WebKit/Chromium可能用span样式表示字体；只保留这四种格式，不接收任意CSS。
@@ -488,7 +506,10 @@ function updateFormatTools() {
     button.disabled = !enabled;
     let pressed = false;
     if (enabled && editorRange()) {
-      pressed = button.dataset.format === 'heading'
+      const li = lineItem(editorRange().startContainer), todo = !!li && isTodo(li);
+      pressed = button.dataset.format === 'todo' ? todo
+        : button.dataset.format === 'insertUnorderedList' && todo ? false
+        : button.dataset.format === 'heading'
         ? /^h[1-6]$/i.test(String(document.queryCommandValue('formatBlock')))
         : document.queryCommandState(button.dataset.format);
     }
@@ -506,11 +527,168 @@ function applyNoteFormat(command) {
   if (command === 'heading') {
     const isHeading = /^h[1-6]$/i.test(String(document.queryCommandValue('formatBlock')));
     document.execCommand('formatBlock', false, isHeading ? 'div' : 'h2');
-  } else if (FORMAT_COMMANDS.includes(command)) document.execCommand(command, false, null);
+  } else if (command === 'todo') toggleTodo();
+  else if (command === 'insertUnorderedList' && todosToList()) { /* 待办改为普通列表，不必先退出列表 */ }
+  else if (FORMAT_COMMANDS.includes(command)) document.execCommand(command, false, null);
   if (command === 'insertUnorderedList') dropListPlaceholders();
   ed.dispatchEvent(new Event('input', {bubbles:true}));
   const range = editorRange(); savedEditorRange = range ? range.cloneRange() : null;
   updateFormatTools();
+}
+function lineItem(node) {
+  const e = node && (node.nodeType === 1 ? node : node.parentElement), li = e && e.closest('li');
+  return li && el('editor').contains(li) ? li : null;
+}
+function textNodes(host) {
+  const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT), found = [];
+  while (walker.nextNode()) found.push(walker.currentNode);
+  return found;
+}
+function selectedLines() {
+  const range = editorRange(); if (!range) return [];
+  const lines = [...el('editor').querySelectorAll('li, :scope > :is(div,p,h1,h2,h3,h4,h5,h6,blockquote)')]
+    .filter(x => !x.querySelector('li') && range.intersectsNode(x));
+  if (lines.length > 1) {
+    // 选区只停在下一行行首时，那一行并没有被选中。
+    const last = lines[lines.length - 1], r = document.createRange(); r.selectNodeContents(last);
+    if (last.contains(range.endContainer)) r.setEnd(range.endContainer, range.endOffset);
+    if (!r.toString() && !r.cloneContents().querySelector('img')) lines.pop();
+  }
+  return lines;
+}
+// 待办直接移动原有节点，不用 execCommand 建列表：WebKit 遇到含链接的行会拆行，甚至删掉链接。
+// 浏览器的撤销栈看不到这些改动，因此另记前后状态；节点沿用原对象，更早的输入仍可继续撤销。
+let todoSteps = [], todoStepAt = 0;
+function captureEditor() {
+  const ed = el('editor'), nodes = [], range = editorRange();
+  (function walk(node) {
+    nodes.push([node, node.nodeType === 3 ? node.data : [...node.childNodes], node !== ed && node.dataset ? node.dataset.todo : undefined]);
+    node.childNodes.forEach(walk);
+  })(ed);
+  return { html: ed.innerHTML, nodes, points: range && [range.startContainer, range.startOffset, range.endContainer, range.endOffset] };
+}
+function selectPoints(points) {
+  const ed = el('editor'); if (!points || !ed.contains(points[0]) || !ed.contains(points[2])) return;
+  const size = n => n.nodeType === 3 ? n.data.length : n.childNodes.length;
+  const r = document.createRange();
+  r.setStart(points[0], Math.min(points[1], size(points[0]))); r.setEnd(points[2], Math.min(points[3], size(points[2])));
+  const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+}
+function restoreEditor(state) {
+  for (const [node, value, todo] of state.nodes) {
+    if (node.nodeType === 3) { if (node.data !== value) node.data = value; continue; }
+    if (value.length !== node.childNodes.length || value.some((x, i) => x !== node.childNodes[i])) node.replaceChildren(...value);
+    if (node.nodeName === 'LI') { if (todo === undefined) delete node.dataset.todo; else node.dataset.todo = todo; }
+  }
+  selectPoints(state.points);
+}
+function todoStep(change) {
+  const before = captureEditor(); change();
+  todoSteps = [...todoSteps.slice(0, todoStepAt), { before, after: captureEditor() }].slice(-50);
+  todoStepAt = todoSteps.length;
+}
+function undoTodo(redo) {
+  const step = todoSteps[redo ? todoStepAt : todoStepAt - 1]; if (!step) return false;
+  const from = redo ? step.before : step.after;
+  if (el('editor').innerHTML !== from.html) return false;   // 之后又有输入，先由浏览器撤销输入
+  restoreEditor(redo ? step.after : step.before); todoStepAt += redo ? 1 : -1;
+  return true;
+}
+// 取消列表后，WebKit 会把文字直接留在编辑区根部，用 <br> 分行；先包成普通行再处理。
+function wrapLooseLines() {
+  const ed = el('editor'); let line = null;
+  if (!ed.firstChild) ed.appendChild(document.createElement('br'));
+  for (const node of [...ed.childNodes]) {
+    if (/^(DIV|P|H[1-6]|BLOCKQUOTE|UL|OL)$/.test(node.nodeName)) { line = null; continue; }
+    if (!line) { line = document.createElement('div'); node.before(line); }
+    if (node.nodeName !== 'BR') { line.appendChild(node); continue; }
+    if (line.firstChild) node.remove(); else line.appendChild(node);
+    line = null;
+  }
+}
+function lineToItem(line) {
+  if (line.nodeName === 'LI') return line;
+  const li = document.createElement('li'), prev = line.previousElementSibling, next = line.nextElementSibling;
+  li.append(...line.childNodes);
+  if (prev && prev.nodeName === 'UL') {
+    prev.appendChild(li); line.remove();
+    if (next && next.nodeName === 'UL') { prev.append(...next.childNodes); next.remove(); }
+  } else if (next && next.nodeName === 'UL') { next.prepend(li); line.remove(); }
+  else { const ul = document.createElement('ul'); ul.appendChild(li); line.replaceWith(ul); }
+  return li;
+}
+function itemToLine(li) {
+  const list = li.parentNode, line = document.createElement('div'), rest = list.cloneNode(false);
+  while (li.nextSibling) rest.appendChild(li.nextSibling);
+  line.append(...li.childNodes); li.remove(); list.after(line);
+  if (rest.firstChild) line.after(rest);
+  if (!list.firstChild) list.remove();
+  return line;
+}
+function unwrapStrike(li) {
+  // 整行已有删除线视为已完成；删除线改由勾选状态显示，否则取消勾选后还会留着。
+  const texts = textNodes(li).filter(x => x.data.trim());
+  if (!texts.length || !texts.every(x => x.parentElement.closest('s,strike'))) return false;
+  for (const x of li.querySelectorAll('s,strike')) x.replaceWith(...x.childNodes);
+  return true;
+}
+function changeLines(change) {   // 逐行转换，并把选区放回原来的文字上
+  const ed = el('editor'), range = editorRange(); if (!range) return;
+  let points = [range.startContainer, range.startOffset, range.endContainer, range.endOffset];
+  for (const i of [0, 2]) if (points[i] === ed && ed.childNodes.length) {
+    const at = points[i + 1], node = ed.childNodes[Math.min(at, ed.childNodes.length - 1)];
+    points[i] = node; points[i + 1] = at < ed.childNodes.length ? 0 : node.nodeType === 3 ? node.data.length : node.childNodes.length;
+  }
+  const empty = !ed.firstChild; wrapLooseLines();
+  if (empty) points = [ed.firstChild, 0, ed.firstChild, 0];
+  for (const i of [0, 2]) if (points[i].nodeName === 'BR' && points[i].parentNode) { points[i] = points[i].parentNode; points[i + 1] = 0; }
+  selectPoints(points);
+  let lines = selectedLines();
+  if (lines.length > 1) lines = lines.filter(x => x.textContent.trim() || x.querySelector('img'));   // 跳过空行
+  const off = lines.length > 0 && lines.every(isTodo);
+  for (const line of lines) {
+    const [now, cut] = change(line, off);
+    if (!now.textContent && !now.querySelector('img')) {   // 空行留占位 <br>，光标才能停在这一行
+      now.replaceChildren(document.createElement('br'));
+      for (const i of [0, 2]) if (!ed.contains(points[i])) { points[i] = now; points[i + 1] = 0; }
+    }
+    for (const i of [0, 2]) {
+      if (points[i] === line) points[i] = now;
+      else if (cut && points[i] === cut.node) points[i + 1] = Math.max(0, points[i + 1] - cut.length);
+      if (!ed.contains(points[i]) && points[i].nodeType === 3) { points[i] = now; points[i + 1] = 0; }
+    }
+  }
+  selectPoints(points);
+}
+function setTodoLine(line, off) {
+  if (off) return [itemToLine(line)];
+  if (isTodo(line)) return [line];
+  const li = lineToItem(line), node = textNodes(li)[0];
+  const mark = node && /^-[ \u00a0](?:\[([ xX])\][ \u00a0])?/.exec(node.data);
+  const cut = mark && { node, length: mark[0].length };
+  if (mark) { node.data = node.data.slice(cut.length); if (!node.data && li.childNodes.length === 1) node.remove(); }
+  li.dataset.todo = unwrapStrike(li) || mark && /x/i.test(mark[1] || '') ? '1' : '0';
+  return [li, cut];
+}
+function toggleTodo() { todoStep(() => changeLines(setTodoLine)); }
+function todosToList() {
+  const lines = selectedLines();
+  if (!lines.length || !lines.every(x => x.nodeName === 'LI') || !lines.some(isTodo)) return false;
+  todoStep(() => { for (const li of lines) delete li.dataset.todo; });
+  return true;
+}
+// 回车会连同勾选状态复制出新的一条；新的一条总是未完成。
+function settleSplitTodo() {
+  const range = editorRange(), li = range && lineItem(range.startContainer);
+  if (!li || !isTodo(li)) return;
+  const prev = li.previousElementSibling;
+  // 在行首回车时，新增的是上面的空行，原文字仍保持原来的状态。
+  if (prev && isTodo(prev) && !prev.textContent.trim() && li.textContent.trim()) prev.dataset.todo = '0';
+  else li.dataset.todo = '0';
+}
+function todoBoxAt(ev) {   // 勾选框画在列表项左边缘之外
+  const li = ev.target.nodeName === 'LI' && isTodo(ev.target) ? ev.target : null;
+  return li && editable() && ev.clientX < li.getBoundingClientRect().left ? li : null;
 }
 // WebKit 增删列表后会在有文字的块末尾留下占位 <br>；它不显示为空行，却会被读成多一个换行。
 // 只在列表命令后清理，不改动已有备忘里用户自己输入的换行。
@@ -539,7 +717,7 @@ function renderEditor() {
   const rich = n.richContent && n.richContent.version === 1 && n.richContent.text === (n.content || '')
     && typeof n.richContent.html === 'string' ? n.richContent.html : '';
   if (renderedNoteId !== n.id || renderedContent !== (n.content || '') || renderedRich !== rich) {
-    savedEditorRange = null;
+    savedEditorRange = null; todoSteps = []; todoStepAt = 0;
     setEditorContent(n.content || '');
     if (rich) {
       const fallback = ed.innerHTML;
@@ -761,13 +939,35 @@ el('editor').addEventListener('paste', ev => {
 });
 el('editor').addEventListener('drop', ev => ev.preventDefault());
 el('editor').addEventListener('keydown', ev => {
+  if (!(ev.metaKey || ev.ctrlKey) || ev.altKey || ev.isComposing || !editable()) return;
+  const key = ev.key.toLowerCase(), redo = key === 'y' || key === 'z' && ev.shiftKey;
+  if (key !== 'z' && key !== 'y' || !undoTodo(redo)) return;
+  ev.preventDefault();
+  el('editor').dispatchEvent(new Event('input'));
+});
+el('editor').addEventListener('mousedown', ev => { if (todoBoxAt(ev)) ev.preventDefault(); });   // 不移动光标，也不弹出软键盘
+el('editor').addEventListener('click', ev => {
+  const li = todoBoxAt(ev); if (!li) return;
+  ev.preventDefault();
+  todoStep(() => { li.dataset.todo = li.dataset.todo === '1' ? '0' : '1'; });
+  el('editor').dispatchEvent(new Event('input'));
+});
+el('editor').addEventListener('keydown', ev => {
   // 行首输入“- ”后按空格转为列表，与常见极简编辑器一致；撤销可回到原文字。
   if (ev.key !== ' ' || ev.isComposing || !editable()) return;
   const range = editorRange();
   if (!range || !range.collapsed || range.startContainer.nodeType !== 3) return;
   const node = range.startContainer, before = node.textContent.slice(0, range.startOffset);
-  if (before !== '-' || node.previousSibling) return;
+  const todo = /^(?:\[ ?\]|【】)$/.test(before);   // 行首输入“[]”后按空格转为待办
+  if (before !== '-' && !todo || node.previousSibling) return;
   const block = node.parentNode;
+  if (todo) {
+    if (block !== el('editor') && !/^(DIV|LI)$/.test(block.nodeName) || isTodo(block)) return;
+    ev.preventDefault();
+    todoStep(() => { node.data = node.data.slice(before.length); changeLines(setTodoLine); });
+    el('editor').dispatchEvent(new Event('input'));
+    return;
+  }
   if (!block || block === el('editor') || block.nodeName !== 'DIV' || block.parentNode !== el('editor')) return;
   ev.preventDefault();
   const r = document.createRange(); r.setStart(node, 0); r.setEnd(node, 1);
@@ -779,9 +979,10 @@ el('editor').addEventListener('keydown', ev => {
 });
 
 let saveTimer = null;
-el('editor').addEventListener('input', () => {
+el('editor').addEventListener('input', ev => {
   const n = activeNote();
   if (!n || n.deleted) return;
+  if (ev.inputType === 'insertParagraph') settleSplitTodo();
   noteEditVersion++;
   n.content = getEditorText();
   n.richContent = {version:1, text:n.content, html:cleanEditorHTML()};

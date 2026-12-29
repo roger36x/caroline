@@ -14,7 +14,7 @@ SOURCE = (ROOT / 'frontend/pages/notepad.html').read_text(encoding='utf-8')
 
 
 def test_toolbar_and_safe_storage_contract():
-    for command in ('bold', 'heading', 'italic', 'underline', 'strikeThrough', 'insertUnorderedList'):
+    for command in ('bold', 'heading', 'italic', 'underline', 'strikeThrough', 'insertUnorderedList', 'todo'):
         assert f'data-format="{command}"' in SOURCE
     assert 'richContent.text === (n.content || \'\')' in SOURCE
     assert "template.innerHTML = html" in SOURCE
@@ -29,7 +29,7 @@ def test_toolbar_and_safe_storage_contract():
 def test_format_icons_use_paths_instead_of_font_glyphs():
     import xml.etree.ElementTree as ET
     buttons = re.findall(r'<button[^>]+data-format="([^"]+)"[^>]*>(.*?)</button>', SOURCE, re.S)
-    assert len(buttons) == 6
+    assert len(buttons) == 7
     for command, markup in buttons:
         svg = ET.fromstring(markup)
         assert svg.tag == 'svg', command
@@ -167,9 +167,9 @@ window.addEventListener('load',async()=>{
   assert(e.defaultPrevented,'paste was not intercepted');assert(getEditorText().includes('粘贴文字'),'plain paste missing');assert(!ed.querySelector('img'),'HTML paste retained');
  });
  check('format icons share optical height and rounded strokes',()=>{
-  const icons=[...document.querySelectorAll('[data-format] svg')];assert(icons.length===6,'missing vector icons');
+  const icons=[...document.querySelectorAll('[data-format] svg')];assert(icons.length===7,'missing vector icons');
   const heights=[];
-  const slimWidths={bold:16.65,heading:17.1,italic:16.2,underline:18.9,strikeThrough:20.7,insertUnorderedList:23.6};
+  const slimWidths={bold:16.65,heading:17.1,italic:16.2,underline:18.9,strikeThrough:20.7,insertUnorderedList:23.6,todo:22.5};
   for(const icon of icons){
    const r=icon.getBoundingClientRect(),g=icon.querySelector('g'),s=getComputedStyle(g),b=g.getBBox();
    assert(r.width===15&&r.height===15,'different display sizes');
@@ -236,8 +236,122 @@ window.addEventListener('load',async()=>{
   assert(e.defaultPrevented&&ed.querySelector('ul > li'),'dash shortcut did not create list');
   assert(!getEditorText().includes('-\u00a0')&&!/\n-\s*-/.test(getEditorText()),'dash retained '+JSON.stringify(getEditorText()));
  });
+ function selectLines(from,to){
+  const pick=i=>{const all=[...ed.querySelectorAll(':scope > div, li')];return all[i]};
+  const r=document.createRange();r.setStart(pick(from),0);r.selectNodeContents(pick(to));r.setStart(pick(from),0);
+  const s=getSelection();s.removeAllRanges();s.addRange(r);document.dispatchEvent(new Event('selectionchange'));
+ }
+ function caret(node,offset){const r=document.createRange();r.setStart(node,offset);r.collapse(true);const s=getSelection();s.removeAllRanges();s.addRange(r);document.dispatchEvent(new Event('selectionchange'))}
+ function clickBox(li){
+  li.scrollIntoView({block:'center'});
+  const b=li.getBoundingClientRect(),x=b.left-10,y=b.top+10,hit=document.elementFromPoint(x,y);
+  assert(hit===li,'checkbox is not hittable: '+(hit&&hit.nodeName));
+  const down=new MouseEvent('mousedown',{bubbles:true,cancelable:true,clientX:x,clientY:y});hit.dispatchEvent(down);
+  assert(down.defaultPrevented,'checkbox press moved caret');
+  hit.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,clientX:x,clientY:y}));
+ }
+ const same=(want,name)=>assert(getEditorText()===want,name+' '+JSON.stringify(getEditorText()));
+ const reopen=()=>{renderedNoteId=null;renderEditor()};
+ check('todo converts one line, checks, reopens and unchecks in place',()=>{
+  reset();selectLine(1,3,3);press('todo');same('示例标题\n- [ ] 格式测试正文\n末行','convert');
+  assert(getSelection().getRangeAt(0).collapsed&&getSelection().anchorOffset===3,'caret moved to '+getSelection().anchorOffset);
+  assert(document.querySelector('[data-format=todo]').getAttribute('aria-pressed')==='true','todo not pressed');
+  assert(document.querySelector('[data-format=insertUnorderedList]').getAttribute('aria-pressed')==='false','list pressed');
+  clickBox(ed.querySelector('li'));same('示例标题\n- [x] 格式测试正文\n末行','check');
+  assert(getComputedStyle(ed.querySelector('li')).textDecorationLine==='line-through','no line');
+  reopen();assert(ed.querySelector('li').dataset.todo==='1','lost on reopen');
+  delete notes[0].richContent;reopen();assert(ed.querySelector('li').dataset.todo==='1','lost from plain text');
+  clickBox(ed.querySelector('li'));same('示例标题\n- [ ] 格式测试正文\n末行','uncheck');
+  assert(getComputedStyle(ed.querySelector('li')).textDecorationLine==='none','line stayed');
+  selectLine();
+  const li=ed.querySelector('li');caret(li.firstChild,2);press('todo');same('示例标题\n格式测试正文\n末行','toggle off');
+ });
+ check('todo click on text only edits',()=>{
+  reset('标题\n- [ ] 事项');const li=ed.querySelector('li'),b=li.getBoundingClientRect();
+  li.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:b.left+8,clientY:b.top+8}));assert(li.dataset.todo==='0','text click checked');
+ });
+ check('todo converts existing dash text and struck lines',()=>{
+  const text='工作\n\n未完成\n- 甲\n- 乙：[文档](https://example.com/x)\n\n已完成\n- 丙\n- 丁\n尾行';
+  notes=[{id:'sample',content:text,updated:'2026-11-16T00:00:00Z',richContent:{version:1,text,html:'<div>工作</div><div><br></div><div>未完成</div><div>- 甲</div><div>- 乙：<a href="https://example.com/x">文档</a></div><div><br></div><div>已完成</div><div><s>- 丙</s></div><div><strike>- 丁</strike></div><div>尾行</div>'}}];
+  activeId='sample';view={kind:'all'};reopen();assert(!ed.querySelector('li')&&ed.querySelector('s,strike'),'fixture not literal text');
+  selectLines(3,4);press('todo');
+  same('工作\n\n未完成\n- [ ] 甲\n- [ ] 乙：[文档](https://example.com/x)\n\n已完成\n- 丙\n- 丁\n尾行','open part');
+  let all=[...ed.querySelectorAll(':scope > div, li')];const at=all.findIndex(x=>x.textContent.includes('丙'));
+  selectLines(at,at+1);press('todo');
+  same('工作\n\n未完成\n- [ ] 甲\n- [ ] 乙：[文档](https://example.com/x)\n\n已完成\n- [x] 丙\n- [x] 丁\n尾行','struck part');
+  assert(!ed.querySelector('s,strike'),'strike kept');const saved=getEditorText();reopen();same(saved,'reopen');
+  clickBox([...ed.querySelectorAll('li')].find(x=>x.textContent==='丙'));assert(getEditorText().includes('- [ ] 丙\n- [x] 丁'),'uncheck struck');
+ });
+ check('todo skips blank lines and an unselected next line',()=>{
+  reset('标题\n甲\n\n乙\n丙');const r=document.createRange();r.setStart(ed.children[1].firstChild,0);r.setEnd(ed.children[4].firstChild,0);
+  const s=getSelection();s.removeAllRanges();s.addRange(r);document.dispatchEvent(new Event('selectionchange'));
+  press('todo');same('标题\n- [ ] 甲\n\n- [ ] 乙\n丙','blank');
+ });
+ check('todo keeps bold and partial strike',()=>{
+  reset('标题\n甲乙丙丁');selectLine(1,0,2);press('bold');selectLine(1,0,1);press('strikeThrough');selectLines(1,1);press('todo');
+  same('标题\n- [ ] 甲乙丙丁','partial');assert(ed.querySelector('li b,li strong')&&ed.querySelector('li s,li strike'),'inline style lost');
+ });
+ check('enter starts an unchecked todo and leaves on empty',()=>{
+  reset('标题\n- [x] 甲\n末行');const t=ed.querySelector('li').firstChild;caret(t,1);document.execCommand('insertParagraph');
+  document.execCommand('insertText',false,'乙');same('标题\n- [x] 甲\n- [ ] 乙\n末行','enter');
+  document.execCommand('insertParagraph');same('标题\n- [x] 甲\n- [ ] 乙\n- [ ] \n末行','empty item');
+  document.execCommand('insertParagraph');document.execCommand('insertText',false,'丙');same('标题\n- [x] 甲\n- [ ] 乙\n丙\n末行','leave');
+ });
+ check('enter at line start keeps the checked text',()=>{
+  reset('标题\n- [x] 甲');caret(ed.querySelector('li').firstChild,0);document.execCommand('insertParagraph');same('标题\n- [ ] \n- [x] 甲','line start');
+ });
+ check('todo and plain list switch both ways',()=>{
+  reset('标题\n- 甲\n- 乙');selectLines(1,2);press('todo');same('标题\n- [ ] 甲\n- [ ] 乙','to todo');
+  selectLines(1,2);press('insertUnorderedList');same('标题\n- 甲\n- 乙','to list');
+  selectLines(1,1);press('todo');same('标题\n- [ ] 甲\n- 乙','mixed');selectLines(1,2);press('todo');same('标题\n- [ ] 甲\n- [ ] 乙','fill');
+  selectLines(1,2);press('todo');same('标题\n甲\n乙','both off');
+ });
+ check('todo shortcut in text and list',()=>{
+  for(const [mark,list] of [['[]',0],['[ ]',0],['【】',0],['[]',1]]){
+   reset(list?'标题\n- 占位':'标题\n占位');const line=ed.children[1].querySelector('li')||ed.children[1];line.textContent=mark;caret(line.firstChild,mark.length);
+   const e=new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true});ed.dispatchEvent(e);
+   assert(e.defaultPrevented,'not handled '+mark);document.execCommand('insertText',false,'甲');same('标题\n- [ ] 甲','shortcut '+mark);
+  }
+ });
+ check('todo in an empty note and on an empty line',()=>{
+  reset('');ed.focus();caret(ed,0);press('todo');document.execCommand('insertText',false,'甲');same('- [ ] 甲','empty note');
+  reset('标题\n');caret(ed.children[1],0);press('todo');document.execCommand('insertText',false,'乙');same('标题\n- [ ] 乙','empty line');
+ });
+ const undo=(shiftKey=false)=>{const e=new KeyboardEvent('keydown',{key:'z',metaKey:true,shiftKey,bubbles:true,cancelable:true});ed.dispatchEvent(e);if(!e.defaultPrevented){document.execCommand(shiftKey?'redo':'undo');ed.dispatchEvent(new Event('input'))}return e.defaultPrevented};
+ check('todo batch undo, redo and earlier typing',()=>{
+  reset('标题\n甲\n乙');caret(ed.children[1].firstChild,1);document.execCommand('insertText',false,'一');
+  selectLines(1,2);press('todo');clickBox(ed.querySelector('li'));same('标题\n- [x] 甲一\n- [ ] 乙','start');
+  assert(undo(),'check not undone');same('标题\n- [ ] 甲一\n- [ ] 乙','undo check');
+  assert(undo(),'batch not undone');same('标题\n甲一\n乙','undo batch');
+  assert(undo(true),'batch not redone');same('标题\n- [ ] 甲一\n- [ ] 乙','redo batch');
+  assert(undo(true),'check not redone');same('标题\n- [x] 甲一\n- [ ] 乙','redo check');
+  undo();undo();assert(!undo(),'typing should use native undo');same('标题\n甲\n乙','undo typing');
+ });
+ check('typing after a todo is undone before the todo',()=>{
+  reset('标题\n甲');selectLines(1,1);press('todo');caret(ed.querySelector('li').firstChild,1);document.execCommand('insertText',false,'乙');same('标题\n- [ ] 甲乙','typed');
+  undo();same('标题\n- [ ] 甲','typing first');undo();same('标题\n甲','then todo');
+ });
+ check('todo keeps links and images whole',()=>{
+  const body='[文档](https://example.com/x)\n前[文档](https://example.com/y)后\n图![w=50](tasknotes/assets/a.png)';
+  reset('标题\n'+body+'\n尾');selectLines(1,3);press('todo');same('标题\n- [ ] '+body.replaceAll('\n','\n- [ ] ')+'\n尾','on');
+  selectLines(1,3);press('todo');same('标题\n'+body+'\n尾','off');
+ });
+ check('todo works on lines left loose by the list button',()=>{
+  reset('标题\n- 甲\n- 乙\n尾');selectLines(1,2);press('insertUnorderedList');
+  caret(ed.children[0].nextSibling,0);
+  press('todo');assert(getEditorText().startsWith('标题\n- [ ] 甲\n乙'),'loose '+JSON.stringify(getEditorText()));
+ });
+ check('todo is read only in trash and hidden from list titles',()=>{
+  reset('- [x] 甲\n- [ ] 乙');assert(titleOf(notes[0])==='甲'&&previewOf(notes[0])==='乙','marker in list title');
+  notes[0].deleted=true;view={kind:'trash'};renderEditor();const li=ed.querySelector('li'),b=li.getBoundingClientRect();
+  li.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:b.left-10,clientY:b.top+8}));assert(li.dataset.todo==='1','trash changed');
+ });
+ check('todo attribute is sanitized',()=>{
+  const host=document.createElement('div');host.appendChild(cleanNoteHTML('<ul><li data-todo="1" data-x="1">甲</li><li data-todo="bad">乙</li></ul><div data-todo="1">丙</div>'));
+  assert(host.innerHTML==='<ul><li data-todo="1">甲</li><li>乙</li></ul><div>丙</div>',host.innerHTML);
+ });
  check('mobile toolbar is reachable',()=>{
-  reset();for(const b of document.querySelectorAll('[data-format]')){
+  reset();for(const b of document.querySelectorAll('[data-format], #btnDelete')){
    const r=b.getBoundingClientRect();assert(r.width>=30&&r.height>=26,'small button');assert(r.left>=0&&r.right<=innerWidth+1,'button outside viewport');
   }
  });
@@ -278,4 +392,4 @@ window.addEventListener('message',e=>{if(e.source!==current.contentWindow)return
     assert len(cases) == 3
     for case in cases:
         assert not case['errors'], case
-        assert len(case['passed']) >= 15
+        assert len(case['passed']) >= 38

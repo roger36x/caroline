@@ -82,8 +82,8 @@ def test_notepad_removes_only_noop_toolbar_controls():
     parsed.feed(body.split("<script>")[0])   # 页头另有一段平台检测脚本,只取正文里脚本之前的标记
     toolbar = [b for b in parsed.buttons if "tb-btn" in b.get("class", "") or "text-btn" in b.get("class", "")]
     formats = [b for b in toolbar if b.get("data-format")]
-    assert len(formats) == 6
-    assert {b["data-format"] for b in formats} == {"bold", "heading", "italic", "underline", "strikeThrough", "insertUnorderedList"}
+    assert len(formats) == 7
+    assert {b["data-format"] for b in formats} == {"bold", "heading", "italic", "underline", "strikeThrough", "insertUnorderedList", "todo"}
     assert "applyNoteFormat(button.dataset.format)" in source
     assert {b.get("id") for b in toolbar if not b.get("data-format")} == {
         "btnNew", "btnTrashBack", "mBackList", "btnListToggle", "btnDelete", "btnEmptyTrash", "btnRestore",
