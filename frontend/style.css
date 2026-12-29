@@ -8845,3 +8845,6 @@ html[data-theme="light"] .asst-modal::backdrop { background: rgba(22, 22, 20, .1
 .sm-card .sm-archived-row .sm-link-btn { margin-left: 0; flex: 0 0 auto; }
 .sm-card .sm-archived-row .sm-del { flex: 0 0 auto; }
 .sm-card .sm-archived-row .sm-del:hover { color: #d66; border-color: #d66; }
+
+/* 完整标记:必须是本文件最后一条规则,新样式加在它上面。index.html 靠它判断样式表有没有收全。 */
+:root { --css-complete: 1; }

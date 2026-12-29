@@ -66,6 +66,34 @@
   <link rel="stylesheet" href="/vendor/github-dark.min.css" />
   <link rel="stylesheet" href="/chat-reading-spacing.css" />
   <link rel="stylesheet" href="/file-browser-toolbar.css" />
+  <!-- 远程连接中途断开时,手机可能把半截 style.css 当成完整的缓存下来,浏览器刷新仍会用它(2026-12-28 实报)。
+       样式表最后一条规则是完整标记;读不到就绕过缓存重取,同时覆盖那份坏缓存。
+       脚本会等前面的样式表处理完才执行,所以这里读到的就是最终结果。 -->
+  <script>
+    (() => {
+      const whole = () => getComputedStyle(document.documentElement).getPropertyValue("--css-complete").trim() === "1";
+      if (whole()) return;
+      const note = (line) => window.deskLog ? window.deskLog(line)
+        : addEventListener("DOMContentLoaded", () => window.deskLog?.(line), { once: true });
+      (async () => {
+        const link = document.querySelector('link[rel="stylesheet"][href^="/style.css"]');
+        note("[style] 样式表不完整，绕过缓存重新下载");
+        for (const wait of [0, 2000, 6000]) {
+          await new Promise((done) => setTimeout(done, wait));
+          try {
+            const res = await fetch(link.href, { cache: "reload" });
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            const css = await res.text();
+            if (!/--css-complete:\s*1;?\s*\}\s*$/.test(css)) throw new Error("内容仍不完整");
+            const style = document.createElement("style");
+            style.textContent = css;
+            link.replaceWith(style);   // 原位替换,后面几份样式表的覆盖次序不变
+            return note("[style] 样式表已恢复");
+          } catch (error) { note("[style] 重新下载失败：" + error.message); }
+        }
+      })();
+    })();
+  </script>
 </head>
 <body>
   <div id="app">

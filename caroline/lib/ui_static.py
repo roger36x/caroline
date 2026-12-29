@@ -68,8 +68,9 @@ def _asset_token(relpath):
         hit = _ASSET_FP.get(cache_key)
         if hit and hit[0] == key:
             return hit[1]
-        # 切换缓存命名空间：旧入口曾将错误内容按对端指纹缓存一年。
-        fp = hashlib.blake2b(b"desk-assets-v2\0" + body, digest_size=6).hexdigest()
+        # 切换缓存命名空间：v2 因旧入口将错误内容按对端指纹缓存一年；
+        # v3 因远程中继曾把中途断开的半截文件当成完整内容返回，手机按长缓存留存。
+        fp = hashlib.blake2b(b"desk-assets-v3\0" + body, digest_size=6).hexdigest()
         _ASSET_FP[cache_key] = (key, fp)
         return fp
     full = os.path.join(FRONTEND, relpath.lstrip("/"))
@@ -80,7 +81,7 @@ def _asset_token(relpath):
         if hit and hit[0] == key:
             return hit[1]
         with open(full, "rb") as f:
-            fp = hashlib.blake2b(b"desk-assets-v2\0" + f.read(), digest_size=6).hexdigest()
+            fp = hashlib.blake2b(b"desk-assets-v3\0" + f.read(), digest_size=6).hexdigest()
         _ASSET_FP[full] = (key, fp)
         return fp
     except OSError:

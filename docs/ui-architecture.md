@@ -169,3 +169,5 @@ Windows 源码采用右侧双顶栏：上层原生窗口标题区、下层 Carol
 聊天滚动还受流式渲染、用户主动滚动、授权卡片高度和会话切换影响。更新 DOM 时应保留阅读位置，避免每次内容变化都滚到底部。
 
 验证包括窄屏、长内容、搜索、来回切换、子弹窗、浏览器遮挡与聊天流式输出。依据：[视口回归](../caroline/tests/test_frontend_viewport_churn.py)、[资源弹窗检查脚本](../scripts/dev/check-resource-dialog.cjs)。历史原型不作为当前 UI 验收图。
+
+`frontend/style.css` 的最后一条规则是完整标记 `--css-complete`，新样式必须加在它上面。`index.html` 在加载外部脚本前检查它；远程连接断开导致样式表不完整时，绕过缓存重新下载并原位替换，最多三次，过程写入日志。
