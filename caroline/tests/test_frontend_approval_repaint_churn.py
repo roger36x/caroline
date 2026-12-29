@@ -57,7 +57,7 @@ function card() {
 @unittest.skipUnless(shutil.which("node"), "需要 node 跑前端函数")
 class 同状态不重绘(unittest.TestCase):
     def run_js(self, body):
-        code = fn("_apprPending") + fn("_apprThird") + fn("_apprPaint") + HARNESS + body
+        code = "const _apprPlan = () => false;\n" + fn("_apprPending") + fn("_apprThird") + fn("_apprPaint") + HARNESS + body
         r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.strip()

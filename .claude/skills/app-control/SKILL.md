@@ -20,9 +20,31 @@ description: 操作 Caroline 内置浏览器，包括打开和读取网页、填
 3. **读取页面结构：** 用 `app-control inspect document` 获取结构化节点树。该命令在主文档提交后才读取，并默认等待最多 3 秒使文档稳定（`settle_ms` 默认 `3000`；传 `settle_ms: 0` 仅跳过稳定性等待，不跳过导航检查）；返回 `settled: true` 表示页面加载完成且同一导航代次的地址、文档身份与节点数连续两次一致（预算耗尽时已提交页面可返回 `settled: false`），因此刚打开或跳转后不必盲目轮询或无故调大 `max_nodes`。返回节点包含 `role`、`name`、`states`、`state_sources`、`selected_values`、`frame_id` 以及弹窗/菜单栈，顶层 `text` 保留原始换行可直接阅读。`canvas`、`svg`、`video`、`audio`、`iframe` 也会进入节点树并带位置尺寸，遇到这些无法读取正文的区域应改用截图。页面较大时可用 `--input '{"find":"关键字"}'` 仅取命中项及祖先，用 `root_node_id` 限定子树，或用 `include_offscreen` 读取视口外内容；返回 `truncated: true` 说明被 `max_nodes` 截断，可调大 `max_nodes` 或缩小查询范围。后续动作须携带本次返回的 `observation_version`，页面跳转或重绘导致版本过期时先重新观察。
 4. **执行交互动作：** 填写、选择、输入、悬停、滚动以及 `dblclick`、`check`、`uncheck`、`focus`、`blur` 统一通过 `app-control act <动作> --input '<JSON>' --expected-version <版本>` 执行；拖拽用 `drag`，传入 `source` 和 `target`。目标支持 `node_id`（仅本次观察有效）、`selector` 或更稳定的 `locator`（支持 `role`、`name`、`text`、`test_id`、`selector`、`exact`、`nth`，其中 `nth` 从 `0` 起，`-1` 表示最后一个）。动作会自动等待元素出现、可见、可用且稳定；指针动作会在元素内部寻找未遮挡点，失败时返回遮挡节点与候选点，绝不穿透点击。`fill` 只改值不提交；`click`、`hover`、`dblclick`、`check`、`uncheck`、`drag`、`type`、`press` 均由宿主发送真实鼠标或按键事件。
 5. **外部写入确认与幂等：** `click`、`dblclick`、`check`、`uncheck`、`drag`、`press`、`coordinate_click` 等可能产生外部写入的动作，必须携带唯一的 `--idempotency-key`，并用 `--intent "一句话说明业务目的"` 告诉用户正在审批什么。`--intent` 写业务目的，不要复述“点击元素”这类技术动作；它只供说明，不改变权限等级。运行时等用户确认后再执行。仅在结构化节点无法定位目标时才用 `coordinate_click`，并须带上最新 `inspect` 版本；不要用其他动作模拟提交。
-6. **导航与标签管理：** 导航使用 `navigate`、`back`、`forward`、`reload`；`activate` 用于确认后台执行目标，不会抢占用户前台；需要用户接着处理原表单时用 `handoff`（经确认后展示并移交当前绑定的原标签，不要重开 URL）；`close` 关掉标签（需确认）。
-7. **核对回执与排障：** 回执中 `requires_reinspect` 为真时，先重新 `inspect` 再继续。用 `app-control receipt <operation_id>` 取最终回执；失败或慢操作时用 `app-control trace <operation_id>` 查看等待次数、目标矩形、遮挡命中、页面归属、事件时间线及 `timing` 分段耗时（`queued_ms` 为排队领取耗时，`run_ms` 为执行总耗时；支持分段计时的宿主另返回其内部的 `settle_ms` 实际稳定等待、`adapter_ms` 读取执行和 `return_ms` 回传耗时，后三项已包含在 `run_ms` 内，不要重复相加；`trace` 会隐藏输入的文字和表单值）。
-8. **归还控制权：** 任务结束后执行 `app-control yield`。
+   单步点击会核对整页：从提交到用户点允许之间，页面有任何变化都返回 `approval_target_changed`，动作没有执行；重新 `inspect` 后再提交，不要反复重试同一次点击。确认默认等 3 分钟；用户在该页点击、滚动或输入会取消待确认的动作。
+6. **多步操作一次提交（优先使用）：** 已经知道接下来的几步时用 `app-control run`，不要逐个 `act`，见下节。
+7. **导航与标签管理：** 导航使用 `navigate`、`back`、`forward`、`reload`；`activate` 用于确认后台执行目标，不会抢占用户前台；需要用户接着处理原表单时用 `handoff`（经确认后展示并移交当前绑定的原标签，不要重开 URL）；`close` 关掉标签（需确认）。
+8. **核对回执与排障：** 回执中 `requires_reinspect` 为真时，先重新 `inspect` 再继续。用 `app-control receipt <operation_id>` 取最终回执；失败或慢操作时用 `app-control trace <operation_id>` 查看等待次数、目标矩形、遮挡命中、页面归属、事件时间线及 `timing` 分段耗时（`queued_ms` 为排队领取耗时，`run_ms` 为执行总耗时；支持分段计时的宿主另返回其内部的 `settle_ms` 实际稳定等待、`adapter_ms` 读取执行和 `return_ms` 回传耗时，后三项已包含在 `run_ms` 内，不要重复相加；`trace` 会隐藏输入的文字和表单值）。
+9. **归还控制权：** 任务结束后执行 `app-control yield`。
+
+## 多步连续执行
+
+`app-control run` 一次提交 2–8 步，用户只确认一次，运行时逐步“读页核对 → 执行 → 等结果”，最后只返回结果和页面变化：
+
+```
+app-control run - --expected-version <版本> --idempotency-key <唯一键> --intent "把实例名称改为 demo" <<'EOF'
+[{"action":"click","target":{"role":"button","name":"编辑"},"expect":{"locator":{"role":"dialog"},"state":"visible"}},
+ {"action":"fill","target":{"role":"textbox","name":"名称"},"value":"demo"},
+ {"action":"click","target":{"role":"button","name":"下一步"},"expect":{"text":"确认信息"}}]
+EOF
+```
+
+- **动作：** `click`、`check`、`uncheck`、`hover`、`fill`、`select`、`type`、`press`。打开、跳转、关闭、拖拽和坐标点击仍单独执行。
+- **目标：** 必须写 `role` 和 `name`，与 `inspect` 返回的完全一致；当前页面有同名元素时再加 `node_id`。前面步骤打开后才出现的元素可以直接写名称。
+- **预期：** `click` 和 `press` 必须写 `expect`（字段同 `wait_for`），选操作之后才会出现的内容；操作前就在页面上的文字证明不了什么。
+- **单独确认：** 提交、删除、发布、付款、按 Enter，以及名称或类型看不出作用的步骤，执行到时会再问用户一次。能不放进来的提交动作，留到最后一步。
+- **成功：** `changes` 给出新出现的元素（含 `node_id`）和文字，`observation_version` 可直接用于下一次操作，不必再读整页；`truncated:true` 时才需要重新 `inspect`。
+- **停下：** `stopped_at` 是停在第几步，`steps` 列出每步状态。`done` 的不要重做；`executed_unverified` 是已执行但没等到预期结果，`unknown` 是无法确认是否执行，两者都先核对页面。重新 `inspect` 后，只为剩余步骤提交新的一组。`target_not_found`、`target_ambiguous` 表示名称对不上或不唯一，`origin_changed` 表示已到别的站点。
+- 执行期间同一页面不接受其他动作（`plan_in_progress`）；Caroline 重启后不续跑。
 
 ## 后台执行与截图
 

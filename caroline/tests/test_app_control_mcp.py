@@ -61,6 +61,16 @@ class AppControlMcp(unittest.TestCase):
             mod['call']('browser_status', {})
             self.assertFalse(offered())
 
+    def test_run_forwards_the_whole_group(self):
+        mod = runpy.run_path(SERVER)
+        request = mock.Mock(return_value={'id': 'p1'})
+        args = {'lease_id': 'l', 'steps': [{'action': 'click'}], 'expected_version': '1:2',
+                'idempotency_key': 'k', 'intent': '改名称'}
+        with mock.patch.dict(mod['call'].__globals__, SESSION_ID='fixture', request=request):
+            mod['call']('app_run', args)
+        self.assertEqual(request.call_args.args, ('/workbench/app-control/plan', {**args, 'session_id': 'fixture'}))
+        self.assertEqual(set(mod['TOOL_DESCRIPTIONS_EN']), {tool['name'] for tool in mod['TOOLS']})
+
     def test_inspect_forwards_declared_observation_input(self):
         with open(SERVER, encoding="utf-8") as stream:
             source = stream.read()

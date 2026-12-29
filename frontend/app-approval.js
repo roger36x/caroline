@@ -69,7 +69,39 @@ function _apprBrowser(action, body = {}) {
 }
 
 // 动作说明:条目第一行要写清同意的是什么。
+const _APPR_STEP = { click: "点击", check: "勾选", uncheck: "取消勾选", hover: "悬停", fill: "填写", select: "选择",
+  type: "输入", press: "按键" };
+// 连续执行的步骤清单。名称和要写进页面的内容给全文:没看到的部分不能算同意过。
+function _apprStep(s) {
+  const value = s.value === undefined ? "" : "：" + (s.value === "" ? "清空" : s.value);
+  return (_APPR_STEP[s.action] || s.action) + "「" + (s.target?.name || "") + "」" + value + (s.key ? "：" + s.key : "");
+}
+function _apprPlan(after, op) {
+  const steps = op.name === "plan" && Array.isArray(op.input?.steps) ? op.input.steps : [];
+  let list = after.parentElement?.querySelector(".hs-plan");
+  if (!steps.length) { list?.remove(); return false; }
+  if (list?.dataset.op === op.id) return true;      // 步骤提交后不会变,不必重画
+  if (!list) {
+    list = document.createElement("ol");
+    list.className = "hs-plan";
+    after.after(list);
+  }
+  list.dataset.op = op.id;
+  list.replaceChildren(...steps.map((step) => {
+    const row = document.createElement("li");
+    row.textContent = _apprStep(step);
+    if (step.confirm) {
+      const mark = document.createElement("span");
+      mark.textContent = "执行前再问你";
+      row.appendChild(mark);
+    }
+    return row;
+  }));
+  return true;
+}
+
 const _APPR_WHAT = {
+  plan: (o) => `连续执行 ${o.input?.steps?.length || 0} 步`,
   open: (o) => `打开网页${(o.input && o.input.url) ? "：" + o.input.url : ""}`,
   navigate: (o) => `跳转到${(o.input && o.input.url) ? " " + o.input.url : "网页"}`,
   click: () => "点击页面元素",
@@ -197,7 +229,7 @@ function _apprInputText(op) {
   }
   const i = op.input || {};
   const bits = [];
-  if (String(op.intent || "").trim()) bits.push(_apprDesc(op));
+  if (String(op.intent || "").trim() || op.name === "plan") bits.push(_apprDesc(op));
   if (i.url) bits.push(i.url);
   if (i.selector) bits.push("选择器 " + i.selector);
   else if (i.node_id) bits.push("节点 " + i.node_id);
@@ -543,7 +575,9 @@ function _apprNodePaint(el, op) {
   el.querySelector(".appr-sub").textContent = _apprContext(op);
   el.querySelector(".appr-age").textContent = typeof hsSituationAgo === "function"
     ? hsSituationAgo(Number(op.created_at || 0) * 1000) : "";
-  el.querySelector(".appr-what").textContent = _apprInputText(op);
+  const what = el.querySelector(".appr-what");
+  what.textContent = _apprInputText(op);
+  el.classList.toggle("plan", _apprPlan(what, op));
   const pending = _apprPending(op);
   const busy = _apprReplying.has(op.id);
   const acts = el.querySelector(".appr-actions");
@@ -928,6 +962,7 @@ function _apprPaint(el, op) {
   const t2 = el.querySelector(".hs-t2");
   t2.textContent = sub;
   t2.title = _apprInputText(op);
+  _apprPlan(t2, op);
   const t3 = el.querySelector(".hs-t3");
   if (t3) {
     t3.hidden = false;

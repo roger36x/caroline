@@ -23,6 +23,14 @@ The [Runtime](../../../caroline/lib/app_control/runtime.py) persists leases, ope
 
 Pages the Agent opens itself and user pages it takes over are handled separately; settings and authorization screens are protected. The native browser bridge handles observation and actions, while background execution and waiting are recovered from the corresponding operation state; a foreground DOM lease must not pose as long-term authorization.
 
+## Running several steps in a row
+
+[plan_run.py](../../../caroline/lib/app_control/plan_run.py) submits 2-8 steps as one `plan` operation. After a single confirmation it is `executing` and is never dispatched itself; each step becomes an ordinary operation under the existing dispatch, timeout, pause, and receipt rules, with `plan_id` pointing back to the group. Steps covered by the group confirmation are recorded as `approved:plan`.
+
+- Before each step the page is read again, the unique element is matched by role and name, and the action is bound to that node and version. Covered steps skip the whole-page comparison, so a short gap remains between check and click; separately confirmed steps keep it.
+- [plan.py](../../../caroline/lib/app_control/plan.py) decides which steps need their own confirmation. Only a short list of explicit button names is covered; all others ask again. Names come from the website and do not prove the real effect.
+- The run stops at the first step that does not succeed, without redoing it or picking another target. After a runtime restart the group is marked failed with an unknown outcome and does not resume.
+
 ## Reading browser documents
 
 A successful `open` means only that the tab was created. `inspect document` reads after the main document commits; it waits 3 seconds by default, and `settle_ms=0` skips only the stability wait without skipping navigation checks. `settled=true` means only that loading has finished and two consecutive samples in the same navigation epoch matched on URL, document identity, and node count; it does not prove that business results have updated. A real page may legitimately have zero operable nodes. A committed page may return `settled=false` when the wait budget expires.

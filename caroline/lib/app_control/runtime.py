@@ -25,6 +25,7 @@ from workbench import _wb_apps_read
 from . import observe_after as filter_summary
 from .manifest import action_spec, validate_agent_control, validate_value
 from .native_l1 import NATIVE_OBSERVATION_TIMEOUT_MS, NativeL1Mixin
+from .plan_run import PlanMixin
 
 
 # 等人确认的期限。比动作超时宽得多:人要拿起手机、点开卡片,几秒钟不够。
@@ -92,7 +93,7 @@ def _clean_intent(value):
     return text[:160]
 
 
-class AppControlRuntime(NativeL1Mixin):
+class AppControlRuntime(PlanMixin, NativeL1Mixin):
     def __init__(self, db_path=None, apps_provider=None, clock=None, evidence_dir=None):
         self.db_path = db_path or os.path.join(DATA_HOME, "app-control.sqlite3")
         self.apps_provider = apps_provider or self._read_apps
@@ -113,6 +114,7 @@ class AppControlRuntime(NativeL1Mixin):
         self.db.row_factory = sqlite3.Row
         self._schema()
         self._migrate()
+        self._plan_schema()
         self._recover()
 
     def close(self):
@@ -361,6 +363,7 @@ class AppControlRuntime(NativeL1Mixin):
                 self._fence_unconfirmed_write(row, now)
                 self._event("failed", row["app_id"], row["resource_id"],
                             row["lease_id"], row["id"], {"reason": "runtime_restarted"})
+            self._plan_recover(now)
 
     @staticmethod
     def _read_apps():
@@ -881,6 +884,7 @@ class AppControlRuntime(NativeL1Mixin):
             self._event("lease_revoked", row["app_id"], row["resource_id"], row["id"],
                         payload={"reason": "ttl"})
         self._invalidate_dead_lease_targets_locked()
+        self._advance_plans()
 
     @staticmethod
     def _lease_dict(row):
@@ -905,7 +909,7 @@ class AppControlRuntime(NativeL1Mixin):
         out.pop('approval_ticket_expires_at', None)
         out.pop('approval_ticket_used_at', None)
         status = out.get('status')
-        out['next_step'] = ('wait_operation' if status in ('queued', 'running', 'waiting_user') else
+        out['next_step'] = ('wait_operation' if status in ('queued', 'running', 'waiting_user', 'executing') else
                             'stop' if status in ('rejected', 'cancelled') else
                             'inspect_or_verify_postcondition' if status == 'succeeded' else
                             'inspect_before_new_request')
@@ -1339,8 +1343,61 @@ class AppControlRuntime(NativeL1Mixin):
     # 无用户身份、由 agent 自己打开的资源:敏感观察免逐次审批。
     _APPROVAL_EXEMPT_SCOPES = frozenset({"agent-owned-isolated-tab"})
 
+    @staticmethod
+    def _check_action_input(control, spec, name, value, expected_version):
+        errors = validate_value(spec.get("input_schema") or {}, value, "input")
+        if errors:
+            raise AppControlError("; ".join(errors), 422)
+        def validate_target(target, label=""):
+            target = target if isinstance(target, dict) else {}
+            locator = target.get("locator")
+            if locator is not None and not any(locator.get(key) for key in (
+                    "selector", "role", "name", "text", "test_id")):
+                raise AppControlError("%slocator 至少提供 selector、role、name、text 或 test_id"
+                                      % label, 422)
+            if not (target.get("node_id") or target.get("selector") or locator):
+                raise AppControlError("%s必须提供 node_id、selector 或 locator" % label, 422)
+
+        if value.get("locator") is not None:
+            validate_target(value)
+        if name in {"fill", "select", "click", "hover", "dblclick", "check", "uncheck",
+                    "focus", "blur"} and not (
+                value.get("node_id") or value.get("selector") or value.get("locator")):
+            raise AppControlError("该动作必须提供 node_id、selector 或 locator", 422)
+        if name == "drag":
+            validate_target(value.get("source"), "source ")
+            validate_target(value.get("target"), "target ")
+        if name == "select":
+            has_value = isinstance(value.get("value"), str)
+            has_values = isinstance(value.get("values"), list) and bool(value.get("values"))
+            if has_value == has_values:
+                raise AppControlError("select 必须且只能提供 value 或非空 values", 422)
+        if name == "wait" and any(value.get(key) is not None for key in
+                                  ("state", "value", "values")) and not (
+                value.get("selector") or value.get("locator")):
+            raise AppControlError("wait 使用状态或值条件时必须提供 selector 或 locator", 422)
+        condition = value.get('wait_for') if name != 'wait' else value
+        if condition is not None:
+            if name != 'wait':
+                wait_spec = action_spec(control, 'wait')
+                errors = validate_value(wait_spec['input_schema'], condition, 'input.wait_for')
+                if errors:
+                    raise AppControlError('; '.join(errors), 422)
+            if name != 'wait' and not any(condition.get(k) for k in
+                    ('selector', 'locator', 'text', 'url', 'network_idle', 'value', 'values')):
+                raise AppControlError("wait_for 必须提供可观察条件", 422)
+            if condition.get('locator') is not None:
+                validate_target(condition, 'wait_for ')
+            if any(condition.get(key) is not None for key in ('state', 'value', 'values')) and not (
+                    condition.get('selector') or condition.get('locator')):
+                raise AppControlError("等待状态或值必须提供 selector 或 locator", 422)
+        # 坐标没有 DOM 节点身份可复核，只能绑定最近一次结构化观察。没有版本时，
+        # 页面在截图与点击之间发生滚动/重排也看不出来，宁可拒绝也不能点错对象。
+        if name == "coordinate_click" and not expected_version:
+            raise AppControlError("坐标点击必须提供最近一次 inspect 的 expected_version", 422)
+
     def act(self, lease_id, session_id, name, value, expected_version="", idempotency_key="",
-            anchor=None, intent="", *, observe_after=None):
+            anchor=None, intent="", *, observe_after=None, plan=None):
         with self._lock, self.db:
             lease = self._active_lease(lease_id, session_id)
             if observe_after is not None:
@@ -1353,61 +1410,14 @@ class AppControlRuntime(NativeL1Mixin):
                 raise AppControlError("动作未声明:%s" % name, 404)
             if observe_after is not None and not self._filter_declared(control):
                 raise AppControlError('observe_after_unsupported', 409)
-            errors = validate_value(spec.get("input_schema") or {}, value, "input")
-            if errors:
-                raise AppControlError("; ".join(errors), 422)
-            def validate_target(target, label=""):
-                target = target if isinstance(target, dict) else {}
-                locator = target.get("locator")
-                if locator is not None and not any(locator.get(key) for key in (
-                        "selector", "role", "name", "text", "test_id")):
-                    raise AppControlError("%slocator 至少提供 selector、role、name、text 或 test_id"
-                                          % label, 422)
-                if not (target.get("node_id") or target.get("selector") or locator):
-                    raise AppControlError("%s必须提供 node_id、selector 或 locator" % label, 422)
-
-            if value.get("locator") is not None:
-                validate_target(value)
-            if name in {"fill", "select", "click", "hover", "dblclick", "check", "uncheck",
-                        "focus", "blur"} and not (
-                    value.get("node_id") or value.get("selector") or value.get("locator")):
-                raise AppControlError("该动作必须提供 node_id、selector 或 locator", 422)
-            if name == "drag":
-                validate_target(value.get("source"), "source ")
-                validate_target(value.get("target"), "target ")
-            if name == "select":
-                has_value = isinstance(value.get("value"), str)
-                has_values = isinstance(value.get("values"), list) and bool(value.get("values"))
-                if has_value == has_values:
-                    raise AppControlError("select 必须且只能提供 value 或非空 values", 422)
-            if name == "wait" and any(value.get(key) is not None for key in
-                                      ("state", "value", "values")) and not (
-                    value.get("selector") or value.get("locator")):
-                raise AppControlError("wait 使用状态或值条件时必须提供 selector 或 locator", 422)
-            condition = value.get('wait_for') if name != 'wait' else value
-            if condition is not None:
-                if name != 'wait':
-                    wait_spec = action_spec(control, 'wait')
-                    errors = validate_value(wait_spec['input_schema'], condition, 'input.wait_for')
-                    if errors:
-                        raise AppControlError('; '.join(errors), 422)
-                if name != 'wait' and not any(condition.get(k) for k in
-                        ('selector', 'locator', 'text', 'url', 'network_idle', 'value', 'values')):
-                    raise AppControlError("wait_for 必须提供可观察条件", 422)
-                if condition.get('locator') is not None:
-                    validate_target(condition, 'wait_for ')
-                if any(condition.get(key) is not None for key in ('state', 'value', 'values')) and not (
-                        condition.get('selector') or condition.get('locator')):
-                    raise AppControlError("等待状态或值必须提供 selector 或 locator", 422)
-            # 坐标没有 DOM 节点身份可复核，只能绑定最近一次结构化观察。没有版本时，
-            # 页面在截图与点击之间发生滚动/重排也看不出来，宁可拒绝也不能点错对象。
-            if name == "coordinate_click" and not expected_version:
-                raise AppControlError("坐标点击必须提供最近一次 inspect 的 expected_version", 422)
-        return self._enqueue(
-            lease_id, session_id, "act", name, value, spec["effect"], spec["timeout_ms"],
-            spec["idempotency"], expected_version, idempotency_key,
-            approval=spec.get("approval", "risk_based"), anchor=anchor, intent=intent, observe_after=observe_after,
-        )
+            self._check_action_input(control, spec, name, value, expected_version)
+        args = (lease_id, session_id, "act", name, value, spec["effect"], spec["timeout_ms"],
+                spec["idempotency"], expected_version, idempotency_key)
+        options = dict(approval=spec.get("approval", "risk_based"), anchor=anchor, intent=intent)
+        if plan:
+            # 推进时已持有账本锁，不能再去取重启协调的锁；重启时宿主领不到新动作，效果相同。
+            return self._enqueue_admitted(*args, **options, plan=plan)
+        return self._enqueue(*args, **options, observe_after=observe_after)
 
     def _begin_wait(self, row, condition, action_output=None):
         now = self.clock()
@@ -1479,7 +1489,7 @@ class AppControlRuntime(NativeL1Mixin):
                     or _contains_key(value, "values")):
                 continue
             name = row["name"]
-            if name in {"open", "activate", "handoff", "close"}:
+            if name in {"open", "activate", "handoff", "close", "plan"}:
                 continue
             if name in {"click", "press", "scroll"} and not (
                     value.get("selector") or value.get("locator")):
@@ -1553,7 +1563,7 @@ class AppControlRuntime(NativeL1Mixin):
 
     def _enqueue_admitted(self, lease_id, session_id, kind, name, value, effect, timeout_ms,
                  idempotency, expected_version, idempotency_key, approval="risk_based", anchor=None,
-                 intent="", observe_after=None):
+                 intent="", observe_after=None, plan=None):
         now = self.clock()
         anchor = anchor if isinstance(anchor, dict) else {}
         intent = _clean_intent(intent)
@@ -1568,6 +1578,8 @@ class AppControlRuntime(NativeL1Mixin):
                 ).fetchone()
                 if old:
                     return self._operation_dict(old)
+            if not plan and self._plan_running(lease_id):
+                raise AppControlError("plan_in_progress: 连续操作还在执行，请等它结束", 409)
             if self._is_native(lease["app_id"]):
                 if kind != "inspect" or effect != "read_only":
                     raise AppControlError("原生 L1 只允许只读观察", 409)
@@ -1600,8 +1612,11 @@ class AppControlRuntime(NativeL1Mixin):
             # 普通用户标签和带身份标签仍按 destructive 动作要求确认。
             own_isolated_close = (name == "close" and lease["kind"] == "agent_isolated")
             needs_approval = (approval == "always" or effect in WRITE_EFFECTS) and not own_isolated_close
+            covered = bool(plan and needs_approval and not plan["confirm"])
+            if plan:
+                needs_approval = plan["confirm"]
             status = "waiting_user" if needs_approval else "queued"
-            approval_state = "pending" if needs_approval else "not_required"
+            approval_state = "pending" if needs_approval else "approved:plan" if covered else "not_required"
             # 见下:落库之后再推飞书。这里只记一笔,推送不能在锁里做——lark-cli 是子进程,
             # 慢的时候几秒,占着锁会把整个 runtime 卡住。
             self.db.execute(
@@ -1615,6 +1630,8 @@ class AppControlRuntime(NativeL1Mixin):
                  kind, name, effect, intent, _json(value), expected_version or "", idempotency_key or "",
                  int(timeout_ms), status, approval_state, current, now, now),
             )
+            if plan:
+                self.db.execute('UPDATE operations SET plan_id=? WHERE id=?', (plan["id"], operation_id))
             if observe_after is not None:
                 self.db.execute('UPDATE operations SET observe_after_json=? WHERE id=?',
                                 (_json(observe_after), operation_id))
@@ -1812,7 +1829,8 @@ class AppControlRuntime(NativeL1Mixin):
                      int(anchor.get("after_part_index") or 0), operation_id))
             if approved:
                 self.db.execute(
-                    "UPDATE operations SET status='queued',approval_state=?,updated_at=?,"
+                    "UPDATE operations SET status=CASE WHEN name='plan' THEN 'executing' ELSE 'queued' END,"
+                    "approval_state=?,updated_at=?,"
                     "approval_ticket_hash='',approval_ticket_used_at=COALESCE(approval_ticket_used_at,?) "
                     "WHERE id=?",
                     ("approved:" + approver, now, now, operation_id),
@@ -1879,7 +1897,7 @@ class AppControlRuntime(NativeL1Mixin):
         with self._lock:
             return not self._dispatch_closed and not self.db.execute(
                 "SELECT 1 FROM leases WHERE status IN ('offered','active','paused') "
-                "UNION ALL SELECT 1 FROM operations WHERE status IN ('queued','waiting_user','running') LIMIT 1"
+                "UNION ALL SELECT 1 FROM operations WHERE status IN ('queued','waiting_user','running','executing') LIMIT 1"
             ).fetchone()
 
     def wait_for_dispatch(self, first, timeout=2.8):
@@ -2070,7 +2088,7 @@ class AppControlRuntime(NativeL1Mixin):
         with self._lock, self.db:
             self._expire()
             rows = self.db.execute(
-                "SELECT * FROM operations WHERE approval_state NOT IN ('', 'not_required') "
+                "SELECT * FROM operations WHERE approval_state NOT IN ('', 'not_required', 'approved:plan') "
                 "ORDER BY created_at DESC LIMIT ?", (max(1, min(int(limit or 200), 500)),)
             ).fetchall()
             return self._with_page([self._operation_dict(r) for r in reversed(rows)])

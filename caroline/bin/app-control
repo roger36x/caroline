@@ -252,6 +252,12 @@ def main():
     act.add_argument("--idempotency-key", default="")
     act.add_argument("--timeout", type=int, default=900)
     act.add_argument("--intent", default="", help="给用户审批时显示的一句话执行目的")
+    plan = sub.add_parser("run", help="一次提交多步：用户确认一次，逐步核对后连续执行，只返回变化")
+    plan.add_argument("steps", help="步骤 JSON 数组，或 - 表示从标准输入读取")
+    plan.add_argument("--expected-version", required=True, help="最近一次 inspect 的版本")
+    plan.add_argument("--idempotency-key", required=True)
+    plan.add_argument("--intent", required=True, help="给用户审批时显示的一句话执行目的")
+    plan.add_argument("--timeout", type=int, default=900)
     status = sub.add_parser("status", help="查询动作状态")
     status.add_argument("operation_id")
     waiting = sub.add_parser("wait", help="等待动作形成最终状态")
@@ -334,6 +340,17 @@ def main():
             "intent": args.intent, **extra,
         })
         result = wait_terminal(operation, args.timeout, session_id(args))
+    elif args.command == "run":
+        try:
+            steps = json.loads(sys.stdin.read() if args.steps == "-" else args.steps)
+        except ValueError as exc:
+            raise RuntimeError("steps 必须是 JSON 数组:%s" % exc)
+        operation = request("/workbench/app-control/plan", {
+            "lease_id": lease(args), "session_id": session_id(args), "steps": steps,
+            "expected_version": args.expected_version, "idempotency_key": args.idempotency_key,
+            "intent": args.intent})
+        result = wait_terminal(operation, args.timeout, session_id(args))
+        result.pop("input", None)       # 步骤是调用方刚传进来的，不再回显
     elif args.command == "status":
         result = request("/workbench/app-control/operations/%s?%s" % (
             urllib.parse.quote(args.operation_id),

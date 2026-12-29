@@ -270,6 +270,14 @@ def handle(h, path, query, method):
                         str(b.get("intent") or ""), observe_after=b.get('observe_after'))
             return _ok(h, op, 202)
 
+        if path == PREFIX + "/plan" and method == "POST":
+            b = _body(h)
+            sid = _agent(h, b.get("session_id"))
+            return _ok(h, rt.submit_plan(str(b.get("lease_id") or ""), sid, b.get("steps"),
+                                         str(b.get("expected_version") or ""),
+                                         str(b.get("idempotency_key") or ""), _turn_anchor(sid),
+                                         str(b.get("intent") or "")), 202)
+
         if path == PREFIX + "/yield" and method == "POST":
             b = _body(h)
             sid = _agent(h, b.get("session_id"))

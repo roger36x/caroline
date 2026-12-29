@@ -150,6 +150,28 @@ TOOLS = [
                                     "input": {"type": "object"},
                                     "expected_version": {"type": "string", "default": ""},
                                     "idempotency_key": {"type": "string", "default": ""}}}},
+    {"name": "app_run",
+     "description": "在内置浏览器里一次提交 2–8 步：用户确认一次，逐步核对后连续执行，只返回结果和页面变化。"
+                    "提交、删除、发布等步骤执行时仍会单独确认。随后用 app_operation 等待结果。",
+     "inputSchema": {"type": "object", "additionalProperties": False,
+                     "required": ["lease_id", "steps", "expected_version", "idempotency_key", "intent"],
+                     "properties": {"lease_id": {"type": "string"},
+                                    "steps": {"type": "array", "minItems": 2, "maxItems": 8, "items": {
+                                        "type": "object", "additionalProperties": False,
+                                        "required": ["action", "target"],
+                                        "properties": {
+                                            "action": {"type": "string", "enum": [
+                                                "click", "check", "uncheck", "hover", "fill", "select", "type", "press"]},
+                                            "target": {"type": "object", "additionalProperties": False,
+                                                       "required": ["role", "name"],
+                                                       "properties": {"role": {"type": "string"},
+                                                                      "name": {"type": "string"},
+                                                                      "node_id": {"type": "string"}}},
+                                            "value": {"type": "string"}, "key": {"type": "string"},
+                                            "expect": {"type": "object"}}}},
+                                    "expected_version": {"type": "string"},
+                                    "idempotency_key": {"type": "string"},
+                                    "intent": {"type": "string"}}}},
     {"name": "app_operation", "description": "查询 App Control 动作及回执状态。",
      "inputSchema": {"type": "object", "additionalProperties": False,
                      "required": ["operation_id"],
@@ -176,6 +198,9 @@ TOOL_DESCRIPTIONS_EN = {
     "app_inspect": "Read the structured state or a screenshot of a delegated app.",
     "app_act": "Request an app action declared in the manifest; risky actions still need "
                "Caroline approval.",
+    "app_run": "Submit 2-8 steps at once in the built-in browser: the user confirms once, each step is "
+               "verified and run in order, and only the result and page changes come back. Steps such as "
+               "submit, delete or publish still ask separately. Then wait with app_operation.",
     "app_operation": "Query an App Control action and its receipt status.",
     "app_yield": "Return control of an app held by the current agent.",
 }
@@ -241,6 +266,11 @@ def call(name, args):
             "session_id": SESSION_ID, "lease_id": args.get("lease_id") or "", **extra,
             "action": args.get("action") or "", "input": args.get("input") or {},
             "expected_version": args.get("expected_version") or "",
+            "idempotency_key": args.get("idempotency_key") or ""}, timeout=5)
+    if name == "app_run":
+        return request("/workbench/app-control/plan", {
+            "session_id": SESSION_ID, "lease_id": args.get("lease_id") or "", "steps": args.get("steps"),
+            "expected_version": args.get("expected_version") or "", "intent": args.get("intent") or "",
             "idempotency_key": args.get("idempotency_key") or ""}, timeout=5)
     if name == "app_operation":
         op_id = urllib.parse.quote(str(args.get("operation_id") or ""), safe="")

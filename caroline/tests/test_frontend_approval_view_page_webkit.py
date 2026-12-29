@@ -47,7 +47,8 @@ async function api(path, opts) {
   return JSON.parse(JSON.stringify(ledger));
 }
 const card = () => $('#turn .hs-approval'), height = el => el.getBoundingClientRect().height;
-const settle = () => new Promise(ok => setTimeout(ok, 60));
+// 重画排在下一帧；窗口在屏幕外时帧会被推迟，只等固定时间会偶发读到旧内容。
+const settle = () => new Promise(ok => requestAnimationFrame(() => setTimeout(ok, 60)));
 ''' + PLACE
 
 
@@ -231,3 +232,39 @@ async function run() {
   assert(notice.hidden, 'leaves on its own');
 }
 ''' % ('true' if allow else 'false', 'true' if agent else 'false'), width, 800, 'dark')
+
+
+@pytest.mark.desktop
+@pytest.mark.parametrize('width,theme', [(720, 'dark'), (360, 'light')])
+def test_group_card_lists_every_step_in_full(webkit, width, theme):
+    """2026-12-29 连续执行：确认一次就做完整组，没显示出来的步骤和内容不能算同意过。"""
+    webkit(BODY % width, STUBS + APPROVAL + BROWSER + r'''
+async function run() {
+  const long = '说明'.repeat(400) + '结尾';
+  Object.assign(op, {name: 'plan', intent: '把实例名称改为 demo', input: {steps: [
+    {action: 'click', target: {role: 'button', name: '编辑'}, expect: {text: 'x'}},
+    {action: 'fill', target: {role: 'textbox', name: '<b>名称</b>'}, value: long},
+    {action: 'fill', target: {role: 'textbox', name: '备注'}, value: ''},
+    {action: 'press', target: {role: 'textbox', name: '名称'}, key: 'Enter', confirm: true},
+    {action: 'click', target: {role: 'button', name: '提交'}, confirm: true}]}});
+  await apprPoll(); await settle();
+  const c = card(), list = c.querySelector('.hs-plan'), rows = [...list.children];
+  assert(c.querySelector('.hs-t2').textContent.includes('连续执行 5 步'), 'count: ' + c.querySelector('.hs-t2').textContent);
+  for (const line of [c, $('#appr-notice')].map(x => x.querySelector('.hs-t2')))
+    assert(line.textContent.endsWith('这会写入外部系统') && line.scrollWidth <= line.clientWidth && line.scrollHeight <= line.clientHeight + 1,
+      'the risk is never cut off');
+  assert(rows.length === 5 && rows[0].textContent === '点击「编辑」', 'all steps');
+  assert(rows[1].textContent === '填写「<b>名称</b>」：' + long && !list.querySelector('b'), 'value in full, as text');
+  assert(rows[2].textContent === '填写「备注」：清空', 'clearing is spelled out');
+  assert(rows.filter(r => r.querySelector('span')).length === 2 && rows[4].textContent === '点击「提交」执行前再问你', 'marks');
+  const box = c.getBoundingClientRect(), pill = c.querySelector('.hs-pill').getBoundingClientRect();
+  assert(list.scrollHeight > list.clientHeight && list.clientHeight <= innerHeight * .4 + 1, 'long content scrolls');
+  assert(pill.right <= box.right && pill.bottom <= box.bottom && pill.bottom <= innerHeight, 'buttons reachable');
+  list.scrollTop = 30; apprRehost(true);
+  assert(c.querySelector('.hs-plan') === list && list.scrollTop === 30, 'polling keeps the reading position');
+  const item = _apprNode(op);
+  $('#main').append(item);
+  assert(item.querySelectorAll('.hs-plan > li').length === 5 && item.querySelector('.hs-plan').offsetHeight > 0,
+    'the info card shows the steps next to its allow button');
+}
+''', width + 60, 800, theme)
