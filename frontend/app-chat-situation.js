@@ -3,6 +3,7 @@
 
 const HS_SIT_PROJECT_LIMIT = 3;
 const HS_SIT_ARTIFACT_LIMIT = 4;
+const HS_SIT_DIR_LIMIT = 100;
 // 与工作流项目菜单复用同一枚打开的文件夹，随主题继承文字颜色。
 const HS_SIT_FOLDER_ICON = '<span class="ico-folder-open" aria-hidden="true"></span>';
 // 会话区至少留 640px，侧栏至少留 320px；按实际主区宽度算，不按整窗宽度算。
@@ -524,6 +525,68 @@ function hsSituationArtifactClusters(items) {
   return entries;
 }
 
+// 目录里的文件没有后端给的 kind,按扩展名归类,与 caroline/lib/artifacts.py 的 _EXT_KIND 一致。
+function hsSituationFileKind(name) {
+  const ext = (String(name).toLowerCase().match(/\.([^.]+)$/) || [])[1] || '';
+  if (/^(md|markdown|txt|pdf|docx)$/.test(ext)) return 'doc';
+  if (/^html?$/.test(ext)) return 'page';
+  if (/^(png|jpe?g|gif|webp|svg|excalidraw)$/.test(ext)) return 'image';
+  if (/^(csv|jsonl?|tsv|xlsx)$/.test(ext)) return 'data';
+  return 'other';
+}
+
+// 目录型制品就地展开。内容在展开时才读取,重画时从 v.artifactDirs 取,不会合上也不重复请求。
+function hsSituationDirHtml(v, path, label, extraClass) {
+  const key = 'dir:' + path;
+  const isOpen = v.artifactOpenSeries.has(key);
+  const row = v.artifactDirs.get(path);
+  const muted = (text) => '<div class="hs-sit-muted">' + hsEsc(text) + '</div>';
+  let body = '';
+  if (isOpen) {
+    const items = row && row.items;
+    if (row && row.error) body = muted(DeskI18n.t('sit.dirUnavailable'));
+    else if (!items) body = muted(DeskI18n.t('common.loading'));
+    else if (!items.length) body = muted(DeskI18n.t('sit.dirEmpty'));
+    else {
+      body = items.slice(0, HS_SIT_DIR_LIMIT).map((item) => item.type === 'dir'
+        ? hsSituationDirHtml(v, path + '/' + item.name, hsEsc(item.name), '')
+        : '<button type="button" class="hs-sit-artifact" data-artifact-file="' + hsEsc(path + '/' + item.name) + '">'
+          + '<span class="hs-sit-icon" aria-hidden="true">'
+          + hsSituationArtifactIcon({ kind: hsSituationFileKind(item.name) }) + '</span>'
+          + '<span class="hs-sit-artifact-name">' + hsEsc(item.name) + '</span></button>').join('');
+      if (items.length > HS_SIT_DIR_LIMIT) {
+        body += muted(DeskI18n.t('sit.dirLimited', { shown: HS_SIT_DIR_LIMIT, count: items.length }));
+      }
+    }
+  }
+  return '<div class="hs-sit-artifact-series' + (isOpen ? ' open' : '') + (extraClass ? ' ' + extraClass : '') + '">'
+    + '<button type="button" class="hs-sit-artifact-group" data-series-key="' + hsEsc(key)
+      + '" data-dir-path="' + hsEsc(path) + '" aria-expanded="' + isOpen + '">'
+      + '<span class="hs-sit-icon" aria-hidden="true">' + HS_SIT_FOLDER_ICON + '</span>'
+      + '<span class="hs-sit-artifact-group-name">' + label + '</span>'
+      + '<span class="hs-sit-artifact-group-pill">' + (row && row.items ? row.items.length + ' ' : '')
+        + '<span aria-hidden="true">' + (isOpen ? '▾' : '▸') + '</span></span>'
+    + '</button><div class="hs-sit-artifact-children">' + body + '</div></div>';
+}
+
+async function hsSituationLoadDir(v, path, at) {
+  const dirs = v.artifactDirs;
+  const domain = String(((v.situation || {}).domain) || '').split(':', 1)[0];
+  const row = { at, items: (dirs.get(path) || {}).items };
+  dirs.set(path, row);
+  try {
+    const data = await api('/workbench/fs?root=_desktop&path='
+      + encodeURIComponent('domains/' + domain + '/' + path), { timeout: 30000 });
+    if (!data || !Array.isArray(data.items)) throw new Error('bad directory listing');
+    row.items = data.items;
+  } catch (error) {
+    row.error = true;
+    console.warn('制品目录读取失败', path, error);
+  }
+  // 途中切了助理或又读了一次:旧结果不画。
+  if (v.artifactDirs === dirs && dirs.get(path) === row) hsSituationPaintArtifacts(v);
+}
+
 function hsSituationPaintArtifacts(v) {
   const sec = v.el.querySelector('.hs-sit-artifacts');
   const list = v.el.querySelector('.hs-sit-artifact-list');
@@ -535,6 +598,7 @@ function hsSituationPaintArtifacts(v) {
   if (v.artifactDomain !== undefined && v.artifactDomain !== domain) {
     v.artifactQuery = '';
     v.artifactOpenSeries = new Set();
+    v.artifactDirs = new Map();
     const filterInput = v.el.querySelector('.hs-sit-artifact-filter');
     if (filterInput) filterInput.value = '';
     const clearBtn = v.el.querySelector('.hs-sit-artifact-clear');
@@ -556,12 +620,18 @@ function hsSituationPaintArtifacts(v) {
   }
   const query = String(v.artifactQuery || '').trim().toLowerCase();
   const openSeries = v.artifactOpenSeries instanceof Set ? v.artifactOpenSeries : (v.artifactOpenSeries = new Set());
+  if (!(v.artifactDirs instanceof Map)) v.artifactDirs = new Map();
+  // 重画会换掉按钮,键盘焦点要还给同一个组头。
+  const focusedKey = list.contains(document.activeElement) ? document.activeElement.dataset.seriesKey : '';
   sec.classList.toggle('filtering', Boolean(query));
   const rowHtml = (member, extraClass, seriesKey) => {
     let label = hsEsc(member.title);
     if (seriesKey && member.title.startsWith(seriesKey) && member.title.length > seriesKey.length) {
       const rest = member.title.slice(seriesKey.length).replace(/^[-_·\s]+/, '');
       if (rest) label = '<span class="hs-sit-artifact-prefix">' + hsEsc(seriesKey) + ' · </span>' + hsEsc(rest);
+    }
+    if (member.item.kind === 'dir' && !member.item.entry && member.item.path) {
+      return hsSituationDirHtml(v, member.item.path, label, extraClass);
     }
     return '<button type="button" class="hs-sit-artifact' + (extraClass ? ' ' + extraClass : '')
       + '" data-artifact-index="' + member.index + '">'
@@ -631,11 +701,28 @@ function hsSituationPaintArtifacts(v) {
     DeskI18n.bind(more, sec.classList.contains('open') ? 'common.less' : 'sit.moreArtifacts', { count: items.length });
   }
   list.querySelectorAll('.hs-sit-artifact').forEach((row) => {
-    const item = items[Number(row.dataset.artifactIndex)];
+    const file = row.dataset.artifactFile;
+    const item = file ? { path: file, ref: file.split('/').pop() } : items[Number(row.dataset.artifactIndex)];
     row.onclick = () => hsSituationOpenArtifact(v, item);
     hsSituationTipBind(row, item && item.note ? item.note : (item ? item.ref : ''));
   });
   list.querySelectorAll('.hs-sit-artifact-group').forEach((btn) => {
+    const dirPath = btn.dataset.dirPath;
+    if (dirPath) {
+      const item = items.find((it) => it.path === dirPath);
+      const key = btn.dataset.seriesKey;
+      if (item) hsSituationTipBind(btn, item.note || item.ref);
+      btn.onclick = () => {
+        if (openSeries.delete(key)) { hsSituationPaintArtifacts(v); return; }
+        openSeries.add(key);
+        hsSituationLoadDir(v, dirPath, item && item.at);      // 每次展开都重新读,失败后再点一次即重试
+        hsSituationPaintArtifacts(v);
+      };
+      // 展开期间目录有增删(修改时间变了),跟着更新。
+      const row = v.artifactDirs.get(dirPath);
+      if (item && row && openSeries.has(key) && row.at !== item.at) hsSituationLoadDir(v, dirPath, item.at);
+      return;
+    }
     btn.onclick = () => {
       const key = btn.dataset.seriesKey || '';
       const wrap = btn.closest('.hs-sit-artifact-series');
@@ -650,6 +737,10 @@ function hsSituationPaintArtifacts(v) {
       sec.classList.toggle('series-open', Boolean(list.querySelector('.hs-sit-artifact-series.open')));
     };
   });
+  if (focusedKey) {
+    [...list.querySelectorAll('.hs-sit-artifact-group')]
+      .find((btn) => btn.dataset.seriesKey === focusedKey)?.focus({ preventScroll: true });
+  }
 }
 
 async function hsSituationSyncArtifacts(v) {

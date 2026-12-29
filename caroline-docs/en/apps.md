@@ -26,7 +26,7 @@ Reader imports and renders local EPUB, PDF, MOBI, AZW3, and TXT files with a loc
 
 ## File browser
 
-Opening a file from a session link or artifact previews documents, code, images, and web pages, with line-number jumping, relative document links, relative image path resolution in Markdown previews, "Open in app", and "Save as". Directory trees are no longer shown here; use Monaco IDE for folder browsing and editing.
+Opening a file from a session link or artifact previews documents, code, images, and web pages, with line-number jumping, relative document links, relative image path resolution in Markdown previews, "Open in app", and "Save as". Directory trees are no longer shown here; use Monaco IDE for folder browsing and editing. Folders in the artifact list expand in place; select a file to open it. Each folder shows up to 100 items. Folders with an `index.html` still open that page directly.
 
 ## Memo formatting
 
