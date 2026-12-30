@@ -591,9 +591,11 @@ async function onAppsChanged(rev) {
       const right = panel ? panel.getBoundingClientRect().right
         : composerBox ? Math.max(r.right, composerBox.getBoundingClientRect().right - 2)
         : r.right;
-      return { el: key, top: r.top + (key.clientTop || 0), right,
+      // 信息栏是 12px 圆角卡片，滑道上下各收 6px，滑到两端时不越出圆角。
+      const inset = key.matches?.(".hs-sit") ? 6 : 0;
+      return { el: key, top: r.top + (key.clientTop || 0) + inset, right,
                left: r.left || 0, bottom: r.top + (key.clientTop || 0) + key.clientHeight,
-               height: key.clientHeight, width: key.clientWidth,
+               height: key.clientHeight - inset * 2, width: key.clientWidth,
                visible: shown(key) && !drawerCovered(key, null) };
     }
     const fr = t._frame.getBoundingClientRect();

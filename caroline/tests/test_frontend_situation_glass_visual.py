@@ -1,4 +1,4 @@
-"""信息栏是按钮开合、浮在会话之上的侧栏；隔离 WebKit，不读取真实会话。"""
+"""信息栏是按钮开合、浮在会话之上的圆角卡片；隔离 WebKit，不读取真实会话。"""
 import pytest
 from frontend_context_webkit import function, webkit, pytestmark as _webkit_mark  # noqa: F401
 
@@ -34,8 +34,8 @@ async function run(){
  assert(hsSituationToggleActive(),'header button opens');
  assert(hsSituationPrefOpen()&&syncs===1,'opening preference and load');
  const r=sit.getBoundingClientRect(),p=page.getBoundingClientRect(),w=wrap.getBoundingClientRect(),c=composer.getBoundingClientRect();
- assert(Math.abs(r.top-p.top)<1&&Math.abs(r.bottom-p.bottom)<1,'full height sidebar');
- assert(Math.abs(r.width-Math.min(320,p.width*.82))<1&&Math.abs(p.right-r.right)<1,'drawer stays flush right without filling chat');
+ assert(Math.abs(r.top-p.top-8)<1&&Math.abs(p.bottom-r.bottom-8)<1,'8px gap above and below');
+ assert(Math.abs(r.width-Math.min(320,p.width*.82))<1&&Math.abs(p.right-r.right-8)<1,'8px gap on the right without filling chat');
  assert(r.left>p.left+32&&getComputedStyle(composer).visibility==='visible','chat remains visible');
  assert(!sit.contains(document.elementFromPoint(p.left+4,p.top+10)),'left side remains outside the drawer');
  assert(Math.abs(w.width-before.width)<1&&Math.abs(w.right-before.right)<1,'chat layout unchanged');
@@ -43,8 +43,9 @@ async function run(){
  assert(w.right>r.left&&c.right>r.left,'sidebar overlays conversation and input');
  const hit=document.elementFromPoint(r.left+20,c.top+c.height/2);
  assert(hit&&sit.contains(hit),'sidebar stacks above input');
- assert(getComputedStyle(sit).backgroundColor===getComputedStyle(document.querySelector('.br-view')).backgroundColor,'browser blank background');
- assert(getComputedStyle(sit).borderRadius==='0px'&&getComputedStyle(sit).boxShadow!=='none','edge shadow over chat');
+ const css=getComputedStyle(sit);
+ assert(css.borderRadius==='12px'&&css.boxShadow==='none','rounded card without shadow');
+ for(const side of ['Top','Right','Bottom','Left'])assert(parseFloat(css['border'+side+'Width'])>0,'outline on '+side);
  assert(hsSituationToggleActive()&&!hsSituationPrefOpen(),'button closes and remembers');
  assert(getComputedStyle(sit).display==='none'&&Math.abs(wrap.getBoundingClientRect().width-before.width)<1,'closing keeps chat width');
  assert(syncs===1,'closing does not reload');
@@ -52,8 +53,7 @@ async function run(){
 '''
     webkit('<main class="hs-page overlay-content" style="width:100%;height:844px">'
            '<div class="hs-wrap"><div class="hs-body"><div class="hs-stream hs-col">Synthetic chat</div></div></div>'
-           '<div class="hs-composer" style="height:80px;flex:0 0 80px">Synthetic input</div></main>'
-           '<div class="br-view" style="position:absolute;visibility:hidden"></div>',
+           '<div class="hs-composer" style="height:80px;flex:0 0 80px">Synthetic input</div></main>',
            script, width, 844, theme)
 
 

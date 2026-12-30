@@ -7001,19 +7001,21 @@ html[data-theme="light"] .hs-lr {
 .hs-page.hs-sit-compact .hs-lr-body { padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
 
 /* ---- 会话信息栏 -----------------------------------------------------------
-   项目、制品取工作流整体；回顾、变更只取当前会话。信息栏是贴右缘的侧栏，只由页头按钮
-   开合，任何窗口尺寸都不会自动弹出。打开时浮在会话右侧、遮挡其下的正文与输入框，会话布局
-   保持不变。审阅侧栏打开后由它接管右侧空间。 */
+   项目、制品取工作流整体；回顾、变更只取当前会话。信息栏是浮在会话右侧的圆角卡片，与顶部、
+   右缘、底部各留 8px，只由页头按钮开合，任何窗口尺寸都不会自动弹出。打开时遮挡其下的正文
+   与输入框，会话布局保持不变。审阅侧栏打开后由它接管右侧空间。 */
 .overlay-content.hs-page { position: relative; --hs-sit-w: 320px; }
 .hs-sit {
   --hs-sit-line: 1px;
-  display: none; position: absolute; top: 0; right: 0; bottom: 0; z-index: 10;
+  --hs-sit-gap: 8px;
+  display: none; position: absolute; z-index: 10;
+  top: var(--hs-sit-gap); right: var(--hs-sit-gap); bottom: max(var(--hs-sit-gap), env(safe-area-inset-bottom));
   width: min(var(--hs-sit-w), 82%); box-sizing: border-box; overflow: hidden auto; scrollbar-width: none;
-  padding-bottom: env(safe-area-inset-bottom); overscroll-behavior: contain;
+  overscroll-behavior: contain;
   color: var(--ink-55); background: var(--ink-10);
-  border-left: var(--edge-w) solid var(--edge-line);
+  border: var(--edge-w) solid var(--edge-line); border-radius: 12px;
 }
-/* 信息栏不加阴影，只留左侧细线。底色曾用 #181818（比正文 #131314 只亮一点又叠重阴影，
+/* 信息栏不加阴影，只留一圈细描边。底色曾用 #181818（比正文 #131314 只亮一点又叠重阴影，
    观感发灰），后改为与正文同色 #131314（用户反馈太黑）。现用与正文同色调、明显更亮一层的
    #1c1c1e(2026-12-09)。 */
 html:not([data-theme="light"]) .hs-sit { background: #1c1c1e; }
@@ -7298,7 +7300,7 @@ html[data-theme="light"] .hs-sit-tooltip {
 .hs-sit-changes:not(:disabled):is(:hover, :focus-visible) .hs-cadd { color: #56d364; }
 .hs-sit-changes:not(:disabled):is(:hover, :focus-visible) .hs-cdel { color: #f2686b; }
 
-/* 只有页头按钮能打开信息栏。打开时侧栏贴右缘浮在会话之上，正文与输入框的宽度和位置都不变，
+/* 只有页头按钮能打开信息栏。打开时卡片浮在会话之上，正文与输入框的宽度和位置都不变，
    开合不会引起会话重新排版。开合意愿记在本地，各会话页共用。 */
 .hs-page.hs-sit-open:not(.rv-on):not(.lr-on) .hs-sit { display: block; }
 @media (hover: none) and (pointer: coarse) {

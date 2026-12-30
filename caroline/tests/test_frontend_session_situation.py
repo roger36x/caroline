@@ -118,28 +118,30 @@ class SessionSituationCard(unittest.TestCase):
     def test_边框与分隔均为一像素(self):
         self.assertIn("--hs-sit-line: 1px", CSS)
         self.assertIn("--hs-sit-line: .5px", CSS)  # Retina 上一枚物理像素
-        # 侧栏只有左侧一条分隔线，与正文分界。
-        self.assertIn("border-left: var(--edge-w) solid var(--edge-line)", CSS)
+        # 悬浮卡片四边同一条描边。
+        self.assertIn("border: var(--edge-w) solid var(--edge-line); border-radius: 12px", CSS)
         self.assertIn("border-bottom: var(--hs-sit-line) solid var(--border-weak-base)", CSS)
         self.assertIn("left: 18px; right: 18px; bottom: 0", CSS)
 
-    def test_信息栏贴右缘浮在会话之上(self):
+    def test_信息栏以圆角卡片浮在会话之上(self):
         self.assertIn("container-name: hs-chat", CSS)
         self.assertIn(".overlay-content.hs-page { position: relative; --hs-sit-w: 320px; }", CSS)
         sidebar = CSS.split('.hs-sit {', 1)[1].split('}', 1)[0]
-        self.assertIn("top: 0; right: 0; bottom: 0", sidebar)
+        self.assertIn("--hs-sit-gap: 8px", sidebar)
+        self.assertIn("top: var(--hs-sit-gap); right: var(--hs-sit-gap); "
+                      "bottom: max(var(--hs-sit-gap), env(safe-area-inset-bottom))", sidebar)
         self.assertIn("width: min(var(--hs-sit-w), 82%)", sidebar)
         self.assertNotIn("--edge-rail", sidebar)
         dock = CSS[CSS.index("/* 只有页头按钮能打开信息栏。"):]
         dock = dock[:dock.index("@media (hover: none) and (pointer: coarse)")]
-        # 宽窄窗口都保持贴边抽屉，不挤压正文。
+        # 宽窄窗口都保持悬浮卡片，不挤压正文。
         self.assertNotIn("@container hs-chat (min-width: 1001px)", CSS)
         self.assertNotIn("@container hs-chat (max-width: 1000px)", CSS)
         self.assertNotIn("--hs-sit-dock", CSS)
         self.assertIn(".hs-page.hs-sit-open:not(.rv-on):not(.lr-on) .hs-sit { display: block; }", dock)
         self.assertNotIn("margin-right: var(--hs-sit-w)", CSS)
-        self.assertIn("bottom: 0; z-index: 10;", CSS)
-        # 侧栏贴边，不再随程序坞平移；正文也不再按卡片预留固定右距。
+        self.assertIn("position: absolute; z-index: 10;", sidebar)
+        # 卡片不随程序坞平移；正文也不再按卡片预留固定右距。
         self.assertNotIn("body.dock-open .hs-sit", CSS)
         self.assertNotIn("--hs-pad-r: 444px", CSS)
         self.assertNotIn("@container hs-chat (max-width: 1260px)", CSS)
