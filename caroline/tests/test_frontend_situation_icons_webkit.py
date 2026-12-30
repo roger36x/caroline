@@ -105,8 +105,7 @@ async function run(){
   assert(nr.left>=ir.right+6&&nr.width>50,'name has readable width after icon');
   assert(getComputedStyle(name).textOverflow==='ellipsis'&&(name.scrollWidth>name.clientWidth||name.scrollHeight>name.clientHeight),'long name truncates');
   assert(row.scrollWidth<=row.clientWidth+1,'metadata does not overflow row');
-  const meta=row.querySelector('.hs-sit-branch');
-  if(meta)assert(meta.getBoundingClientRect().left>=nr.right-1&&meta.getBoundingClientRect().right<=r.right+1,'metadata remains separate');
+  assert(!row.textContent.includes('branch/'),'branch is not shown');
  }
  page.querySelector('.hs-sit-project').click();page.querySelector('.hs-sit-artifact').click();
  assert(openedProject===projects[0]&&openedArtifact===v.artifacts[0],'row actions preserved');

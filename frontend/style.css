@@ -7026,7 +7026,7 @@ html:not([data-theme="light"]) .hs-sit {
 /* 标题、文件名、条目沿用全局灰阶，不要一起提亮：此前深色主题把 ink-89/66/55/42 挤到
    #b2–#de 之间，标题、文件名、次要信息一样亮，红绿增删数字反而最显眼(2026-12-09)。
    明暗分四级：文件名、任务名 ink-89；分区标题 ink-71；记录条目 ink-55；
-   分支、计数、「查看全部」ink-42；图标与箭头 ink-35。 */
+   计数、「查看全部」ink-42；图标与箭头 ink-35。 */
 @media (min-resolution: 2dppx) { .hs-sit { --hs-sit-line: .5px; } }
 .hs-sit::-webkit-scrollbar { display: none; }
 .hs-page.rv-on .hs-sit, .hs-page.lr-on .hs-sit { display: none; }
@@ -7111,10 +7111,6 @@ html:not([data-theme="light"]) .hs-sit {
 .hs-sit-project-name {
   flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-family: var(--mono-code);
-}
-.hs-sit-branch {
-  flex: 0 1 47%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--ink-42); font-family: var(--mono-code); font-size: 10.5px; text-align: right;
 }
 .hs-sit-project-extra { display: none; }
 .hs-sit-projects.open .hs-sit-project-extra { display: flex; }
@@ -8784,7 +8780,7 @@ html[data-theme="light"] .asst-modal::backdrop { background: rgba(22, 22, 20, .1
   html:not(.os-windows) .hs-sit :is(.hs-sit-artifact-head, .hs-sit-tasks-head, .hs-sit-memory-head, .hs-sit-approval-head) {
     min-height: 30px;
   }
-  html:not(.os-windows) .hs-sit :is(.hs-sit-tasks-count, .hs-sit-task-meta, .hs-sit-branch,
+  html:not(.os-windows) .hs-sit :is(.hs-sit-tasks-count, .hs-sit-task-meta,
     .hs-sit-memory-open, .hs-sit-memory-retry, .hs-sit-project-more, .hs-sit-artifact-more,
     .hs-sit-recap-time, .hs-sit-change-stat, .hs-sit-approval-clear, .hs-sit-task-status, .appr-load-state) {
     font-size: var(--phone-meta);

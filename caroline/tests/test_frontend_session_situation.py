@@ -208,8 +208,7 @@ class SessionSituationCard(unittest.TestCase):
     def test_会话接口按作用域返回数据(self):
         self.assertIn('seg[3] == "situation"', UI)
         self.assertIn("_repo_items(workspace)", UI)
-        self.assertIn("_git_branch_for_cwd", UI)
-        self.assertNotIn("from term_titles import _git_branch_for_cwd", UI)
+        self.assertNotIn("_git_branch_for_cwd", UI)   # 2026-12-30 用户要求项目行不显示分支,不必再读 Git
         self.assertIn("_artifacts.list_items(workspace)", UI)
         self.assertIn('(ad.index.get(sid) or {}).get("recap")', UI)
 

@@ -3,7 +3,7 @@ from engine import _bus, _adapter, _shepherd, _shepherd_trial, GUI_ENGINES, _cle
 from deskcfg import SHEPHERD_ENGINES
 from engine_adapters import SESSION_WINDOW   # 铺几个回合的单一口径,搬迁与取消息共用
 from term import (_TERMS, _TERMS_LOCK, _live_map, _term_attach_mark, _term_seen, _term_meta_read,
-                  _term_persisted, _term_quiet_set, _term_context_domain, _git_branch_for_cwd,
+                  _term_persisted, _term_quiet_set, _term_context_domain,
                   SIDEBAR_SERVED, _gui_read_status)
 from workbench import _wb_state_read, _engine_pref
 from session_search import search_sessions, history_around
@@ -542,11 +542,7 @@ class UiContractMixin:
             workspace = str(domain or "_desktop").split(":", 1)[0] or "_desktop"
             try:
                 from domains import _repo_items
-                projects = []
-                for item in _repo_items(workspace):
-                    row = dict(item)
-                    row["branch"] = _git_branch_for_cwd(row.get("dir") or row.get("path"))
-                    projects.append(row)
+                projects = [dict(item) for item in _repo_items(workspace)]
             except Exception:
                 projects = []
             try:

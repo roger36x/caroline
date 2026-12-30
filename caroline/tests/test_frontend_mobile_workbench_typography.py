@@ -49,7 +49,7 @@ def test_native_workbench_phone_information_and_document_surfaces(webkit):
   <section class="hs-sit-sec"><button class="hs-sit-head hs-sit-artifact-head"><h2>最近制品</h2></button>
   <button class="hs-sit-artifact">长文件名示例.md</button><button class="hs-sit-artifact-more">查看全部</button></section>
   <section class="hs-sit-sec hs-sit-records"><h2 class="hs-sit-records-title">项目与记录</h2>
-  <button class="hs-sit-project">示例<span class="hs-sit-branch">分支</span></button>
+  <button class="hs-sit-project">示例</button>
   <button class="hs-sit-task-row">任务</button><button class="hs-sit-sec hs-sit-changes"><span class="hs-sit-change-title">变更</span><span class="hs-sit-change-stat">+20 -10</span></button>
   <div class="appr-item"><div class="appr-copy"><b>审批</b></div></div></section>
 </aside><div class="hs-rv"><input class="hs-rv-filter"><div class="hs-rv-fp">main.js</div></div>
@@ -66,12 +66,12 @@ function run() {
   const body = [...document.body.children].filter(el => el.tagName !== 'SCRIPT').map(el => el.outerHTML).join('');
   const sizes = values => Object.fromEntries(Object.entries(values).map(([s,v]) => [s, {fontSize: v + 'px'}]));
   const changed = sizes({'.hs-sit-artifact-head h2':16, '.hs-sit-artifact':15, '.hs-sit-project':15,
-    '.hs-sit-branch':13, '.hs-sit-artifact-more':13, '.hs-sit-task-row':15, '.hs-sit-change-stat':13, '.appr-copy b':13,
+    '.hs-sit-artifact-more':13, '.hs-sit-task-row':15, '.hs-sit-change-stat':13, '.appr-copy b':13,
     '.hs-rv-filter':16, '.hs-rv-fp':15, '.hs-lr-content':16.5, '.asset-reading':16.5,
     '.wf-task-markdown .md':16.5, '.sm-nav-row':16, '.ap-rname':16, '.arr-copy b':16, '.arr-field input':16, '.fa-tab':15});
   changed['.wf-memory-view .hs-text'] = {fontSize:'16.5px', lineHeight:'24px', gap:'14.5px'};
   const unchanged = sizes({'.hs-sit-artifact-head h2':14.5, '.hs-sit-artifact':13, '.hs-sit-project':12,
-    '.hs-sit-branch':10.5, '.hs-sit-artifact-more':11.5, '.hs-sit-task-row':13, '.hs-sit-change-stat':11.5, '.appr-copy b':11.5,
+    '.hs-sit-artifact-more':11.5, '.hs-sit-task-row':13, '.hs-sit-change-stat':11.5, '.appr-copy b':11.5,
     '.hs-rv-filter':12, '.hs-rv-fp':12, '.hs-lr-content':13, '.sm-nav-row':14, '.ap-rname':13.5, '.arr-copy b':14});
   for (const layout of [phone, landscape]) probe(css, body, layout, changed);
   for (const layout of [mac, shortMac]) probe(css, body, layout, unchanged);

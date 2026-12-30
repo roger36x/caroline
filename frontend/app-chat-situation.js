@@ -385,7 +385,6 @@ function hsSituationPaint(v, data) {
       + '" data-project-index="' + i + '">'
       + '<span class="hs-sit-icon" aria-hidden="true">' + HS_SIT_FOLDER_ICON + '</span>'
       + '<span class="hs-sit-project-name">' + hsEsc(project.name || project.path || '未命名项目') + '</span>'
-      + (project.branch ? '<span class="hs-sit-branch">' + hsEsc(project.branch) + '</span>' : '')
     + '</button>').join('') : '<div class="hs-sit-muted">还没有关联项目</div>';
   if (!projects.length) DeskI18n.bind(list.firstChild, 'sit.noProjects');
   list.querySelectorAll('.hs-sit-project').forEach((row) => {
