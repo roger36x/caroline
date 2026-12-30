@@ -71,6 +71,22 @@ class AppControlMcp(unittest.TestCase):
         self.assertEqual(request.call_args.args, ('/workbench/app-control/plan', {**args, 'session_id': 'fixture'}))
         self.assertEqual(set(mod['TOOL_DESCRIPTIONS_EN']), {tool['name'] for tool in mod['TOOLS']})
 
+    def test_confirmed_single_step_points_to_the_group_action(self):
+        """2026-12-30：更新前读过旧说明的长会话不会再读技能，只有返回结果能告诉它可以连续执行。"""
+        cli = runpy.run_path(os.path.join(ROOT, "caroline", "bin", "app-control"))
+        mcp = runpy.run_path(SERVER)
+        def tips(**change):
+            row = {"status": "succeeded", "name": "click", "approval_state": "approved:ui_user", **change}
+            env = mcp['call'].__globals__
+            with mock.patch.dict(env, {'request': mock.Mock(return_value=dict(row))}):
+                return [value.get("tip", "") for value in
+                        (cli['suggest_run'](dict(row)), mcp['call']('app_operation', {'operation_id': 'x'}))]
+        command, tool = tips()
+        self.assertIn("app-control run", command)
+        self.assertIn("app_run", tool)
+        for change in ({"status": "failed"}, {"name": "navigate"}, {"name": "plan"}, {"approval_state": "approved:plan"}):
+            self.assertEqual(tips(**change), ["", ""], change)
+
     def test_inspect_forwards_declared_observation_input(self):
         with open(SERVER, encoding="utf-8") as stream:
             source = stream.read()

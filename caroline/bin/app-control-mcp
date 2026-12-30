@@ -281,7 +281,12 @@ def call(name, args):
             path += "/wait"
             query["timeout"] = wait
         path += "?" + urllib.parse.urlencode(query)
-        return request(path, timeout=wait + 5)
+        operation = request(path, timeout=wait + 5)
+        # 与 app-control 命令的同名提示一致：单步确认成功后提一句连续执行。
+        if (operation.get("status") == "succeeded" and operation.get("name") in ("click", "check", "uncheck", "press")
+                and operation.get("approval_state") == "approved:ui_user"):
+            operation["tip"] = "后面还有几步时，用 app_run 一次提交 2–8 步，用户只确认一次。"
+        return operation
     if name == "app_yield":
         return request("/workbench/app-control/yield", {
             "session_id": SESSION_ID, "lease_id": args.get("lease_id") or ""}, timeout=5)

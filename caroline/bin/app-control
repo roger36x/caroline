@@ -128,6 +128,15 @@ def wait_terminal(operation, seconds, sid=""):
     return current
 
 
+def suggest_run(operation):
+    """单步确认成功后提一句连续执行。更新前读过旧说明的长会话不会再读技能，只有这里能告诉它。"""
+    if (operation.get("status") == "succeeded" and operation.get("name") in ("click", "check", "uncheck", "press")
+            and operation.get("approval_state") == "approved:ui_user"):
+        operation["tip"] = ("后面还有几步时，用 app-control run 一次提交 2–8 步，用户只确认一次；"
+                            "写法见 app-control 技能的「多步连续执行」。")
+    return operation
+
+
 def read_sequence(path):
     try:
         with open(path, encoding="utf-8") as f:
@@ -339,7 +348,7 @@ def main():
             "idempotency_key": args.idempotency_key,
             "intent": args.intent, **extra,
         })
-        result = wait_terminal(operation, args.timeout, session_id(args))
+        result = suggest_run(wait_terminal(operation, args.timeout, session_id(args)))
     elif args.command == "run":
         try:
             steps = json.loads(sys.stdin.read() if args.steps == "-" else args.steps)
