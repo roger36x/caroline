@@ -631,11 +631,6 @@ try:
     larkbot_api.start_background()
 except Exception as _e:
     deskcfg.log("larkbot", f"看护未启动:{str(_e)[:120]}")
-# 仅内部仓:远程控制中继代理随后端拉起并看护,开关在设置页「手机连接」。
-try:
-    __import__("relay_agent_host").start_background()
-except Exception as _e:
-    deskcfg.log("relay-agent", f"看护未启动:{str(_e)[:120]}")
 # 用户安排与 Bot Agent 在同一台机器执行。调度线程只领取本机声明；多端页面通过受控
 # 管理面聚合，不把运行责任搬来搬去。
 try:
