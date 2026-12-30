@@ -7016,10 +7016,14 @@ html[data-theme="light"] .hs-lr {
   border: var(--edge-w) solid var(--edge-line); border-radius: 12px;
 }
 /* 信息栏不加阴影，只留一圈细描边。底色曾用 #181818（比正文 #131314 只亮一点又叠重阴影，
-   观感发灰），后改为与正文同色 #131314（用户反馈太黑）。现用与正文同色调、明显更亮一层的
-   #1c1c1e(2026-12-09)。 */
-html:not([data-theme="light"]) .hs-sit { background: #1c1c1e; }
-/* 信息栏沿用全局灰阶，不再按主题单独覆盖：此前深色主题把 ink-89/66/55/42 挤到
+   观感发灰），后改为与正文同色 #131314（用户反馈太黑），再改为 #1c1c1e：它浮在输入框之上却比输入框暗，
+   相接处像陷下去。现与输入框同取 --ink-16(2026-12-30)。底色变亮后，次要文字、图标、搜索框和
+   分隔线在栏内各调一档，次要文字对比度约 5:1，与改前持平。 */
+html:not([data-theme="light"]) .hs-sit {
+  background: var(--ink-16);
+  --ink-42: #989898; --ink-35: #8c8c8c; --surface-inset: #222; --border-weak-base: rgba(255,255,255,.10);
+}
+/* 标题、文件名、条目沿用全局灰阶，不要一起提亮：此前深色主题把 ink-89/66/55/42 挤到
    #b2–#de 之间，标题、文件名、次要信息一样亮，红绿增删数字反而最显眼(2026-12-09)。
    明暗分四级：文件名、任务名 ink-89；分区标题 ink-71；记录条目 ink-55；
    分支、计数、「查看全部」ink-42；图标与箭头 ink-35。 */
@@ -7268,7 +7272,7 @@ html:not([data-theme="light"]) .hs-sit { background: #1c1c1e; }
   position: fixed; z-index: 120; box-sizing: border-box; width: max-content;
   max-width: min(360px, calc(100vw - 24px));
   padding: 11px 13px 12px; overflow-wrap: anywhere; pointer-events: none;
-  color: var(--ink-88); background: rgba(35,35,36,.96);
+  color: var(--ink-88); background: rgba(56,56,57,.97);   /* 须比信息栏底色亮 */
   border: 1px solid rgba(255,255,255,.09); border-radius: var(--hover-float-radius);
   box-shadow: 0 18px 48px rgba(0,0,0,.38), 0 3px 12px rgba(0,0,0,.22),
     inset 0 1px 0 rgba(255,255,255,.035);
