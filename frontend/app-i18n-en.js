@@ -713,6 +713,10 @@ DeskI18n.register("en", {
   },
   // Chinese source text -> English, for screens translated with DeskI18n.tx().
   phrases: {
+    "立即发送": "Send now",
+    "全部立即发送": "Send all now",
+    "正在中断": "Interrupting",
+    "中断当前回合，马上发送": "Interrupt the current turn and send now",
     "最新回复还没取回，正在重试": "The latest reply has not loaded yet. Retrying.",
     // Settings: shell and shared
     "设置目录": "Settings sections",

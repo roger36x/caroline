@@ -511,6 +511,13 @@ function hsQPaint(v) {
     if (q.missingAttachments || i === repairIndex) {
       addAction(row, "补充附件", () => hsQEdit(v, i));
     }
+    // 队列合并成一条发出,所以只在队尾给一个入口;不点就照旧等这一轮结束。
+    if (i === list.length - 1 && v.busy && !v.queuePaused && !v.manualCompact && !q.missingAttachments) {
+      addAction(row, DeskI18n.tx(v.sendNow ? "正在中断" : list.length > 1 ? "全部立即发送" : "立即发送"), () => hsQNow(v));
+      const now = row.lastChild;
+      now.disabled = !!v.sendNow;
+      now.dataset.tip = DeskI18n.tx("中断当前回合，马上发送");
+    }
     const x = document.createElement("button");
     x.type = "button"; x.className = "hs-q-x"; x.dataset.tip = "取消"; x.textContent = "×";
     x.setAttribute("aria-label", "取消待发消息");
@@ -589,6 +596,15 @@ function hsQPendingRetry(v) {
 function hsQProbe(v) {
   if (v.busy || v.turnReady || !v.historyReady || v.queueProbe) return;
   v.queueProbe = hsStateSync(v).finally(() => { v.queueProbe = null; });
+}
+
+// 立即发送:先中断当前回合,停稳后队列照常发出。中断没有确认时不抢发,消息留在队列里。
+async function hsQNow(v) {
+  if (!v.busy || v.sendNow || v.queuePaused || !(v.queue || []).length) return;
+  v.sendNow = true;
+  hsQPaint(v);
+  const ok = await hsInterrupt(v, true, "send-now");
+  if (!ok || !v.busy) { v.sendNow = false; hsQPaint(v); }
 }
 
 function hsQResume(v) {

@@ -1,4 +1,4 @@
-"""手机切走再回来只见「已完成」、没有正文。
+"""手机切走再回来只见「已完成」、没有正文；以及运行中「立即发送」。
 
 2026-12-30 用户实报。用真实的会话前端脚本渲染，只替换网络请求，不读取真实会话。
 """
@@ -131,5 +131,40 @@ async function run() {
   v.el.style.display = '';
   await hsFollowTick(v); await wait(800);
   assert(shown(v).includes('完整回复'), 'fetched once shown');
+}
+''')
+
+
+@pytest.mark.desktop
+def test_send_now_interrupts_then_sends_once(chat):
+    chat(r'''
+async function run() {
+  const v = view(), sent = [];
+  hsDispatch = async (view, text) => { sent.push(text); return true; };
+  hsPour(v, [ask('u1', '问题'), reply('a1', '进行中')]);
+  hsQPaint(v);
+  v.queue = [{text: '先看日志', atts: []}, {text: '别改代码', atts: []}];
+  hsBusy(v, true); v.turnReady = false;
+  const buttons = () => [...v.el.querySelectorAll('.hs-q-action')];
+  assert(buttons().length === 1 && buttons()[0].textContent === '全部立即发送', 'one entry on the last row');
+  const row = buttons()[0].closest('.hs-q').getBoundingClientRect(), b = buttons()[0].getBoundingClientRect();
+  assert(b.right <= row.right && b.height >= 28, 'reachable on a phone ' + b.height);
+  buttons()[0].click(); await wait(20);
+  assert(calls.filter(p => p.endsWith('/abort')).length === 1, 'interrupts');
+  assert(!sent.length && v.queue.length === 2, 'waits until the turn has really stopped');
+  assert(buttons()[0].disabled && buttons()[0].textContent === '正在中断', 'shows progress');
+  buttons()[0].click(); await hsQNow(v);
+  assert(calls.filter(p => p.endsWith('/abort')).length === 1, 'no second interrupt');
+  v.interrupted = v.interruptDrop = false;   // 收尾时由 hsTurnSettled 清掉
+  hsBusy(v, false); v.turnReady = true; await hsQFlush(v);
+  assert(sent.length === 1 && sent[0] === '先看日志\n\n别改代码', 'sent once, in order');
+  assert(!v.queue.length && !v.sendNow, 'clean');
+
+  v.queue = [{text: '再来一条', atts: []}]; abortOk = false; hsBusy(v, true); v.turnReady = false;
+  assert(buttons()[0].textContent === '立即发送', 'single message');
+  buttons()[0].click(); await wait(20);
+  assert(sent.length === 1 && v.queue.length === 1 && !v.sendNow, 'an unconfirmed interrupt keeps the message queued');
+  v.queuePaused = true; hsQPaint(v);
+  assert(!buttons().some(x => x.textContent === '立即发送'), 'not offered while the queue is paused');
 }
 ''')

@@ -16,6 +16,8 @@ Sessions and tasks are managed separately. You can open several sessions around 
 
 You can keep typing while the current turn runs. Queued text and attachments are kept in the current browser, and when the turn ends a page-level scheduler merges them into the next turn; switching to another session does not stop the scheduler, but follow-up sending is not guaranteed while the whole page is closed or the system is suspended, and receipts are checked first on recovery.
 
+To avoid waiting for the current turn, select Send now next to the queued message. Caroline interrupts the turn, waits until it has stopped, and then sends everything in the queue. The step in progress is cut off and finished content is kept. If the interruption is not confirmed, the messages stay queued.
+
 Click a queued item or press the Up key to take the last item back for editing and pause the rest. Deleting a queued item affects only content not yet dispatched. Esc tries to withdraw the current input when it has produced no output and nothing else is queued; otherwise it interrupts the current turn. When an outcome is unknown, a withdrawal has not settled, an attachment is missing, or configuration has changed, Caroline does not send automatically, and it never replays a request because of a failure message.
 
 ## Shepherd continuous sessions

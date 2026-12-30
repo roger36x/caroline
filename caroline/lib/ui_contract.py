@@ -594,7 +594,7 @@ class UiContractMixin:
             from engine_adapters import interrupt_source
             via = body.get('via')
             interrupt_source.mark(ad, seg[2], 'page',
-                via=via if via in ('escape', 'escape-page', 'command', 'unsend') else 'unspecified',
+                via=via if via in ('escape', 'escape-page', 'command', 'unsend', 'send-now') else 'unspecified',
                 device=interrupt_source.device(self.headers.get('User-Agent')),
                 local=getattr(self, '_lan_local_request', lambda: False)())
             r = ad.abort(seg[2], recall=bool(body.get("recall")),

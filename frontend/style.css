@@ -4825,7 +4825,9 @@ html[data-theme="light"] .hs-page .hs-find { background: var(--ink-7); }
 .hs-page .hs-q-status > span { min-width: 0; overflow-wrap: anywhere; }
 .hs-page .hs-q-action { flex: 0 0 auto; border: none; border-radius: 3px;
   padding: 2px 0; background: none; color: var(--ink-77); font: inherit; font-size: 12px; cursor: pointer; }
-.hs-page .hs-q-action:hover { color: var(--ink-93); text-decoration: underline; }
+.hs-page .hs-queue > .hs-q > .hs-q-action { min-height: 28px; padding: 2px 4px; }   /* 手机上要点得到 */
+.hs-page .hs-q-action:disabled { color: var(--ink-44); cursor: default; text-decoration: none; }
+.hs-page .hs-q-action:not(:disabled):hover { color: var(--ink-93); text-decoration: underline; }
 .hs-page .hs-q-action:focus-visible,
 .hs-page .hs-q-x:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 /* 字号与输入框一致(15px):排队的这几条就是等着发出去的消息,和正在写的那条同一件东西,

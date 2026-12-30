@@ -1164,7 +1164,10 @@ function hsBusy(v, on) {
     }
   }
   globalThis.hsVpdNote?.(v, "busy", { on: on ? 1 : 0 });
+  const flipped = !!v.busy !== !!on;
   v.busy = on;
+  if (!on) v.sendNow = false;
+  if (flipped && (v.queue || []).length && typeof hsQPaint === "function") hsQPaint(v);   // 「立即发送」只在忙时有
   hsViewport(v).until = on ? 0 : performance.now() + 600;
   if (v.stick) hsViewportSchedule(v);
   v.el.classList.toggle("hs-busy", !!on);
