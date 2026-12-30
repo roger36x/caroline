@@ -456,7 +456,7 @@ class ProcessRendering(unittest.TestCase):
         转着,而侧栏那个点已经不闪了——那一路走的是终端清单轮询,与这一页各走各的)。"""
         seg = re.search(r"async function hsFollowTick\(v, queueOnly = false\)[\s\S]+?\n\}", CHAT).group(0)
         self.assertNotIn("document.hidden || v.paged", seg, "核对又被翻页挡住了")
-        self.assertLess(seg.index("hsBusyVerify(v)"), seg.index("if (v.paged) return;"),
+        self.assertLess(seg.index("hsBusyVerify(v)"), seg.index("if (v.paged && v.historyNewer > 0) return;"),
                         "核对要排在 paged 那道守卫之前")
 
     def test_重建那一支自己认_paged(self):

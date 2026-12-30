@@ -867,7 +867,8 @@ async function hsFollowTick(v, queueOnly = false) {
   if (v.queueRecoveryBlocked) return;
   if (hsHidden(v) && !queueOnly) { v.followLater = true; return; }
   if (!queueOnly) hsSeen(v);   // 重新露面或上次回执失败时补报，已确认的回合不重复请求。
-  if (v.followLater) { v.followLater = false; v.pulse = ""; }   // 盖住期间欠下的那次,露出来补上
+  // 盖住期间欠下的那次,露出来补上。只清 pulse 不够:下一拍会把新值当成基准,反而不再重建。
+  if (v.followLater) { v.followLater = false; v.pulse = ""; v.recDue = true; }
   // 上一句没收到回执,先把它判明白再谈别的。「可能已经发出去」不是一个能一直停在那儿
   // 的状态:它要么已经在会话里(那就别再动界面),要么根本没到(那就得把话还给人)。
   if (v.pendingSend) {
@@ -946,8 +947,9 @@ async function hsFollowTick(v, queueOnly = false) {
   // (2026-08-25 用户实见:电脑那侧早已跑完,手机上还转着,而侧栏的点已经不闪了
   //  ——那一路走的是终端清单轮询,与这一页各走各的)。
   if (v.busy) { hsBusyVerify(v); return; }
-  // 翻过页就不再自动重建:重建以存储为准,而存储只有最近那一段,会把你翻出来的历史抹掉
-  if (v.paged) return;
+  // 停在历史中段时不跟进,最新一轮不在这一页;只是往上翻过的,对账只动最后一问(见 hsReconcileTail)
+  if (v.paged && v.historyNewer > 0) return;
+  if (v.recDue) { v.recDue = false; hsReconcile(v); return; }   // 上次没取到的正文,每拍再试
   let st = null;
   try { st = await api(`/session/${encodeURIComponent(v.sid)}/pulse`); } catch { return; }
   if (!st || !st.size) return;

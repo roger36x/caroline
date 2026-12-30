@@ -81,7 +81,7 @@ async function hsReconcileNow(v, opts) {
   // 只挡不记的话,断线窗口里丢掉的内容就永久缺失了。
   if (v.busy) { v.recOwed = true; return false; }
   if (hsHidden(v)) { v.followLater = true; return false; }   // 盖住时不重建,露出来再说
-  if (v.paged) return false;
+  if (v.paged && v.historyNewer > 0) return false;   // 停在历史中段:最新一轮不在这一页,「回到最新」会重灌
   // 请求返回时仍须属于同一份视图、同一回合。只复查 busy 不够：短回合可能在请求
   // 期间已经开始并结束，或用户已重新加载历史。并发对账只允许最后一次提交。
   const token = v.recToken = (v.recToken || 0) + 1;
@@ -102,12 +102,16 @@ async function hsReconcileNow(v, opts) {
     } catch {}
   }
   let msgs = null;
-  try { msgs = await api(`/session/${encodeURIComponent(v.sid)}/message`); } catch { return false; }
+  try { msgs = await api(`/session/${encodeURIComponent(v.sid)}/message`); } catch {}
   // 取数这几步(hsEngineSid / adopt / message)都是网络往返,手机经隧道要几秒。
   // 这期间下一个回合一开始,busy 就回到真,整次重建在这里被丢弃——而它正是要补齐
   // 断线窗口里丢掉的那截内容。连续对话时尤其容易撞上(2026-09-03 用户实见:
   // 显示已完成但正文只有几行,退出重开才是完整的)。先记下来,复现时看得见。
-  if (!Array.isArray(msgs)) return false;
+  if (!Array.isArray(msgs)) {
+    if (token === v.recToken) hsReconcileRetry(v);
+    return false;
+  }
+  hsReconcileFetched(v);
   if (v.busy) {
     // 丢弃是对的:重建会和正在写的流打架。错的是丢完就不再补——那截内容于是永久缺失,
     // 只能退出重开(hsLoad 冷加载不受 busy 限制,所以那条路总是完整的)。
@@ -118,7 +122,9 @@ async function hsReconcileNow(v, opts) {
     }
     return false;
   }
-  if (!v.el.isConnected || hsHidden(v) || v.paged) return false;
+  if (!v.el.isConnected) return false;
+  if (hsHidden(v)) { v.followLater = true; return false; }
+  if (v.paged && v.historyNewer > 0) return false;
   if (!v.historyReady || v.pendRest) { v.recAfterLoad = true; return false; }
   if (token !== v.recToken) return false;
   if (turns !== v.turns || generation !== v.turnGeneration || eventAt !== v.lastEventAt
@@ -126,6 +132,7 @@ async function hsReconcileNow(v, opts) {
     hsReconcile(v);
     return false;
   }
+  if (v.paged) return hsReconcileTail(v, msgs);
   const dbShape = hsMessageShape(msgs), domShape = hsViewShape(v);
   // 正常收尾时实时视图与落盘投影内容相同。此前仍无条件清空并重画整页，表现为过程与正文
   // 一起消失后再闪现。只有结构确实漂移时才重建。
@@ -176,10 +183,71 @@ async function hsReconcileNow(v, opts) {
 function hsReconcileAfterLoad(v) {
   if (!v.recAfterLoad || !v.historyReady || v.pendRest) return;
   v.recAfterLoad = false;
-  if (!v.paged) hsReconcile(v);
+  hsReconcile(v);
 }
 
-function hsRebuild(v, msgs) {
+// 状态核对成功、取正文却失败时,界面已经写着「已完成」而正文缺着,也不会再有事件来补
+// (2026-12-30 用户实报:手机切走再回来只见已完成,要退出重进)。先快补一次,之后由跟进
+// 轮询每拍再试,取到为止;同时说明正文还没取回。
+function hsReconcileRetry(v) {
+  v.recDue = true;
+  v.recFails = (v.recFails || 0) + 1;
+  if (typeof deskLog === "function") deskLog(`[reconcile] 取正文失败 sid=${(v.sid || "").slice(0, 8)} 第 ${v.recFails} 次`);
+  if (!["warning", "error"].includes(v.envCurrent?.state)) {
+    hsEnvironment(v, { state: "warning", stage: "history_sync", label: DeskI18n.tx("最新回复还没取回，正在重试") });
+  }
+  if (v.recFails === 1) setTimeout(() => {
+    if (!v.recDue || v.busy || !v.el.isConnected || document.hidden) return;
+    v.recDue = false;
+    hsReconcile(v);
+  }, 2500);
+}
+
+function hsReconcileFetched(v) {
+  v.recDue = false;
+  v.recFails = 0;
+  if (v.envCurrent?.stage === "history_sync") {
+    v.envCurrent = null; v.envSig = "";
+    hsEnvironmentHide(v, true);
+  }
+}
+
+// 往上翻过历史的页面:存储只给最近一段,整页重建会抹掉翻出来的内容,所以只核对最后一问
+// 及其之后。认不出这一问、或记录比界面少时不动。
+function hsReconcileTail(v, msgs) {
+  let from = v.turns.length - 1;
+  while (from >= 0 && !v.turns[from].user) from--;
+  if (from < 0) return false;
+  const last = v.turns[from], tail = v.turns.slice(from);
+  const find = (same) => {
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const info = msgs[i].info || {};
+      if (info.role === "user" && !info.goal && !info.compact && !info.aside && same(msgs[i], info)) return i;
+    }
+    return -1;
+  };
+  let at = find((m, info) => (last.uid && info.id === last.uid) || (last.seq && info.seq === last.seq));
+  // 对账会从引擎记录重建存储,消息 id 随之换一套;实时那份还拿着旧 id,只能按原文认。
+  if (at < 0) at = find((m) => hsMessageAsk(m) === last.user);
+  if (at < 0) return false;
+  while (at > 0 && msgs[at - 1].info?.goal && !msgs[at - 1].info.goal.met) at--;   // 目标哨兵排在提问之前,属于这一问
+  const next = msgs.slice(at), have = tail.flatMap((t) => [...t.parts.values()]);
+  const dbShape = hsMessageShape(next), domShape = hsProcessShape(have);
+  if (hsShapeSame(dbShape, domShape)) return false;
+  if (dbShape.text < domShape.text - 8) return false;
+  if (next.filter((m) => hsMessageAsk(m)).length < tail.filter((t) => t.user).length) return false;
+  hsRebuild(v, next, from);
+  return true;
+}
+
+// 用户消息里真正由人写的那段文字
+function hsMessageAsk(m) {
+  if ((m.info || {}).role !== "user") return "";
+  return (m.parts || []).filter((q) => q.type === "text" && !isInjected(q.text)).map((q) => q.text || "").join("");
+}
+
+// from:只重建这一回合及其之后,前面的原样保留(见 hsReconcileTail)。
+function hsRebuild(v, msgs, from = 0) {
   return hsViewportChange(v, () => {
     const expanded = new Set(v.turns.filter((t) => t.el.querySelector(".hs-u-open"))
       .map((t) => JSON.stringify([t.uid, t.user])));
@@ -188,13 +256,23 @@ function hsRebuild(v, msgs) {
     const scratch = document.createElement("div");
     hsStatusClear(v);
     v.stream = scratch;
-    v.turns = []; v.domTrimmed = false;
-    v.roles = new Map();
-    // 自续轮的认领表指着旧的那批回合对象,整页重建之后它们已经不在文档里了
-    v.asideOf = new Map();
+    const kept = v.turns.slice(0, from), dropped = v.turns.slice(from);
+    v.turns = [];
+    if (!from) {
+      v.domTrimmed = false;
+      v.roles = new Map();
+      // 自续轮的认领表指着旧的那批回合对象,整页重建之后它们已经不在文档里了
+      v.asideOf = new Map();
+    } else if (v.asideOf) {
+      for (const [id, t] of v.asideOf) if (dropped.includes(t)) v.asideOf.delete(id);
+    }
     hsPour(v, msgs);
-    real.replaceChildren(...scratch.childNodes);
+    if (from) {
+      while (dropped[0].el.nextSibling) dropped[0].el.nextSibling.remove();
+      dropped[0].el.replaceWith(...scratch.childNodes);
+    } else real.replaceChildren(...scratch.childNodes);
     v.stream = real;
+    v.turns = kept.concat(v.turns);
     for (const t of v.turns) {
       if (expanded.has(JSON.stringify([t.uid, t.user]))) t.el.querySelector(".hs-bubble")?.classList.add("hs-u-open");
     }
@@ -368,9 +446,7 @@ function hsPour(v, msgs) {
       continue;
     }
     if (info.role === "user") {
-      const txt = (m.parts || [])
-        .filter((q) => q.type === "text" && !isInjected(q.text))
-        .map((q) => q.text || "").join("");
+      const txt = hsMessageAsk(m);
       if (info.goal) {
         // 设与达成两条,落位规则相反。
         // 设定:哨兵在记录里排在用户那句话之前,照原样铺就落在气泡上方,读起来像先有结论后有

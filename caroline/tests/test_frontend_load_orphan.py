@@ -48,7 +48,7 @@ class LoadIntoDirtyView(unittest.TestCase):
 
     def test_与_hsrebuild_同一套动作(self):
         """两条路都是「拿一份完整历史重铺」,清的东西要一致——不一致就会在其中一条上留残影。"""
-        rb = re.search(r"\nfunction hsRebuild\(v, msgs\)[\s\S]*?\n}\n", self.js).group(0)
+        rb = re.search(r"\nfunction hsRebuild\(v, msgs, from = 0\)[\s\S]*?\n}\n", self.js).group(0)
         for act in ("v.turns = []", "v.roles = new Map()", "hsStatusClear(v)"):
             self.assertIn(act, rb, act)
             self.assertIn(act, self.fn, act)

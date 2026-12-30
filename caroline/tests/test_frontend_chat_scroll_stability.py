@@ -272,7 +272,7 @@ class ReconcileBehavior(unittest.TestCase):
 
     def test_异步对账不覆盖变化后的页面(self):
         got = self.run_js(["hsProcessShape", "hsShapeSame", "hsMessageShape",
-                           "hsViewShape", "hsReconcileNow"], r"""
+                           "hsViewShape", "hsReconcileNow", "hsReconcileFetched", "hsReconcileTail"], r"""
 let rebuilds=0, retries=0, waiting=[];
 function hsHidden(v){return !!v.hidden}
 function hsRebuild(){rebuilds++}
@@ -310,7 +310,7 @@ const messages=[{info:{role:'assistant'},parts:[{type:'text',text:'fresh reply'}
 
     def test_相同字数不允许丢失独立回复(self):
         got = self.run_js(["hsProcessShape", "hsShapeSame", "hsMessageShape",
-                           "hsViewShape", "hsReconcileNow"], r"""
+                           "hsViewShape", "hsReconcileNow", "hsReconcileFetched", "hsReconcileTail"], r"""
 function hsHidden(){return false}
 function hsRebuild(){}
 function hsReconcile(){}

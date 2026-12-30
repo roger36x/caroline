@@ -713,6 +713,7 @@ DeskI18n.register("en", {
   },
   // Chinese source text -> English, for screens translated with DeskI18n.tx().
   phrases: {
+    "最新回复还没取回，正在重试": "The latest reply has not loaded yet. Retrying.",
     // Settings: shell and shared
     "设置目录": "Settings sections",
     "加载中…": "Loading…",
