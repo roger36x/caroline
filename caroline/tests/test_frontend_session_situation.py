@@ -146,14 +146,17 @@ class SessionSituationCard(unittest.TestCase):
         self.assertNotIn("--hs-pad-r: 444px", CSS)
         self.assertNotIn("@container hs-chat (max-width: 1260px)", CSS)
 
-    def test_深色信息栏与输入框同底色_浏览器空标签仍用面板底色(self):
-        """2026-12-30 信息栏浮在输入框之上,底色比它暗会像陷下去,两者须取同一个变量。"""
+    def test_深色信息栏按截图配色_浏览器空标签仍用面板底色(self):
+        """2026-12-30 用户给出截图,深色信息栏的底色、分隔线、标题和次要文字按图取色。"""
         self.assertIn("--app-pane-bg: var(--ink-9)", CSS)
         sidebar = CSS[CSS.index(".hs-sit {"):CSS.index(".hs-sit-sec {")]
         browser = re.search(r"\.br-view \{([^}]+)\}", CSS).group(1)
         self.assertIn("background: var(--ink-10);", sidebar)
         dark = re.search(r'html:not\(\[data-theme="light"\]\) \.hs-sit \{([^}]+)\}', sidebar).group(1)
-        self.assertIn("background: var(--ink-16);", dark)
+        for rule in ("background: #1f1f1f;", "--border-weak-base: #2a2a2a;", "--hs-sit-line: 1px;", "--hs-sit-title: #efefef;",
+                     "--ink-42: #9e9e9e;", "--ink-35: #9e9e9e;"):
+            self.assertIn(rule, dark)
+        self.assertIn("color: var(--hs-sit-title, var(--ink-71));", CSS)
         self.assertIn(".hs-page .hs-box { --hs-box-bg: var(--ink-16);", CSS)
         self.assertIn("background: var(--app-pane-bg)", browser)
 

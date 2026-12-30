@@ -7016,16 +7016,17 @@ html[data-theme="light"] .hs-lr {
   border: var(--edge-w) solid var(--edge-line); border-radius: 12px;
 }
 /* 信息栏不加阴影，只留一圈细描边。底色曾用 #181818（比正文 #131314 只亮一点又叠重阴影，
-   观感发灰），后改为与正文同色 #131314（用户反馈太黑），再改为 #1c1c1e：它浮在输入框之上却比输入框暗，
-   相接处像陷下去。现与输入框同取 --ink-16(2026-12-30)。底色变亮后，次要文字、图标、搜索框和
-   分隔线在栏内各调一档，次要文字对比度约 5:1，与改前持平。 */
+   观感发灰），后改为与正文同色 #131314（用户反馈太黑），再改为 #1c1c1e、与输入框同色的 #2a2a2a。
+   现按用户给的截图取色(2026-12-30)：底色 #1f1f1f、分隔线 #2a2a2a、分区标题 #efefef、
+   次要文字与图标 #9e9e9e。分隔线颜色很浅，须用 1px，.5px 时几乎看不见。
+   试过略偏冷的 #1e1e20 配 #29292b，用户看后认为不如中性灰，已退回(2026-12-31)。 */
 html:not([data-theme="light"]) .hs-sit {
-  background: var(--ink-16);
-  --ink-42: #989898; --ink-35: #8c8c8c; --surface-inset: #222; --border-weak-base: rgba(255,255,255,.10);
+  background: #1f1f1f; --hs-sit-line: 1px; --hs-sit-title: #efefef;
+  --ink-42: #9e9e9e; --ink-35: #9e9e9e; --border-weak-base: #2a2a2a;
 }
-/* 标题、文件名、条目沿用全局灰阶，不要一起提亮：此前深色主题把 ink-89/66/55/42 挤到
+/* 文件名、条目沿用全局灰阶，不要一起提亮：此前深色主题把 ink-89/66/55/42 挤到
    #b2–#de 之间，标题、文件名、次要信息一样亮，红绿增删数字反而最显眼(2026-12-09)。
-   明暗分四级：文件名、任务名 ink-89；分区标题 ink-71；记录条目 ink-55；
+   明暗分级：分区标题深色 #efefef、浅色 ink-71；文件名、任务名 ink-89；记录条目 ink-55；
    计数、「查看全部」ink-42；图标与箭头 ink-35。 */
 @media (min-resolution: 2dppx) { .hs-sit { --hs-sit-line: .5px; } }
 .hs-sit::-webkit-scrollbar { display: none; }
@@ -7040,7 +7041,7 @@ html:not([data-theme="light"]) .hs-sit {
   border-bottom: var(--hs-sit-line) solid var(--border-weak-base); pointer-events: none;
 }
 .hs-sit h2, .hs-sit-change-title {
-  margin: 0; color: var(--ink-71); font-size: 14.5px; line-height: 1.35;
+  margin: 0; color: var(--hs-sit-title, var(--ink-71)); font-size: 14.5px; line-height: 1.35;
   font-weight: 350; letter-spacing: calc(-.1px * var(--tracking-tight, 1));
 }
 .hs-sit > .hs-sit-sec > .hs-sit-head h2, .hs-sit-tasks-head h2, .hs-sit h2.hs-sit-records-title {
