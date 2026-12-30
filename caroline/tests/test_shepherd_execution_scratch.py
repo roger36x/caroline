@@ -64,6 +64,44 @@ class ScratchCases(unittest.TestCase):
         _clear_private_tree(home,self.root)
         self.assertFalse(home.parent.exists());self.assertTrue(self.root.exists())
 
+    @unittest.skipIf(sys.platform=='win32','Windows refuses to rename a tree with open files')
+    def test_background_writer_cannot_block_resident_home_rebuild(self):
+        import subprocess
+        from shepherd.unified_runners import _clear_private_tree
+        home=self.root/'resident/claude/fixture/home'
+        cache=home/'tmp/node-compile-cache'
+        cache.mkdir(parents=True)
+        for index in range(400):(cache/f'old-{index}').write_text('x')
+        # Same behaviour as a leftover job: recreate its TMPDIR path and keep writing.
+        code=('import os,sys\nd=sys.argv[1];n=0\n'
+              'while True:\n'
+              ' try:\n  os.makedirs(d,exist_ok=True);open(os.path.join(d,str(n%3000)),"w").close();n+=1\n'
+              ' except OSError:pass\n'
+              ' if n==50:print("ready",flush=True)\n')
+        writer=subprocess.Popen([sys.executable,'-c',code,str(cache)],stdout=subprocess.PIPE,text=True)
+        try:
+            self.assertEqual(writer.stdout.readline().strip(),'ready')
+            for _ in range(20):
+                _clear_private_tree(home,self.root)
+                (home/'tmp').mkdir(parents=True,exist_ok=True)
+        finally:
+            writer.kill();writer.wait();writer.stdout.close()
+        _clear_private_tree(home,self.root)
+        self.assertEqual(list((self.root/'resident/claude').iterdir()),[])
+
+    def test_retired_home_that_cannot_be_removed_is_retried(self):
+        from shepherd.unified_runners import _clear_private_tree
+        home=self.root/'resident/claude/fixture/home';home.mkdir(parents=True)
+        other=self.root/'resident/claude/fixture-2/home';other.mkdir(parents=True)
+        with mock.patch('shepherd.unified_runners.remove_tree',side_effect=OSError(66,'not empty')), \
+             mock.patch('shepherd.unified_runners.shutil.rmtree'), \
+             self.assertLogs('shepherd.unified_runners','WARNING'):
+            _clear_private_tree(home,self.root)
+        self.assertFalse(home.parent.exists())
+        self.assertEqual(len(list((self.root/'resident/claude').glob('fixture.retired-*'))),1)
+        _clear_private_tree(home,self.root)
+        self.assertEqual(list((self.root/'resident/claude').iterdir()),[other.parent])
+
     def test_uncommitted_working_context_is_not_collected(self):
         with self.create() as scratch:
             scratch.retain_context()

@@ -204,6 +204,8 @@ class PhysicalDelete(unittest.TestCase):
             common=[root/'sources'/bid/'receipt',root/'ownership'/(bid+'.json'),
                     root/'resident'/'writer-locks'/(bid+'.lock'),
                     root/'resident'/'claude'/bid/'content',
+                    root/'resident'/'claude'/(bid+'.retired-1')/'content',
+                    root/'resident'/'codex-family'/engine/(bid+'.retired-1')/'content',
                     root/'resident'/'codex-family'/engine/bid/'content']
             for path in common:
                 path.parent.mkdir(parents=True,exist_ok=True);path.write_text('secret')
@@ -224,8 +226,8 @@ class PhysicalDelete(unittest.TestCase):
         for bid,row in bindings.items():
             engine=row['engine']
             self.assertFalse((root/'sources'/bid).exists())
-            self.assertFalse((root/'resident'/'claude'/bid).exists())
-            self.assertFalse((root/'resident'/'codex-family'/engine/bid).exists())
+            self.assertFalse(list((root/'resident'/'claude').glob(bid+'*')))
+            self.assertFalse(list((root/'resident'/'codex-family'/engine).glob(bid+'*')))
             self.assertFalse((root/'native'/engine/bid).exists())
             self.assertFalse((root/'native'/engine/(bid+'.jsonl')).exists())
             self.assertFalse((root/'native'/engine/(bid+'.sqlite3')).exists())

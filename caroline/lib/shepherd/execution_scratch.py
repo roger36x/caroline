@@ -1,6 +1,7 @@
 """Owned execution scratch. Never infer liveness from directory age."""
 import oscompat  # noqa: F401  Windows 上补齐 POSIX 语义(fcntl、进程组、O_NOFOLLOW 等)
 import fcntl
+import glob
 import json
 import logging
 import os
@@ -44,6 +45,12 @@ def remove_tree(path, onerror=None):
             finally:
                 os.close(fd)
     shutil.rmtree(path, onerror=onerror)
+
+
+def retired_trees(path):
+    """Renamed-away generations of a resident directory that still await deletion."""
+    path = Path(path)
+    return sorted(path.parent.glob(glob.escape(path.name) + '.retired-*'))
 
 
 def _collect(path):

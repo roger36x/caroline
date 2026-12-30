@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import json
+import logging
 import os
 import oscompat
 from pathlib import Path
@@ -23,9 +24,12 @@ from .execution_budget import runner_timeouts
 from .source_receipts import SourceReceipts
 from .claude_codec import CLAUDE_CHILD_SUBPATH, static_system_prompt
 from .claude_bridge_snapshot import bridge_path
-from .execution_scratch import ExecutionScratch, remove_tree, sweep
+from .execution_scratch import ExecutionScratch, remove_tree, retired_trees, sweep
 from .phase_timing import phase_call
 from protected_paths import MACOS_AGENT_PROTECTED_DIRS
+
+
+LOG = logging.getLogger(__name__)
 
 
 def _resident_codex_home(connector):
@@ -113,7 +117,25 @@ def _clear_private_tree(path, store_root):
         if os.path.lexists(current) and current.is_symlink():
             raise Conflict('Shepherd 常驻 HOME 不能经过符号链接')
     if path.parent.exists():
-        remove_tree(path.parent, onerror=_remove_private_readonly_file)
+        # Background jobs started by an earlier turn keep this HOME's tmp as their
+        # TMPDIR and may write while it is being deleted. Free the name atomically,
+        # so their files cannot fail the deletion and with it the user's message.
+        retired=path.parent.with_name(path.parent.name+'.retired-'+uuid.uuid4().hex)
+        try:
+            os.rename(path.parent,retired)
+        except OSError:
+            # Windows refuses to rename a tree with open files: delete in place, as
+            # before, and let that failure block host creation.
+            remove_tree(path.parent, onerror=_remove_private_readonly_file)
+    for leftover in retired_trees(path.parent):
+        try:
+            remove_tree(leftover, onerror=_remove_private_readonly_file)
+        except OSError as error:
+            # It may hold a copied login token: remove everything that can be removed
+            # now. The next rebuild or the conversation's deletion retries the rest.
+            shutil.rmtree(leftover, ignore_errors=True)
+            if os.path.lexists(leftover):
+                LOG.warning('Retired HOME %s was not fully removed: %s', leftover.name, error)
 
 
 def _remove_private_readonly_file(function, path, exc_info):
@@ -849,8 +871,11 @@ class UnifiedRunner(ReceiptRunner):
 
         def create():
             _clear_private_tree(home,self.connector.store_root)
-            home.mkdir(parents=True,mode=0o700)
-            temp=home/'tmp';temp.mkdir(mode=0o700)
+            temp=home/'tmp'
+            for folder in (home,temp):
+                # A background job may have recreated its TMPDIR path just now.
+                folder.mkdir(parents=True,mode=0o700,exist_ok=True)
+                folder.chmod(0o700)
             bootstrap={'unified':True,'bridgeProtocolVersion':4,'entries':seeded_entries,
                 'fallbackReceipt':getattr(self,'fallback_receipt',None),
                 'sdkRoot':sdk,'claudeBinary':binary,'dbPath':str(home/'memory'),

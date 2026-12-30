@@ -325,8 +325,11 @@ def purge(root, conversation_id, state, *, remove_history=True):
         _unlink(root, root / 'sources' / bid)
         _remove_exact_with_sidecars(root, root / 'ownership' / (bid + '.json'))
         _remove_exact_with_sidecars(root, root / 'resident' / 'writer-locks' / (bid + '.lock'))
-        _unlink(root, root / 'resident' / 'claude' / bid)
-        _unlink(root, root / 'resident' / 'codex-family' / engine / bid)
+        from .execution_scratch import retired_trees
+        for home in (root / 'resident' / 'claude' / bid,
+                     root / 'resident' / 'codex-family' / engine / bid):
+            for path in (home, *retired_trees(home)):
+                _unlink(root, path)
         if engine == 'claude':
             _remove_exact_with_sidecars(root, root / 'native' / 'claude' / (bid + '.sqlite3'))
         elif engine == 'pi':
