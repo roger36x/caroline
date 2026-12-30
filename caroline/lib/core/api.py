@@ -197,7 +197,8 @@ def handle(h, p, q, method):
         root_id = (params.get("root") or [""])[0] or None
         download = (params.get("download") or [""])[0] in ("1", "true")
         res = (_wb_view(rel, raw, base, root_id, download=True) if download
-               else _wb_view(rel, raw, base, root_id))
+               else _wb_view(rel, raw, base, root_id,
+                             embed=(params.get("embed") or [""])[0] == "1"))
         if not res:
             body = _VIEW_PAGE.format(body='<div class=crumb>无法在工作区内查看此路径(可能在工作区外或不存在)。</div>')
             data = body.encode("utf-8")

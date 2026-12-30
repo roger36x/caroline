@@ -124,7 +124,8 @@ for (const [href, src] of [[rel, rel],
   assert.deepEqual(p.classes, ['hs-file-page']);
   assert.equal(p.children.length, 1);
   assert.deepEqual(p.children[0], {tag: 'iframe', setAttribute: p.children[0].setAttribute,
-    className: 'hs-fp-web', title, sandbox: 'allow-scripts allow-popups', src});
+    className: 'hs-fp-web', title, sandbox: 'allow-scripts allow-popups',
+    src: src.replace(/(#.*)?$/, '&embed=1$1')});
 }
 assert.equal(opened.length, 0);
 const externalHtml = 'https://example.com' + rel;

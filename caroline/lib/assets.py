@@ -826,7 +826,40 @@ def _wb_view_write(rel, text, base=None):
         return False
 
 
-def _wb_view(rel, raw=False, base=None, root_id=None, download=False):
+# 内嵌预览的网页在隔离源里，宿主读不到滚动位置，也藏不掉系统滚动条；常显时它会占掉一条边，
+# 露出容器底色。由网页自己画一根同规格的滑块（8px、离右缘 2px、最短 24px、静止 800ms 隐去）。
+# 系统滚动条由脚本隐藏：脚本被网页的 CSP 拦下时仍有滚动条可用。只含 ASCII，不受网页编码影响。
+_EMBED_SCROLLBAR = b"""
+<script>(()=>{
+if(matchMedia("(pointer:coarse)").matches)return;
+const d=document,root=d.documentElement,host=d.createElement("div"),box=host.attachShadow({mode:"closed"});
+box.innerHTML='<style>i{position:fixed;right:2px;top:0;width:8px;border-radius:4px;z-index:2147483647;background:rgba(128,128,128,.5);opacity:0;pointer-events:none;transition:opacity .15s ease}i.on{opacity:1;pointer-events:auto}i:hover,i.drag{background:rgba(128,128,128,.7)}@media print{i{display:none}}</style><i></i>';
+const bar=box.querySelector("i"),hide=d.createElement("style");
+hide.textContent="html{scrollbar-width:none!important}html::-webkit-scrollbar{display:none!important}";
+root.append(hide,host);
+let timer=0,drag=null;
+const size=()=>{const e=d.scrollingElement||root,h=innerHeight,room=e.scrollHeight-h;
+ const fixed=[root,d.body].some(x=>x&&/hidden|clip/.test(getComputedStyle(x).overflowY));
+ return{e,h,room:fixed?0:room,len:Math.min(h,Math.max(24,h*h/e.scrollHeight))}};
+const paint=()=>{const g=size();if(!(g.room>1)){bar.className="";return false}
+ bar.style.height=g.len+"px";
+ bar.style.top=(g.h-g.len)*Math.min(1,Math.max(0,g.e.scrollTop/g.room))+"px";return true};
+const show=()=>{if(!paint())return;bar.classList.add("on");clearTimeout(timer);
+ timer=setTimeout(()=>{if(!drag&&!bar.matches(":hover"))bar.classList.remove("on")},800)};
+addEventListener("scroll",show,{passive:true});addEventListener("resize",paint);
+addEventListener("mousemove",show,{passive:true});
+bar.addEventListener("pointerdown",ev=>{const g=size();ev.preventDefault();bar.setPointerCapture(ev.pointerId);
+ drag={y:ev.clientY,top:g.e.scrollTop};bar.classList.add("drag")});
+bar.addEventListener("pointermove",ev=>{if(!drag)return;const g=size();
+ g.e.scrollTo({top:drag.top+(ev.clientY-drag.y)*g.room/((g.h-g.len)||1),behavior:"instant"})});
+const drop=()=>{drag=null;bar.classList.remove("drag");show()};
+bar.addEventListener("pointerup",drop);bar.addEventListener("pointercancel",drop);
+new ResizeObserver(paint).observe(root);
+})()</script>
+"""
+
+
+def _wb_view(rel, raw=False, base=None, root_id=None, download=False, embed=False):
     """工作区内文件/目录 → (content_type, bytes)。越界/不存在 → None。"""
     import html as _html
     res = _wb_view_resolve(rel, base, root_id)
@@ -898,7 +931,8 @@ def _wb_view(rel, raw=False, base=None, root_id=None, download=False):
     if ext in (".html", ".htm"):   # HTML 直接当页面渲染:本地工作区文件,与 /workbench/page 直出一致,不再 escape 成源码
         try:
             with open(ab, "rb") as f:
-                return ("text/html; charset=utf-8", f.read(4 * 1024 * 1024))
+                page = f.read(4 * 1024 * 1024)
+            return ("text/html; charset=utf-8", page + _EMBED_SCROLLBAR if embed else page)
         except Exception:
             return None
     if ext in (".epub", ".pdf", ".mobi", ".azw3", ".kf8", ".fb2", ".cbz"):

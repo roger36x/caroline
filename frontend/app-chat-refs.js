@@ -132,7 +132,8 @@ function hsOpenLocalPreviewHref(href, source) {
       frame.title = name;
       // 保留样稿交互，但不允许制品以 Caroline 的源访问父页面。
       frame.setAttribute("sandbox", "allow-scripts allow-popups");
-      frame.src = src;
+      // embed=1：网页自己画滑块，见 assets.py 的 _EMBED_SCROLLBAR
+      frame.src = url.pathname + url.search + "&embed=1" + url.hash;
       el.append(frame);
     });
     return true;
