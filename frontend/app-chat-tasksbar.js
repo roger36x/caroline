@@ -793,18 +793,22 @@ function hsAgentTurn(body) {
 
 // 子代理接口有些 provider 会把初始任务附在记录末尾。界面按语义而不是存储顺序展示：
 // 初始 prompt 固定放在顶部；后续 user 消息仍留在真实发生的位置。优先认 Task: 信封，
-// 兼容没有信封的 provider 时才退到第一条 user 文本。
+// 没有信封时取助手开口之前的第一条 user 文本。agent.task 可能只是派发时填的短标题，
+// 页头已经显示，只在记录里没有初始正文时才用：长记录只读末尾一段，剩下的第一条 user
+// 文本可能是后来追加的话，不能提到顶部。
 function hsAgentPrompt(msgs, agent) {
-  let first = null;
+  let first = null, opening = null, answered = false;
   for (const [mi, m] of (msgs || []).entries()) {
-    if ((m.info || {}).role !== "user") continue;
+    if ((m.info || {}).role !== "user") { answered = true; continue; }
     for (const [pi, q] of (m.parts || []).entries()) {
       if (q.type !== "text" || !(q.text || "").trim()) continue;
       const item = { mi, pi, text: hsAgentTaskText(q.text), raw: q.text };
       if (!first) first = item;
+      if (!opening && !answered) opening = item;
       if (/^\s*Task\s*[:：]/i.test(q.text)) return item;
     }
   }
+  if (opening) return opening;
   if ((agent && agent.task || "").trim()) return { mi: -1, pi: -1, text: hsAgentTaskText(agent.task), raw: agent.task };
   return first;
 }

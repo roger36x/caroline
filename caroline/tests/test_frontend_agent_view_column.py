@@ -26,8 +26,11 @@
 下面 ColumnTrackIsGlobal 把这件事变成强约束:凡是收进 --hs-col 的会话内容,
 左右外距只能取 --hs-col-ml / --hs-col-mr,写 auto 就是又开一个漂移口子。
 """
+import json
 import os
 import re
+import shutil
+import subprocess
 import unittest
 
 import _srcmap
@@ -208,6 +211,31 @@ class SameColumnAsMain(unittest.TestCase):
         self.assertIn('className = "hs-u hs-u-peer hs-agv-prompt"', helpers)
         self.assertNotIn('hs-agv-prompt-head', helpers)
         self.assertIn(".hs-page .hs-agv-prompt .hs-bubble", CSS)
+
+    @unittest.skipUnless(shutil.which("node"), "需要 node 跑前端脚本")
+    def test_短标题不另画成一条任务消息(self):
+        def fn(name):
+            return re.search(r"function " + name + r"\([\s\S]+?\n}\n", CHAT).group(0)
+        code = "".join(map(fn, ("hsAgentTaskText", "hsAgentPrompt"))) + r"""
+const user = t => ({info:{role:'user'}, parts:[{type:'text', text:t}]});
+const bot = {info:{role:'assistant'}, parts:[{type:'text', text:'回复'}]};
+const pick = (msgs, task) => { const p = hsAgentPrompt(msgs, {task}); return p && [p.mi, p.text]; };
+console.log(JSON.stringify([
+  pick([user('完整任务正文'), bot], '短标题'),
+  pick([user('完整任务正文'), bot], ''),
+  pick([bot, user('追加的话')], '短标题'),
+  pick([bot], '短标题'),
+  pick([], '短标题'),
+  pick([bot, user('追加的话')], ''),
+  pick([user('背景'), bot, user('Task: 信封任务')], '短标题'),
+  pick([bot], ''),
+]));"""
+        out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30, encoding="utf-8")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout), [
+            [0, "完整任务正文"], [0, "完整任务正文"],
+            [-1, "短标题"], [-1, "短标题"], [-1, "短标题"],   # 初始正文被截掉或尚未写入
+            [1, "追加的话"], [2, "信封任务"], None])
 
     def test_思考和工具合并进主线过程区(self):
         helpers = re.search(r"function hsAgentProcess\(v, turn, key\)[\s\S]+?\n}\n\nfunction hsAgentResult", CHAT).group(0)
