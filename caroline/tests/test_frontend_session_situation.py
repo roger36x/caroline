@@ -119,7 +119,7 @@ class SessionSituationCard(unittest.TestCase):
         self.assertIn("--hs-sit-line: 1px", CSS)
         self.assertIn("--hs-sit-line: .5px", CSS)  # Retina 上一枚物理像素
         # 侧栏只有左侧一条分隔线，与正文分界。
-        self.assertIn("border-left: var(--hs-sit-line) solid var(--border-weak-base)", CSS)
+        self.assertIn("border-left: var(--edge-w) solid var(--edge-line)", CSS)
         self.assertIn("border-bottom: var(--hs-sit-line) solid var(--border-weak-base)", CSS)
         self.assertIn("left: 18px; right: 18px; bottom: 0", CSS)
 

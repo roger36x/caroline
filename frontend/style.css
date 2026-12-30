@@ -64,6 +64,12 @@
   --surface-inset: #19191a;
   --border-base: rgba(255,255,255,.14);
   --border-weak-base: rgba(255,255,255,.08);
+  /* 界面分界线与输入框描边共用:侧栏右沿、「应用」下与「设置」上的短线、各页顶栏下沿、
+     右侧各栏左沿(2026-12-30 用户选定以输入框那圈为准)。Retina 上 .5px 是 1 个物理像素,
+     1px 是 2 个:线宽减半、亮度加倍,轻重与原来的 1px/.08 相当,但更清晰。
+     只给界面骨架用;卡片、表格、列表里的分隔线仍用 --border-weak-base。 */
+  --edge-w: .5px;
+  --edge-line: rgba(255,255,255,.16);
   /* 浮出来的菜单那一圈描边。1px 在这些小面上偏重——菜单本来就靠底色与投影立起来,
      描边只是收个口,不该跟着抢(2026-08-27 用户实见「再细一点」)。
      2 倍屏实测(dsf=2、截图再放大 2 倍,故 1 CSS px = 4 图像 px):1px 画出 4 图像 px、
@@ -129,7 +135,6 @@
   --terminal-chrome: #202021;
   --terminal-chrome-raised: #262627;
   --terminal-tabbar: #191919;
-  --terminal-divider: rgba(255,255,255,.08);
   --terminal-label: #d1d1d1;
   --terminal-label-muted: #909094;
   --radius-md: 6px;
@@ -329,6 +334,7 @@ html[data-theme="light"] {
   --surface-inset: #f3f3f4;
   --border-base: rgba(0,0,0,.15);
   --border-weak-base: rgba(0,0,0,.08);
+  --edge-line: rgba(0,0,0,.15);   /* .08 配 .5px 时右侧分界几乎看不见 */
   --text-strong: #0d0d0d;
   --text-base: #171717;
   --text-weak: #5d5d5d;
@@ -341,7 +347,6 @@ html[data-theme="light"] {
   --terminal-chrome: #f7f7f8;
   --terminal-chrome-raised: #ededee;
   --terminal-tabbar: #fbfbfb;
-  --terminal-divider: rgba(0,0,0,.08);
   --terminal-label: #262628;
   --terminal-label-muted: #6f6f73;
 
@@ -587,16 +592,8 @@ body {
 /* 二级面板(panel):会话列表或资产列表。宽度可拖(--panel-w 由拖拽柄写入,存 localStorage) */
 #panel {
   width: var(--panel-w, 248px); flex: 0 0 var(--panel-w, 248px);
-  /* 边线单独取 --lift-06,不跟 --border-weak-base 走:后者有八十来处在用,为这一条线
-     动它会波及全站。2026-08-27 用户要求「再灰一点」,量了四档(无磨砂路径,headless 里
-     只有这一路的读数可信;线与侧栏底的对比):
-       --border-weak-base(.08)  深 1.235  浅 1.199   ← 原来
-       --lift-06                深 1.168  浅 1.103   ← 现在
-       --lift-05                深 1.139  浅 1.090
-       --lift-04                深 1.096  浅 1.090
-     浅色到 --lift-05 就探不到线了(最偏离侧栏底的那一列变成正文区那侧,说明线已淡进背景),
-     所以 --lift-06 是两个主题都还立得住的最后一档,再往下只有深色还看得见。 */
-  background: rgba(var(--sunk-rgb), .55); border-right: 1px solid var(--lift-06);
+  /* 2026-08-27 曾按「再灰一点」单独降到 1px/--lift-06;2026-12-30 用户改为与输入框描边统一。 */
+  background: rgba(var(--sunk-rgb), .55); border-right: var(--edge-w) solid var(--edge-line);
   -webkit-backdrop-filter: blur(18px) saturate(1.1);
   backdrop-filter: blur(18px) saturate(1.1);
   display: flex; flex-direction: column;
@@ -638,7 +635,7 @@ body.panel-resizing iframe { pointer-events: none; }   /* 拖动经过 iframe �
 }
 .session-item.hov { background: var(--surface-hover); color: var(--text-base); }
 .session-item.active { background: var(--surface-active); color: var(--text-strong); }
-.side-foot { padding: 9px 14px; border-top: 1px solid var(--border-weak-base); color: var(--text-weaker); font-size: 12px; }
+.side-foot { padding: 9px 14px; border-top: var(--edge-w) solid var(--edge-line); color: var(--text-weaker); font-size: 12px; }
 #engine-status.ok::before { content: "● "; color: #4caf7d; }
 #engine-status.bad::before { content: "● "; color: #d66; }
 #engine-status.warn::before { content: "● "; color: #da6; }
@@ -1670,11 +1667,11 @@ body.fb-resizing { cursor: col-resize; user-select: none; }
      窗口缩小时只限制实际宽度，不改拖宽偏好。 */
   max-width: max(min(320px, 50%), calc(100% - 640px));
   display: flex; flex-direction: column; overflow: hidden;
-  background: var(--ink-10); border-left: 1px solid var(--border-weak-base);
+  background: var(--ink-10); border-left: var(--edge-w) solid var(--edge-line);
   position: relative; z-index: 4;
 }
 #app-side[hidden], #app-side-2[hidden] { display: none; }
-#app-side-2 { border-left: 1px solid var(--border-weak-base); }
+#app-side-2 { border-left: var(--edge-w) solid var(--edge-line); }
 body.app-side-double #main-stage { display: none; }
 body.app-side-double #app-side,
 body.app-side-double #app-side-2 {
@@ -1696,7 +1693,7 @@ body.app-side-resizing iframe { pointer-events: none; }
 #app-side-head, #app-side-head-2 {
   height: 44px; flex: 0 0 auto; min-width: 0; padding: 0 10px 0 14px;
   display: flex; align-items: center; gap: 2px;
-  background: var(--ink-9); border-bottom: 1px solid var(--border-weak-base);
+  background: var(--ink-9); border-bottom: var(--edge-w) solid var(--edge-line);
   color: var(--head-title); font-size: 14px; font-weight: var(--font-weight-medium);
 }
 #app-side-title, #app-side-title-2 {
@@ -1843,7 +1840,7 @@ body.app-side-double #main.app-side-full #app-side { visibility: hidden; pointer
   background: #181818;
   height: 44px; padding: 0 14px 0 24px; flex: 0 0 auto;
   display: flex; align-items: center; justify-content: space-between;
-  border-bottom: 1px solid var(--border-weak-base);
+  border-bottom: var(--edge-w) solid var(--edge-line);
   /* 与侧栏品牌字 .side-brand .brand 同取 --ink-72。两者是窗口最上沿并排的两处标识,
      左边「Caroline」、右边当前会话的名字,颜色一岔就读成两块界面。
      --ink-72 本身分主题(深色 #c8c8c8、浅色 #414141),一条规则同时管住两边。
@@ -5489,13 +5486,13 @@ html[data-theme="light"] .hs-page .hs-composer { --hs-notice-bg: var(--ink-7); }
 /* 拖文件到输入框上:整框描边提示,不另画投放区 */
 .hs-page .hs-box.drop { outline: 1px dashed var(--lift-35); outline-offset: -3px; }
 .frw-composer,
-.hs-page .hs-box { --hs-box-bg: var(--ink-16); --hs-box-line: rgba(255,255,255,.16);
+.hs-page .hs-box { --hs-box-bg: var(--ink-16); --hs-box-line: var(--edge-line);
   background: var(--hs-box-bg); border-radius: var(--hs-box-radius); padding: 16px 18px 10px; }
-/* 灰白描边，深色比通用分隔线亮一档。1px 在 2/3 倍屏上占 2/3 个物理像素，偏粗；.5px 的 border
+/* 灰白描边，与界面分界线同用 --edge-line。1px 在 2/3 倍屏上占 2/3 个物理像素，偏粗；.5px 的 border
    在 1/2/3 倍屏上都落成 1 个物理像素(WebKit 实测)，内阴影的 .5px 在 3 倍屏上仍占 2 个，故不用。
    画在伪元素上，不改变框的尺寸和内容对齐。 */
 .frw-composer::before,
-.hs-page .hs-box::before { content: ""; position: absolute; inset: 0; border: .5px solid var(--hs-box-line);
+.hs-page .hs-box::before { content: ""; position: absolute; inset: 0; border: var(--edge-w) solid var(--hs-box-line);
   border-radius: inherit; pointer-events: none; }
 /* 只有待发队列可见时才收紧输入框顶边的留白。 */
 .hs-page .hs-box:has(> .hs-queue:not([hidden])) { padding-top: 10px; }
@@ -5503,7 +5500,7 @@ html[data-theme="light"] .hs-page .hs-composer { --hs-notice-bg: var(--ink-7); }
    --ink-7(#f7f7f7)仍留 8 阶,框的边界看得出来,又不至于压过正文。深色那一侧 --ink-16 是
    #2a2a2a,比页面底 #191919 亮一档,关系是对的,不动。 */
 html[data-theme="light"] .frw-composer,
-html[data-theme="light"] .hs-page .hs-box { --hs-box-bg: var(--ink-7); --hs-box-line: var(--border-weak-base); }
+html[data-theme="light"] .hs-page .hs-box { --hs-box-bg: var(--ink-7); }
 /* 只在纵向滚。overflow-y 一旦不是 visible,横向就按规范算成 auto——正文里一个长链接、
    一段无空格的路径,甚至换行后末尾那点余量,都会让横向滚动条冒出来。明确关掉,
    并让长串自己折行,而不是把行撑宽。 */
@@ -6329,7 +6326,7 @@ html[data-theme="light"] .br-agent-tip.paused b { color: #a86400; }
 /* 页头沿用共用底色与 40px 紧凑高度，底边直接连接终端正文。 */
 #overlay.terminal-page #overlay-head,
 #app-side:has(.terminal-host) #app-side-head,
-#app-side-2:has(.terminal-host) #app-side-head-2 { box-sizing: border-box; height: 40px; border-bottom: 1px solid var(--terminal-divider); }
+#app-side-2:has(.terminal-host) #app-side-head-2 { box-sizing: border-box; height: 40px; border-bottom: var(--edge-w) solid var(--edge-line); }
 #overlay-title:has(.tm-head) { flex: 1; min-width: 0; max-width: none; display: flex; align-items: center; }
 .tm-head { display: flex; align-items: center; flex: 1; min-width: 0; align-self: stretch; }
 #overlay.terminal-page .head-actions button,
@@ -6793,13 +6790,13 @@ html.os-windows .brand { font-weight: 600; }
 .hs-rv {
   position: absolute; top: 0; right: 0; bottom: 0; width: var(--rv-used-w); z-index: 6;
   display: flex; flex-direction: column; min-width: 0;
-  background: var(--ink-10); border-left: 1px solid var(--border-weak-base);
+  background: var(--ink-10); border-left: var(--edge-w) solid var(--edge-line);
 }
 .hs-rv-dv { position: absolute; top: 0; bottom: 0; right: var(--rv-used-w); width: 6px;
   z-index: 7; cursor: col-resize; }
 .hs-rv-dv:hover { background: var(--border-weak-base); }
 .hs-rv-h { height: 44px; box-sizing: border-box; flex: 0 0 auto; display: flex;
-  align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--border-weak-base); }
+  align-items: center; gap: 10px; padding: 0 14px; border-bottom: var(--edge-w) solid var(--edge-line); }
 /* 标题、统计与动作原本各自保留 normal line-height，flex 居中的只是三个高低不同的行盒，
    字迹本身仍不在同一条中线上。统一成 28px 的居中盒，文字、图标和按钮共用同一中线。 */
 .hs-rv-t, .hs-rv-s { height: 28px; display: inline-flex; align-items: center; line-height: 1; }
@@ -6895,7 +6892,7 @@ html.os-windows .brand { font-weight: 600; }
   --lr-meta: #858585; --lr-text: #ededed;
   position: absolute; top: 0; right: 0; bottom: 0; width: var(--lr-used-w); z-index: 6;
   display: flex; flex-direction: column; min-width: 0;
-  color: var(--ink-71); background: var(--lr-canvas); border-left: 1px solid var(--border-weak-base);
+  color: var(--ink-71); background: var(--lr-canvas); border-left: var(--edge-w) solid var(--edge-line);
 }
 html[data-theme="light"] .hs-lr {
   --lr-canvas: #fff; --lr-bubble: #f2f3f5; --lr-bubble-own: #cfe1ff;
@@ -6906,7 +6903,7 @@ html[data-theme="light"] .hs-lr {
   z-index: 7; cursor: col-resize; }
 .hs-lr-dv:hover { background: var(--border-weak-base); }
 .hs-lr-h { min-height: 52px; box-sizing: border-box; flex: 0 0 auto; display: flex;
-  align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--border-weak-base); }
+  align-items: center; gap: 10px; padding: 0 14px; border-bottom: var(--edge-w) solid var(--edge-line); }
 .hs-lr-heading { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .hs-lr-t { color: var(--ink-88); font-size: 13px; line-height: 1.2; }
 .hs-lr-chat { max-width: 210px; color: var(--ink-44); font-size: 11px; line-height: 1.2;
@@ -7012,7 +7009,7 @@ html[data-theme="light"] .hs-lr {
   width: min(var(--hs-sit-w), 82%); box-sizing: border-box; overflow: hidden auto; scrollbar-width: none;
   padding-bottom: env(safe-area-inset-bottom); overscroll-behavior: contain;
   color: var(--ink-55); background: var(--ink-10);
-  border-left: var(--hs-sit-line) solid var(--border-weak-base);
+  border-left: var(--edge-w) solid var(--edge-line);
 }
 /* 信息栏不加阴影，只留左侧细线。底色曾用 #181818（比正文 #131314 只亮一点又叠重阴影，
    观感发灰），后改为与正文同色 #131314（用户反馈太黑）。现用与正文同色调、明显更亮一层的
@@ -8538,7 +8535,7 @@ html[data-theme="light"] .tu-host { --tu-a0: #eff2f5; --tu-a1: #aceebb; --tu-a2:
 
 /* 助理:顶部「助理」入口只负责新建;具体助理列在分割线下方,占满侧栏中间区域并自行滚动。 */
 #asst-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 2px 8px 0; padding: 8px 0 4px;
-  border-top: 1px solid var(--border-weak-base); }
+  border-top: var(--edge-w) solid var(--edge-line); }
 #asst-list:empty { border-top: 0; }
 .asst-av { width: 20px; height: 20px; flex: 0 0 20px; display: inline-grid; place-items: center; border-radius: 50%;
   background: radial-gradient(circle at 50% 40%, rgba(255,255,255,.21) 0%, rgba(255,255,255,.10) 58%, rgba(255,255,255,.05) 100%);

@@ -87,6 +87,10 @@ Windows 入口接入现有设置目录、搜索、页头与 `smSection` 卡片�
 
 `test_frontend_scrollbars.py` 的 Windows Edge 隔离用例覆盖截图中的状态详情、18 类容器、textarea、未登记的内联容器、横向拖动、深浅主题、层级、动态增长、关闭重开和回收。代码及测试均不代表已部署，也不代表完成 macOS 实机逐像素验收。
 
+## 界面分界线
+
+侧栏右沿、「应用」下与「设置」上的短线、各页与终端顶栏下沿、右侧应用栏／审阅栏／信息栏左沿，与聊天输入框描边共用 `--edge-w`（0.5px）和 `--edge-line`（深色白 16%，浅色黑 15%）。Retina 屏上 0.5px 为 1 个物理像素；1 倍屏无法更细，线会比原来的 1px／8% 重。卡片、表格和列表内的分隔线仍用 `--border-weak-base`，不使用这组变量。回归见 `test_frontend_edge_lines.py`。
+
 ## 手机连接卡片
 
 手机连接设置用 `.sm-phone-cards` 排列独立的 `.sm-card`：局域网与 Tailscale 各自包含二维码、地址、复制按钮、使用说明和凭据保密提示，不再共享一个卡片边框。Tailscale 无可用链接时，状态提示单独成卡；退出该分类或关闭设置时清空整个卡片容器。仅调整排版，不修改连接配置、鉴权或二维码编码。回归见 `test_frontend_phone_connection.py`。

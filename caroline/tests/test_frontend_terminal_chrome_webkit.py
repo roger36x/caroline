@@ -214,7 +214,7 @@ function run() {
 class 样式契约(unittest.TestCase):
     def test_共用一组terminal_chrome色阶(self):
         for token in ("--terminal-chrome:", "--terminal-chrome-raised:", "--terminal-tabbar:",
-                      "--terminal-divider:", "--terminal-label:", "--terminal-label-muted:"):
+                      "--terminal-label:", "--terminal-label-muted:"):
             self.assertEqual(CSS.count(token), 2, token)   # 深浅各一份
 
     def test_弹框终端与终端应用同源(self):
@@ -243,10 +243,10 @@ class 样式契约(unittest.TestCase):
         self.assertIn(".auth-tui-terminal .auth-tui-head { position: relative; min-height: 40px; height: 40px;", CSS)
 
     def test_终端页头直接与正文分隔(self):
-        self.assertIn('#app-side-2:has(.terminal-host) #app-side-head-2 { box-sizing: border-box; height: 40px; border-bottom: 1px solid var(--terminal-divider); }', CSS)
+        self.assertIn('#app-side-2:has(.terminal-host) #app-side-head-2 { box-sizing: border-box; height: 40px; border-bottom: var(--edge-w) solid var(--edge-line); }', CSS)
         # 普通应用页头仍保留分隔线；终端规则不修改共用选择器。
         head = CSS[CSS.index('#overlay-head {'):CSS.index('#overlay-body {')]
-        self.assertIn('border-bottom: 1px solid var(--border-weak-base);', head)
+        self.assertIn('border-bottom: var(--edge-w) solid var(--edge-line);', head)
 
     def test_弹框保留原有层级只加深正文(self):
         block = CSS[CSS.index(".auth-tui-terminal .auth-tui-head {"):CSS.index("@media (max-width: 600px) {\n  .auth-tui-back")]
