@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 import urllib.request
 
 import pytest
@@ -44,6 +44,15 @@ def isolated_backend():
             "# 阅读回归\n\n| 项目 | 顺序 |\n| --- | --- |\n| 引擎 | 1 |\n", encoding="utf-8")
         (directory / "demo").mkdir()
         (directory / "demo/index.html").write_text("<h1>目录 Demo 回归</h1>", encoding="utf-8")
+        (directory / "图 表").mkdir()
+        (directory / "图 表/一.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30"/></svg>',
+            encoding="utf-8")
+        (directory / "图 表/说明.md").write_text("# 图表说明\n\n![上级](../图%20表/一.svg)\n", encoding="utf-8")
+        site = "/workbench/view?raw=1&path=" + quote(f"domains/{domain}/artifacts/图 表/一.svg")
+        (directory / "图文.md").write_text(
+            f"![相对](./图%20表/一.svg)\n\n![站内]({site})\n\n![内嵌](data:image/gif;base64,R0lGODlhAQABAAAAACw=)\n\n"
+            "[看说明](图%20表/说明.md#图)\n", encoding="utf-8")
         (directory / "证据包").mkdir()
         (directory / "证据包/说明.txt").write_text("目录回归", encoding="utf-8")
     with socket.socket() as reservation:
@@ -135,6 +144,23 @@ def test_markdown_heading_and_table(browser_page, isolated_backend, domain):
     assert path == f"domains/{domain}/artifacts/升级顺序 总表.md"
     assert reads and all(response.status == 200 for response in reads)
     assert page.get_by_text("无法预览此文件", exact=True).count() == 0
+
+
+def test_markdown_relative_images_and_links(browser_page, isolated_backend):
+    """2026-12-31 反馈：制品文档里的相对路径图片全部裂开，按页面自身地址去取了。"""
+    page = browser_page
+    missing = []
+    page.on("response", lambda response: missing.append(response.url) if response.status == 404 else None)
+    open_artifact(page, isolated_backend, "wf-repo", "图文.md")
+    loaded = "[...document.querySelectorAll('article.doc img')].map(i => [i.alt, i.naturalWidth])"
+    page.wait_for_function("[...document.querySelectorAll('article.doc img')].filter(i => i.complete).length === 3")
+    assert page.evaluate(loaded)[:2] == [["相对", 40], ["站内", 40]]
+    srcs = page.evaluate("[...document.querySelectorAll('article.doc img')].map(i => i.getAttribute('src'))")
+    assert srcs[1].startswith("/workbench/view?raw=1&path=") and srcs[2].startswith("data:image/gif")
+    page.get_by_text("看说明", exact=True).click()
+    page.get_by_text("图表说明", exact=True).wait_for()
+    page.wait_for_function("document.querySelector('article.doc img')?.naturalWidth === 40")
+    assert not [url for url in missing if "favicon" not in url]
 
 
 def test_directory_demo_keeps_html_entry(browser_page, isolated_backend):

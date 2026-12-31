@@ -266,6 +266,15 @@
     content.innerHTML = `<div class="source">${shown.map((v, i) => `<div class="line${String(i + 1) === String(line) ? " on" : ""}"><span class="ln">${i + 1}</span><span class="lc">${esc(v)}</span></div>`).join("")}${lines.length > shown.length ? `<div class="file-tip">文件较长，仅显示前 ${limit} 行；在 IDE 中打开以查看其余内容</div>` : ""}</div>`;
     content.querySelector(".line.on")?.scrollIntoView({ block: "center" });
   }
+  // 文档里的相对地址按当前文件所在目录解析。markdown-it 会把空格和中文百分号编码，先解码再拼，
+  // 否则调用方再编码一次就找不到文件。
+  function resolveRelative(href) {
+    let path = href.split(/[?#]/)[0];
+    try { path = decodeURIComponent(path); } catch {}
+    const out = current.split("/").slice(0, -1);
+    for (const p of path.split("/")) { if (!p || p === ".") continue; if (p === "..") out.pop(); else out.push(p); }
+    return out.join("/");
+  }
   async function renderFile() {
     const generation = ++renderGeneration;
     closeOpenAppMenu(); renderCrumb(); renderOpenApps(); fitCrumb();
@@ -290,7 +299,15 @@
       const parser = window.markdownit({ html: false, linkify: true, breaks: false });
       const validateLink = parser.validateLink;
       parser.validateLink = (url) => /^file:\/\/(?:localhost)?\//i.test(String(url || "").trim()) || validateLink.call(parser, url);
-      content.innerHTML = `<article class="doc">${parser.render(String(text))}</article>`;
+      // 先放进 template 改好图片地址再上屏，免得浏览器按页面自身地址白取一次。
+      const doc = document.createElement("template");
+      doc.innerHTML = `<article class="doc">${parser.render(String(text))}</article>`;
+      for (const img of doc.content.querySelectorAll("img[src]")) {
+        const src = img.getAttribute("src");
+        if (!src || /^(?:[a-z][\w+.-]*:|\/|#)/i.test(src)) continue;   // 网址、data: 和站内地址保持原样
+        img.setAttribute("src", `/workbench/view?root=${encodeURIComponent(root)}&path=${encodeURIComponent(resolveRelative(src))}&raw=1`);
+      }
+      content.replaceChildren(doc.content);
     } else renderLines(text, currentLine);
   }
   async function openFile(path, line) {
@@ -315,9 +332,7 @@
       try { if (parent.hsIsFileLineHref && parent.hsIsFileLineHref(href)) parent.hsOpenFileHref(href); } catch {}
       return;
     }
-    const base = current.split("/").slice(0, -1); const out = base.slice();
-    for (const p of href.split("#")[0].split("/")) { if (!p || p === ".") continue; if (p === "..") out.pop(); else out.push(p); }
-    openFile(out.join("/"), "");
+    openFile(resolveRelative(href), "");
   });
   openApp.onclick = () => { if (selectedOpenApp) openSelectedApp(); else saveFileAs(); };
   openAppMenu.onclick = (ev) => {
